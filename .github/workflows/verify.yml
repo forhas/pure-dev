@@ -63,8 +63,12 @@ jobs:
   # across every 3.8+ release, and the verify-windows job above already exercises it on the
   # runner's own Python. The cross-product would cost a sixth runner minute per push to
   # test a combination neither axis leaves uncovered.
+  #
+  # Pinned to ubuntu-24.04, not ubuntu-latest: actions/python-versions publishes no 3.8
+  # build for Ubuntu 26.04, which ubuntu-latest became in late 2026, so setup-python fails
+  # there before any test runs. 24.04 is the newest image with a 3.8 build.
   verify-python-floor:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
