@@ -7,5 +7,7 @@
 # One name per line. Anything after `#` is a comment.
 
 feedback-harvest
+local-code-review
+receiving-code-review
 review-and-merge
 session-closeout

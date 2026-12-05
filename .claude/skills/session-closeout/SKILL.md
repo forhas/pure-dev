@@ -130,8 +130,7 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    being actionable.
 
    **A branch with no upstream is a tail only where pushing is part of the flow.** In a repository
-   with no `origin` remote — or on any run whose flow deliberately does not push, which is what
-   `quick-dev:develop`'s **local mode** is — every branch reports `no upstream — never pushed`,
+   with no `origin` remote — or on any run whose flow deliberately does not push — every branch reports `no upstream — never pushed`,
    including the primary checkout's own base branch, and none of them is resolvable: pushing is
    precisely the thing that mode does not do. Left unqualified this source hands local mode's
    pre-squash gate (`develop` Phase 4 step 5) two tails it cannot clear on every run, and a gate
@@ -203,7 +202,7 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
 
    **A review report's `BLOCKED` list is not part of this source.** Those items are already in
    one of the three states — `blocked`, with the external cause and the unblocker that state
-   requires — decided by the triage that produced them (`quick-dev:review-and-merge` `## 2`).
+   requires — decided by the triage that produced them (`review-and-merge` `## 2`).
    They pass straight through to the report's `blocked:` lines. Do **not** demand a ticket URL
    or a `Deferred:` trailer for one: that would convert an externally impossible item into a
    queue entry nobody can close, which is precisely what giving it its own disposition was for.
@@ -211,14 +210,14 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    goes back to triage.
 
    Each `FILED` item needs `tracked:` with its URL — **or the durable record its flow actually uses.**
-   `quick-dev` has no ticket backend by design: it persists `FILED` work as `Deferred:` trailers
+   A flow with no ticket backend (this repo's own flow) persists `FILED` work as `Deferred:` trailers
    on the squash commit, and in GitHub mode as the PR's own comment record. Demanding a ticket URL
    there would force an ad-hoc issue that the flow neither creates nor reads, or leave the closeout
    permanently unsatisfiable. A trailer or PR record that a later `git log --grep` can find **is**
    durable tracking; what is never acceptable is the item existing only in a report.
 
    **This one source spans both passes, because filing often happens after the merge.**
-   `notion-dev`'s `epic-update` creates follow-up tickets in the record phase, and `quick-dev`'s
+   `notion-dev`'s `epic-update` creates follow-up tickets in the record phase, and a trailer-based flow's
    `Deferred:` trailers are written by the squash commit itself — so at completion time the URL
    does not exist yet. The **completion pass** therefore requires only that every `FILED` item is
    carried forward with its criterion number into the list the filing step consumes; the

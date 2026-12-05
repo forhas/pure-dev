@@ -18,6 +18,12 @@
 #   - marketplace lists exactly one plugin, notion-dev; plugins/quick-dev is
 #     absent                                            -> added
 #
+# A repo-local skill named like a plugin skill (review-and-merge, session-closeout) is
+# legitimate and may shadow it in this repo.
+#
+# No `quick-dev:` skill reference may survive anywhere under .claude/skills/ or
+# plugins/: the plugin is gone, so such a reference names a skill that cannot load.
+#
 # A standing invariant, so it has no baseline to go stale against.
 #
 # Run from anywhere: ./scripts/verify-mirror.sh
@@ -78,7 +84,17 @@ if [ "$IN_GIT" = yes ]; then
   fi
 fi
 
-for required in review-and-merge session-closeout feedback-harvest; do
+echo "== no reference to the retired quick-dev skills =="
+stale=$(grep -rIlF 'quick-dev:' .claude/skills plugins 2>/dev/null | sort)
+if [ -z "$stale" ]; then
+  ok "no file under .claude/skills or plugins contains a quick-dev: skill reference"
+else
+  while IFS= read -r f; do bad "$f contains a quick-dev: reference to a retired plugin skill"; done <<EOF
+$stale
+EOF
+fi
+
+for required in review-and-merge session-closeout feedback-harvest local-code-review receiving-code-review; do
   if is_repo_local "$required"; then
     ok "$required is declared in REPO-LOCAL"
   else

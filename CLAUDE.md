@@ -92,7 +92,8 @@ a claim that something works on Windows is worth exactly what re-checks it.
 This repo ships **one** plugin, `plugins/notion-dev`. `quick-dev` was retired in notion-dev 2.0.0.
 Every directory under `.claude/skills/` is a **repo-local maintainer skill** — a workflow that
 belongs to no shipped plugin — declared by name in `.claude/skills/REPO-LOCAL`:
-`feedback-harvest`, `review-and-merge` and `session-closeout`. There is no mirror and no
+`feedback-harvest`, `review-and-merge`, `session-closeout`, `local-code-review` and
+`receiving-code-review`. There is no mirror and no
 re-sync step; edit them in place.
 
 `scripts/verify-mirror.sh` enforces the manifest: each declared skill must exist on disk and

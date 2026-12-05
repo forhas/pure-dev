@@ -145,7 +145,7 @@ echo "== repo-local call site =="
 # review-and-merge has no issue-log skill and no signature registry -- the
 # instruction would be inert there. The copy must name a destination it has.
 assert_has "skills/review-and-merge names a destination the repo-local copy has" \
-  "$LOCAL/review-and-merge/SKILL.md" '**`quick-dev` ships no issue-log skill**'
+  "$LOCAL/review-and-merge/SKILL.md" '**This repo'"'"'s review-and-merge ships no issue-log skill**'
 
 echo "== session-closeout does not demand a URL for a blocked item =="
 for SC in $ND/skills/session-closeout/SKILL.md $LOCAL/session-closeout/SKILL.md; do
