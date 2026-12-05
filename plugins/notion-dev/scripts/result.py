@@ -137,7 +137,7 @@ def write(project, session, obj):
 def parse(raw):
     """Bytes or text of a result file -> dict; strips a leading BOM, tolerates CRLF."""
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-    return json.loads(text.lstrip("﻿"))   # JSON whitespace includes \r\n
+    return json.loads(text.lstrip(chr(0xFEFF)))   # JSON whitespace includes \r\n
 
 
 def read(project, session):
