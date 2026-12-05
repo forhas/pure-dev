@@ -72,6 +72,9 @@ class HandoffTests(unittest.TestCase):
         changed = ["app.py", "src/app.py", "app", "src/app.pyc", "src/app.py.bak"]
         self.assertEqual(handoff.check(self.context(GOOD), changed)["missing"],
                          ["app.py", "app", "src/app.pyc", "src/app.py.bak"])
+        # The other direction: a longer path in the text does not name the shorter changed one.
+        longer = GOOD.replace("`src/app.py`", "`lib/src/app.py` and `src/app.py.bak`")
+        self.assertEqual(handoff.check(self.context(longer), ["src/app.py"])["missing"], ["src/app.py"])
         prose = GOOD + "- see src/app.py. Then (README.md), and \"docs/x.md\": fine\n"
         self.assertEqual(handoff.check(self.context(prose), ["src/app.py", "README.md", "docs/x.md"])["missing"], [])
 
