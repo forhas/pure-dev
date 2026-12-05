@@ -21,6 +21,8 @@ class EvidenceTests(unittest.TestCase):
     run_git = fixtures.RuntimeTests.run_git
     prepare = fixtures.RuntimeTests.prepare
     result = fixtures.RuntimeTests.result
+    review_check = fixtures.RuntimeTests.review_check
+    fresh = fixtures.RuntimeTests.fresh
 
     def ids(self):
         return [item["id"] for item in self.inventory["items"]]
@@ -34,7 +36,13 @@ class EvidenceTests(unittest.TestCase):
         key = self.prepare()
         self.rt.publish(key, self.result())
         self.rt.consume(key)
+        self.rt.accept(key)
         return key
+
+    def gate_ready(self, key):
+        """Everything but the citations under test: the live PR check and the final ticket refresh."""
+        self.review_check(key)
+        self.fresh(key)
 
     def cite(self, key, ids, artifact, quote="all checks passed", depends_on=None):
         return self.rt.resolve_citations(key, [
@@ -46,6 +54,7 @@ class EvidenceTests(unittest.TestCase):
     def test_partial_evidence_is_recorded_and_what_is_missing_is_named(self):
         """The whole point: eight of ten citations used to persist as none of them."""
         key = self.consumed()
+        self.gate_ready(key)
         evidence = self.log()
         partial = self.cite(key, self.ids()[:2], evidence)
         self.assertEqual(partial["resolved"], 2)
@@ -91,6 +100,7 @@ class EvidenceTests(unittest.TestCase):
     def test_unchanged_log_does_not_survive_a_changed_dependency(self):
         """Byte equality of a receipt is not applicability of what it describes."""
         key = self.consumed()
+        self.gate_ready(key)
         evidence = self.log()
         self.cite(key, self.ids(), evidence, depends_on=[self.code])
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
@@ -118,32 +128,6 @@ class EvidenceTests(unittest.TestCase):
 
     # -- the evidence index ------------------------------------------------
 
-    def test_an_absent_or_null_verdict_is_blocked_not_reusable(self):
-        """A verdict nobody gave is not a verdict of `met`."""
-        for mutate in (lambda r: r["requirements"].pop(0),
-                       lambda r: r["requirements"][0].update(verdict=None)):
-            key = self.prepare()
-            outcome = self.result()
-            mutate(outcome)
-            self.rt.publish(key, outcome)
-            self.rt.consume(key)
-            self.cite(key, self.ids(), self.log())
-            index = self.rt.evidence(key)
-            self.assertEqual(index["blocked"], [self.ids()[0]])
-            self.assertNotIn(self.ids()[0], index["reuse_applicable"])
-            self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-            self.rt.end_worker(key, "contract invalid", confirmed=True, invalid_result=True)
-
-    def test_a_malformed_requirements_value_does_not_break_the_summary(self):
-        """The summary has to survive exactly the paths it exists to measure."""
-        key = self.prepare()
-        self.rt.publish(key, {"report": "COMPLETENESS: blocked", "requirements": None})
-        self.rt.consume(key)
-        end = self.rt.summary()["end_to_end"]
-        self.assertEqual(end["evidence_by_worker"][key],
-                         {"current": 0, "stale": 0, "blocked": 0,
-                          "unresolved": len(self.ids())})
-
     def test_evidence_index_separates_current_stale_blocked_and_unresolved(self):
         key = self.prepare()
         outcome = self.result()
@@ -169,6 +153,8 @@ class DeltaIndexTests(unittest.TestCase):
     run_git = fixtures.RuntimeTests.run_git
     prepare = fixtures.RuntimeTests.prepare
     result = fixtures.RuntimeTests.result
+    review_check = fixtures.RuntimeTests.review_check
+    fresh = fixtures.RuntimeTests.fresh
 
     def ids(self):
         return [item["id"] for item in self.inventory["items"]]
@@ -185,7 +171,7 @@ class DeltaIndexTests(unittest.TestCase):
         return key
 
     def delta(self, previous):
-        receipt = self.rt.prepare("completeness", {"ticket": self.source}, self.repo,
+        receipt = self.rt.prepare("completeness", fixtures.typed_fixture(self, {"ticket": self.source}), self.repo,
                                   previous=previous)
         packet = runtime.read_json(receipt["packet"])
         return receipt["worker"], runtime.read_json(packet["delta"]["path"])
@@ -288,7 +274,8 @@ class DeltaIndexTests(unittest.TestCase):
         self.assertEqual(self.written_bytes(worker), manifest["index_bytes"])
         self.assertLessEqual(self.written_bytes(worker), runtime.INDEX_BYTES)
         # The small sections keep their full detail; only the oversized one is paged.
-        self.assertEqual(manifest["changed_inputs"], [])
+        # (The typed diff and PR observation follow the new head, so they changed too.)
+        self.assertEqual(manifest["changed_inputs"], ["diff", "pr_body", "review_inputs"])
         pages = -(-141 // sections["page_items"])
         last = self.rt.section(worker, "changed_paths", page=pages)
         self.assertTrue(last["complete"])
@@ -333,6 +320,8 @@ class DeltaIndexTests(unittest.TestCase):
         self.rt.resolve_citations(worker, [{"id": i, "artifact": str(self.code), "quote": "original"}
                                            for i in self.ids()])
         self.rt.accept(worker)
+        self.review_check(worker)
+        self.fresh(worker)
         gate = self.rt.merge_gate(worker, self.repo)
         self.assertFalse(gate["passed"])
         self.assertIn("delta section was never retrieved in full: changed_paths", gate["reasons"])
@@ -573,7 +562,7 @@ class ProbeAndJournalTests(unittest.TestCase):
 
     def test_probe_refuses_a_worker_of_another_role(self):
         key = self.rt.prepare("record", {"ticket": self.source})["worker"]
-        self.rt.publish(key, {"report": "RECORD: ok", "payload": "x"})
+        self.rt.publish(key, {**fixtures.RuntimeTests.record_result(), "payload": "x"})
         with self.assertRaisesRegex(runtime.Invalid, "probe role"):
             self.rt.probe(key, self.payload("x"))
 
@@ -589,20 +578,19 @@ class ProbeAndJournalTests(unittest.TestCase):
         with self.assertRaisesRegex(runtime.Invalid, "invalid record operation outcome"):
             self.rt.record_op("create-follow-up", "tickets", "done")
 
-    def test_a_confirmed_operation_leaves_the_open_list_and_a_retry_returns_to_it(self):
+    def test_a_confirmed_operation_leaves_the_open_list_and_stays_terminal(self):
         """The ordinary lifecycle used to report itself as permanently unrecorded."""
         self.rt.record_op("create-follow-up", "tickets", "attempted")
         self.assertEqual(self.rt.summary()["end_to_end"]["unconfirmed_record_operations"],
                          ["create-follow-up"])
         self.rt.record_op("create-follow-up", "tickets", "confirmed", provider_id="page-9")
         self.assertEqual(self.rt.summary()["end_to_end"]["unconfirmed_record_operations"], [])
-        # A later attempt on the same logical operation reopens it — latest entry wins in
-        # both directions, so this is not a one-way "once confirmed, always confirmed".
-        self.rt.record_op("create-follow-up", "tickets", "unknown-outcome")
+        # A confirmed provider effect is terminal: reopening it would invite a replayed write.
+        with self.assertRaisesRegex(runtime.Invalid, "terminal"):
+            self.rt.record_op("create-follow-up", "tickets", "unknown-outcome")
         end = self.rt.summary()["end_to_end"]
-        self.assertEqual(end["unconfirmed_record_operations"], ["create-follow-up"])
-        self.assertEqual(end["record_operations"],
-                         {"attempted": 1, "confirmed": 1, "unknown-outcome": 1})
+        self.assertEqual(end["unconfirmed_record_operations"], [])
+        self.assertEqual(end["record_operations"], {"attempted": 1, "confirmed": 1})
 
     def test_correction_causes_are_recorded_without_replacing_the_baseline(self):
         first = self.rt.correction_needed(self.repo, "reviewer found a false claim")
@@ -649,8 +637,6 @@ class CommandLineTests(unittest.TestCase):
         key = self.prepare()
         self.rt.publish(key, self.result())
         self.rt.consume(key)
-        # The schema-2 fixture builds the worker; the shipped CLI then loads only schema 5.
-        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA
         citations = self.root / "citations.json"
         runtime.atomic_json(citations, [{"id": "P1", "artifact": str(self.code),
                                          "quote": "original"}])
@@ -666,7 +652,6 @@ class CommandLineTests(unittest.TestCase):
         self.assertFalse(json.loads(out.decode("utf-8"))["complete"])
 
     def test_verifications_and_record_op_round_trip_through_the_cli(self):
-        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA  # the shipped CLI loads only schema 5
         code, _ = self.run_cli("verify", "--worktree", str(self.repo),
                                "--shell-command", "printf 'ok\\n'", "--reuse")
         self.assertEqual(code, 0)

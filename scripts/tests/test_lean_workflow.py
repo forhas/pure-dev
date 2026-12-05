@@ -10,44 +10,26 @@ import unittest
 from unittest.mock import patch
 
 import test_runtime as support
-from test_runtime import runtime, telemetry, ROOT
+from test_runtime import runtime, telemetry, ROOT, account_findings  # noqa: F401 -- re-exported
 
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
 import workflow
 import dependencies
 
 
-def account_findings(rt, key):
-    index = rt.result_view(key)
-    entries = {}
-    for page in range(1, index["findings"]["pages"] + 1):
-        for fragment in rt.result_view(key, page=page)["fragments"]:
-            entries.setdefault(fragment["id"], []).append(fragment["json_fragment"])
-    decoded = [json.loads("".join(parts)) for parts in entries.values()]
-    rt.judge_findings(key, {"result_sha256": index["result_sha256"], "dispositions": [
-        {"id": entry["id"], "action": "record", "rationale": "fixture retained without waiver",
-         "evidence": "read complete evidence for " + entry["id"]} for entry in decoded]})
-    return decoded
-
-
 class LeanTests(unittest.TestCase):
     run_git = support.RuntimeTests.run_git
     prepare = support.RuntimeTests.prepare
     resolve = support.RuntimeTests.resolve
-
-    def result(self):
-        value = support.RuntimeTests.result(self)
-        value["code_review"]["findings"] = []
-        value.update({name: {"status": "checked", "evidence": "fixture audit: source, diff and PR body",
-                             "findings": []} for name in runtime.AUDIT_FIELDS})
-        value["recording"] = {"release_obligations": [], "claim_corrections": [], "technical_delta": []}
-        return value
+    fetch = support.RuntimeTests.fetch
+    log = support.RuntimeTests.log
+    fresh = support.RuntimeTests.fresh
+    record_result = support.RuntimeTests.record_result
+    result = support.RuntimeTests.result
+    complete = support.RuntimeTests.complete
 
     def setUp(self):
-        support.RuntimeTests.setUp(self)
-        with self.rt.transaction() as state:
-            state["schema"] = 3
-            state["ticket"] = "TEST-1"
+        support.RuntimeTests.build(self, "TEST-1")
 
     def config(self):
         directory = self.repo / ".claude"
@@ -72,7 +54,7 @@ class LeanTests(unittest.TestCase):
                          {v["id"] for v in self.inventory["items"]})
         self.assertIn("code_review", contract)
         self.assertIn("blocking_findings", contract)
-        self.assertEqual(packet["result_contract"]["version"], 3)
+        self.assertEqual(packet["result_contract"]["version"], runtime.RESULT_CONTRACT_VERSION)
         for name in runtime.AUDIT_FIELDS:
             self.assertEqual(set(contract[name]), {"status", "evidence", "findings"})
 
@@ -85,6 +67,7 @@ class LeanTests(unittest.TestCase):
         self.rt.consume(key)
         self.rt.accept(key)
         self.resolve(key)
+        self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
         self.assertEqual(len(runtime.read_json(self.state)["workers"]), 1)
 
@@ -108,8 +91,9 @@ class LeanTests(unittest.TestCase):
                    {"status": "checked", "findings": None, "evidence": "scope"},
                    {"status": "checked", "findings": [{}], "evidence": "scope"}]
         finding = {"finding": "unsupported claim", "disposition": "file", "rationale": "issue link",
-                   "blocking": False}
-        for field, value in (("finding", ""), ("disposition", "waive"), ("rationale", None), ("blocking", "false")):
+                   "blocking": False, "obligation": "advisory", "resolved": False}
+        for field, value in (("finding", ""), ("disposition", "waive"), ("rationale", None), ("blocking", "false"),
+                             ("obligation", "optional"), ("resolved", "no")):
             invalid.append({"status": "checked", "evidence": "scope", "findings": [{**finding, field: value}]})
         for name in runtime.AUDIT_FIELDS:
             for audit in invalid:
@@ -131,26 +115,31 @@ class LeanTests(unittest.TestCase):
                         value[name]["status"] = "unverified"
                     else:
                         value[name]["findings"] = [{"finding": "mandatory claim unresolved",
-                            "disposition": disposition, "rationale": "still outstanding", "blocking": True}]
+                            "disposition": disposition, "rationale": "still outstanding", "blocking": True,
+                            "obligation": "mandatory", "resolved": False}]
                     value["report"] += name.upper() + ": NONE\n"
                     case.rt.publish(key, value)
                     report = case.rt.consume(key)["result"]["report"]
                     self.assertIn("COMPLETENESS: blocked", report)
                     self.assertNotIn(name.upper() + ": NONE", report)
-                    self.assertIn(name.upper() + ": " + json.dumps(value[name], sort_keys=True), report)
-                    case.rt.accept(key); case.resolve(key)
-                    self.assertFalse(case.rt.merge_gate(key, case.repo)["passed"])
+                    self.assertIn(name.upper() + ": " + value[name]["status"] + "; findings="
+                                  + str(len(value[name]["findings"])), report)
+                    account_findings(case.rt, key); case.rt.accept(key); case.resolve(key); case.fresh(key)
+                    self.assertEqual(case.rt.merge_gate(key, case.repo)["reasons"],
+                                     ["claims/caveats/triage audits are unverified or have blocking findings"])
                 finally:
                     case.doCleanups()
 
     def test_nonblocking_audit_is_preserved_and_rendering_is_idempotent(self):
         key = self.prepare(); value = self.result()
         value["caveats"]["findings"] = [{"finding": "release requires deployment",
-            "disposition": "drop", "rationale": "release-only, not a merge prerequisite", "blocking": False}]
+            "disposition": "drop", "rationale": "release-only, not a merge prerequisite", "blocking": False,
+            "obligation": "advisory", "resolved": False}]
         worker = runtime.read_json(self.state)["workers"][key]
         rendered = runtime.render_result(worker, value)
         self.assertEqual(runtime.render_result(worker, rendered), rendered)
-        self.rt.publish(key, rendered); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
+        self.rt.publish(key, rendered); self.rt.consume(key)
+        account_findings(self.rt, key); self.rt.accept(key); self.resolve(key); self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_missing_duplicate_and_null_requirement_verdicts_are_rejected(self):
@@ -164,8 +153,12 @@ class LeanTests(unittest.TestCase):
     def test_code_findings_are_valid_but_do_not_merge(self):
         key = self.prepare()
         value = self.result(); value["code_review"]["verdict"] = "findings"
-        self.rt.publish(key, value); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+        value["code_review"]["findings"] = [{"finding": "helper skips validation", "rationale": "code.txt",
+            "disposition": "absorb", "obligation": "mandatory", "resolved": False, "blocking": True}]
+        self.rt.publish(key, value); self.rt.consume(key)
+        account_findings(self.rt, key); self.rt.accept(key); self.resolve(key); self.fresh(key)
+        self.assertEqual(self.rt.merge_gate(key, self.repo)["reasons"],
+                         ["independent code-quality review is not clean"])
 
     def test_correction_contract_is_generated_and_repaired_before_publication(self):
         self.rt.correction_needed(self.repo, "fix a review finding")
@@ -177,14 +170,18 @@ class LeanTests(unittest.TestCase):
         value = self.result()
         with self.assertRaisesRegex(runtime.Invalid, "correction_review"):
             self.rt.publish(key, value)
-        value["correction_review"] = {**contract, "verdict": "clean", "report": "VERDICT: CLEAN"}
+        value["correction_review"] = {**contract, "verdict": "clean", "report": "VERDICT: CLEAN", "findings": []}
         self.rt.publish(key, value)
         self.assertTrue(self.rt.inspect(key)["result_available"])
 
     def test_new_gate_requires_parent_acceptance_and_rejects_source_drift(self):
-        key = self.prepare(); self.rt.publish(key, self.result()); self.rt.consume(key); self.resolve(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        self.rt.accept(key)
+        key = self.prepare(); self.rt.publish(key, self.result()); self.rt.consume(key)
+        self.rt.resolve_citations(key, [{"id": item["id"], "artifact": str(self.code), "quote": "original"}
+                                        for item in self.inventory["items"]])
+        gate = self.rt.merge_gate(key, self.repo)
+        self.assertFalse(gate["passed"])
+        self.assertIn("parent has not accepted the independent result", gate.get("reasons", []))
+        self.rt.accept(key); self.resolve(key); self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
         self.code.write_text("changed after review\n", encoding="utf-8")
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
@@ -196,8 +193,10 @@ class LeanTests(unittest.TestCase):
         result = self.rt.consume(key)["result"]
         self.assertIn("CRITERIA-UNVERIFIED: 1", result["report"])
         self.assertIn("COMPLETENESS: blocked", result["report"])
-        self.resolve(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+        account_findings(self.rt, key); self.rt.accept(key); self.resolve(key); self.fresh(key)
+        self.assertEqual(self.rt.merge_gate(key, self.repo)["reasons"],
+                         ["mandatory requirement unmet, unverified, or missing citation",
+                          "CRITERIA-UNVERIFIED must be zero", "CRITERIA-MET must match the acceptance inventory (4)"])
 
     def test_record_result_cannot_hide_six_fields_in_chat(self):
         key = self.prepare("record")
@@ -289,7 +288,7 @@ class LeanTests(unittest.TestCase):
         remote = self.root / "origin.git"
         subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
         self.run_git("remote", "add", "origin", str(remote))
-        pending = workflow.preflight(self.repo, "first-host", True)
+        pending = workflow.preflight(self.repo, "fixture-session", True)
         claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         self.assertTrue(Path(claimed["worktree"]).is_dir())
         self.assertFalse(Path(pending["marker"]).exists())
@@ -297,7 +296,7 @@ class LeanTests(unittest.TestCase):
         other = workflow.preflight(self.repo, "second-host", True)
         with self.assertRaisesRegex(ValueError, "owned"):
             workflow.claim(self.repo, other["marker"], "TEST-1", "different title", self.state, True)
-        workflow.marker_update(claimed["marker"], "first-host", "implementation", "stopped", "explicit handoff")
+        workflow.marker_update(claimed["marker"], "fixture-session", "implementation", "stopped", "explicit handoff")
         resumed = workflow.claim(self.repo, other["marker"], "TEST-1", "different title", self.state, True)
         self.assertEqual(resumed["branch"], claimed["branch"])
         marker = runtime.read_json(resumed["marker"])
@@ -371,7 +370,7 @@ class LeanTests(unittest.TestCase):
         self.assertIn(retired, flow.stderr)
         self.assertFalse(runs.exists() and any(runs.iterdir()), "a refused --flow wrote a marker")
         old = self.root / "schema-4/state.json"
-        runtime.atomic_json(old, {"schema": 4, "run": "old", "ticket": "TEST-1", "events": []})
+        runtime.atomic_json(old, {"schema": 4, "run": "old", "ticket": "TEST-1", "events": [], "workers": {}})
         before = old.read_bytes()
         refused = subprocess.run([sys.executable, str(scripts / "runtime.py"), "--state", str(old), "stage", "review"],
                                  capture_output=True, encoding="utf-8")
@@ -401,6 +400,26 @@ class LeanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
             workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state, True)
         self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
+        fresh = self.root / "schema-4-new/state.json"
+        runtime.atomic_json(fresh, {"schema": 4, "run": "fresh", "ticket": "TEST-5", "events": [], "workers": {}})
+        with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
+            workflow.claim(self.repo, pending["marker"], "TEST-5", "A generic feature", fresh)
+        self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
+        # workflow.py entry points that read a runtime directly refuse it with the same message,
+        # before a marker, lock or record payload is written.
+        os.remove(runs / "TEST-2.json")
+        with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
+            workflow.resume_pr(self.repo, pending["marker"], "TEST-2", old, self.root / "merged", "ticket/TEST-2", True)
+        self.assertFalse((runs / "TEST-2.json").exists())
+        self.assertFalse((runs / "TEST-2.claim.lock").exists())
+        with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
+            workflow.record_plan(old, self.facts(), "any-worker")
+        writes = self.root / "writes.json"
+        runtime.atomic_json(writes, [{"name": "one", "target": "ticket", "data": {"host_call": {"name": "Write", "input": {}}}}])
+        with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
+            workflow.record_children(old, "TEST-1:" + "a" * 40 + ":ticket-status", writes)
+        self.assertFalse((old.parent / "record").exists())
+        self.assertEqual(old.read_bytes(), before)
 
     def test_save_report_lands_in_primary_from_a_worktree(self):
         tree = self.root / "report-tree"
@@ -514,20 +533,34 @@ class LeanTests(unittest.TestCase):
         self.assertFalse((self.repo.parent / (self.repo.name + "-worktrees")).exists())
 
     def facts(self):
+        """Post-merge facts. Requirements, review and verification come from the runtime, never from here."""
         facts = {"ticket": "TEST-1", "ticket_url": "https://example.invalid/ticket",
                  "pr_url": "https://example.invalid/pr/1", "merge_sha": "a" * 40,
-                 "base": "main", "merged_at": "2026-01-01T00:00:00Z", "strategy": "squash",
-                 "requirements": "requirements.json", "verification": "verification.json", "review": "review.json"}
-        for name in ("requirements", "verification", "review"):
-            runtime.atomic_json(self.root / facts[name], {"evidence": name})
+                 "base": "main", "merged_at": "2026-01-01T00:00:00Z", "strategy": "squash"}
         path = self.root / "facts.json"; runtime.atomic_json(path, facts)
         return path
 
+    def plan(self, facts):
+        """Plan recording against the final accepted review, as schema 5 requires."""
+        if not getattr(self, "review_worker", None):
+            self.review_worker = self.complete()
+        return workflow.record_plan(self.state, facts, self.review_worker)
+
+    def settle_children(self, plan):
+        """Declare and confirm the provider writes of every parent that requires children."""
+        for op in plan["operations"]:
+            if op["requires_children"]:
+                manifest = self.root / "writes.json"
+                runtime.atomic_json(manifest, [{"name": "one", "target": "https://example.invalid/ticket",
+                    "data": {"host_call": {"name": "ProviderWrite", "input": {"kind": op["kind"]}}}}])
+                for child in workflow.record_children(self.state, op["operation"], manifest)["children"]:
+                    self.rt.record_op(child["operation"], child["target"], "confirmed", "readback", child["data_sha256"])
+
     def test_record_plan_skips_confirmed_and_reconciles_unknown_without_side_effects(self):
-        facts = self.facts(); first = workflow.record_plan(self.state, facts)
-        op = first["operations"][0]
+        facts = self.facts(); first = self.plan(facts)
+        op = next(item for item in first["operations"] if item["kind"] == "cleanup")
         self.rt.record_op(op["operation"], op["target"], "attempted", data_sha256=op["data_sha256"])
-        self.assertEqual(workflow.record_plan(self.state, facts)["operations"][0]["action"], "reconcile")
+        self.assertEqual(self.plan(facts)["operations"][first["operations"].index(op)]["action"], "reconcile")
         with self.assertRaisesRegex(runtime.Invalid, "blindly retried"):
             self.rt.record_op(op["operation"], op["target"], "attempted", data_sha256=op["data_sha256"])
         with self.assertRaisesRegex(runtime.Invalid, "reset to planned"):
@@ -535,9 +568,11 @@ class LeanTests(unittest.TestCase):
         self.rt.record_op(op["operation"], op["target"], "confirmed", "readback", op["data_sha256"])
         with self.assertRaisesRegex(runtime.Invalid, "terminal"):
             self.rt.record_op(op["operation"], op["target"], "failed", data_sha256=op["data_sha256"])
-        self.assertEqual(workflow.record_plan(self.state, facts)["operations"][0]["action"], "skip")
+        self.assertEqual(self.plan(facts)["operations"][first["operations"].index(op)]["action"], "skip")
         self.assertFalse(workflow.record_summary(self.state)["passed"])
-        for item in first["operations"][1:]:
+        self.settle_children(first)
+        for item in first["operations"]:
+            if item is op: continue
             self.rt.record_op(item["operation"], item["target"], "confirmed", "readback", item["data_sha256"])
         summary = workflow.record_summary(self.state)
         self.assertTrue(summary["passed"])
@@ -546,7 +581,8 @@ class LeanTests(unittest.TestCase):
     def test_a_best_effort_failure_stays_visible_without_blocking_the_gate(self):
         """`record.md`: only REQUIRED operations gate `OUTCOME: resolved`."""
         facts = self.facts()
-        planned = workflow.record_plan(self.state, facts)
+        planned = self.plan(facts)
+        self.settle_children(planned)
         kinds = {item["kind"]: item for item in planned["operations"]}
         for kind, item in kinds.items():
             outcome = {"knowledge-delta": "failed", "ticket-status": "unknown-outcome"}.get(kind, "confirmed")
@@ -570,40 +606,35 @@ class LeanTests(unittest.TestCase):
         self.assertTrue(summary["passed"])
 
     def test_record_payload_drift_cannot_replay_under_old_identity(self):
-        facts = self.facts(); workflow.record_plan(self.state, facts)
+        facts = self.facts(); self.plan(facts)
         changed = runtime.read_json(facts); changed["base"] = "other"
         runtime.atomic_json(facts, changed)
         with self.assertRaisesRegex(ValueError, "payload changed"):
-            workflow.record_plan(self.state, facts)
+            self.plan(facts)
 
-    def test_record_input_uses_exact_snapshot_after_source_changes_or_disappears(self):
+    def test_record_input_returns_the_frozen_payload_until_confirmed(self):
         facts = self.facts()
-        source = self.root / "review.json"
-        raw = '{"evidence":"résolu"}\r\n'.encode("utf-8")
-        source.write_bytes(raw)
-        plan = workflow.record_plan(self.state, facts)
-        self.assertNotIn("résolu", json.dumps(plan, ensure_ascii=False))
-        op = next(v for v in plan["operations"] if v["kind"] == "ticket-resolution")
-        source.write_text("different evidence", encoding="utf-8")
+        plan = self.plan(facts)
+        op = next(v for v in plan["operations"] if v["kind"] == "cleanup")
+        frozen = runtime.read_json(op["payload"])["data"]
         data = workflow.record_input(self.state, op["operation"], begin=True)
-        self.assertEqual(data["data"]["review"], {"format": "utf-8", "content": raw.decode("utf-8"),
-                         "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+        self.assertEqual(data["data"], frozen)
         self.assertEqual(data["action"], "execute")
-        source.unlink()
-        self.assertEqual(workflow.record_input(self.state, op["operation"])["data"], data["data"])
+        self.assertEqual(workflow.record_input(self.state, op["operation"])["data"], frozen)
         self.assertEqual(workflow.record_input(self.state, op["operation"], begin=True)["action"], "reconcile")
         self.rt.record_op(op["operation"], op["target"], "confirmed", "readback", op["data_sha256"])
         self.assertEqual(workflow.record_input(self.state, op["operation"])["action"], "skip")
         self.assertIsNone(workflow.record_input(self.state, op["operation"])["data"])
-        self.assertEqual(workflow.record_input(self.state, op["operation"], field="review")["data"],
-                         {"review": data["data"]["review"]})
-        source.write_bytes(b"changed after confirmation")
+        self.assertEqual(workflow.record_input(self.state, op["operation"], field="base")["data"], {"base": frozen["base"]})
+        changed = runtime.read_json(facts); changed["base"] = "changed after confirmation"
+        runtime.atomic_json(facts, changed)
         with self.assertRaisesRegex(ValueError, "payload changed"):
-            workflow.record_plan(self.state, facts)
+            self.plan(facts)
 
     def test_payload_change_after_begin_cannot_change_the_returned_provider_data(self):
-        plan = workflow.record_plan(self.state, self.facts())
-        op = next(v for v in plan["operations"] if v["kind"] == "ticket-resolution")
+        plan = self.plan(self.facts())
+        op = next(v for v in plan["operations"] if v["kind"] == "cleanup")
+        frozen = runtime.read_json(op["payload"])["data"]
         original = workflow.Runtime.record_op
 
         def mutate_after_attempt(instance, *args, **kwargs):
@@ -613,54 +644,31 @@ class LeanTests(unittest.TestCase):
 
         with patch.object(workflow.Runtime, "record_op", mutate_after_attempt):
             data = workflow.record_input(self.state, op["operation"], begin=True)
-        self.assertEqual(json.loads(data["data"]["review"]["content"]), {"evidence": "review"})
+        self.assertEqual(data["data"], frozen)
         with self.assertRaises(ValueError): workflow.record_input(self.state, op["operation"])
 
-    def test_missing_oversized_or_legacy_evidence_fails_closed(self):
-        facts = self.facts(); value = runtime.read_json(facts)
-        for field in ("requirements", "verification", "review"):
-            runtime.atomic_json(facts, {**value, field: "missing.json"})
-            with self.assertRaisesRegex(ValueError, "missing"):
-                workflow.record_plan(self.state, facts)
-        self.assertEqual(runtime.read_json(self.state)["record_journal"], [])
-        source = self.root / "review.json"
-        source.write_bytes(b"x" * (workflow.MAX_EVIDENCE_BYTES + 1))
-        runtime.atomic_json(facts, value)
-        with self.assertRaisesRegex(ValueError, "exceeds"):
-            workflow.record_plan(self.state, facts)
-        self.facts()
-        plan = workflow.record_plan(self.state, facts); op = plan["operations"][0]
+    def test_legacy_or_tampered_payload_fails_closed(self):
+        facts = self.facts()
+        plan = self.plan(facts); op = plan["operations"][0]
         # Tampering cannot create an attempted entry.
         runtime.atomic_json(op["payload"], {"status": "implemented"})
         with self.assertRaisesRegex(ValueError, "legacy/invalid"):
             workflow.record_input(self.state, op["operation"], begin=True)
         self.assertFalse(any(v["outcome"] == "attempted" for v in runtime.read_json(self.state)["record_journal"]))
         with self.assertRaisesRegex(ValueError, "legacy payload"):
-            workflow.record_plan(self.state, facts)
+            self.plan(facts)
 
     def test_record_payload_hash_drift_is_rejected_before_attempt(self):
-        plan = workflow.record_plan(self.state, self.facts()); op = plan["operations"][0]
+        plan = self.plan(self.facts()); op = plan["operations"][0]
         value = runtime.read_json(op["payload"]); value["data"]["status"] = "released"
         runtime.atomic_json(op["payload"], value)
         with self.assertRaisesRegex(ValueError, "payload changed"):
             workflow.record_input(self.state, op["operation"], begin=True)
         self.assertFalse(any(v["outcome"] == "attempted" for v in runtime.read_json(self.state)["record_journal"]))
 
-    def test_explicit_unknown_and_embedded_evidence_do_not_crawl_nested_paths(self):
-        facts = self.facts(); value = runtime.read_json(facts)
-        value.update(requirements="unknown", review={"status": "unknown", "reason": "recovery"},
-                     verification={"log": "missing-private-log-path", "exit_code": 0})
-        runtime.atomic_json(facts, value)
-        plan = workflow.record_plan(self.state, facts)
-        op = next(v for v in plan["operations"] if v["kind"] == "ticket-resolution")
-        data = workflow.record_input(self.state, op["operation"], field="requirements")["data"]
-        self.assertEqual(data, {"requirements": {"status": "unknown"}})
-        with self.assertRaisesRegex(ValueError, "inspection-only"):
-            workflow.record_input(self.state, op["operation"], begin=True, field="requirements")
-        self.assertEqual(workflow.record_input(self.state, op["operation"])["data"]["verification"], value["verification"])
-
     def test_children_inherit_only_known_parent_policy_and_stay_visible(self):
-        plan = workflow.record_plan(self.state, self.facts())
+        plan = self.plan(self.facts())
+        self.settle_children(plan)
         payload = self.root / "child.json"; runtime.atomic_json(payload, {"literal": "frozen input"})
         children = []
         for op in plan["operations"]:
@@ -683,7 +691,7 @@ class LeanTests(unittest.TestCase):
         self.assertEqual(workflow.record_summary(self.state)["blocking_unresolved"], [unknown])
 
     def test_children_reject_ambiguous_identity_and_payload_rebinding(self):
-        plan = workflow.record_plan(self.state, self.facts()); parent = plan["operations"][0]["operation"]
+        plan = self.plan(self.facts()); parent = plan["operations"][0]["operation"]
         payload = self.root / "child.json"; runtime.atomic_json(payload, {"literal": "intent"})
         for name in ("", "../escape", "nested:child:one", "a" * 81):
             with self.assertRaises(ValueError): workflow.record_child(self.state, parent, name, "target", payload)
@@ -720,13 +728,12 @@ class LeanTests(unittest.TestCase):
 
     def test_record_cli_freezes_and_consumes_parent_and_child_inputs(self):
         def command(*args):
-            completed = subprocess.run([sys.executable, str(ROOT / "scripts/tests/retired_schema_cli.py"),
-                str(ROOT / "plugins/notion-dev/scripts/workflow.py"),
+            completed = subprocess.run([sys.executable, str(ROOT / "plugins/notion-dev/scripts/workflow.py"),
                 *args, "--state", str(self.state)], capture_output=True, encoding="utf-8")
             self.assertEqual(completed.returncode, 0, completed.stderr)
             return json.loads(completed.stdout)
 
-        plan = command("record-plan", "--facts", str(self.facts()))
+        plan = command("record-plan", "--facts", str(self.facts()), "--review-worker", self.complete())
         parent = plan["operations"][0]["operation"]
         payload = self.root / "child.json"; runtime.atomic_json(payload, {"literal": "résolu"})
         child = command("record-child", "--parent", parent, "--name", "one", "--target", "target", "--payload", str(payload))
@@ -789,13 +796,15 @@ class LeanTests(unittest.TestCase):
     def test_runtime_guards_fail_under_isolated_mutation(self):
         # Mutate in memory, in independent temporary fixtures; never restore source
         # with checkout/reset over someone's working changes.
-        original_record = runtime.Runtime.record_op
         original_verify = workflow.Runtime.verify
 
-        def unchecked_record(instance, *args, **kwargs):
+        def unchecked_record(instance, operation, target, outcome, provider_id=None, data_sha256=None):
+            # The journal append alone, without its replay guards.
+            entry = {"operation": operation, "target": target, "outcome": outcome,
+                     "provider_id": provider_id, "data_sha256": data_sha256, **instance.clock.stamp()}
             with instance.transaction() as state:
-                state["schema"] = 2  # bypass new-run replay guards deliberately
-            return original_record(instance, *args, **kwargs)
+                state["record_journal"].append(entry)
+            return entry
 
         def no_reuse(instance, *args, **kwargs):
             kwargs["reuse"] = False
@@ -806,8 +815,6 @@ class LeanTests(unittest.TestCase):
              [patch.object(runtime, "validate_result", return_value=None)]),
             ("test_unverified_and_blocking_audits_are_honest_nonpassing_results",
              [patch.object(runtime, "audits_pass", return_value=True)]),
-            ("test_record_input_uses_exact_snapshot_after_source_changes_or_disappears",
-             [patch.object(workflow, "snapshot_evidence", side_effect=lambda value, field, directory: value)]),
             ("test_children_inherit_only_known_parent_policy_and_stay_visible",
              [patch.object(workflow, "record_kind", side_effect=lambda operation, kinds: kinds.get(operation))]),
             ("test_report_only_result_repairs_in_same_worker_without_redispatch",

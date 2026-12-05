@@ -14,34 +14,7 @@ import test_handoffs as handoffs
 from test_lean_workflow import runtime, workflow, ROOT
 import host_capture
 from test_lean_workflow import account_findings
-import review_inputs
-
-
-def typed_fixture(case, files):
-    """Offline typed evidence for runtime unit tests, not a host-capture substitute.
-
-    LifecycleTests exercises the real producer with captured provider exchanges.
-    These fixtures keep schema 5, real snapshots and hashes, and real gate checks.
-    """
-    state = runtime.read_json(case.state)
-    if state['schema'] < 5:
-        return files
-    current = runtime.revision(case.repo)
-    directory = case.root / 'typed-fixture'
-    observed = {'number': 1, 'url': 'https://github.com/example/fixture/pull/1', 'state': 'OPEN',
-                'headRefOid': current['head'], 'baseRefOid': current['head'], 'body': 'Fixture claims'}
-    files = {'diff': review_inputs.save(directory, {'kind': 'git-diff', 'diff': '', 'head': current['head']}),
-             'pr_body': review_inputs.save(directory, {'kind': 'github-pr', 'pr': 'example/fixture#1', **observed}),
-             'inventory': review_inputs.save(directory, state['requirements']), **files}
-    manifest = {'version': 1, 'pr': 'example/fixture#1', 'revision': current, 'base': current['head'],
-                'sources': {}, 'files': {k: {'path': str(Path(v).resolve()), 'sha256': runtime.digest(v)}
-                                       for k, v in files.items() if k in {'ticket', 'inventory', 'diff', 'pr_body'}}}
-    path = review_inputs.save(directory, manifest)
-    with case.rt.transaction() as data:
-        data['review_inputs'] = {'path': path, 'sha256': runtime.digest(path), 'revision': current,
-                                 'session': data.get('host_session'), 'captures': {}}
-        data.pop('review_input_check', None)
-    return {**files, 'review_inputs': path}
+from test_runtime import typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
 
 
 class BoundaryTests(unittest.TestCase):
@@ -52,46 +25,14 @@ class BoundaryTests(unittest.TestCase):
     result = handoffs.HandoffTests.result
     run_git = handoffs.HandoffTests.run_git
     facts = handoffs.HandoffTests.facts
-
-    def prepare(self, role='completeness'):
-        files = {'ticket': self.source}
-        if role == 'completeness': files = typed_fixture(self, files)
-        prepared = self.rt.prepare(role, files, self.repo)
-        self.rt.attach(prepared['worker'], 'agent-' + prepared['worker'])
-        return prepared['worker']
-
-    def resolve(self, key):
-        handoffs.HandoffTests.resolve(self, key)
-        worker = runtime.read_json(self.state)['workers'][key]
-        source = worker['files'].get('review_inputs')
-        if source:
-            manifest = runtime.read_json(source['path'])
-            if manifest['pr'] == 'example/fixture#1':
-                observed = runtime.read_json(manifest['files']['pr_body']['path'])
-                observed = {k: v for k, v in observed.items() if k not in {'kind', 'pr'}}
-                with patch.object(review_inputs, 'github', return_value=observed), patch.object(review_inputs, 'Runtime', return_value=self.rt):
-                    review_inputs.check(self.state, self.repo, key)
-
-    def new_schema(self):
-        with self.rt.transaction() as state:
-            state['schema'] = 5
-            state['host_session'] = 'fixture-session'
-
-    def log(self, response, call_id='actual-1', session='fixture-session', name='mcp__notion__notion-fetch',
-            args=None, offset=-1, error=False, tail=b''):
-        stamp = datetime.fromtimestamp(self.clock.stamp()['wall'] + offset, timezone.utc).isoformat()
-        rows = [dict(type='assistant', sessionId=session, timestamp=stamp,
-                     message=dict(role='assistant', content=[dict(type='tool_use', id=call_id, name=name,
-                         input=args or {'id': 'a' * 32})])),
-                dict(type='user', sessionId=session, timestamp=stamp,
-                     message=dict(role='user', content=[dict(type='tool_result', tool_use_id=call_id,
-                         is_error=error, content=[dict(type='text', text=json.dumps(response, ensure_ascii=False))])]))]
-        path = self.root / (call_id + '.jsonl')
-        path.write_bytes(b''.join((json.dumps(r, ensure_ascii=False) + '\n').encode('utf-8') for r in rows) + tail)
-        return path
+    prepare = handoffs.HandoffTests.prepare
+    resolve = handoffs.HandoffTests.resolve
+    log = handoffs.HandoffTests.log
+    fresh = handoffs.HandoffTests.fresh
+    plan = handoffs.HandoffTests.plan
 
     def capture(self):
-        self.new_schema(); self.config()
+        self.config()
         fetched = runtime.read_json(self.fetch())
         transcript = self.log(fetched)
         result = self.rt.capture_ticket(transcript, 'fixture-session', 'actual-1', self.repo / '.claude/notion-dev.config.json')
@@ -101,7 +42,7 @@ class BoundaryTests(unittest.TestCase):
         return fetched
 
     def test_capture_preserves_raw_unicode_escaped_properties_and_source(self):
-        self.new_schema(); self.config()
+        self.config()
         fetched = runtime.read_json(self.fetch())
         fetched['title'] = 'Quoted "name" → café [brackets]'
         fetched['unknown_property'] = {'value': '\\path\\quote"'}
@@ -126,7 +67,7 @@ class BoundaryTests(unittest.TestCase):
     def test_host_request_mirror_rows_are_not_exchange_records(self):
         # Claude Code 2.1.306+ also writes each API request's blocks as `api-request-blob`
         # rows: no timestamp or uuid, and the result's copy lands before its user row.
-        self.new_schema(); self.config(); fetched = runtime.read_json(self.fetch())
+        self.config(); fetched = runtime.read_json(self.fetch())
         path = self.log(fetched); call, result = (json.loads(r) for r in path.read_bytes().splitlines())
         mirror = lambda row: {'type': 'api-request-blob', 'sessionId': row['sessionId'], 'hash': '0' * 64,
                               'message': copy.deepcopy(row['message'])}
@@ -152,7 +93,7 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'conflicting'): host_capture.exchange(path, 'fixture-session', 'actual-1')
 
     def test_automatic_capture_selects_exact_page_without_model_visible_call_id(self):
-        self.new_schema(); self.config(); fetched = runtime.read_json(self.fetch())
+        self.config(); fetched = runtime.read_json(self.fetch())
         old = self.log(fetched, 'old'); latest = self.log(fetched, 'latest')
         other = self.log(fetched, 'other', args={'id': 'b' * 32})
         old.write_bytes(old.read_bytes() + latest.read_bytes() + other.read_bytes())
@@ -197,7 +138,7 @@ class BoundaryTests(unittest.TestCase):
             self.rt.ticket_source(capture, self.repo / '.claude/notion-dev.config.json')
 
     def delta(self):
-        self.new_schema(); key = self.reviewed(); self.resolve(key)
+        key = self.reviewed(); self.resolve(key)
         prepared = self.rt.prepare('completeness', {}, self.repo, previous=key)
         worker = runtime.read_json(self.state)['workers'][prepared['worker']]
         packet = runtime.read_json(prepared['packet'])
@@ -250,7 +191,6 @@ class BoundaryTests(unittest.TestCase):
         self.assertTrue(result['claims']['findings'][0]['blocking'])
 
     def test_compact_delta_replaces_one_judgment_and_preserves_obligations(self):
-        self.new_schema()
         value = self.result()
         value['recording']['release_obligations'] = ['Operator verifies service readiness.']
         value['recording']['claim_corrections'] = ['Do not claim network isolation.']
@@ -277,21 +217,8 @@ class BoundaryTests(unittest.TestCase):
         runtime.atomic_json(prior['sections']['recording']['path'], {'release_obligations': []})
         with self.assertRaisesRegex(runtime.Invalid, 'prior section'): self.rt.publish(worker['id'], value)
 
-    def test_schema_four_keeps_old_capture_and_worker_contract(self):
-        with self.rt.transaction() as state: state['schema'] = 4
-        self.config()
-        captured = self.rt.ticket_source(self.fetch(), self.repo / '.claude/notion-dev.config.json')
-        self.source = Path(captured['source']); self.inventory['source_sha256'] = captured['source_sha256']
-        self.rt.requirements(self.source, self.inventory)
-        self.run_git('add', '.claude/notion-dev.config.json'); self.run_git('commit', '-qm', 'config fixture')
-        key = self.reviewed(); self.resolve(key)
-        prepared = self.rt.prepare('completeness', {}, self.repo, previous=key)
-        packet = runtime.read_json(prepared['packet'])
-        self.assertEqual(packet['result_contract']['version'], 3)
-        self.assertNotIn('delta_publication', packet)
-
     def test_authorized_resume_changes_host_without_resetting_journal(self):
-        self.new_schema(); self.config()
+        self.config()
         pending = workflow.preflight(self.repo, 'new-host', True)
         with self.rt.transaction() as state:
             state['ticket_refresh'] = {'old': True}; state['ticket_refresh_request'] = {'old': True}
@@ -304,10 +231,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertNotIn('ticket_refresh', after); self.assertNotIn('ticket_refresh_request', after)
 
     def test_merged_recovery_without_review_keeps_unknown_visible(self):
-        self.new_schema(); self.config(); facts = self.facts()
-        value = runtime.read_json(facts)
-        for name in ('requirements', 'review', 'verification'): value.pop(name)
-        runtime.atomic_json(facts, value)
+        self.config(); facts = self.facts()
         with self.assertRaisesRegex(workflow.Invalid, 'final accepted'): workflow.record_plan(self.state, facts)
         pending = workflow.preflight(self.repo, 'fixture-session', True)
         workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
@@ -323,9 +247,6 @@ class BoundaryTests(unittest.TestCase):
 
     def test_takeover_cannot_record_from_previous_session_capture(self):
         self.capture(); facts = self.facts()
-        value = runtime.read_json(facts)
-        for name in ('requirements', 'review', 'verification'): value.pop(name)
-        runtime.atomic_json(facts, value)
         pending = workflow.preflight(self.repo, 'new-host', True)
         workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         with self.assertRaisesRegex(workflow.Invalid, 'predates this host session'):
@@ -336,7 +257,6 @@ class BoundaryTests(unittest.TestCase):
         workflow.record_plan(self.state, facts)
 
     def test_schema_five_claim_and_takeover_preserve_host_ownership(self):
-        self.new_schema()
         handoffs.lean.LeanTests.test_claim_and_stopped_resume_keep_identity_and_do_not_steal_live_runs(self)
         self.assertEqual(runtime.read_json(self.state)['host_session'], 'second-host')
 
@@ -352,9 +272,8 @@ class BoundaryTests(unittest.TestCase):
         self.assertFalse(manifest.exists())
 
     def record(self):
-        self.new_schema(); key = self.reviewed(); path = self.facts()
+        key = self.reviewed(); path = self.facts()
         facts = runtime.read_json(path)
-        for name in ('requirements', 'review', 'verification'): facts.pop(name)
         facts['hooks'] = ['explicit-local-fixture']
         runtime.atomic_json(path, facts)
         plan = workflow.record_plan(self.state, path, key)
@@ -502,7 +421,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(proc.stdout.decode('utf-8'), path)
 
     def test_session_hook_and_capture_cli_preserve_native_paths_and_utf8(self):
-        self.new_schema(); self.config()
+        self.config()
         fetched = runtime.read_json(self.fetch()); fetched['title'] = 'Quoted café → value'
         original = self.log(fetched)
         transcript = self.root / "parent's café log.jsonl"
@@ -524,7 +443,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertIn(fetched['title'], Path(result['source']).read_text(encoding='utf-8'))
 
     def test_version_four_report_does_not_repeat_structured_audits(self):
-        self.new_schema(); key = self.prepare(); result = self.result()
+        key = self.prepare(); result = self.result()
         result['claims']['evidence'] = 'Distinctive full audit evidence ' * 200
         worker = runtime.read_json(self.state)['workers'][key]
         rendered = runtime.render_result(worker, result)

@@ -27,7 +27,6 @@ class ExecutionTests(unittest.TestCase):
     resolve = convergence.ConvergenceTests.resolve
     run_git = convergence.ConvergenceTests.run_git
     facts = convergence.ConvergenceTests.facts
-    new_schema = convergence.ConvergenceTests.new_schema
     record = convergence.ConvergenceTests.record
     child = convergence.ConvergenceTests.child
     log = convergence.ConvergenceTests.log
@@ -133,7 +132,7 @@ class ExecutionTests(unittest.TestCase):
         for stage in execution.GUIDES: self.assertTrue(execution.guide(stage))
 
     def correction_setup(self):
-        self.new_schema(); self.config()
+        self.config()
         self.code.write_text('original\nretired claim\n', encoding='utf-8')
         self.run_git('add', '.'); self.run_git('commit', '-qm', 'baseline claim')
         key = self.prepare(); value = self.result()

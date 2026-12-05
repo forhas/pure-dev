@@ -1,6 +1,7 @@
 """Sanitized two-host failure replays. No network, credentials or provider writes."""
 import copy
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import test_boundaries as boundaries
 from test_lean_workflow import runtime, workflow
 import recording
 import knowledge
+import review_inputs
 
 
 class ConvergenceTests(unittest.TestCase):
@@ -23,26 +25,36 @@ class ConvergenceTests(unittest.TestCase):
     resolve = boundaries.BoundaryTests.resolve
     run_git = boundaries.BoundaryTests.run_git
     facts = boundaries.BoundaryTests.facts
-    new_schema = boundaries.BoundaryTests.new_schema
     record = boundaries.BoundaryTests.record
     child = boundaries.BoundaryTests.child
     log = boundaries.BoundaryTests.log
 
-    def verified_project(self, schema=5):
-        self.new_schema()
-        # Schema 5 review-prepare requires typed review-inputs; tests of verification
-        # evidence alone use the schema-4 file-input compatibility path.
-        if schema != 5:
-            with self.rt.transaction() as state: state['schema'] = schema
+    def verified_project(self):
         config = self.config()
         config['verify']['steps'][0].update(cmd="printf 'measured café' > report.json", outputs=['report.json'])
         runtime.atomic_json(self.repo / '.claude/notion-dev.config.json', config)
         (self.repo / '.gitignore').write_text('report.json\n', encoding='utf-8')
         self.run_git('add', '.'); self.run_git('commit', '-qm', 'verification setup')
 
+    def observed(self):
+        """The live PR, offline: open at the worktree head."""
+        head = runtime.git(self.repo, 'rev-parse', 'HEAD')
+        return {'number': 7, 'url': 'https://github.com/example/project/pull/7', 'state': 'OPEN',
+                'headRefOid': head, 'baseRefOid': head, 'body': 'Current reviewed facts'}
+
+    def typed_inputs(self):
+        with patch.object(review_inputs, 'github', return_value=self.observed()), \
+                patch.object(review_inputs, 'Runtime', return_value=self.rt):
+            return review_inputs.prepare(self.state, self.repo, 'example/project#7')['inputs']
+
+    def review_prepare(self, files):
+        inputs = self.typed_inputs()
+        with patch.object(review_inputs, 'github', return_value=self.observed()):
+            return workflow.review_prepare(self.state, self.repo, self.repo, files, inputs_file=inputs)
+
     def test_outputs_are_archived_and_live_regeneration_does_not_destroy_review(self):
-        self.verified_project(schema=4)
-        prepared = workflow.review_prepare(self.state, self.repo, self.repo, {'ticket': self.source})
+        self.verified_project()
+        prepared = self.review_prepare({})
         manifest = runtime.read_json(prepared['verification'])
         archived = manifest['receipts'][0]['outputs'][0]
         (self.repo / 'report.json').write_text('later coverage', encoding='utf-8')
@@ -60,11 +72,11 @@ class ConvergenceTests(unittest.TestCase):
                 workflow.review_prepare(self.state, self.repo, self.repo, {'ticket': self.source})
 
     def test_precommit_receipt_cannot_be_named_as_current_review_evidence(self):
-        self.verified_project(schema=4); self.code.write_text('correction', encoding='utf-8')
+        self.verified_project(); self.code.write_text('correction', encoding='utf-8')
         receipt = workflow.verify_config(self.state, self.repo, self.repo)['receipts'][0]
         self.run_git('add', 'code.txt'); self.run_git('commit', '-qm', 'correction')
         with self.assertRaisesRegex(ValueError, 'named test log is stale'):
-            workflow.review_prepare(self.state, self.repo, self.repo, {'ticket': self.source, 'test_log': receipt['log']})
+            self.review_prepare({'test_log': receipt['log']})
         self.assertEqual(runtime.read_json(self.state)['workers'], {})
 
     def test_stale_output_is_not_archived_as_new_evidence(self):
@@ -86,9 +98,15 @@ class ConvergenceTests(unittest.TestCase):
         self.assertIn('generated evidence changed', ' '.join(runtime.Runtime.verification_reasons(state, [first['verification']], runtime.revision(self.repo))))
 
     def test_review_prepare_cli_uses_configured_steps_and_native_paths(self):
-        self.verified_project(schema=4)
-        proc = subprocess.run([sys.executable, str(Path(__file__).with_name('retired_schema_cli.py')), workflow.__file__, 'review-prepare', '--project', str(self.repo),
-            '--worktree', str(self.repo), '--state', str(self.state), '--file', 'ticket=' + str(self.source)],
+        self.verified_project()
+        inputs = self.typed_inputs()
+        # Offline: the live PR read is the one stub; argument parsing, verification and output are the real CLI.
+        stub = ('import json, runpy, sys; sys.path.insert(0, sys.argv[1]); import review_inputs; '
+                'observed = json.loads(sys.argv[2]); review_inputs.github = lambda pr: observed; '
+                'sys.argv = sys.argv[3:]; runpy.run_path(sys.argv[0], run_name="__main__")')
+        proc = subprocess.run([sys.executable, '-c', stub, str(Path(workflow.__file__).parent), json.dumps(self.observed()),
+            workflow.__file__, 'review-prepare', '--project', str(self.repo),
+            '--worktree', str(self.repo), '--state', str(self.state), '--inputs', inputs],
             capture_output=True, encoding='utf-8')
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn('verification_sha256', proc.stdout)

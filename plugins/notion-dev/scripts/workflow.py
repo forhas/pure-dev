@@ -14,34 +14,11 @@ import subprocess
 import sys
 import uuid
 
-from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock
+from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock, supported
 
 
 RECORD_PAYLOAD_VERSION = 3
-MAX_EVIDENCE_BYTES = 4 * 1024 * 1024
 CHILD_SEPARATOR = ":child:"
-
-
-def snapshot_evidence(value, field, facts_dir):
-    """Embed the named evidence, not a reference a later write would dereference.
-
-    No recursive file crawling: nested references in a receipt are provenance, not
-    instructions to copy project files/secrets. Large material stays out of plan stdout.
-    """
-    if isinstance(value, (dict, list)):
-        return value
-    require(isinstance(value, str) and value.strip(), field + " requires evidence or an existing file")
-    if field == "requirements" and value == "unknown":
-        return {"status": "unknown"}
-    source = Path(value)
-    if not source.is_absolute():
-        source = facts_dir / source
-    require(source.is_file(), field + " evidence path is missing: " + str(source))
-    with source.open("rb") as stream:
-        data = stream.read(MAX_EVIDENCE_BYTES + 1)
-    require(len(data) <= MAX_EVIDENCE_BYTES, field + " evidence exceeds 4 MiB; supply scoped evidence, never truncate")
-    return {"format": "utf-8", "content": data.decode("utf-8"), "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def record_kind(operation, kinds):
@@ -53,7 +30,7 @@ def record_kind(operation, kinds):
     return None  # Unknown/legacy ids remain required; never guess ancestry.
 
 
-def save_record_payload(path, kind, data, version=2):
+def save_record_payload(path, kind, data, version=RECORD_PAYLOAD_VERSION):
     payload = {"record_payload_version": version, "kind": kind, "data": data}
     if path.exists():
         require(read_json(path) == payload,
@@ -77,8 +54,8 @@ def json_input(path):
 def evidence_view(snapshot, directory, canonical_review=None):
     """One content-addressed full archive and one complete provider-facing value.
 
-    Only a version-3 structured review has canonical recording facts that replace
-    narrative. Unknown fields/formats are retained, never silently summarized/cut.
+    Only a structured review has canonical recording facts that replace narrative.
+    Unknown fields are retained, never silently summarized/cut.
     """
     raw = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode("utf-8")
     identity = hashlib.sha256(raw).hexdigest()
@@ -86,9 +63,6 @@ def evidence_view(snapshot, directory, canonical_review=None):
     if not path.exists(): atomic_json(path, snapshot)
     require(read_json(path) == snapshot, "frozen evidence archive changed")
     data = snapshot
-    if isinstance(snapshot, dict) and snapshot.get("format") == "utf-8":
-        try: data = json.loads(snapshot["content"])
-        except ValueError: pass
     if canonical_review is not None and data == canonical_review:
         data = {k: v for k, v in data.items() if k != "report"}
     return identity, {"archive": str(path), "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "data": data}
@@ -249,9 +223,10 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                     "resolve outstanding workers before taking over the run")
             require_same_platform(old["worktree"], ticket)
             worktree, branch = Path(old["worktree"]), old["branch"]
+        # A retired runtime is refused by `summary` above (resume) or `ready` below (new claim).
         identity = read_json(runtime_path)
         require(identity["ticket"] == ticket, "runtime belongs to another ticket")
-        require(not old or identity["schema"] < 5 or pending.get("claude_session"),
+        require(not old or pending.get("claude_session"),
                 "schema-5 takeover needs the actual host session in preflight --session")
         require(Runtime(runtime_path).ready()["passed"], "requirements/readiness must pass before claiming")
         if not old:
@@ -271,11 +246,10 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}
         with Runtime(runtime_path).transaction() as state:
-            if state["schema"] >= 5:
-                state["host_session"] = pending.get("claude_session") or state.get("host_session")
-                state.pop("ticket_refresh", None)
-                state.pop("ticket_refresh_request", None)
-                state.pop("record_recovery", None)
+            state["host_session"] = pending.get("claude_session") or state.get("host_session")
+            state.pop("ticket_refresh", None)
+            state.pop("ticket_refresh_request", None)
+            state.pop("record_recovery", None)
         atomic_json(marker, body)
         preflight_marker.unlink()
     return {"marker": str(marker), "worktree": str(worktree), "branch": branch,
@@ -343,10 +317,9 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     pending = read_json(pending_path)
     require(pending.get("state") == "running", "preflight has already stopped")
     runtime_path = Path(runtime_path).resolve()
-    identity = read_json(runtime_path)
-    require(identity["ticket"] == ticket and identity["schema"] >= 3, "runtime ticket/schema mismatch")
-    require(identity["schema"] < 5 or pending.get("claude_session"),
-            "schema-5 recovery needs the actual host session in preflight --session")
+    identity = supported(read_json(runtime_path))
+    require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
+    require(pending.get("claude_session"), "schema-5 recovery needs the actual host session in preflight --session")
     with state_lock(marker.with_suffix(".claim.lock"), 5):
         old = read_json(marker) if marker.exists() else None
         if old:
@@ -368,11 +341,10 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:
             state.pop("completed", None)  # Explicit verified PR recovery; budgets/journal unchanged.
-            if state["schema"] >= 5:
-                state["host_session"] = pending.get("claude_session") or None
-                state.pop("ticket_refresh", None)
-                state.pop("ticket_refresh_request", None)
-                state["record_recovery"] = merged
+            state["host_session"] = pending.get("claude_session") or None
+            state.pop("ticket_refresh", None)
+            state.pop("ticket_refresh_request", None)
+            state["record_recovery"] = merged
         atomic_json(marker, body)
         pending_path.unlink()
     return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch}
@@ -460,10 +432,10 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
     else:
         identity = read_json(state)
         require(not identity.get("review_inputs"), "bound review inputs require --inputs; do not fall back to stale files")
-        # Caller-supplied diff/PR files skip the merge gate's live-PR freshness check.
-        require(identity["schema"] < 5, "schema 5 reviews require typed --inputs from review-inputs")
+        # Caller-supplied diff/PR files would skip the merge gate's live-PR freshness check.
+        raise Invalid("schema 5 reviews require typed --inputs from review-inputs")
     correction_preflight = None
-    if previous and inputs_file and read_json(state)["schema"] >= 5:
+    if previous:
         from corrections import batch
         checked = batch(state, previous, worktree, inputs_file, corrections)
         if not checked["passed"]: return {**checked, "action": "complete-correction-batch"}
@@ -501,53 +473,47 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
 def record_plan(state, facts_file, review_worker=None):
     """Prepare immutable payloads; execute with provider tools, then journal readback."""
     facts = json_input(facts_file)
-    identity = read_json(state)
+    identity = supported(read_json(state))
     source = identity.get("ticket_source")
-    if identity["schema"] >= 5 and source:
+    if source:
         # A takeover clears refresh receipts but not this binding; never write from it.
         capture = identity.get("host_captures", {}).get(source["response"])
         require(capture and capture["session"] == identity.get("host_session"),
                 "ticket source predates this host session; capture-ticket again before recording")
-    if identity["schema"] >= 5 or review_worker:
-        reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
-        require(not any(k in facts for k in ("requirements", "review", "verification")),
-                "worker-bound recording derives requirements/review/verification; do not copy them into facts")
-        if not reviews and not review_worker and identity.get("record_recovery"):
-            # Verified MERGED recovery may have no runtime history. Do not invent
-            # an accepted verdict, or require a pre-merge worker after the merge.
-            facts.update(requirements=identity.get("requirements") or {"status": "unknown"},
-                         review={"status": "unknown", "evidence": "No accepted runtime review survives; merge does not establish coverage."},
-                         release_obligations=["Unknown: independent review evidence unavailable; verify release readiness explicitly."])
-        else:
-            require(reviews and reviews[-1]["id"] == review_worker and reviews[-1].get("accepted"),
-                    "record-plan requires the final accepted --review-worker, not a consume envelope")
-            accepted = reviews[-1]
-            require(accepted.get("contract_version", 0) >= 3, "canonical recording facts unavailable on this legacy worker")
-            facts.update(requirements=accepted["requirements"], review=accepted["result"])
-        facts["verification"] = {"receipts": identity.get("verifications", []),
-                                 "status": "recorded" if identity.get("verifications") else "unknown"}
+    reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
+    require(not any(k in facts for k in ("requirements", "review", "verification")),
+            "worker-bound recording derives requirements/review/verification; do not copy them into facts")
+    if not reviews and not review_worker and identity.get("record_recovery"):
+        # Verified MERGED recovery may have no runtime history. Do not invent
+        # an accepted verdict, or require a pre-merge worker after the merge.
+        facts.update(requirements=identity.get("requirements") or {"status": "unknown"},
+                     review={"status": "unknown", "evidence": "No accepted runtime review survives; merge does not establish coverage."},
+                     release_obligations=["Unknown: independent review evidence unavailable; verify release readiness explicitly."])
+    else:
+        require(reviews and reviews[-1]["id"] == review_worker and reviews[-1].get("accepted"),
+                "record-plan requires the final accepted --review-worker, not a consume envelope")
+        accepted = reviews[-1]
+        facts.update(requirements=accepted["requirements"], review=accepted["result"])
+    facts["verification"] = {"receipts": identity.get("verifications", []),
+                             "status": "recorded" if identity.get("verifications") else "unknown"}
     required = ("ticket", "ticket_url", "pr_url", "merge_sha", "base", "merged_at", "strategy", "requirements", "verification", "review")
     require(all(facts.get(k) for k in required), "record facts are incomplete")
     require(re.fullmatch(r"[0-9a-f]{40}", facts["merge_sha"]), "full verified merge SHA required")
-    facts = {**facts, **{name: snapshot_evidence(facts[name], name, Path(facts_file).resolve().parent)
-                         for name in ("requirements", "verification", "review")}}
     output = Path(state).resolve().parent / "record"
     output.mkdir(exist_ok=True)
-    version = RECORD_PAYLOAD_VERSION if identity["schema"] >= 4 else 2
     pool = {}
-    if version >= 3:
-        reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and w.get("accepted") and not w["terminated"]]
-        canonical = reviews[-1]["result"] if reviews and (reviews[-1].get("contract_version") or 0) >= 3 else None
-        for name in ("requirements", "verification", "review"):
-            key, view = evidence_view(facts[name], output, canonical)
-            pool[key] = view
-            facts[name] = {"evidence_id": key}
-        if reviews:
-            accepted = reviews[-1]["result"].get("recording")
-            require(accepted is not None, "accepted review lacks canonical recording facts; preserve legacy recovery explicitly")
-            facts["knowledge_delta"] = accepted["technical_delta"]
-            facts["accepted_claim_corrections"] = accepted["claim_corrections"]
-            facts["release_obligations"] = accepted["release_obligations"]
+    reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and w.get("accepted") and not w["terminated"]]
+    canonical = reviews[-1]["result"] if reviews else None
+    for name in ("requirements", "verification", "review"):
+        key, view = evidence_view(facts[name], output, canonical)
+        pool[key] = view
+        facts[name] = {"evidence_id": key}
+    if reviews:
+        accepted = reviews[-1]["result"].get("recording")
+        require(accepted is not None, "accepted review lacks canonical recording facts; preserve legacy recovery explicitly")
+        facts["knowledge_delta"] = accepted["technical_delta"]
+        facts["accepted_claim_corrections"] = accepted["claim_corrections"]
+        facts["release_obligations"] = accepted["release_obligations"]
     payloads = {
         "ticket-status": {"status": "implemented"},
         "ticket-resolution": {k: facts[k] for k in required if k != "ticket"},
@@ -557,11 +523,10 @@ def record_plan(state, facts_file, review_worker=None):
         "post-merge-hooks": {"merge_sha": facts["merge_sha"], "hooks": facts.get("hooks", [])},
         "epic-brief": {"epic": facts.get("epic"), "ticket": facts["ticket"], "pr_url": facts["pr_url"], "merge_sha": facts["merge_sha"]},
     }
-    if version >= 3:
-        payloads["ticket-resolution"].update(evidence=pool, release_obligations=facts.get("release_obligations", []),
-                                              accepted_claim_corrections=facts.get("accepted_claim_corrections", []))
-        payloads["knowledge-delta"].update(accepted_claim_corrections=facts.get("accepted_claim_corrections", []),
-                                             release_obligations=facts.get("release_obligations", []))
+    payloads["ticket-resolution"].update(evidence=pool, release_obligations=facts.get("release_obligations", []),
+                                          accepted_claim_corrections=facts.get("accepted_claim_corrections", []))
+    payloads["knowledge-delta"].update(accepted_claim_corrections=facts.get("accepted_claim_corrections", []),
+                                         release_obligations=facts.get("release_obligations", []))
     targets = {"epic-record": facts.get("epic_url") or facts.get("epic") or "none:epic",
                "epic-brief": facts.get("brief_path") or facts.get("epic_url") or facts.get("epic") or "none:epic",
                "cleanup": facts.get("worktree") or "none:worktree",
@@ -571,13 +536,13 @@ def record_plan(state, facts_file, review_worker=None):
     operations = []
     for name, payload in payloads.items():
         path = output / (name + ".json")
-        save_record_payload(path, name, payload, version)
+        save_record_payload(path, name, payload)
         operation = facts["ticket"] + ":" + facts["merge_sha"] + ":" + name
-        check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]) if version >= 3 else facts["ticket_url"], path)
+        check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
-                           "requires_children": (identity["schema"] >= 5 and (name == "ticket-status" or
-                                (name == "epic-record" and bool(facts.get("epic") or facts.get("followups"))))) or version >= 3 and (name == "ticket-resolution" or
-                                (name == "post-merge-hooks" and bool(facts.get("hooks"))))})
+                           "requires_children": name in {"ticket-status", "ticket-resolution"}
+                           or (name == "epic-record" and bool(facts.get("epic") or facts.get("followups")))
+                           or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}
 
@@ -944,21 +909,21 @@ def record_children(state, parent, manifest_file):
                 and isinstance(w["target"], str) and w["target"].strip() and isinstance(w["data"], dict)
                 for w in writes), "each write requires a valid child name, actual target and self-contained data")
     require(len({w["name"] for w in writes}) == len(writes), "duplicate child name")
-    if read_json(state)["schema"] >= 5:
-        for write in writes:
-            body = write["data"]
-            require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
-            if "host_call" in body:
-                call = body["host_call"]
-                require(isinstance(call, dict) and set(call) == {"name", "input"}
-                        and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
-                        "host_call needs exact tool name and input object")
-            else:
-                command = body["local_command"]
-                require(isinstance(command, dict) and isinstance(command.get("argv"), list) and command["argv"]
-                        and all(isinstance(v, str) and v for v in command["argv"])
-                        and isinstance(command.get("cwd"), str) and Path(command["cwd"]).is_dir(),
-                        "local_command needs argv strings and an existing cwd before freezing its write set")
+    supported(read_json(state))
+    for write in writes:
+        body = write["data"]
+        require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
+        if "host_call" in body:
+            call = body["host_call"]
+            require(isinstance(call, dict) and set(call) == {"name", "input"}
+                    and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
+                    "host_call needs exact tool name and input object")
+        else:
+            command = body["local_command"]
+            require(isinstance(command, dict) and isinstance(command.get("argv"), list) and command["argv"]
+                    and all(isinstance(v, str) and v for v in command["argv"])
+                    and isinstance(command.get("cwd"), str) and Path(command["cwd"]).is_dir(),
+                    "local_command needs argv strings and an existing cwd before freezing its write set")
     directory = Path(state).resolve().parent / "record"
     plan = read_json(directory / "plan.json")
     require(any(p["operation"] == parent for p in plan), "unknown parent operation")
@@ -999,7 +964,7 @@ def record_input(state, operation, begin=False, field=None):
     raw = path.read_bytes()
     payload_hash = hashlib.sha256(raw).hexdigest()
     payload = json.loads(raw.decode("utf-8"))
-    require(isinstance(payload, dict) and payload.get("record_payload_version") in {2, RECORD_PAYLOAD_VERSION} and payload.get("kind") == kind
+    require(isinstance(payload, dict) and payload.get("record_payload_version") == RECORD_PAYLOAD_VERSION and payload.get("kind") == kind
             and isinstance(payload.get("data"), dict), "legacy/invalid payload; reconcile before recording")
     if operation in parents:
         require(parents[operation]["data_sha256"] == payload_hash, "planned payload changed")
@@ -1012,10 +977,9 @@ def record_input(state, operation, begin=False, field=None):
         if operation in parents:
             require(latest["target"] == parents[operation]["target"], "planned target changed")
     content = payload["data"]
-    # `evidence` is an ordinary provider field in arbitrary child/legacy payloads.
-    # Only our version-3 parent ticket-resolution owns the archive-pool shape.
-    pool = content.get("evidence", {}) if (operation in parents and kind == "ticket-resolution"
-            and payload["record_payload_version"] >= 3) else {}
+    # `evidence` is an ordinary provider field in arbitrary child payloads.
+    # Only our parent ticket-resolution owns the archive-pool shape.
+    pool = content.get("evidence", {}) if (operation in parents and kind == "ticket-resolution") else {}
     for view in pool.values():
         require(hashlib.sha256(Path(view["archive"]).read_bytes()).hexdigest() == view["archive_sha256"],
                 "frozen evidence archive changed")
@@ -1050,7 +1014,7 @@ def record_outcome(state, operation, outcome, provider_id=None):
     if outcome == "confirmed" and current["action"] != "skip":
         require(operation not in identity.get("record_discrepancies", {}),
                 "known host discrepancy needs explicit non-replay recovery, not an ordinary confirmation")
-    if identity["schema"] >= 5 and outcome == "confirmed" and current["action"] != "skip" and not parent:
+    if outcome == "confirmed" and current["action"] != "skip" and not parent:
         if "host_call" in current["data"]:
             receipt = identity.get("host_operation_receipts", {}).get(operation)
             entries = [e for e in identity["record_journal"] if e["operation"] == operation]

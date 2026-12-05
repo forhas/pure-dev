@@ -24,17 +24,15 @@ class ScopedExecutionTests(unittest.TestCase):
     run_git = boundaries.BoundaryTests.run_git
     facts = boundaries.BoundaryTests.facts
     log = boundaries.BoundaryTests.log
-    new_schema = boundaries.BoundaryTests.new_schema
 
     def plan_recording(self):
-        self.new_schema(); self.config()
+        self.config()
         key = self.prepare()
         result = self.result()
         result['recording']['release_obligations'] = ['Human approval still required before release.']
         result['recording']['claim_corrections'] = ['There are four outcomes, not three.']
         self.rt.publish(key, result); self.rt.consume(key); account_findings(self.rt, key); self.rt.accept(key)
         path = self.facts(); facts = runtime.read_json(path)
-        for name in ('requirements', 'review', 'verification'): facts.pop(name)
         facts['ticket_url'] = 'https://app.notion.com/p/' + 'a' * 32
         runtime.atomic_json(path, facts)
         plan = workflow.record_plan(self.state, path, key)
@@ -47,7 +45,7 @@ class ScopedExecutionTests(unittest.TestCase):
         return workflow.record_capture(self.state, log, 'fixture-session', 'a' * 32)['snapshot']
 
     def test_publication_kit_is_nonpassing_and_command_is_exact_on_native_paths(self):
-        self.new_schema(); key = self.prepare()
+        key = self.prepare()
         packet = runtime.read_json(runtime.read_json(self.state)['workers'][key]['packet'])
         kit = packet['publication']
         self.assertEqual(shlex.split(kit['command']), kit['argv'])
@@ -76,7 +74,6 @@ class ScopedExecutionTests(unittest.TestCase):
         self.assertEqual(runtime.read_json(self.state)['workers'][key]['result']['requirements'], self.result()['requirements'])
 
     def test_claim_only_delta_supplies_exact_hunks_and_preserves_all_reuse_candidates(self):
-        self.new_schema()
         body = self.root / 'pr body café.md'; body.write_text('Four cases.\nOld test count.\n', encoding='utf-8')
         baseline = self.reviewed(inputs={'ticket': self.source, 'claim_text': body}); self.resolve(baseline)
         body.write_text('Four cases.\nCurrent verification receipt.\n', encoding='utf-8')
@@ -93,7 +90,6 @@ class ScopedExecutionTests(unittest.TestCase):
         self.assertIn('delta_result', runtime.read_json(packet['publication']['submission']))
 
     def test_changed_input_includes_add_remove_and_does_not_read_live_old_path(self):
-        self.new_schema()
         old = self.root / 'old.txt'; old.write_text('frozen old\n', encoding='utf-8')
         key = self.reviewed(inputs={'ticket': self.source, 'removed': old}); self.resolve(key)
         old.write_text('changed after snapshot\n', encoding='utf-8')
@@ -107,7 +103,6 @@ class ScopedExecutionTests(unittest.TestCase):
         self.assertNotIn('changed after snapshot', removed['diff'])
 
     def test_input_diff_keeps_records_distinct_without_trailing_newline(self):
-        self.new_schema()
         body = self.root / 'body.md'; body.write_text('old', encoding='utf-8')
         key = self.reviewed(inputs={'ticket': self.source, 'claim_text': body}); self.resolve(key)
         body.write_text('new', encoding='utf-8')
@@ -253,19 +248,6 @@ class ScopedExecutionTests(unittest.TestCase):
         section = workflow.record_page(self.state, snapshot, 'Tasks')
         self.assertEqual(section['content'], '## Tasks {color="blue"}\nAll task rows.\n')
         self.assertFalse(workflow.record_page(self.state, snapshot, 'Absent')['present'])
-
-    def test_legacy_array_review_stays_available_without_a_scoped_view_crash(self):
-        with self.rt.transaction() as state: state['schema'] = 4
-        facts = self.facts(); value = runtime.read_json(facts)
-        value['review'] = [{'legacy_obligation': 'Needs explicit reconciliation.'}]
-        runtime.atomic_json(facts, value)
-        plan = workflow.record_plan(self.state, facts)
-        status = next(p for p in plan['operations'] if p['kind'] == 'ticket-status')
-        workflow.record_input(self.state, status['operation'], begin=True)
-        workflow.record_outcome(self.state, status['operation'], 'confirmed', 'fixture readback')
-        next_op = workflow.record_next(self.state)
-        self.assertEqual(next_op['data']['recording']['status'], 'unknown')
-        self.assertEqual(workflow.record_view(self.state, 'review')['data'], value['review'])
 
     def test_resolution_builder_batches_sections_preserving_human_content_and_release_obligations(self):
         plan = self.plan_recording()

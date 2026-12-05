@@ -145,9 +145,9 @@ def audits_pass(result):
                for name in AUDIT_FIELDS)
 
 
-def result_contract(role, items, version=RESULT_CONTRACT_VERSION):
+def result_contract(role, items):
     """One machine-readable contract, supplied to the worker and checked at publication."""
-    contract = {"version": version, "required": {"report": "nonempty summary string; do not duplicate structured fields"}}
+    contract = {"version": RESULT_CONTRACT_VERSION, "required": {"report": "nonempty summary string; do not duplicate structured fields"}}
     if role == "completeness":
         contract["required"].update(
             requirements_complete="boolean: independently checked the whole authoritative source",
@@ -161,17 +161,15 @@ def result_contract(role, items, version=RESULT_CONTRACT_VERSION):
                 "findings": [{"finding": "nonempty description", "disposition": "absorb|file|drop|blocked",
                               "rationale": "nonempty decision/evidence", "blocking": "boolean: unresolved merge obligation"}]}
         contract["audit_rules"] = "All three audits required. Checked with findings=[] means NONE. Missing is unknown. Unverified or blocking=true prevents merge. Mandatory work cannot be waived with file/drop."
-        if version >= 5:
-            for name in ("code_review", *AUDIT_FIELDS):
-                contract["required"][name]["findings"] = [finding_contract()]
-            contract["scope_rules"] = ("When the diff fixes a defect, search the tree for other instances of the same defect class; "
-                                       "an unfixed sibling, a known gap of the feature this ticket adds, or stale docs/comments/tests of changed code "
-                                       "is a mandatory absorb finding, never file. A figure in the PR body without an (artifact: ...) reference, "
-                                       "a (spec: ...) citation for a specified parameter, or a measured-fact source is a claims finding.")
-            contract["finding_rules"] = "Enumerate every defect in its owning section, never only in citation/report. Affirmative observations belong in evidence. Mandatory incorrect claims, missing validation and unknown coverage block; advisory means genuinely optional. Explicitly verified resolved findings may remain as history. findings verdict with only advisory/resolved items can pass; unverified never passes. Parent must account for every indexed item before acceptance."
-        if version >= 3:
-            contract["required"]["recording"] = {"release_obligations": [], "claim_corrections": [], "technical_delta": []}
-            contract["recording_rules"] = "Preserve release obligations and accepted claim corrections as strings; technical_delta items carry fact/evidence. Explicit [] means none. These are the canonical post-merge facts, not another narrative."
+        for name in ("code_review", *AUDIT_FIELDS):
+            contract["required"][name]["findings"] = [finding_contract()]
+        contract["scope_rules"] = ("When the diff fixes a defect, search the tree for other instances of the same defect class; "
+                                   "an unfixed sibling, a known gap of the feature this ticket adds, or stale docs/comments/tests of changed code "
+                                   "is a mandatory absorb finding, never file. A figure in the PR body without an (artifact: ...) reference, "
+                                   "a (spec: ...) citation for a specified parameter, or a measured-fact source is a claims finding.")
+        contract["finding_rules"] = "Enumerate every defect in its owning section, never only in citation/report. Affirmative observations belong in evidence. Mandatory incorrect claims, missing validation and unknown coverage block; advisory means genuinely optional. Explicitly verified resolved findings may remain as history. findings verdict with only advisory/resolved items can pass; unverified never passes. Parent must account for every indexed item before acceptance."
+        contract["required"]["recording"] = {"release_obligations": [], "claim_corrections": [], "technical_delta": []}
+        contract["recording_rules"] = "Preserve release obligations and accepted claim corrections as strings; technical_delta items carry fact/evidence. Explicit [] means none. These are the canonical post-merge facts, not another narrative."
     elif role == "record":
         contract["required"]["record"] = {field: "nonempty outcome, including skipped reason" for field in RECORD_FIELDS}
     elif role == "fact-check":
@@ -185,8 +183,6 @@ def result_contract(role, items, version=RESULT_CONTRACT_VERSION):
 def validate_result(worker, result):
     require(isinstance(result, dict) and isinstance(result.get("report"), str)
             and result["report"].strip(), "result requires a nonempty report, not a launch acknowledgement")
-    if not worker.get("contract_version"):
-        return  # In-flight pre-0.36 workers keep their original contract and merge gate.
     role = worker["role"]
     if role == "completeness":
         require(isinstance(result.get("requirements_complete"), bool), "requirements_complete must be boolean")
@@ -207,30 +203,29 @@ def validate_result(worker, result):
         require(isinstance(review, dict) and review.get("verdict") in {"clean", "findings", "unverified"}
                 and isinstance(review.get("citation"), str) and review["citation"].strip(),
                 "code_review requires verdict and evidence citation")
-        if worker["contract_version"] >= 2:
-            for name in AUDIT_FIELDS:
-                audit = result.get(name)
-                require(isinstance(audit, dict) and audit.get("status") in {"checked", "unverified"}
-                        and isinstance(audit.get("evidence"), str) and audit["evidence"].strip()
-                        and isinstance(audit.get("findings"), list),
-                        name + " audit requires status, evidence and findings (explicit [] for NONE)")
-                for finding in audit["findings"]:
-                    require(isinstance(finding, dict)
-                            and all(isinstance(finding.get(k), str) and finding[k].strip()
-                                    for k in ("finding", "rationale"))
-                            and finding.get("disposition") in {"absorb", "file", "drop", "blocked"}
-                            and isinstance(finding.get("blocking"), bool),
-                            name + " finding requires finding/disposition/rationale/blocking")
-        if worker["contract_version"] >= 3:
-            recording = result.get("recording")
-            require(isinstance(recording, dict), "recording facts required")
-            for name in ("release_obligations", "claim_corrections"):
-                require(isinstance(recording.get(name), list)
-                        and all(isinstance(v, str) and v.strip() for v in recording[name]), name + " must be a list of facts")
-            require(isinstance(recording.get("technical_delta"), list)
-                    and all(isinstance(v, dict) and all(isinstance(v.get(k), str) and v[k].strip()
-                            for k in ("fact", "evidence")) for v in recording["technical_delta"]),
-                    "technical_delta must contain fact/evidence objects")
+        for name in AUDIT_FIELDS:
+            audit = result.get(name)
+            require(isinstance(audit, dict) and audit.get("status") in {"checked", "unverified"}
+                    and isinstance(audit.get("evidence"), str) and audit["evidence"].strip()
+                    and isinstance(audit.get("findings"), list),
+                    name + " audit requires status, evidence and findings (explicit [] for NONE)")
+            for finding in audit["findings"]:
+                require(isinstance(finding, dict)
+                        and all(isinstance(finding.get(k), str) and finding[k].strip()
+                                for k in ("finding", "rationale"))
+                        and finding.get("disposition") in {"absorb", "file", "drop", "blocked"}
+                        and isinstance(finding.get("blocking"), bool),
+                        name + " finding requires finding/disposition/rationale/blocking")
+        recording = result.get("recording")
+        require(isinstance(recording, dict), "recording facts required")
+        for name in ("release_obligations", "claim_corrections"):
+            require(isinstance(recording.get(name), list)
+                    and all(isinstance(v, str) and v.strip() for v in recording[name]), name + " must be a list of facts")
+        require(isinstance(recording.get("technical_delta"), list)
+                and all(isinstance(v, dict) and all(isinstance(v.get(k), str) and v[k].strip()
+                        for k in ("fact", "evidence")) for v in recording["technical_delta"]),
+                "technical_delta must contain fact/evidence objects")
+        # Contract 4 (schema-5 runs begun on 0.38-0.40) predates enumerated findings.
         if worker["contract_version"] >= 5:
             for name in ("code_review", *AUDIT_FIELDS): validate_findings(result[name])
         if worker.get("correction_manifest"):
@@ -246,7 +241,7 @@ def validate_result(worker, result):
                     "correction_review must cover the exact correction manifest with verdict/report/findings")
             if worker.get("reused_correction"):
                 require(correction == worker["reused_correction"], "reused correction evidence is immutable")
-            elif worker["contract_version"] >= 3:
+            else:
                 require(isinstance(correction.get("depends_on"), list)
                         and all(isinstance(p, str) and Path(p).is_absolute() for p in correction["depends_on"]),
                         "correction_review depends_on must list its external evidence files (explicit [] for code-only)")
@@ -264,8 +259,6 @@ def validate_result(worker, result):
 def render_result(worker, result):
     """The human report is a view of the same result, never a competing chat contract."""
     rendered = dict(result)
-    if not worker.get("contract_version"):
-        return rendered
     if worker["role"] == "fact-check":
         from facts import render
         rendered["report"] = render(worker["facts"], result)
@@ -274,7 +267,7 @@ def render_result(worker, result):
     elif worker["role"] == "completeness":
         if worker.get("reused_correction"):
             rendered["correction_review"] = worker["reused_correction"]
-        elif worker["contract_version"] >= 3 and result.get("correction_review"):
+        elif result.get("correction_review"):
             correction = dict(result["correction_review"])
             # The structured verdict is authoritative. Narrative punctuation cannot
             # demand another independent investigation of unchanged code.
@@ -285,26 +278,20 @@ def render_result(worker, result):
         verdicts = {v["id"]: v["verdict"] for v in result["requirements"]}
         counts = Counter(verdicts[i["id"]] for i in worker["requirements"]["items"] if i["kind"] == "acceptance")
         clean = (result["requirements_complete"] and not result["blocking_findings"]
-                 and review_pass(worker, result["code_review"]) and all(v == "met" for v in verdicts.values()))
-        if worker["contract_version"] >= 2:
-            clean = clean and audits_pass(result)
+                 and review_pass(worker, result["code_review"]) and all(v == "met" for v in verdicts.values())
+                 and audits_pass(result))
         header = ["COMPLETENESS: " + ("clean" if clean else "blocked"),
                   "CRITERIA-TOTAL: " + str(sum(counts.values())), "CRITERIA-MET: " + str(counts["met"]),
                   "CRITERIA-NOT-MET: " + str(counts["not-met"]), "CRITERIA-UNVERIFIED: " + str(counts["unverified"])]
         narrative = re.sub(r"^(?:COMPLETENESS|CRITERIA-(?:TOTAL|MET|NOT-MET|UNVERIFIED)):[^\r\n]*\r?\n?",
                            "", result["report"], flags=re.M)
-        if worker["contract_version"] >= 2:
-            # Render one-line JSON per charge, so repeated publication is idempotent
-            # and prose claiming NONE cannot override structured findings.
-            narrative = re.sub(r"^(?:CLAIMS|CAVEATS|TRIAGE):[^\r\n]*\r?\n?", "", narrative, flags=re.M)
-            if worker["contract_version"] >= 4:
-                # Full audits are siblings in this same result. Repeating all their
-                # evidence in report doubles transport without adding information.
-                header.extend(name.upper() + ": " + result[name]["status"] + "; findings="
-                              + str(len(result[name]["findings"])) for name in AUDIT_FIELDS)
-            else:
-                header.extend(name.upper() + ": " + json.dumps(result[name], ensure_ascii=False, sort_keys=True)
-                              for name in AUDIT_FIELDS)
+        # One line per charge, so repeated publication is idempotent and prose
+        # claiming NONE cannot override structured findings.
+        narrative = re.sub(r"^(?:CLAIMS|CAVEATS|TRIAGE):[^\r\n]*\r?\n?", "", narrative, flags=re.M)
+        # Full audits are siblings in this same result. Repeating all their
+        # evidence in report doubles transport without adding information.
+        header.extend(name.upper() + ": " + result[name]["status"] + "; findings="
+                      + str(len(result[name]["findings"])) for name in AUDIT_FIELDS)
         rendered["report"] = "\n".join(header) + "\n" + narrative
     return rendered
 
@@ -316,6 +303,19 @@ class Invalid(ValueError):
 def require(condition, message):
     if not condition:
         raise Invalid(message)
+
+
+def supported(state):
+    """Refuse a runtime this release cannot run, before any write; return it otherwise.
+
+    An in-flight invocation is never force-rewritten into a new schema. A retired one names
+    the release line that can still finish it.
+    """
+    schema = state.get("schema")
+    require(schema in SCHEMAS or schema not in RETIRED_SCHEMAS,
+            "runtime schema " + str(schema) + " was " + RETIRED)
+    require(schema in SCHEMAS, "unsupported runtime schema")
+    return state
 
 
 def notion_source(response, ignored_properties):
@@ -571,14 +571,9 @@ class Runtime:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with state_lock(self.path.with_suffix(".lock"), self.lock_timeout):
             if self.path.exists():
-                state = read_json(self.path)
-                # An in-flight invocation is never force-rewritten into a new schema; one this
-                # release cannot run is refused before any write. The additive records below
-                # are read through `setdefault`, so they appear only when this runtime writes one.
-                schema = state.get("schema")
-                require(schema in SCHEMAS or schema not in RETIRED_SCHEMAS,
-                        "runtime schema " + str(schema) + " was " + RETIRED)
-                require(schema in SCHEMAS, "unsupported runtime schema")
+                state = supported(read_json(self.path))
+                # The additive records below are read through `setdefault`, so they
+                # appear only when this runtime writes one.
                 for key, empty in (("verifications", []), ("record_journal", [])):
                     state.setdefault(key, empty)
             else:
@@ -611,8 +606,7 @@ class Runtime:
     def stage(self, name):
         require(bool(name.strip()), "stage name required")
         with self.transaction() as state:
-            require(name != "complete" or state["schema"] < 4,
-                    "use workflow.py complete for the validated terminal transition")
+            require(name != "complete", "use workflow.py complete for the validated terminal transition")
             if state["stage"] != name:
                 if state["stage"]:
                     self.event(state, "stage_ended")
@@ -670,7 +664,7 @@ class Runtime:
         page, content, props = notion_source(read_json(response), ignored)
         source = self.path.parent / "ticket.md"
         with self.transaction() as state:
-            if state["schema"] >= 5: self.captured_response(state, response)
+            self.captured_response(state, response)
             old = state.get("ticket_source")
             require(not state.get("completed"), "resume explicitly before changing a completed invocation")
             id_property = settings.get("idProperty", "ID")
@@ -727,12 +721,11 @@ class Runtime:
             require(isinstance(call_id, str) and call_id.strip() and call_id not in used,
                     "a new actual provider tool-call ID is required")
             capture = Path(response).resolve()
-            if state["schema"] >= 5:
-                from host_capture import timestamp
-                provenance = self.captured_response(state, capture)
-                require(provenance["call_id"] == call_id
-                        and timestamp(provenance["call_time"]) >= pending["started"]["wall"],
-                        "actual provider call must follow this refresh challenge")
+            from host_capture import timestamp
+            provenance = self.captured_response(state, capture)
+            require(provenance["call_id"] == call_id
+                    and timestamp(provenance["call_time"]) >= pending["started"]["wall"],
+                    "actual provider call must follow this refresh challenge")
             require(str(capture) != binding["response"] and capture.stat().st_mtime >= pending["started"]["wall"],
                     "capture the new full fetch response after refresh began; do not replay intake")
             fetched = read_json(capture)
@@ -752,8 +745,6 @@ class Runtime:
                 "action": "merge-gate" if unchanged else "requirements changed: bind refreshed response, inventory and review again"}
 
     def ticket_freshness(self, state, worker):
-        if state["schema"] < 4:
-            return []  # Existing invocations keep their original contract.
         receipt = state.get("ticket_refresh") or {}
         age = elapsed(receipt["started"], self.clock.stamp()) if receipt.get("started") else None
         binding = state.get("ticket_source") or {}
@@ -805,7 +796,7 @@ class Runtime:
         if digest(inventory["source"]) != inventory["source_sha256"]:
             return ["ticket source changed; refresh requirements and review"]
         source = state.get("ticket_source")
-        if state["schema"] >= 5 and source:
+        if source:
             # A takeover transfers host_session but keeps this binding; recapture first.
             capture = state.get("host_captures", {}).get(source["response"])
             if not capture or capture["session"] != state.get("host_session"):
@@ -894,9 +885,6 @@ class Runtime:
                 "review workers require a worktree revision")
         current = revision(worktree) if worktree else None
         with self.transaction() as state:
-            # Schema 3-4 runs carry contract version 3; an in-flight older run keeps its own
-            # protocol and hands every fact off, so the gate is the schema, not the contract.
-            require(role != "fact-check" or state["schema"] >= 5, "fact-check requires a schema-5 run")
             # One accepted check per run, and one replacement for a failed one: otherwise a caller
             # could discard verdicts it dislikes until it is handed one it likes.
             require(role != "fact-check" or not any(w["role"] == "fact-check" and w.get("accepted")
@@ -904,7 +892,7 @@ class Runtime:
                     "this run's facts were already checked; one accepted fact-check per run")
             require(role != "fact-check" or sum(w["role"] == "fact-check" for w in state["workers"].values()) < 2,
                     "fact-check attempt budget exhausted (one replacement); hand the facts off")
-            require(role != "completeness" or state["schema"] < 5 or state.get("review_inputs"),
+            require(role != "completeness" or state.get("review_inputs"),
                     "schema 5 completeness requires bound typed review inputs; use workflow review-inputs/review-prepare")
             require(role != "completeness" or not self.readiness(state), "completeness requires ready requirements")
             require(not state.get("completed"), "resume explicitly before dispatching in a completed invocation")
@@ -912,7 +900,7 @@ class Runtime:
                 require(all(findings_accounted(w) for w in state["workers"].values()
                             if w["role"] == role and w.get("result") and not w["terminated"]),
                         "account for every finding before another review; use result-view and judge-findings")
-            if role == "completeness" and not previous and state["schema"] >= 3:
+            if role == "completeness" and not previous:
                 require(sum(w["role"] == role and not w.get("previous") for w in state["workers"].values()) < 2,
                         "full completeness attempt budget exhausted; preserve unresolved work and escalate")
             # CONSUMPTION IS NOT ACCEPTANCE, and conflating them reopened the exact race
@@ -941,7 +929,7 @@ class Runtime:
             if grant:
                 require(set(remove_inputs) == set(grant["binding"].get("removed_inputs", {})),
                         "authorized correction inputs changed; request authorization for the new scope")
-            if baseline and state["schema"] >= 3:
+            if baseline:
                 old_files = baseline["worker"]["files"]
                 require(set(remove_inputs) <= set(old_files), "cannot remove an unknown input")
                 for name, source in old_files.items():
@@ -975,8 +963,7 @@ class Runtime:
             correction = state.get("correction") if role == "completeness" else None
             correction_manifest = self.correction_manifest(correction, current) if correction else None
             reused = None
-            if (baseline and correction and (baseline["worker"].get("contract_version") or 0) >= 3
-                    and baseline["worker"]["revision"] == current
+            if (baseline and correction and baseline["worker"]["revision"] == current
                     and self.correction_reviewed(state, baseline["worker"], baseline["worker"]["result"])):
                 reused = baseline["worker"]
             # Owned snapshots preserve old PR claims/evidence without transporting them
@@ -1000,12 +987,10 @@ class Runtime:
                 packet["verification_evidence"] = {
                     "input": "verification_receipts",
                     "instruction": "Read the verification manifest for current logs and archived outputs. Cite outputs[].path, never the mutable outputs[].source. Use those archives in correction_review.depends_on. Re-run only for a concrete doubt; changed results require rechecking affected claims."}
-            contract_version = RESULT_CONTRACT_VERSION if state["schema"] >= 5 else (3 if state["schema"] >= 3 else None)
             if facts is not None:
                 packet["facts"] = facts
-            if contract_version:
-                packet["result_contract"] = result_contract(role, facts if facts is not None else
-                                                            (state["requirements"] or {}).get("items", []), contract_version)
+            packet["result_contract"] = result_contract(role, facts if facts is not None else
+                                                        (state["requirements"] or {}).get("items", []))
             if baseline is not None:
                 delta_path = directory / "delta.json"
                 # `indent=None`: this one file is budgeted, and `bound_index` measured
@@ -1014,13 +999,11 @@ class Runtime:
                 atomic_json(delta_path, index, indent=None)
                 packet["delta"] = {"path": str(delta_path), "sha256": digest(delta_path),
                                    "bytes": delta_path.stat().st_size}
-                if contract_version:
-                    packet["result_contract"]["required"]["delta_review"] = {
-                        "previous": previous, "manifest_sha256": packet["delta"]["sha256"],
-                        "checked_requirement_ids": [i["id"] for i in state["requirements"]["items"]],
-                        "disposition": "sufficient|full-review-required"}
-                if contract_version and contract_version >= 4:
-                    packet["delta_publication"] = self.delta_publication(directory, baseline["worker"])
+                packet["result_contract"]["required"]["delta_review"] = {
+                    "previous": previous, "manifest_sha256": packet["delta"]["sha256"],
+                    "checked_requirement_ids": [i["id"] for i in state["requirements"]["items"]],
+                    "disposition": "sufficient|full-review-required"}
+                packet["delta_publication"] = self.delta_publication(directory, baseline["worker"])
             if grant:
                 packet["authorized_correction"] = {"request": grant["id"], "scope": grant["scope"],
                     "instruction": "One bounded correction review only. Check indirect impact on every requirement; "
@@ -1038,25 +1021,20 @@ class Runtime:
                 manifest_path = directory / "correction.json"
                 atomic_json(manifest_path, correction_manifest)
                 packet["correction_manifest"] = {"path": str(manifest_path), "sha256": digest(manifest_path)}
-                if contract_version:
-                    packet["result_contract"]["required"]["correction_review"] = {
-                        "id": correction["id"], "manifest_sha256": digest(manifest_path),
-                        "verdict": "clean|findings|unverified", "blocking_findings": [],
-                        "report": "evidence summary; structured verdict is authoritative"}
-                    if contract_version >= 3:
-                        packet["result_contract"]["required"]["correction_review"]["depends_on"] = []
-                        packet["result_contract"]["correction_rules"] = "depends_on lists absolute paths of ALL external evidence used (logs/config/provider snapshots). Code/requirements are already bound. Explicit [] only for code-only review."
-                    if contract_version >= 5:
-                        packet["result_contract"]["required"]["correction_review"]["findings"] = [finding_contract()]
+                packet["result_contract"]["required"]["correction_review"] = {
+                    "id": correction["id"], "manifest_sha256": digest(manifest_path),
+                    "verdict": "clean|findings|unverified", "blocking_findings": [],
+                    "report": "evidence summary; structured verdict is authoritative",
+                    "depends_on": [], "findings": [finding_contract()]}
+                packet["result_contract"]["correction_rules"] = "depends_on lists absolute paths of ALL external evidence used (logs/config/provider snapshots). Code/requirements are already bound. Explicit [] only for code-only review."
             packet_path = directory / "context.json"
-            if contract_version and contract_version >= 4:
-                packet["publication"] = self.publication_kit(key, directory, packet)
+            packet["publication"] = self.publication_kit(key, directory, packet)
             atomic_json(packet_path, packet)
             worker = {"id": key, "role": role, "status": "pending", "agent_id": None,
                       "started": self.clock.stamp(), "timeout_seconds": timeout,
                       "files": snapshots, "revision": current, "result": None,
                       "terminated": False, "accepted": False,
-                      "contract_version": contract_version,
+                      "contract_version": RESULT_CONTRACT_VERSION,
                       "requirements": None if facts is not None else state["requirements"], "slot": slot,
                       "packet": str(packet_path), "packet_sha256": digest(packet_path),
                       "inventory_snapshot": inventory, "previous": previous,
@@ -1248,7 +1226,7 @@ class Runtime:
                 if grant:
                     require(set(remove_inputs) == set(grant["binding"].get("removed_inputs", {})),
                             "authorized correction inputs changed; request authorization for the new scope")
-            elif state["schema"] >= 3:
+            else:
                 require(sum(not w.get("previous") for w in reviews) < 2,
                         "full completeness attempt budget exhausted; preserve unresolved work and escalate")
 
@@ -1365,9 +1343,8 @@ class Runtime:
                 "use budget-request for explicit user authorization of ONE bounded correction review")
         require(baseline["requirements"] == state["requirements"],
                 "changed requirements require a full review")
-        if (baseline.get("contract_version") or 0) >= 3:
-            require("citation_resolutions" in baseline,
-                    "resolve available citations before preparing a delta (explicit [] records genuinely missing evidence)")
+        require("citation_resolutions" in baseline,
+                "resolve available citations before preparing a delta (explicit [] records genuinely missing evidence)")
         self.validate_packet(baseline)
         require(not baseline.get("previous") or (baseline["result"] or {}).get("delta_review", {}).get(
             "disposition") == "sufficient", "escalated delta requires a full review")
@@ -1471,7 +1448,7 @@ class Runtime:
 
     def expand_delta(self, state, worker, submitted):
         publication = worker.get("delta_publication")
-        require(publication and worker.get("contract_version", 0) >= 4, "compact delta not supported by this packet")
+        require(publication, "compact delta not supported by this packet")
         require(set(submitted) <= {"report", "requirements_complete", "delta_review", "correction_review", "delta_result"},
                 "do not mix compact and complete result fields")
         delta = submitted["delta_result"]
@@ -1680,16 +1657,13 @@ class Runtime:
         review = result.get("correction_review")
         if not isinstance(review, dict) or not isinstance(review.get("report"), str):
             return False
-        verdicts = re.findall(r"^VERDICT:[ \t]*([^\r\n]*)$", review["report"], re.M)
-        if worker.get("contract_version", 0) and worker["contract_version"] >= 3:
-            if any(not Path(d["path"]).is_file() or digest(d["path"]) != d["sha256"]
-                   for d in worker.get("correction_dependencies", [])):
-                return False
-            verdicts = ["CLEAN"]  # One authority for new contracts; prose is only a view.
+        if any(not Path(d["path"]).is_file() or digest(d["path"]) != d["sha256"]
+               for d in worker.get("correction_dependencies", [])):
+            return False
+        # The structured verdict is the one authority; prose is only a view.
         return (review.get("id") == worker["correction"]["id"]
                 and review.get("manifest_sha256") == worker["correction_manifest"]["sha256"]
-                and review_pass(worker, review) and review.get("blocking_findings") == []
-                and len(verdicts) == 1 and verdicts[0].strip() == "CLEAN")
+                and review_pass(worker, review) and review.get("blocking_findings") == [])
 
     @staticmethod
     def validate_delta(worker, result):
@@ -1767,7 +1741,7 @@ class Runtime:
                 return {"worker": key, "status": worker["status"], "artifact": self.result_artifact(worker)}
             require(worker["status"] in {"pending", "running", "timed_out", "cancellation_requested"},
                     "worker cannot publish in its current state")
-            if worker.get("contract_version", 0) and worker["contract_version"] >= 3 and not worker.get("reused_correction"):
+            if not worker.get("reused_correction"):
                 worker["correction_dependencies"] = [{"path": str(Path(p).resolve()), "sha256": digest(p)}
                     for p in result.get("correction_review", {}).get("depends_on", [])]
             worker.update(result=result, status="result_ready", result_ready=self.clock.stamp())
@@ -2023,7 +1997,7 @@ class Runtime:
             worker = self.worker(state, key)
             self.validate_packet(worker)
             reasons = self.readiness(state) + self.ticket_freshness(state, worker)
-            if state["schema"] >= 5 and "review_inputs" not in worker["files"]:
+            if "review_inputs" not in worker["files"]:
                 reasons.append("schema 5 review lacks typed inputs; prepare a current typed review without resetting its budget")
             if "review_inputs" in worker["files"]:
                 checked = state.get("review_input_check") or {}
@@ -2047,14 +2021,13 @@ class Runtime:
                 if source.get("snapshot") and digest(source["snapshot"]) != source["sha256"]:
                     reasons.append(f"review snapshot changed: {name}")
             result = worker["result"] or {}
-            if worker.get("contract_version"):
-                if not worker.get("accepted"):
-                    reasons.append("parent has not accepted the independent result")
-                validate_result(worker, result) if result else None
-                if not review_pass(worker, result.get("code_review", {})):
-                    reasons.append("independent code-quality review is not clean")
-                if worker["contract_version"] >= 2 and result and not audits_pass(result):
-                    reasons.append("claims/caveats/triage audits are unverified or have blocking findings")
+            if not worker.get("accepted"):
+                reasons.append("parent has not accepted the independent result")
+            validate_result(worker, result) if result else None
+            if not review_pass(worker, result.get("code_review", {})):
+                reasons.append("independent code-quality review is not clean")
+            if result and not audits_pass(result):
+                reasons.append("claims/caveats/triage audits are unverified or have blocking findings")
             if not findings_accounted(worker):
                 reasons.append("unaccounted findings: use result-view and judge-findings")
             if not self.correction_reviewed(state, worker, result):
@@ -2337,24 +2310,23 @@ class Runtime:
                  **self.clock.stamp()}
         with self.transaction() as state:
             require(not state.get("completed"), "resume explicitly before recording in a completed invocation")
-            if state["schema"] >= 3:
-                previous = [e for e in state["record_journal"] if e["operation"] == operation]
-                if previous:
-                    latest = previous[-1]
-                    require(latest["target"] == target and latest.get("data_sha256") == data_sha256,
-                            "record outcome must preserve planned target and payload digest")
-                    require(latest["outcome"] != "confirmed" or outcome == "confirmed",
-                            "confirmed operation is terminal; do not reset it to replay side effects")
-                    require(outcome != "planned" or latest["outcome"] == "planned",
-                            "an executed operation cannot be reset to planned; reconcile its outcome")
-                    if operation in state.get("record_discrepancies", {}) and outcome == "confirmed":
-                        require(latest["outcome"] == "confirmed",
-                                "host discrepancy requires record-accept-discrepancy, not raw confirmation")
-                    if outcome == "attempted":
-                        require(operation not in state.get("record_discrepancies", {}),
-                                "recorded host discrepancy requires non-replay reconciliation")
-                        require(latest["outcome"] in {"planned", "failed"},
-                                "completed or uncertain operation cannot be blindly retried; reconcile first")
+            previous = [e for e in state["record_journal"] if e["operation"] == operation]
+            if previous:
+                latest = previous[-1]
+                require(latest["target"] == target and latest.get("data_sha256") == data_sha256,
+                        "record outcome must preserve planned target and payload digest")
+                require(latest["outcome"] != "confirmed" or outcome == "confirmed",
+                        "confirmed operation is terminal; do not reset it to replay side effects")
+                require(outcome != "planned" or latest["outcome"] == "planned",
+                        "an executed operation cannot be reset to planned; reconcile its outcome")
+                if operation in state.get("record_discrepancies", {}) and outcome == "confirmed":
+                    require(latest["outcome"] == "confirmed",
+                            "host discrepancy requires record-accept-discrepancy, not raw confirmation")
+                if outcome == "attempted":
+                    require(operation not in state.get("record_discrepancies", {}),
+                            "recorded host discrepancy requires non-replay reconciliation")
+                    require(latest["outcome"] in {"planned", "failed"},
+                            "completed or uncertain operation cannot be blindly retried; reconcile first")
             state.setdefault("record_journal", []).append(entry)
             self.event(state, "record_operation", operation=operation, outcome=outcome,
                        provider_id=provider_id)

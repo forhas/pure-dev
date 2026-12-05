@@ -3,6 +3,8 @@
 No client data, network calls or provider writes. Same suite on Git Bash and WSL.
 """
 import copy
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import subprocess
@@ -25,6 +27,11 @@ class HandoffTests(unittest.TestCase):
     resolve = lean.LeanTests.resolve
     config = lean.LeanTests.config
     facts = lean.LeanTests.facts
+    fetch = lean.LeanTests.fetch
+    log = lean.LeanTests.log
+    fresh = lean.LeanTests.fresh
+    complete = lean.LeanTests.complete
+    plan = lean.LeanTests.plan
 
     def reviewed(self, correction=False, inputs=None):
         if correction:
@@ -32,9 +39,7 @@ class HandoffTests(unittest.TestCase):
             self.code.write_text("original corrected\n", encoding="utf-8")
             self.run_git("add", "code.txt"); self.run_git("commit", "-qm", "fix")
         if inputs:
-            if runtime.read_json(self.state)['schema'] >= 5:
-                from test_boundaries import typed_fixture
-                inputs = typed_fixture(self, inputs)
+            inputs = lean.support.typed_fixture(self, inputs)
             prepared = self.rt.prepare("completeness", inputs, self.repo)
             key = prepared["worker"]
             self.rt.attach(key, "agent-" + key)
@@ -45,14 +50,14 @@ class HandoffTests(unittest.TestCase):
             contract = runtime.read_json(runtime.read_json(self.state)["workers"][key]["packet"])["result_contract"]
             result["correction_review"] = {**contract["required"]["correction_review"],
                 "verdict": "clean", "report": "VERDICT: CLEAN. Independently checked both source paths.",
-                "depends_on": []}
+                "depends_on": [], "findings": []}
         self.rt.publish(key, result); self.rt.consume(key); self.rt.accept(key)
         return key
 
     def test_structured_correction_punctuation_and_rendering(self):
         key = self.reviewed(True)
         worker = runtime.read_json(self.state)["workers"][key]
-        self.resolve(key)
+        self.resolve(key); self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
         self.assertIn("Independently checked both source paths.", worker["result"]["correction_review"]["report"])
         for report in ("VERDICT: CLEAN. prose", "VERDICT: CLEAN\nprose", "Independent review complete"):
@@ -65,31 +70,31 @@ class HandoffTests(unittest.TestCase):
         for field, wrong in (("id", "foreign"), ("manifest_sha256", "wrong")):
             value = copy.deepcopy(worker["result"]); value["correction_review"][field] = wrong
             with self.assertRaises(runtime.Invalid): runtime.validate_result(worker, value)
-        for field, wrong in (("verdict", "findings"), ("verdict", "unverified"), ("blocking_findings", ["unresolved"])):
-            value = copy.deepcopy(worker["result"]); value["correction_review"][field] = wrong
+        unresolved = {"finding": "second source path unchecked", "rationale": "correction manifest",
+                      "disposition": "absorb", "obligation": "mandatory", "resolved": False, "blocking": True}
+        for change in ({"verdict": "findings", "findings": [unresolved]}, {"verdict": "unverified"},
+                       {"blocking_findings": ["unresolved"]}):
+            value = copy.deepcopy(worker["result"]); value["correction_review"].update(change)
             runtime.validate_result(worker, value)
             self.assertFalse(runtime.Runtime.correction_reviewed(runtime.read_json(self.state), worker, value))
-        legacy = {**worker, "contract_version": 2}
-        value = copy.deepcopy(worker["result"]); value["correction_review"]["report"] = "VERDICT: CLEAN. prose"
-        self.assertFalse(runtime.Runtime.correction_reviewed(runtime.read_json(self.state), legacy, value))
 
     def test_delta_requires_evidence_handoff_and_retains_named_inputs(self):
         claims = self.root / "claims.md"; claims.write_text("old claim", encoding="utf-8")
         log = self.root / "check.log"; log.write_text("passing checks", encoding="utf-8")
-        key = self.reviewed(inputs={"ticket": self.source, "pr_body": claims, "checks": log})
+        key = self.reviewed(inputs={"ticket": self.source, "claims": claims, "checks": log})
         claims.write_text("corrected claim", encoding="utf-8")
         with self.assertRaisesRegex(runtime.Invalid, "resolve available citations"):
-            self.rt.prepare("completeness", {"pr_body": claims}, self.repo, previous=key)
+            self.rt.prepare("completeness", {"claims": claims}, self.repo, previous=key)
         self.assertEqual(len(runtime.read_json(self.state)["workers"]), 1)
         self.resolve(key)
-        delta = self.rt.prepare("completeness", {"pr_body": claims}, self.repo, previous=key)
+        delta = self.rt.prepare("completeness", {"claims": claims}, self.repo, previous=key)
         worker = runtime.read_json(self.state)["workers"][delta["worker"]]
         index = runtime.read_json(worker["delta"]["path"])
         sections = runtime.read_json(runtime.Runtime.ref_path(index, index["sections_file"]))
-        self.assertEqual(sections["changed_inputs"], ["pr_body"])
+        self.assertEqual(sections["changed_inputs"], ["claims"])
         self.assertEqual(sections["changed_paths"], [])
         self.assertEqual(len(sections["reuse_applicable"]), len(self.inventory["items"]))
-        self.assertEqual(set(worker["files"]), {"ticket", "pr_body", "checks"})
+        self.assertEqual(set(worker["files"]), {"ticket", "claims", "checks", "diff", "pr_body", "inventory", "review_inputs"})
 
     def test_explicit_missing_evidence_is_unknown_not_a_clean_verdict(self):
         key = self.reviewed(); self.rt.resolve_citations(key, [])
@@ -118,44 +123,30 @@ class HandoffTests(unittest.TestCase):
         self.rt.publish(delta["worker"], value)
         got = self.rt.consume(delta["worker"])["result"]
         self.assertEqual(got["correction_review"], runtime.read_json(self.state)["workers"][key]["result"]["correction_review"])
-        self.rt.accept(delta["worker"]); self.resolve(delta["worker"])
+        self.rt.accept(delta["worker"]); self.resolve(delta["worker"]); self.fresh(delta["worker"])
         self.assertTrue(self.rt.merge_gate(delta["worker"], self.repo)["passed"])
 
     def test_changed_code_or_correction_dependency_prevents_reuse(self):
         key = self.reviewed(True); self.resolve(key)
         self.code.write_text("original corrected again", encoding="utf-8")
         self.run_git("add", "code.txt"); self.run_git("commit", "-qm", "second fix")
-        delta = self.rt.prepare("completeness", {}, self.repo, previous=key)
+        delta = self.rt.prepare("completeness", lean.support.typed_fixture(self, {}), self.repo, previous=key)
         self.assertNotIn("correction_reuse", runtime.read_json(delta["packet"]))
         worker = runtime.read_json(self.state)["workers"][key]
         worker["correction_dependencies"] = [{"path": str(self.code), "sha256": "old"}]
         self.assertFalse(runtime.Runtime.correction_reviewed(runtime.read_json(self.state), worker, worker["result"]))
 
-    def fetch(self, name="fetch.json", body=None, status="Backlog", page="a" * 32):
-        content = self.source.read_text(encoding="utf-8") if body is None else body
-        url = "https://app.notion.com/p/" + page
-        raw = {"metadata": {"type": "page"}, "title": "Generic requirement", "url": url,
-               "text": '<page url="' + url + '">\n<properties>\n' + json.dumps({"Status": status, "Project": "Example", "userDefined:ID": "TEST-1"})
-                       + '\n</properties>\n<content>\n' + content + '</content>\n</page>'}
-        path = self.root / name; runtime.atomic_json(path, raw)
-        return path
-
     def bind(self):
-        self.config()
-        body = self.source.read_text(encoding="utf-8")
-        capture = self.fetch(body=body)
-        source = self.rt.ticket_source(capture, self.repo / ".claude/notion-dev.config.json")
-        self.source = Path(source["source"])
-        self.inventory["source_sha256"] = source["source_sha256"]
-        self.rt.requirements(self.source, self.inventory)
-        with self.rt.transaction() as state: state["schema"] = 4
-        return body
+        """The authored ticket body setUp bound at intake from an actual host fetch."""
+        return (self.root / "ticket.md").read_text(encoding="utf-8")
 
-    def refresh(self, key, capture):
+    def refresh(self, key, capture, page="a" * 32):
+        """The final full refresh: a new host fetch of `capture`, after the challenge began."""
         pending = self.rt.refresh_ticket(key)
-        # Fixture capture emulates a file saved after the provider call completes.
-        os.utime(capture, (self.clock.stamp()["wall"] + 1,) * 2)
-        return self.rt.refresh_ticket(key, capture, pending["request"], "tool-" + pending["request"])
+        self.clock.seconds += 2
+        call = "tool-" + pending["request"]
+        transcript = self.log(runtime.read_json(capture), call, args={"id": page})
+        return self.rt.capture_ticket(transcript, "fixture-session", call, worker=key, request=pending["request"])
 
     def test_full_ticket_refresh_is_required_and_status_only_changes_are_ignored(self):
         body = self.bind(); key = self.reviewed(); self.resolve(key)
@@ -182,11 +173,12 @@ class HandoffTests(unittest.TestCase):
             capture = self.root / "invalid.json"; runtime.atomic_json(capture, value)
             with self.assertRaises((runtime.Invalid, ValueError)): self.refresh(key, capture)
             self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        with self.assertRaisesRegex(runtime.Invalid, "not the reviewed ticket"):
-            self.refresh(key, self.fetch("foreign.json", body, page="b" * 32))
+        with self.assertRaisesRegex(runtime.Invalid, "foreign ticket page"):
+            self.refresh(key, self.fetch("foreign.json", body, page="b" * 32), page="b" * 32)
         pending = self.rt.refresh_ticket(key)
-        with self.assertRaisesRegex(runtime.Invalid, "do not replay"):
-            self.rt.refresh_ticket(key, self.root / "fetch.json", pending["request"], "new-call")
+        intake = runtime.read_json(self.state)["ticket_source"]["response"]
+        with self.assertRaisesRegex(runtime.Invalid, "must follow this refresh challenge"):
+            self.rt.refresh_ticket(key, intake, pending["request"], "intake")
         fresh = self.fetch("fresh.json", body)
         with self.assertRaisesRegex(runtime.Invalid, "stale or foreign"):
             self.rt.refresh_ticket(key, fresh, "foreign-request", "new-call")
@@ -223,34 +215,44 @@ class HandoffTests(unittest.TestCase):
             value["recording"] = {"release_obligations": ["Obtain deployment approval after merge."],
                 "claim_corrections": ["This is a new regression test, not a previously failing test."],
                 "technical_delta": [{"fact": "Only the caller owns retries.", "evidence": "code.txt"}]}
-            self.rt.publish(key, value); result = self.rt.consume(key)["result"]; self.rt.accept(key)
-            runtime.atomic_json(self.root / "review.json", result)
-            data["requirements"] = data["review"] = "review.json"
+            self.rt.publish(key, value); self.rt.consume(key); lean.account_findings(self.rt, key); self.rt.accept(key)
+            self.review_worker = key
             data["knowledge_delta"] = [{"fact": "stale author claim", "evidence": "chat"}]
-        with self.rt.transaction() as state: state["schema"] = 4
         runtime.atomic_json(facts, data)
-        return workflow.record_plan(self.state, facts)
+        return self.plan(facts)
 
     def child_writes(self, parent):
         manifest = self.root / "writes.json"
         # Complete, scoped inputs; unrelated live content is not a frozen page replacement.
         runtime.atomic_json(manifest, [{"name": "completeness", "target": "https://example.invalid/ticket",
-                                      "data": {"append": "verified evidence"}},
+                                      "data": {"host_call": {"name": "ProviderWrite", "input": {"append": "verified evidence"}}}},
                                      {"name": "merged", "target": "https://example.invalid/ticket",
-                                      "data": {"upsert": "merge facts"}}])
+                                      "data": {"host_call": {"name": "ProviderWrite", "input": {"upsert": "merge facts"}}}}])
         return workflow.record_children(self.state, parent, str(manifest))
+
+    def host_receipt(self, operation):
+        """Bind the begun operation to an actual host tool exchange made after its begin."""
+        call = workflow.record_input(self.state, operation)["data"]["host_call"]
+        # workflow journals on the real clock; the host exchange happens after that begin.
+        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        transcript = self.log({"ok": True}, "write-" + hashlib.sha256(operation.encode("utf-8")).hexdigest()[:16], name=call["name"],
+                              args=call["input"], offset=0)
+        workflow.record_receipt(self.state, operation, transcript, "fixture-session")
 
     def confirm(self, operation):
         current = workflow.record_input(self.state, operation, begin=True)
         self.assertIn(current["action"], {"execute", "reconcile"})
+        if "host_call" in (current["data"] or {}):
+            self.host_receipt(operation)
         return workflow.record_outcome(self.state, operation, "confirmed", "provider-readback")
 
     def test_deduplicated_provider_view_keeps_requirements_and_accepted_claims(self):
         plan = self.v3_plan(canonical=True)
         resolution = next(p for p in plan["operations"] if p["kind"] == "ticket-resolution")
         view = workflow.record_input(self.state, resolution["operation"])["data"]
-        self.assertEqual(view["requirements"], view["review"])
-        self.assertEqual(len(view["evidence"]), 2)  # review/requirements + verification
+        self.assertEqual(len(view["evidence"]), 3)  # requirements, review, verification
+        accepted = runtime.read_json(self.state)["workers"][self.review_worker]
+        self.assertEqual(view["evidence"][view["requirements"]["evidence_id"]]["data"], accepted["requirements"])
         review = view["evidence"][view["review"]["evidence_id"]]
         self.assertNotIn("report", review["data"])
         self.assertEqual(len(review["data"]["requirements"]), len(self.inventory["items"]))
@@ -289,7 +291,8 @@ class HandoffTests(unittest.TestCase):
         # A live provider edit survives a section-level read/merge. Recovery reads the
         # effect; it never performs the already-confirmed append a second time.
         live = {"human": "new constraint", "completeness": "verified evidence", "merged": "merge facts"}
-        self.assertEqual(live["merged"], workflow.record_input(self.state, second)["data"]["upsert"])
+        self.assertEqual(live["merged"], workflow.record_input(self.state, second)["data"]["host_call"]["input"]["upsert"])
+        self.host_receipt(second)
         workflow.record_outcome(self.state, second, "confirmed", "readback after disconnect")
         workflow.record_outcome(self.state, parent, "confirmed", "all child receipts")
         self.assertEqual(live["human"], "new constraint")
@@ -305,9 +308,9 @@ class HandoffTests(unittest.TestCase):
         self.assertIn(parent["operation"], workflow.record_summary(self.state)["blocking_unresolved"])
 
     def test_portable_stdin_child_payload_and_cli_confirmation(self):
-        plan = workflow.record_plan(self.state, self.facts()); parent = plan["operations"][0]["operation"]
+        plan = self.plan(self.facts()); parent = plan["operations"][0]["operation"]
         script = ROOT / "plugins/notion-dev/scripts/workflow.py"
-        command = [sys.executable, str(ROOT / "scripts/tests/retired_schema_cli.py"), str(script), "record-child", "--state", str(self.state), "--parent", parent,
+        command = [sys.executable, str(script), "record-child", "--state", str(self.state), "--parent", parent,
                    "--name", "unicode", "--target", "https://example.invalid/ticket", "--payload", "-"]
         result = subprocess.run(command, input='{"fact":"résolu – שלום"}', encoding="utf-8", capture_output=True, check=True)
         child = json.loads(result.stdout)
@@ -448,7 +451,9 @@ class HandoffTests(unittest.TestCase):
         def forget_inputs(instance, role, files, *args, **kwargs):
             if kwargs.get("previous"):
                 old = runtime.read_json(instance.path)["workers"][kwargs["previous"]]["files"]
-                kwargs["remove_inputs"] = [name for name in old if name not in files]
+                # The typed review inputs stay bound; forget only what the caller named.
+                typed = {"review_inputs", "ticket", "inventory", "diff", "pr_body"}
+                kwargs["remove_inputs"] = [name for name in old if name not in files and name not in typed]
             return original_prepare(instance, role, files, *args, **kwargs)
 
         def confirm_without_children(state, operation, outcome, provider_id=None):
@@ -470,9 +475,8 @@ class HandoffTests(unittest.TestCase):
             ("test_completion_is_validated_and_updates_both_terminal_fields",
              workflow, "complete", lambda *a: {"passed": True}),
         ]
-        original_correction = runtime.Runtime.correction_reviewed
         cases.append(("test_structured_correction_punctuation_and_rendering", runtime.Runtime, "correction_reviewed",
-                      staticmethod(lambda state, worker, result: original_correction(state, {**worker, "contract_version": 2}, result))))
+                      staticmethod(lambda state, worker, result: True)))
         for test, target, method, replacement in cases:
             with self.subTest(mutation=method):
                 case = HandoffTests(test)

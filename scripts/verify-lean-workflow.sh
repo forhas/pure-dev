@@ -55,8 +55,8 @@ assert_has "record uses operation planning" plugins/notion-dev/references/record
 # without this re-fetch a requirement added during review is merged past in silence.
 assert_has "merge re-fetches the authoritative ticket, not only PR state" \
   plugins/notion-dev/skills/review-and-merge/SKILL.md 'Re-fetch the authoritative ticket and refresh its source file'
-assert_has "the lean contract is schema-gated, so legacy packets carry none" \
-  plugins/notion-dev/scripts/runtime.py '(3 if state["schema"] >= 3 else None)'
+assert_has "every new worker carries the current \`RESULT_CONTRACT_VERSION\`" \
+  plugins/notion-dev/scripts/runtime.py '"contract_version": RESULT_CONTRACT_VERSION,'
 assert_has "review audits have an explicit contract version" plugins/notion-dev/scripts/runtime.py 'RESULT_CONTRACT_VERSION = 5'
 assert_has "recording consumes frozen input" plugins/notion-dev/references/record.md 'record-input'
 assert_has "child identity is a published contract" plugins/notion-dev/references/record.md ':child:'

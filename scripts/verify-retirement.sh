@@ -39,6 +39,14 @@ assert_has "review-and-merge: a pre-schema-5 runtime stops with the retirement m
 assert_has "runtime.py: the refusal constant carries the retirement message" "$ND/scripts/runtime.py" "$RETIRED"
 assert_has "runtime.py: \`SCHEMAS\` accepts schema 5 only" "$ND/scripts/runtime.py" 'SCHEMAS = (SCHEMA,)'
 assert_lacks "runtime.py: \`init --legacy\` is gone" "$ND/scripts/runtime.py" '"--legacy"'
+# 2.0.0 also deleted the code only a schema 1-4 runtime could reach: every state the runtime
+# loads is schema 5, so no branch on its schema number may come back.
+assert_lacks "runtime.py: no branch reads a runtime's \`state[\"schema\"]\`" "$ND/scripts/runtime.py" 'state["schema"]'
+assert_lacks "workflow.py: no branch reads a runtime's \`state[\"schema\"]\`" "$ND/scripts/workflow.py" 'state["schema"]'
+assert_lacks "workflow.py: no branch compares \`identity[\"schema\"] >=\`" "$ND/scripts/workflow.py" 'identity["schema"] >='
+assert_lacks "workflow.py: no branch compares \`identity[\"schema\"] <\`" "$ND/scripts/workflow.py" 'identity["schema"] <'
+assert_has "workflow.py: a runtime read directly is refused through \`supported(read_json(\`" \
+  "$ND/scripts/workflow.py" 'supported(read_json('
 assert_lacks "ticket: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/ticket.md" '--flow=lean|'
 assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/next-task.md" '--flow=lean|'
 

@@ -366,7 +366,6 @@ class JudgmentTests(unittest.TestCase):
     result = repair.ReviewRepairTests.result
     resolve = repair.ReviewRepairTests.resolve
     run_git = repair.ReviewRepairTests.run_git
-    new_schema = repair.ReviewRepairTests.new_schema
     log = repair.ReviewRepairTests.log
     capture = repair.ReviewRepairTests.capture
     reviewed = repair.ReviewRepairTests.reviewed
