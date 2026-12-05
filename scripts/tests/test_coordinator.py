@@ -1,4 +1,4 @@
-"""run-epic's coordinator helper: background sessions, state, outcomes, reports and relays.
+"""run-epic's coordinator helper: background sessions, state, outcomes, results and relays.
 
 Every `claude` call goes to scripts/tests/fake_claude.py through $NOTION_DEV_CLAUDE_FAKE, so
 nothing here starts a real session. The behaviour the fake emulates was measured live by
@@ -18,7 +18,17 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
 import coordinator
+from result import result_path
 from runtime import Invalid
+
+
+def sample_result(session, **change):
+    base = {"schema": 1, "session": session, "command": "next-task", "phase": "all", "lane": "product",
+            "ticket": "STO-7", "outcome": "resolved", "pr": 41, "merge_sha": "1a2b3c4", "ci": "green",
+            "followups": [], "facts": [], "questions": [], "approvals_needed": [], "blocked": [],
+            "closeout": {"found": 0, "resolved": 0, "tracked": 0, "blocked": 0}, "notes": ""}
+    base.update(change)
+    return base
 
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
 BYPASS = {"-p", "--print", "--dangerously-skip-permissions", "bypassPermissions",
@@ -361,10 +371,11 @@ class OutcomeTests(ProjectBase):
     def runs(self):
         return self.project / ".claude/notion-dev/runs"
 
-    def report(self, session, text="OUTCOME: resolved\n"):
-        path = coordinator.report_path(self.project, session)
+    def result(self, session, outcome="resolved"):
+        """Save the session's JSON result, as `workflow.py result-write` would."""
+        path = result_path(self.project, session)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(json.dumps(sample_result(session, outcome=outcome)), encoding="utf-8")
 
     def ticket_marker(self, session, state, name="STO-7.json"):
         coordinator.atomic_json(self.runs() / name, {"run": "STO-7", "phase": "record", "state": state,
@@ -379,22 +390,22 @@ class OutcomeTests(ProjectBase):
         self.assertTrue(later["settled"])
         self.assertEqual(later["agent_state"], "idle")
 
-    def test_done_without_report_is_handback(self):
+    def test_done_without_result_is_handback(self):
         state, launched = self.started()
         session = launched["session"]
         self.assertEqual(coordinator.wait(state, session, seconds=5, interval=0)["outcome"], "handback")
-        self.report(session)
+        self.result(session)
         self.ticket_marker(session, "running")
         self.assertEqual(coordinator.wait(state, session, seconds=5, interval=0)["outcome"], "handback")
         self.ticket_marker(session, "complete")
         settled = coordinator.wait(state, session, seconds=5, interval=0)
         self.assertEqual(settled["outcome"], "done")
         self.assertEqual(settled["run_marker"]["state"], "complete")
-        self.assertTrue(settled["report"].endswith(".md"))
+        self.assertTrue(settled["result"].endswith(".json"))
 
     def test_a_busy_session_is_never_judged(self):
         state, launched = self.started(settle_after=1000)
-        self.report(launched["session"])
+        self.result(launched["session"])
         self.ticket_marker(launched["session"], "complete")
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "working")
 
@@ -408,13 +419,13 @@ class OutcomeTests(ProjectBase):
         self.assertLess(time.monotonic() - began, 10)
         self.assertEqual(result["outcome"], "blocked")
 
-    def test_an_exited_session_with_its_report_is_done(self):
+    def test_an_exited_session_with_its_result_is_done(self):
         state, launched = self.started()
         world = self.world()
         world["sessions"] = [s for s in world["sessions"] if s.get("id") != launched["id"]]
         self.world(world)
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "stopped")
-        self.report(launched["session"])
+        self.result(launched["session"])
         self.ticket_marker(launched["session"], "complete")
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "done")
 
@@ -428,23 +439,23 @@ class OutcomeTests(ProjectBase):
         coordinator.remediate(state, launched["session"], "continue this run from its runtime")
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "working")
 
-    def test_a_report_from_before_the_resume_does_not_count(self):
+    def test_wait_done_requires_fresh_result(self):
         state, launched = self.started()
-        self.report(launched["session"])
+        self.result(launched["session"])
         self.ticket_marker(launched["session"], "complete")
         old = time.time() - 600
-        os.utime(coordinator.report_path(self.project, launched["session"]), (old, old))
+        os.utime(result_path(self.project, launched["session"]), (old, old))
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "handback")
-        os.utime(coordinator.report_path(self.project, launched["session"]), None)
+        os.utime(result_path(self.project, launched["session"]), None)
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=5, interval=0)["outcome"], "done")
         coordinator.remediate(state, launched["session"], "resolve or record the tail")
         old = time.time() - 5
-        os.utime(coordinator.report_path(self.project, launched["session"]), (old, old))
+        os.utime(result_path(self.project, launched["session"]), (old, old))
         self.assertEqual(coordinator.wait(state, launched["session"], seconds=5, interval=0)["outcome"], "handback")
 
     def test_recording_outcomes_come_from_the_runtime_record(self):
         state, launched = self.started()
-        self.report(launched["session"])
+        self.result(launched["session"])
         runtime_dir = self.dir / "runtime" / "inv-1"
         runtime_dir.mkdir(parents=True)
         coordinator.atomic_json(self.runs() / "STO-7.json", {
@@ -457,21 +468,21 @@ class OutcomeTests(ProjectBase):
         recording = coordinator.wait(state, launched["session"], seconds=5, interval=0)["recording"]
         self.assertEqual((recording["passed"], recording["unresolved"]), (True, ["knowledge-delta"]))
 
-    def test_a_new_info_session_is_done_with_its_report_and_no_run_marker(self):
+    def test_a_new_info_session_is_done_with_its_result_and_no_run_marker(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
         ticket = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
         fact = coordinator.record_launch(started["state"], "new-info", '/notion-dev:new-info "x" --non-interactive', None, ticket["session"])
         self.assertEqual(coordinator.wait(started["state"], fact["session"], seconds=5, interval=0)["outcome"], "handback")
-        self.report(fact["session"], "OUTCOME: resolved\n")
+        self.result(fact["session"])
         self.assertEqual(coordinator.wait(started["state"], fact["session"], seconds=5, interval=0)["outcome"], "done")
 
-    def test_a_report_saved_while_launch_was_still_settling_counts(self):
+    def test_a_result_saved_while_launch_was_still_settling_counts(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
         real = coordinator.launch
 
         def slow_launch(cwd, prompt):        # the session finishes before launch() returns
             launched = real(cwd, prompt)
-            self.report(launched["session"], "OUTCOME: resolved\n")
+            self.result(launched["session"])
             time.sleep(2.5)
             return launched
         with patch.object(coordinator, "launch", side_effect=slow_launch):
@@ -615,13 +626,14 @@ class CliTests(ProjectBase):
         launched = self.cli("launch", "--state", state, "--kind", "next-task",
                             "--prompt", "/notion-dev:next-task STO-1 --non-interactive")
         self.cli("wait", "--state", state, "--session", launched["session"], "--seconds", "0", "--interval", "0")
-        report = coordinator.report_path(self.project, launched["session"])
-        report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(RESOLVED, encoding="utf-8")
+        saved = result_path(self.project, launched["session"])
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_bytes(b"\xef\xbb\xbf" + json.dumps(sample_result(launched["session"])).encode("utf-8") + b"\r\n")
         waited = self.cli("wait", "--state", state, "--session", launched["session"], "--seconds", "5", "--interval", "0")
         self.assertEqual(waited["outcome"], "done")
-        view = self.cli("report-view", "--report", waited["report"])
+        view = self.cli("result-view", "--project", ".", "--session", launched["session"])
         self.assertEqual(view["outcome"], "resolved")
+        self.assertEqual(view["problems"], [])
         self.cli("judge", "--state", state, "--session", launched["session"], "--verdict", "accepted", "--note", "ok")
         self.cli("retire", "--state", state, "--session", launched["session"])
         self.assertEqual(self.cli("finish", "--state", state, "--status", "complete")["status"], "complete")
@@ -635,102 +647,6 @@ class CliTests(ProjectBase):
         launched = self.cli("launch", "--state", state, "--kind", "next-task", "--prompt", "/notion-dev:next-task STO-1")
         pending = self.cli("wait", "--state", state, "--session", launched["session"], "--seconds", "0", code=1)
         self.assertEqual(pending["outcome"], "working")
-
-
-RESOLVED = """Ticket STO-7 resolved: PR #41 merged as 1a2b3c4.
-
-OUTCOME: resolved
-KNOWLEDGE-DELTA: applied
-EPIC-BRIEF: unknown — notion-update timed out
-NEW-INFO: none
-
-CLOSEOUT:
-TAILS-FOUND: 3
-RESOLVED: 1
-TRACKED: 1
-BLOCKED: 1
-PASSES: 2
-- tracked: retry budget for the faucet client — https://www.notion.so/STO-9-0123456789abcdef0123456789abcdef
-- blocked: mainnet fee replay — no mainnet credential here; unblocked by an operator running scripts/replay.sh
-"""
-
-FACTS = """OUTCOME: resolved
-NEW-INFO:
-- fact: The error-code list ships with the next release, as committed to Talles.
-  evidence: email thread 'BTC-Gateway v3.4.12 is ready for deployment', 2026-10-28 16:07 UTC
-  epics: STO-184
-  route: handed off — human-sourced
-  run: /notion-dev:new-info "The error-code list ships with the next release, as committed to Talles." --epic STO-184
-- fact: STO-187 recorded the regtest CPFP evidence.
-  evidence: gh pr view 132: MERGED at 8d8aabb
-  epics: STO-184
-  route: routed — applied
-
-CLOSEOUT:
-TAILS-FOUND: 1
-RESOLVED: 0
-TRACKED: 0
-BLOCKED: 1
-PASSES: 1
-- blocked: confirm the error-code fact — awaiting the user's confirmation; unblocked by running its run: line
-"""
-
-
-class ReportTests(unittest.TestCase):
-    def test_report_view_parses_resolved_report(self):
-        view = coordinator.report_view(RESOLVED)
-        self.assertEqual(view["outcome"], "resolved")
-        self.assertEqual(view["closeout"], {"TAILS-FOUND": 3, "RESOLVED": 1, "TRACKED": 1, "BLOCKED": 1, "PASSES": 2})
-        self.assertEqual(view["tracked"], [{"item": "retry budget for the faucet client",
-                                            "url": "https://www.notion.so/STO-9-0123456789abcdef0123456789abcdef"}])
-        self.assertEqual(view["blocked"], [{"item": "mainnet fee replay", "cause": "no mainnet credential here",
-                                            "unblock": "an operator running scripts/replay.sh"}])
-        self.assertEqual(view["fields"]["EPIC-BRIEF"], "unknown — notion-update timed out")
-        self.assertEqual(view["facts"], [])
-        self.assertEqual(view["problems"], ["EPIC-BRIEF: unknown — notion-update timed out"])
-
-    def test_tracked_item_may_contain_a_dash(self):
-        view = coordinator.report_view("- tracked: fee cap — mainnet only - later — https://example.org/9\n")
-        self.assertEqual(view["tracked"], [{"item": "fee cap — mainnet only - later", "url": "https://example.org/9"}])
-
-    def test_an_incomplete_or_inconsistent_closeout_is_a_problem(self):
-        missing = coordinator.report_view(RESOLVED.replace("PASSES: 2\n", ""))["problems"]
-        self.assertTrue(any("PASSES" in p for p in missing), missing)
-        passes = coordinator.report_view(RESOLVED.replace("PASSES: 2", "PASSES: 3"))["problems"]
-        self.assertTrue(any("PASSES" in p for p in passes), passes)
-        total = coordinator.report_view(RESOLVED.replace("TAILS-FOUND: 3", "TAILS-FOUND: 5"))["problems"]
-        self.assertTrue(any("TAILS-FOUND" in p for p in total), total)
-        garbage = coordinator.report_view(RESOLVED.replace("RESOLVED: 1", "RESOLVED: some"))["problems"]
-        self.assertTrue(any("RESOLVED" in p for p in garbage), garbage)
-
-    def test_report_view_extracts_handed_off_facts(self):
-        view = coordinator.report_view(FACTS)
-        self.assertEqual(len(view["facts"]), 2)
-        handed = view["facts"][0]
-        self.assertEqual(handed["route"], "handed off — human-sourced")
-        self.assertEqual(handed["epics"], "STO-184")
-        self.assertEqual(handed["run"], '/notion-dev:new-info "The error-code list ships with the next release, '
-                                        'as committed to Talles." --epic STO-184')
-        self.assertIsNone(view["facts"][1]["run"])
-        self.assertEqual(view["problems"], [])
-
-    def test_report_view_flags_inconsistencies(self):
-        text = RESOLVED.replace("TRACKED: 1", "TRACKED: 2").replace("TAILS-FOUND: 3", "TAILS-FOUND: 4").replace(
-            "- tracked: retry budget for the faucet client — https://www.notion.so/STO-9-0123456789abcdef0123456789abcdef",
-            "- tracked: retry budget for the faucet client\n- tracked: second item — https://example.org/2").replace(
-            "EPIC-BRIEF: unknown — notion-update timed out", "EPIC-BRIEF: applied")
-        problems = coordinator.report_view(text)["problems"]
-        self.assertEqual(len(problems), 1, problems)
-        self.assertIn("without a URL", problems[0])
-        text = RESOLVED.replace("TRACKED: 1", "TRACKED: 2").replace("EPIC-BRIEF: unknown — notion-update timed out", "")
-        self.assertTrue(any("TRACKED: 2 but 1" in p for p in coordinator.report_view(text)["problems"]))
-        text = RESOLVED.replace("; unblocked by an operator running scripts/replay.sh", "").replace(
-            "EPIC-BRIEF: unknown — notion-update timed out", "")
-        self.assertIn("unblocked by", coordinator.report_view(text)["problems"][0])
-        missing = coordinator.report_view("OUTCOME: resolved\n")
-        self.assertEqual(missing["closeout"], None)
-        self.assertIn("CLOSEOUT", missing["problems"][0])
-        self.assertIn("OUTCOME", coordinator.report_view("all good")["problems"][0])
 
 
 if __name__ == "__main__":

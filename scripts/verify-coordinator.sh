@@ -23,15 +23,21 @@ else
   bad "background sessions, state, outcomes, reports and relays"
 fi
 
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_result.py'; then
+  ok "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
+else
+  bad "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
+fi
+
 echo "== run-epic.md =="
 L=$(total_lines "$RE")
 assert_present "run-epic is user-invoked only (\`disable-model-invocation: true\`)" "$RE" 1 5 '^disable-model-invocation: true'
 assert_present "run-epic argument hint offers \`--serial\` and \`--non-interactive\`" "$RE" 1 5 '^argument-hint: .*--serial.*--non-interactive'
-assert_order "one iteration: start, launch next-task, wait, report-view, judge, retire, finish" "$RE" 1 "$L" \
+assert_order "one iteration: start, launch next-task, wait, result-view, judge, retire, finish" "$RE" 1 "$L" \
   start 'coordinator.py" start --project' \
   launch 'coordinator.py" launch --state "\$STATE" --kind next-task' \
   wait 'coordinator.py" wait --state' \
-  report-view 'coordinator.py" report-view --report' \
+  result-view 'coordinator.py" result-view --project' \
   judge 'coordinator.py" judge --state "\$STATE" --session <session> --verdict <verdict>' \
   retire 'coordinator.py" retire --state' \
   finish 'coordinator.py" finish --state'
@@ -67,13 +73,15 @@ echo "== next-task, ticket, finalize =="
 assert_lacks "next-task no longer takes \`--depth=N\`" "$NT" '--depth=N'
 assert_has "next-task stops a \`--depth\` caller before any write" "$NT" '`--depth` given → stop before any write'
 assert_has "next-task names the replacement \`/notion-dev:run-epic\`" "$NT" 'use `/notion-dev:run-epic <epic>`'
-assert_has "next-task saves its report with \`save-report\`" "$NT" 'workflow.py save-report --project . --from -'
-assert_has "next-task carries the ticket's \`OUTCOME:\` line and \`NEW-INFO:\` and CLOSEOUT blocks, every line" "$NT" '`OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line'
+assert_present "next-task writes its result with \`result-write\`" "$NT" 1 "$(total_lines "$NT")" 'workflow.py result-write --project \. --from -'
 for f in ticket finalize; do
-  assert_has "$f saves its report with \`save-report\`" "$ND/commands/$f.md" 'workflow.py save-report --project "$REPO_ROOT" --from -'
+  assert_present "$f writes its result with \`result-write\`" "$ND/commands/$f.md" 1 "$(total_lines "$ND/commands/$f.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
 done
-assert_has "new-info saves its report with \`save-report\`" "$ND/commands/new-info.md" 'save the finished report with `workflow.py save-report --project "$REPO_ROOT" --from -`'
-assert_has "new-info under \`--route\` leaves the ticket's report alone" "$ND/commands/new-info.md" 'Under `--route` the calling ticket run saves its own report'
+assert_present "new-info writes its result with \`result-write\`" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
+assert_present "run-epic writes its own result with \`result-write\`" "$RE" 1 "$L" 'workflow.py result-write --project \. --from -'
+for f in ticket finalize next-task new-info run-epic; do
+  assert_lacks "$f no longer saves a markdown report (\`save-report\`)" "$ND/commands/$f.md" 'save-report'
+done
 assert_has "new-info states one \`OUTCOME:\` line for the run" "$ND/commands/new-info.md" "- \`OUTCOME: resolved\` when every epic of every fact reads"
 assert_has "run-epic judges a new-info session by its own contract, not §5" "$RE" 'It is not a ticket, so §5 does not apply'
 assert_has "ticket may run inside a \`run-epic\` run" "$ND/commands/ticket.md" 'authorized next-task or run-epic run'

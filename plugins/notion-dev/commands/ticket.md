@@ -112,8 +112,9 @@ draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/e
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
 keep evidence outside disposable worktrees. `OUTCOME: resolved` is valid only then.
-Before `complete`, and before ending a stopped turn, save the report with
-`workflow.py save-report --project "$REPO_ROOT" --from -` (report on stdin).
+Before `complete`, and before ending a stopped turn, write the result per
+`${CLAUDE_PLUGIN_ROOT}/references/result.md` with
+`workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 
 ## Failure and waiting
 

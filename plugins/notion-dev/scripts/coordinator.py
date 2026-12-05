@@ -4,7 +4,7 @@
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
 bypass), keeps the coordinator's state file and its per-epic exclusivity marker, waits on a
-session, locates its outcome, parses its report and relays a user-given approval.
+session, locates its outcome, reads its JSON result and relays a user-given approval.
 
 The background-session facts it rests on are measured, not assumed — spec
 docs/superpowers/specs/2026-11-03-epic-coordinator-design.md facts 3-13, re-checked live by
@@ -29,6 +29,7 @@ import time
 
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from result import result_path, view as result_view
 from runtime import Invalid, atomic_json, read_json, require, state_lock
 
 # Bounds for the CLI's asynchronous edges, seconds. Module-level so tests can shorten them.
@@ -411,7 +412,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None):
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
     now = stamp()                       # before the spawn, as the resume paths do: a fast session
-    launched = launch(state["root"], prompt)   # may save its report before launch() returns
+    launched = launch(state["root"], prompt)   # may save its result before launch() returns
     record = {"id": launched["id"], "session": launched["session"], "kind": kind, "prompt": prompt,
               "ticket": ticket, "parent": parent, "launched": now, "since": now, "verdict": None, "notes": [],
               "relays": [], "remediations": [], "retired": False}
@@ -502,12 +503,6 @@ STARTUP_SECONDS = 120   # a just-launched entry lists no status or pid for a few
 EXEMPT = {".claude/notion-dev.config.json", ".mcp.json", ".claude/settings.local.json"}  # = workflow.preflight
 
 
-def report_path(root, session):
-    """Where next-task, ticket and finalize save their finished report (decision 10)."""
-    from workflow import local_dir
-    return local_dir(Path(root)) / "reports" / (safe(session) + ".md")
-
-
 def run_marker(root, session):
     """The ticket run marker this session owns, never a preflight or coordinator marker."""
     from workflow import local_dir
@@ -553,7 +548,7 @@ def epoch(value):
 
 
 def recording(marker):
-    """§A5.5 from the run's own record, not the report: the `record-result.json` that
+    """§A5.5 from the run's own record, not the result: the `record-result.json` that
     `workflow.py record-summary` wrote next to the runtime. `passed: None` means no record."""
     runtime_state = (marker or {}).get("runtime_state")
     if not runtime_state:
@@ -571,8 +566,8 @@ def wait(state_path, session, seconds=540, interval=15):
     """Poll until the session settles or `seconds` pass; keeps the coordinator's marker fresh.
 
     One bounded slice per call, so the coordinator stays in the foreground and never ends its
-    turn while a ticket works (anti-goal). A settled session counts as `done` only with a report
-    saved since its latest launch or resume, and a run marker that is not still `running`
+    turn while a ticket works (anti-goal). A settled session counts as `done` only with a result
+    file written since its latest launch or resume, and a run marker that is not still `running`
     (§A4, Review Focus 4). The startup grace also counts from that latest launch or resume.
     """
     state = read_json(state_path)
@@ -587,9 +582,9 @@ def wait(state_path, session, seconds=540, interval=15):
         if word not in {"busy", "starting"} or left <= 0:
             break
         time.sleep(min(interval, left))
-    report = report_path(state["root"], session)
+    saved = result_path(state["root"], session)
     marker = run_marker(state["root"], session)
-    fresh = report.is_file() and report.stat().st_mtime >= epoch(since) - 1
+    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since) - 1
     settled = word not in {"busy", "starting"}
     finished = fresh and (marker is None or marker.get("state") != "running")
     if not settled:
@@ -615,7 +610,7 @@ def wait(state_path, session, seconds=540, interval=15):
             found["ticket"] = ticket
         update(state_path, change, caller)
     return {"settled": settled, "agent_state": word, "outcome": outcome,
-            "report": str(report) if fresh else None, "run_marker": marker,
+            "result": str(saved) if fresh else None, "run_marker": marker,
             "recording": recording(marker)}
 
 
@@ -719,97 +714,6 @@ def relay(state_path, session, phrase, transcript, coordinator_session, asked_at
     return {"session": session, "relayed": phrase, "user_message": answer["uuid"]}
 
 
-# ---------------------------------------------------------------- reports
-
-CLOSEOUT_KEYS = ("TAILS-FOUND", "RESOLVED", "TRACKED", "BLOCKED", "PASSES")
-FIELD = re.compile(r"^([A-Z][A-Z0-9-]+):[ \t]*(.*?)\s*$")
-SEPARATOR = re.compile(r"\s+[—-]\s+")   # the plugin writes an em dash; tolerate a hyphen
-
-
-def report_view(text):
-    """The open items a finished report declares, in the formats the plugin writes.
-
-    `OUTCOME:`; the session-closeout block and its `- tracked:` / `- blocked:` lines; record.md's
-    `NEW-INFO:` block. `problems` lists everything the coordinator must treat as an open item
-    on the report's own evidence: a missing OUTCOME or CLOSEOUT, a count that disagrees with
-    its lines, a tracked item without a URL, a blocked item without its unblocker, and any
-    outcome field (KNOWLEDGE-DELTA, EPIC-BRIEF, ...) reading failed or unknown.
-    """
-    lines = (text or "").replace("\r\n", "\n").split("\n")
-    view = {"outcome": None, "closeout": None, "tracked": [], "blocked": [], "facts": [],
-            "fields": {}, "problems": []}
-    counts, fact, in_facts = {}, None, False
-    for raw in lines:
-        line = raw.rstrip()
-        if in_facts:
-            if line.startswith("- fact:"):
-                fact = {"fact": line[len("- fact:"):].strip(), "evidence": None, "epics": None,
-                        "route": None, "run": None}
-                view["facts"].append(fact)
-                continue
-            if fact is not None and raw[:1] in {" ", "\t"} and ":" in line:
-                key, _, value = line.strip().partition(":")
-                if key in {"evidence", "epics", "route", "run"}:
-                    fact[key] = value.strip()
-                    continue
-            in_facts = False
-        field = FIELD.match(line)
-        if field:
-            key, value = field.groups()
-            if key == "OUTCOME":
-                view["outcome"] = value
-            elif key == "NEW-INFO":
-                in_facts, fact = value.lower() != "none", None
-            elif key == "CLOSEOUT":
-                view["closeout"] = {}
-            elif key in CLOSEOUT_KEYS and view["closeout"] is not None:
-                counts[key] = int(value) if value.isdigit() else value
-            else:
-                view["fields"][key] = value
-            continue
-        if line.startswith("- tracked:"):
-            body = line[len("- tracked:"):].strip()
-            linked = re.match(r"(.*?)\s+[—-]\s+([a-z][a-z0-9+.-]*://\S+)$", body)
-            item, url = linked.groups() if linked else (body, None)
-            view["tracked"].append({"item": item, "url": url})
-            if not url:
-                view["problems"].append("tracked item without a URL: " + body)
-        elif line.startswith("- blocked:"):
-            body = line[len("- blocked:"):].strip()
-            parts = SEPARATOR.split(body, maxsplit=1)
-            cause, sep, unblock = (parts[1] if len(parts) > 1 else "").partition("; unblocked by ")
-            view["blocked"].append({"item": parts[0], "cause": cause.strip(), "unblock": unblock.strip()})
-            if not sep or not cause.strip() or not unblock.strip():
-                view["problems"].append("blocked item without its external cause and `unblocked by`: " + body)
-    if view["outcome"] is None:
-        view["problems"].insert(0, "no OUTCOME line: the report is not a finished ticket report")
-    if view["closeout"] is None:
-        view["problems"].append("no CLOSEOUT block: the session-closeout never ran")
-    else:
-        view["closeout"] = {key: counts.get(key) for key in CLOSEOUT_KEYS}
-        # session-closeout's contract: every key present as a count, PASSES 1 or 2, and every
-        # tail found is resolved, tracked or blocked — there is no fourth state.
-        bad = [key for key in CLOSEOUT_KEYS if not isinstance(counts.get(key), int)]
-        for key in bad:
-            view["problems"].append("CLOSEOUT " + key + ": " + ("missing" if key not in counts else
-                                    "not a count: " + str(counts[key])))
-        if "PASSES" not in bad and counts["PASSES"] not in (1, 2):
-            view["problems"].append("CLOSEOUT PASSES: " + str(counts["PASSES"]) + " — the closeout runs once or twice")
-        if not {"TAILS-FOUND", "RESOLVED", "TRACKED", "BLOCKED"} & set(bad):
-            total = counts["RESOLVED"] + counts["TRACKED"] + counts["BLOCKED"]
-            if counts["TAILS-FOUND"] != total:
-                view["problems"].append("CLOSEOUT TAILS-FOUND: " + str(counts["TAILS-FOUND"]) + " but RESOLVED + "
-                                        "TRACKED + BLOCKED = " + str(total))
-        for key, listed in (("TRACKED", view["tracked"]), ("BLOCKED", view["blocked"])):
-            if counts.get(key) != len(listed):
-                view["problems"].append("CLOSEOUT " + key + ": " + str(counts.get(key)) + " but " +
-                                        str(len(listed)) + " " + key.lower() + " line(s)")
-    for key, value in view["fields"].items():
-        if re.match(r"(failed|unknown)\b", value, re.I):
-            view["problems"].append(key + ": " + value)
-    return view
-
-
 def emit(result):
     print(json.dumps(result, ensure_ascii=False))
     return 0
@@ -828,7 +732,7 @@ def main():
     p.add_argument("--fact", help="new-info: the accepted fact this launch routes")
     p = commands.add_parser("wait"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
-    p = commands.add_parser("report-view"); p.add_argument("--report", required=True)
+    p = commands.add_parser("result-view"); p.add_argument("--project", default="."); p.add_argument("--session", required=True)
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--prompt", required=True)
@@ -857,8 +761,8 @@ def main():
         result = wait(args.state, args.session, args.seconds, args.interval)
         emit(result)
         return 0 if result["settled"] else 1
-    if args.command == "report-view":
-        return emit(report_view(Path(args.report).read_text(encoding="utf-8")))
+    if args.command == "result-view":
+        return emit(result_view(args.project, args.session))
     if args.command == "workspace":
         return emit(workspace(args.project, args.ticket))
     if args.command == "remediate":

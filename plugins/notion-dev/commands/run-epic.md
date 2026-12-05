@@ -69,9 +69,10 @@ sessions are judged — never ask again.
    working (one exception: an interactive §6b question, whose answer resumes you), never run
    the wait in the background, and never run two waiters.
 3. **Read the outcome** — `outcome` in the table of §4; keep its `recording` (§5.5). For `done`,
-   parse the saved report:
+   read the saved result (the JSON of `references/result.md`; `problems` lists what its
+   own evidence contradicts):
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" report-view --report <report>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" result-view --project . --session <session>
    ```
    and keep the `run_marker` that `wait` returned (absent when next-task selected nothing).
 4. **Judge** it against §5, and **act** on every open item through §6.
@@ -88,36 +89,35 @@ sessions are judged — never ask again.
 | `outcome` | meaning | action |
 |---|---|---|
 | `working` | busy, including a deliberate yield on a worker | wait again |
-| `done` | settled with its saved report, run marker not `running` | judge §5 |
-| `handback` | settled, but no report or the marker still `running`: it stopped mid-run | resume the same session: "continue this run from its runtime to its final report" (§6) |
+| `done` | settled with its saved result, run marker not `running` | judge §5 |
+| `handback` | settled, but no result or the marker still `running`: it stopped mid-run | resume the same session: "continue this run from its runtime to its final result" (§6) |
 | `blocked` | a permission prompt or dialog | interactive: tell the user `claude attach <id>`, keep waiting; non-interactive: end the run (§7) |
 | `failed` / `stopped` | the process ended | resume the same session, as for `handback` |
 
 ## 5. The standard — evidence per ticket
 
-Check each from its source, never from the report's own claims:
+Check each from its source, never from the result's own claims:
 
-1. The run marker is `complete`; the report has `OUTCOME: resolved` and a CLOSEOUT block, and
-   `report-view` lists no `problems` (each problem is an open item).
+1. The run marker is `complete`; the result has `outcome` `resolved`, and `result-view` lists
+   no `problems` (each problem is an open item).
 2. `gh pr view <pr> --json state,mergeCommit` reads `MERGED`, and the merge commit's checks on
    the base are green, or none are configured: `gh run list --commit <sha> --json status,conclusion`,
    re-read every 60 s for at most 20 minutes. Red is §6's red-base row; still running at the bound
    is an escalation.
 3. The ticket's status, fetched through ticket-system, is the configured done status.
-4. Every `tracked:` URL exists and is open (ticket-system for Notion, `gh issue view` for
+4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
    GitHub) — check existence, never second-guess the destination it was filed to. Every
-   `blocked:` names an **external** cause and its unblocker; an internal cause (long, tedious,
-   unreviewed, out of budget, a round cap) is an open item.
+   `blocked` cause is **external**; an internal cause (long, tedious, unreviewed, out of
+   budget, a round cap) is an open item.
 5. Recording outcomes, from the run's own record (`wait`'s `recording`, read from
-   `record-result.json` beside its runtime), not from the report: `passed` false or null, or
-   any operation in `unresolved` (best-effort ones included), is an open item; so is a
-   `failed`/`unknown` field that `report-view` lists under `problems`.
+   `record-result.json` beside its runtime), not from the result: `passed` false or null, or
+   any operation in `unresolved` (best-effort ones included), is an open item.
 6. ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" workspace --project . --ticket <ticket-key>
    ```
    every value true: the ticket's worktree and branch are gone, the primary is clean on its base.
 
-All six hold and nothing is open → verdict `accepted`. A report saying the epic is complete,
+All six hold and nothing is open → verdict `accepted`. A result whose `outcome` is `epic-complete`,
 that every remaining child is blocked, or an epic-goal `close`/`rescope` goes to §7.
 
 ## 6. Acting on open items
@@ -169,10 +169,11 @@ attach to. Otherwise:
 
 ### 6b. Confirming handed-off facts (interactive only)
 
-A report's `facts` entry whose `route` is `handed off` awaits the user's confirmation. Non-
-interactive: list each in the final report with its `run:` line. Otherwise the question holds
+A result's `facts` entry is a fact the ticket handed off: it awaits the user's confirmation.
+Its `run:` line is `/notion-dev:new-info "<text>" --epic <epic>`, built from the entry. Non-
+interactive: list each in the final report with that line. Otherwise the question holds
 nothing up: launch the next ticket first (or, when none follows, ask before §7), then show the
-fact, its `evidence` (its source) and its `epics`, ask yes or no in plain text, say the ticket
+fact, its `evidence` (its source) and its `epic`, ask yes or no in plain text, say the ticket
 keeps running, and end your turn. On yes, record it at once, before anything else, so a restart
 cannot lose it (`start` returns it under `pending_facts` until it is launched):
 
@@ -194,10 +195,9 @@ RUN
 ```
 
 The user's yes is the confirmation `new-info` asks for, which is why it runs non-interactive.
-It is not a ticket, so §5 does not apply: wait on it (step 3.2) and parse its saved report with
-`report-view`. Accept it when its `OUTCOME:` reads `resolved`, `problems` is empty, and every epic
-line reads `updated`, `created+updated`, `closed` or `skipped — <reason>`. Otherwise remediate the
-same session ("continue this new-info run to its report") within the bound, then escalate. On no:
+It is not a ticket, so §5 does not apply: wait on it (step 3.2) and read its saved result with
+`result-view`. Accept it when its `outcome` reads `resolved` and `problems` is empty.
+Otherwise remediate the same session ("continue this new-info run to its result") within the bound, then escalate. On no:
 `coordinator.py" judge --state "$STATE" --session <session> --verdict declined --fact "<fact>"`.
 
 ## 7. End
@@ -214,4 +214,7 @@ It removes every retired session and releases the coordinator's marker. Report: 
 with its PR and verdict; every open item and what was done with it; facts asked and the
 answers; every session id (`claude --resume <session>` reopens one); the stop cause, if any, and
 `/notion-dev:run-epic <epic-id>`, which resumes a stopped run from its state. Then run the
-workspace pass of `notion-dev:session-closeout` over that report before sending it.
+workspace pass of `notion-dev:session-closeout` over that report before sending it. Last, write
+the run's own result per `${CLAUDE_PLUGIN_ROOT}/references/result.md` (`command` `run-epic`,
+`outcome` `epic-complete`, `stopped` or `blocked`) with
+`workflow.py result-write --project . --from -` (JSON on stdin).

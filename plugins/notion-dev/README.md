@@ -41,8 +41,9 @@ request and relays the phrase you type into that ticket's session, recording whi
 messages it came from; a fact a ticket handed off for confirmation is shown with its source,
 and your yes launches `new-info` for it. `--non-interactive` never asks: an escalation ends the
 run with its cause and `/notion-dev:run-epic <epic>`, which resumes the run from its state.
-`next-task`, `ticket`, `finalize` and `new-info` now also save their finished report under
-`.claude/notion-dev/reports/` (`workflow.py save-report`), which is what the coordinator reads.
+`next-task`, `ticket`, `finalize` and `new-info` also write a schema-1 JSON result under
+`.claude/notion-dev/results/` (`workflow.py result-write`; `references/result.md`), which is what the
+coordinator reads (`coordinator.py result-view`).
 
 `--parallel` (several compatible tickets at once, merged one at a time) is not available yet.
 Its merge queue depends on the rebase-at-the-merge-gate procedure that "Running two sessions on

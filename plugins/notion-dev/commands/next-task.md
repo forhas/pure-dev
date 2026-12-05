@@ -51,7 +51,7 @@ a launch acknowledgement, an unmerged PR, failed recording, or an incomplete clo
 A stop/failure ends this run; never pick another ticket over unfinished owned work. A
 runtime-authorized wait/yield is unfinished work, not an end.
 
-Report ticket/PR, runtime path, skipped ownership/dependency reasons, and the ticket's
-`OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line, not its long report. Last step of
-every outcome (resolved, stopped, none selected, epic complete): save it with
-`workflow.py save-report --project . --from -` (report on stdin).
+Report ticket/PR, runtime path and skipped ownership/dependency reasons. Last step of every
+outcome (resolved, stopped, none selected, epic complete): write the result per
+`${CLAUDE_PLUGIN_ROOT}/references/result.md`, copying the ticket run's `outcome`, `facts`,
+`blocked` and `closeout`, with `workflow.py result-write --project . --from -` (JSON on stdin).
