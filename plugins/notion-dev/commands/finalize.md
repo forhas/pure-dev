@@ -43,8 +43,7 @@ Invoke only at the user's request or as recovery within an authorized ticket/nex
    owned marker complete through `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`.
    On failure preserve work, mark stopped with cause, and report the
    exact resume path. No requirement to create a disposable test project. Either way, first write the
-   result per `${CLAUDE_PLUGIN_ROOT}/references/result.md` with
-   `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
+   `references/result.md` result with `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 
 Before invoking review in step 4 or recording in step 6, bind the verified PR using:
 ```bash

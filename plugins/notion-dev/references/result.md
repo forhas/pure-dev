@@ -29,8 +29,18 @@ Schema 1: every key below is required and no other key is allowed.
 | `closeout` | `{found, resolved, tracked, blocked}` from `notion-dev:session-closeout`, counts; `found` equals the other three summed and `blocked` equals the length of `blocked` |
 | `notes` | at most 500 characters |
 
-`resolved` is valid only after `workflow.py complete`. A stopped turn writes `stopped` (or
-`blocked` / `failed`) with its cause in `blocked` or `notes`. `new-info` writes `resolved` when
-every epic of every fact was updated or skipped with a reason, else `stopped`; each fact it routed
-or handed off goes in `facts`. `next-task` copies the ticket run's fields and writes `none-selected`
-or `epic-complete` when it picked nothing.
+`resolved` is valid once recording and closeout are done and `workflow.py complete` is the only
+step left: the result is written just before `complete`. A stopped turn writes `stopped` (or
+`blocked` / `failed`) with its cause in `blocked` or `notes`.
+
+`facts` holds only facts handed off for confirmation (a NEW-INFO entry with `route: handed off`),
+never an already-applied one (`routed — applied`). `epic` is the single epic the fact concerns, or
+`unknown`; a fact for several epics is one entry per epic. Without a handed-off fact `facts` is `[]`.
+
+Every `tracked:` item of the closeout is a `followups` entry (`key` is its ticket key, or its URL when
+it has none), so `followups` is never shorter than `closeout.tracked`.
+
+`new-info` writes `resolved` when every epic of every fact was updated or skipped with a reason,
+else `stopped`. `next-task` copies every field of the ticket run's result except `command`
+(`pr`, `merge_sha`, `followups`, `questions`, `approvals_needed` included) and writes
+`none-selected` or `epic-complete` when it picked nothing.

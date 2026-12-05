@@ -160,6 +160,8 @@ def view(project, session):
         total = closeout["resolved"] + closeout["tracked"] + closeout["blocked"]
         if closeout["found"] != total:
             problems.append("closeout: found " + str(closeout["found"]) + " but resolved + tracked + blocked = " + str(total))
+        if len(data["followups"]) < closeout["tracked"]:
+            problems.append("closeout.tracked: " + str(closeout["tracked"]) + " but " + str(len(data["followups"])) + " followup(s)")
         if closeout["blocked"] != len(data["blocked"]):
             problems.append("closeout.blocked: " + str(closeout["blocked"]) + " but " + str(len(data["blocked"])) + " blocked item(s)")
     return dict(data, problems=problems)

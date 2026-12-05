@@ -121,6 +121,11 @@ class ResultTests(ResultBase):
         self.path().write_text(json.dumps(bad), encoding="utf-8")
         problems = result.view(self.repo, "abc-123")["problems"]
         self.assertTrue(any("found 4" in p for p in problems), problems)
+        self.path().write_text(json.dumps(sample(followups=[])), encoding="utf-8")
+        problems = result.view(self.repo, "abc-123")["problems"]
+        self.assertTrue(any("closeout.tracked: 1 but 0" in p for p in problems), problems)
+        self.path().write_text(json.dumps(sample(followups=sample()["followups"] * 2)), encoding="utf-8")
+        self.assertEqual(result.view(self.repo, "abc-123")["problems"], [])
         bad = sample(blocked=[])
         self.path().write_text(json.dumps(bad), encoding="utf-8")
         self.assertTrue(any("blocked item" in p for p in result.view(self.repo, "abc-123")["problems"]))

@@ -73,11 +73,16 @@ echo "== next-task, ticket, finalize =="
 assert_lacks "next-task no longer takes \`--depth=N\`" "$NT" '--depth=N'
 assert_has "next-task stops a \`--depth\` caller before any write" "$NT" '`--depth` given → stop before any write'
 assert_has "next-task names the replacement \`/notion-dev:run-epic\`" "$NT" 'use `/notion-dev:run-epic <epic>`'
+assert_has "next-task carries the ticket's \`OUTCOME:\` line and \`NEW-INFO:\` and CLOSEOUT blocks, every line" "$NT" '`OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line'
+assert_has "next-task copies every field of the ticket's result except \`command\`" "$NT" 'every field of the ticket run'"'"'s result except `command`'
 assert_present "next-task writes its result with \`result-write\`" "$NT" 1 "$(total_lines "$NT")" 'workflow.py result-write --project \. --from -'
 for f in ticket finalize; do
   assert_present "$f writes its result with \`result-write\`" "$ND/commands/$f.md" 1 "$(total_lines "$ND/commands/$f.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
 done
 assert_present "new-info writes its result with \`result-write\`" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
+assert_present "new-info under \`--route\` leaves the ticket's result alone" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'Under `--route` the calling ticket run writes its own result'
+assert_present "result.md: every tracked closeout item is a \`followups\` entry" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" '^Every `tracked:` item of the closeout is a `followups` entry'
+assert_has "run-epic omits \`--epic\` when a fact's epic is \`unknown\`" "$RE" 'Omit `--epic` when `epic` is `unknown`'
 assert_present "run-epic writes its own result with \`result-write\`" "$RE" 1 "$L" 'workflow.py result-write --project \. --from -'
 for f in ticket finalize next-task new-info run-epic; do
   assert_lacks "$f no longer saves a markdown report (\`save-report\`)" "$ND/commands/$f.md" 'save-report'

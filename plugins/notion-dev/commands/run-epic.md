@@ -170,7 +170,8 @@ attach to. Otherwise:
 ### 6b. Confirming handed-off facts (interactive only)
 
 A result's `facts` entry is a fact the ticket handed off: it awaits the user's confirmation.
-Its `run:` line is `/notion-dev:new-info "<text>" --epic <epic>`, built from the entry. Non-
+Its `run:` line is `/notion-dev:new-info "<text>" --epic <epic>`, built from the entry.
+Omit `--epic` when `epic` is `unknown`. Non-
 interactive: list each in the final report with that line. Otherwise the question holds
 nothing up: launch the next ticket first (or, when none follows, ask before §7), then show the
 fact, its `evidence` (its source) and its `epic`, ask yes or no in plain text, say the ticket
