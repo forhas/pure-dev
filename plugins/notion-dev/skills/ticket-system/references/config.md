@@ -49,6 +49,7 @@ feature     → "Feature"
 bug         → "Bug"
 improvement → "Improvement"
 research    → "Research"
+internal    → "Internal"
 ```
 
 ## Property type handling

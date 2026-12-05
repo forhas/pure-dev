@@ -5,11 +5,11 @@ argument-hint: "[<ticket>] [--non-interactive] [| guidance]"
 
 # /notion-dev:ticket
 
-Default flow: **lean**. This command's owner investigates and implements the whole cohesive
-change. Do not invoke writing-plans or subagent-driven-development.
+Default flow: **lean**. This command's owner investigates and implements the whole cohesive change. Do not invoke
+writing-plans or subagent-driven-development.
 A ticket's risk controls investigation/review depth, not the number of tiny implementation tasks.
-Invoke only at the user's request or through an authorized next-task or run-epic run; never autonomously
-select a ticket merely because this command is available.
+Invoke only at the user's request or through an authorized next-task or run-epic run; never
+self-select a ticket.
 
 `--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
 before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
@@ -24,7 +24,7 @@ source/context paths; validate identity/freshness before reuse.
 
 Keep `REPO_ROOT`, `RUNTIME_STATE`, `RUN_MARKER`, `WORKTREE`, branch and ticket identity.
 All script examples use `python3` as the configured `knowledge.python` executable
-(`python` or `py -3` on Windows), not an assumed command.
+(`python` or `py -3` on Windows).
 
 ## 2. Understand and implement
 
@@ -70,11 +70,11 @@ Run the shared verifier, capturing full logs (including named tests), not piped 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
 ```
-It reuses applicable passing receipts (no `--reuse` flag); failed/stale checks execute. Declare ignored/generated
+It reuses applicable passing receipts (no `--reuse` flag); failed/stale checks run. Declare ignored/generated
 verification inputs with repeated `--depends`; environment-sensitive checks without a complete
 dependency declaration must run through `runtime.py verify` without `--reuse`.
 On a failing check investigate/fix, respecting each configured step's `retries` limit (default 3);
-do not rerun merely to discover the output shape. Report `exit_code`, `duration_seconds` and
+no rerun just to see the output shape. Report `exit_code`, `duration_seconds` and
 the log path returned by the helper. No configured checks: establish appropriate commands with
 the user (or from documented project commands when unambiguous), never report untested success.
 
@@ -86,32 +86,33 @@ Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.base
 Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
 Use stable named facts per `references/boundaries.md`, retaining all mandatory disclosures and
 distinguishing merge prerequisites from release obligations. Never invent sign-off. Use the file
-for the PR; rendering is not verification. Correct facts in place to a new output file while
-preserving human edits. Review history stays in runtime, not the PR body.
+for the PR; rendering is not verification. Correct facts into a new output file,
+keeping human edits. Review history stays in runtime, not the PR body.
 
 Through ticket-system, set the PR property. Save branch, tests, PR identity and the implementation
-summary in context. Defer the final Notion `Implementation` narrative to recording; preserve
-unrelated sections. Do not write review history into the ticket while its source is frozen.
+summary in context. Defer the Notion `Implementation` narrative to recording; preserve
+unrelated sections. Write no review history into the ticket while its source is frozen.
 
 ## 4. Review and merge
 
 Invoke `notion-dev:review-and-merge` with PR number, runtime path, marker, authoritative ticket,
 inventory and the verification receipts. It owns configured external review, a combined
-independent code/completeness review, delta checks and merge gates. Do not separately dispatch
-a whole-branch reviewer and then rediscover the same facts in a completeness worker.
+independent code/completeness review, delta checks and merge gates. Do not dispatch a separate
+whole-branch reviewer and then a completeness worker rediscovering its facts.
 Persist the returned structured result and review report; no re-summarization for another agent.
 
 ## 5. Record and finish
 
-After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and execute its shared
-journaled routine **inline**. It is also finalize's routine; do not dispatch a generic record
-agent or reload investigation history. Carry the technical knowledge delta already learned.
+After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and run its journaled
+routine **inline** (finalize's too); no generic record agent, no reloaded investigation history.
+Carry the technical knowledge delta already learned.
 
-Run the workspace pass of `notion-dev:session-closeout` over owned artifacts and the finished
-draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
+Run the workspace pass of `notion-dev:session-closeout` over owned artifacts and the draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
-keep evidence outside disposable worktrees. `OUTCOME: resolved` is valid only then.
+keep evidence outside disposable worktrees. `OUTCOME: resolved` only then.
+Re-check the lane (`references/lanes.md`):
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <lane>`.
 Before `complete`, and before ending a stopped turn, write the `references/result.md` result with
 `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 

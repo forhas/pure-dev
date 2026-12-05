@@ -1,6 +1,6 @@
 ---
 description: Produce a well-formed ticket from a prompt or an existing source. Runs a depth-calibrated interview (via notion-dev:ticket-interviewer) when needed, then writes the result to the configured ticket system.
-argument-hint: "[--non-interactive] [--context-file=<path>] [--reviewed-followup] [--epic=<name>] [--parent=<id>] [--assignee=<id>] [--title=<text>] [--provenance=<marker>] [--no-proxy] [prompt:|existing-ticket:|notion-page:]<text-or-ref>"
+argument-hint: "[--non-interactive] [--context-file=<path>] [--reviewed-followup] [--type=<type>] [--epic=<name>] [--parent=<id>] [--assignee=<id>] [--title=<text>] [--provenance=<marker>] [--no-proxy] [prompt:|existing-ticket:|notion-page:]<text-or-ref>"
 ---
 
 # /notion-dev:create-task
@@ -26,6 +26,7 @@ Args: `[<source>:]<ref>` or free prompt text.
 | `--reviewed-followup` | Only for an authorized review finding with a complete context packet. Apply the bounded clarity check below; missing scope/authority uses the normal interview. Never bypasses filing confirmation, dedup, schema, project, parent or assignee validation. |
 | `--non-interactive` | Never pause for user input; see the phase table below. **And never hand back**: do not end your turn between phases or after a delegated skill or subagent returns. A message ending with `Next: <the thing you were about to do>` and then stopping is not a question, so the self-answer rule never reaches it, and in a non-interactive run nobody is watching to type "continue". Announcing what comes next is fine; announcing it *instead of doing it* is the defect. Only this command's explicit stop conditions and its Phase 4 report end the run. |
 | `--context-file=<path>` | Path to a markdown context packet. Seeds the interviewer, and is the proxy respondent's evidence base. Valid with or without `--non-interactive`. |
+| `--type=<type>` | Pin the ticket type; `internal` files to `convergence.metaDestination`, not a product epic (Phase 3.1). |
 | `--epic=<name>` | Skip Phase 2.6's matching; use this Epic select value verbatim. |
 | `--parent=<id>` | Epic page ticket id for the `parentTaskProperty` relation. Normally passed with `--epic`. Flows into Phase 3.2's `createTicket({ …, parent })` argument — **not** through `setParent`, which no path in this plugin calls — so the relation is written in the same create call as the page (see `createTicket` steps 1a and 2 in `notion-dev:ticket-system`), never as a follow-up update. **Taken on trust** — unlike `--epic`/`--parent` pairs resolved internally via `findEpics()`, an explicitly supplied `--parent` gets no epic-structure check (there is no way to guard it without also blocking the legitimate case of attaching a brand-new epic's first child); the caller is responsible for passing the id of an actual epic. |
 | `--assignee=<id>` | Skip Phase 2.75's resolution; use this Notion user id. |
@@ -247,7 +248,9 @@ If the interviewer returned a `type`, use it. Otherwise infer from the body cont
 - **Improvement** — refactoring / polish.
 - **Research** — investigation without code output.
 
-If still unclear, ask `AskUserQuestion` with the four options.
+- **Internal** — tooling, CI, docs or ops work (`--type internal`, or inferred when the body is only that). Filed to `convergence.metaDestination` (default `backlog`), never under a product epic: skip Phase 2.5's epic attach for it. See `${CLAUDE_PLUGIN_ROOT}/references/lanes.md`.
+
+If still unclear, ask `AskUserQuestion` with the four product options.
 
 In **non-interactive mode**, never ask: infer from the body, and when genuinely unclear default to `improvement` — the least-committal of the four, and the easiest to correct later.
 

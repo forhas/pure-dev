@@ -59,7 +59,7 @@
         "typeMap": {
           "type": "object",
           "additionalProperties": { "type": "string" },
-          "description": "Maps logical type keys (feature, bug, improvement, research) to Notion option labels. Defaults: feature→Feature, bug→Bug, improvement→Improvement, research→Research."
+          "description": "Maps logical type keys (feature, bug, improvement, research, internal) to Notion option labels. Defaults: feature→Feature, bug→Bug, improvement→Improvement, research→Research, internal→Internal. Internal tickets (tooling, CI, docs, ops) take the light lane and are filed to convergence.metaDestination."
         },
         "staticProperties": {
           "type": "object",
@@ -231,6 +231,19 @@
       "minimum": 1,
       "default": 3,
       "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Legacy workflows retain their documented 15-round default. Hand-edited: init and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
+    },
+    "lanes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. Process weight follows what a change touches: a ticket typed internal runs the light lane unless its diff touches a high-risk path.",
+      "properties": {
+        "highRiskPaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Forward-slash globs (`**` crosses directories, `*` stays in one). An internal ticket whose changed paths match any is upgraded to the product lane at the build end."
+        }
+      }
     },
     "convergence": {
       "type": "object",

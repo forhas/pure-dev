@@ -69,6 +69,8 @@ Extract every mandatory requirement, constraint, prerequisite and AC into the ru
 as that intake guide specifies; record release-only obligations without treating an
 explicitly optional sign-off branch as a new merge prerequisite. Run `requirements` and `ready`.
 
+**Lane.** Record the ticket's lane per `references/lanes.md` (`workflow.py lane`) before planning.
+
 **Declared folds.** Follow `references/scope.md`'s pre-plan `workflow.py fold-scan`:
 discovery, prerequisite checks and approved requirement consolidation; no automatic
 sibling closure or claim that title search covers bodies.

@@ -1281,6 +1281,12 @@ def main():
     p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for run-epic")
     p.add_argument("--project", required=True); p.add_argument("--from", dest="source", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
+    p = commands.add_parser("lane", help="classify a ticket into the product or internal lane")
+    p.add_argument("--project", required=True); p.add_argument("--type", required=True); p.add_argument("--path", action="append", default=[])
+    p.add_argument("--lane", choices=("product", "internal"))
+    p = commands.add_parser("lane-recheck", help="re-check the recorded lane against the actual diff")
+    p.add_argument("--project", required=True); p.add_argument("--base", required=True); p.add_argument("--head", required=True)
+    p.add_argument("--lane", required=True, choices=("product", "internal"))
     p = commands.add_parser("complete"); p.add_argument("--state", required=True); p.add_argument("--marker", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
@@ -1380,6 +1386,12 @@ def main():
         result = {"result": str(results.write(args.project, args.session, results.parse(raw)))}
     elif args.command == "fact-route":
         result = fact_route(args.state, args.worker, args.own_epic, not args.non_interactive, args.output)
+    elif args.command == "lane":
+        import lanes
+        result = lanes.classify(lanes.load_config(args.project), args.type, args.path, args.lane)
+    elif args.command == "lane-recheck":
+        import lanes
+        result = lanes.recheck(args.project, args.base, args.head, args.lane)
     elif args.command == "route-view": result = route_view(args.route)
     elif args.command == "record-input": result = record_input(args.state, args.operation, args.begin, args.field)
     else: result = record_summary(args.state)
