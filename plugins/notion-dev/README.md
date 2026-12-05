@@ -2,10 +2,19 @@
 
 Claude Code plugin that installs a standardized development workflow: `create-task` → `ticket` → `finalize`, with Notion-backed tickets and pluggable input sources.
 
-**Status**: 1.0.0. The default ticket pipeline is now **lean**: one cohesive
+**Status**: 1.0.1. The default ticket pipeline is now **lean**: one cohesive
 implementation owner, one combined independent code/completeness review, configured external
 review, and one shared journaled recording routine. Windows-native Git Bash and Ubuntu/WSL2
 remain supported; Python 3.8+ and configured `knowledge.python` remain the floor.
+
+## Epic retrieve never returns an empty context (1.0.1)
+
+The epic-root knowledge retrieve passed `--lexical "<ticket title>"` together with the root key;
+with iwe 0.19 a title sharing no word with the brief returned 0 bytes with exit 0, so runs
+silently got no epic context. It now goes through `knowledge.py retrieve`, which names the root
+by key, never searches, excludes `index`, `log` and backlinks, and reports
+`ok | truncated | empty | unavailable` as JSON. `truncated` keeps the text and is recorded as
+`partial:knowledge-retrieve-truncated`; `empty` and `unavailable` take the existing degrade path.
 
 ## One fresh session per ticket: `run-epic` (1.0.0)
 

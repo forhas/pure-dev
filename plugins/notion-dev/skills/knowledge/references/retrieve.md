@@ -29,21 +29,29 @@ Read-only. It writes nothing and runs before any worktree exists.
    with `BOOTSTRAP: true` and `SEED: <path>` or `SEED: notion`, and skip step 3. A failing
    fetch or an `ls-tree` error — no network, no such branch — is not "missing": it takes step 5's
    degrade path, since a bundle that cannot be reached must not be reported as absent.
-3. One call, run from a temporary export of the bundle at `origin/<epicBranch>` so a stale local
-   checkout never answers (`git archive origin/<epicBranch> <knowledge.dir> | tar -x -C <tmp>`,
-   then run from `<tmp>/<knowledge.dir>`, and remove `<tmp>` once the call returns, whether it
-   succeeded or not):
+3. One call, which exports the bundle at `origin/<epicBranch>` to a temporary directory itself
+   (so a stale local checkout never answers), retrieves, and removes the export. Run it with
+   the `knowledge.python` interpreter (the literal `python3` below stands for that key):
 
    ```
-   iwe retrieve -k epic/<KEY>-<n>-<slug> --expand-references 1 \
-     --lexical "<ticket title>" --filter 'status: stable' --max-tokens <knowledge.retrieveBudget> -f markdown
+   python3 "<plugin-root>/scripts/knowledge.py" retrieve --project "<repo>" --ref origin/<epicBranch> --root epic/<KEY>-<n>-<slug> --budget <knowledge.retrieveBudget> --output "<tmp-file>"
    ```
 
-   The root is always first and never trimmed; the lexical seed is omitted when no ticket title
-   is given (for example `/notion-dev:new-info`). Lean `/notion-dev:next-task` selects first and
-   supplies the chosen ticket title, never an epic-only lexical seed. `deprecated` and `draft` concepts
-   are excluded by the filter. Reference expansion is the only expansion this plugin relies on;
-   inclusion expansion is never requested, so a concept is never pulled in whole by another.
+   It prints one JSON line `{"status", "documents", "reachable", "bytes", "cause"}`; the
+   retrieved markdown is in `<tmp-file>`. The root is named by key, never found by a
+   search: no search seed is ever passed, so no ticket title can empty the result, and the
+   call takes none (`<ticket-title>` is accepted by this operation and unused). `deprecated`
+   and `draft` concepts are excluded by the filter, as are `index`, `log` and backlinks, and
+   reference expansion is the only expansion requested, so a concept is never pulled in whole
+   by another. The root is the first document; the periphery is trimmed first.
+
+   | `status` | exit | meaning |
+   |---|---|---|
+   | `ok` | 0 | everything reachable fit the budget |
+   | `truncated` | 0 | the text is kept; `documents` of `reachable` fit. Use it, and record `partial:knowledge-retrieve-truncated` per `notion-dev:issue-log` |
+   | `empty` | 3 | the root is not in the export, or iwe returned nothing: step 5 |
+   | `unavailable` | 2 | git, the ref, the export or iwe failed (`cause` says which): step 5 |
+
 4. Return `KNOWLEDGE_CONTEXT` — the retrieve output verbatim — plus the fields `epic-doc parse`
    returns (load `skills/epic-doc/references/parse.md`, not its writer or full drift audit): `EPIC_CONTEXT`,
    `NEXT`, `BLOCKED`, `STATUS`, `CHILDREN` (one `listEpicChildren(<epic-id>)` call, since no
@@ -52,7 +60,7 @@ Read-only. It writes nothing and runs before any worktree exists.
    Exception: an explicitly selected legacy workflow that consumes a full DRIFT audit invokes
    epic-doc `read` with this already-retrieved KNOWLEDGE_CONTEXT. Its `read.md` retains that
    audit; it must not call retrieve again. Lean selection uses schedule/parse only.
-5. `iwe` missing or the call failing → read the root alone with
+5. Status `empty` or `unavailable` (`iwe` missing, the ref unreachable, the call failing) → read the root alone with
    `git show origin/<epicBranch>:<root path>` as `EPIC_CONTEXT`, return
    `KNOWLEDGE_CONTEXT: unavailable`, and record `partial:knowledge-retrieve` per
    `notion-dev:issue-log`. **The run continues** —
@@ -80,6 +88,6 @@ over a retrieve result. Callers treat the whole block as **background, not requi
 as `EPIC_CONTEXT` is treated today; the ticket body remains the source of truth for what to build.
 
 **Budget.** `retrieveBudget` bounds the bundle's share of a run's context. The root is ≤ 120 lines
-by `epic-doc`'s rule; the remainder is the concepts one reference hop away plus the lexical seeds,
+by `epic-doc`'s rule; the remainder is the concepts one reference hop away,
 with the periphery trimmed first by iwe. Raising the budget is a config change, never an extra
 call.

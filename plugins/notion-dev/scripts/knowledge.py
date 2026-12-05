@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """knowledge.py — the mechanical checks notion-dev's knowledge skill needs and iwe lacks.
 
-Subcommands: check | touched | migrate | next | retrieval-plan | epic-goal | lock.
+Subcommands: check | touched | migrate | next | retrieval-plan | epic-goal | lock | retrieve.
 Exit 0 clean, 1 findings, 2 cannot run.
 Never parses YAML: frontmatter comes from `iwe find -f json`; shape from `iwe schema validate`.
 Exit 2 is never downgraded: a check that cannot run says so and fails. An iwe call that
@@ -23,6 +23,9 @@ import sys
 import time
 import difflib
 import fnmatch
+import io
+import tarfile
+import tempfile
 
 CANONICAL_TYPES = ["epic", "ticket", "decision", "gotcha", "component", "spec", "domain", "release"]
 IWE_FILES = ["config.toml", "schemas/okf.yaml", "schemas/okf-index.yaml", "schemas/okf-log.yaml"]
@@ -2120,6 +2123,100 @@ def cmd_lock(a):
 
 
 # ---------------------------------------------------------------------------
+# retrieve — the epic-root context call (1.0.1)
+# ---------------------------------------------------------------------------
+
+def _retrieve_report(status, documents=0, reachable=0, nbytes=0, cause=None):
+    print(json.dumps({"status": status, "documents": documents, "reachable": reachable,
+                      "bytes": nbytes, "cause": cause}))
+    sys.exit({"ok": 0, "truncated": 0, "empty": 3, "unavailable": 2}[status])
+
+
+def _retrieve_iwe(args, cwd):
+    """One iwe call -> (returncode, stdout) or None when the binary cannot be spawned."""
+    try:
+        p = subprocess.run([_iwe_exe(), *args], cwd=cwd, capture_output=True, encoding="utf-8")
+    except OSError:
+        return None
+    return p.returncode, p.stdout, p.stderr.strip()
+
+
+def cmd_retrieve(a):
+    """Epic-root retrieve from a temporary export of the bundle at --ref.
+
+    Never `--lexical`: with iwe 0.19 a title sharing no word with the brief yields an empty
+    seed set, so the call returned 0 bytes with exit 0 and the run silently had no epic
+    context. The root is named with `-k` and reference expansion supplies the rest.
+    Exit 0 ok/truncated (truncated keeps its text), 3 empty, 2 unavailable; stdout is one
+    JSON line either way. Platform notes: git archive is read with tarfile (no external
+    tar), output is written as LF UTF-8 bytes, every path is normalised to `/`.
+    """
+    project = os.path.abspath(a.project)
+    cfg = load_config(os.path.join(project, DEFAULT_CONFIG_REL))
+    kn = cfg.get("knowledge") if isinstance(cfg.get("knowledge"), dict) else {}
+    kdir = (kn.get("dir") or "knowledge").replace(os.sep, "/").strip("/")
+    tmp = tempfile.mkdtemp(prefix="notion-dev-retrieve-")
+    try:
+        try:
+            g = subprocess.run(["git", "-C", project, "archive", "--format=tar", a.ref, kdir],
+                               capture_output=True)
+        except OSError as exc:
+            _retrieve_report("unavailable", cause="git: %s" % exc)
+        if g.returncode != 0:
+            _retrieve_report("unavailable", cause="git archive %s %s failed: %s" % (
+                a.ref, kdir, g.stderr.decode("utf-8", "replace").strip()))
+        try:
+            with tarfile.open(fileobj=io.BytesIO(g.stdout), mode="r:") as tf:
+                for m in tf.getmembers():
+                    name = m.name.replace("\\", "/")
+                    if os.path.isabs(name) or ".." in name.split("/"):
+                        _retrieve_report("unavailable", cause="unsafe path in archive: %s" % name)
+                # Only regular files and directories are extracted: a symlink or hardlink in
+                # the bundle is skipped (it must not fail the retrieve, least of all on
+                # Windows, where symlinks cannot be created). `filter="data"` is added where
+                # tarfile has it, which silences the 3.12 deprecation and survives 3.14's
+                # changed default.
+                kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+                for m in tf.getmembers():
+                    if not (m.isfile() or m.isdir()):
+                        continue
+                    m.name = m.name.replace("\\", "/")
+                    tf.extract(m, tmp, **kw)
+        except (tarfile.TarError, OSError) as exc:
+            _retrieve_report("unavailable", cause="export failed: %s" % exc)
+        bundle = os.path.join(tmp, *kdir.split("/"))
+        if not os.path.isfile(os.path.join(bundle, *(a.root + ".md").split("/"))):
+            _retrieve_report("empty", cause="%s is not in %s at %s" % (a.root, kdir, a.ref))
+        base = ["retrieve", "-k", a.root, "--expand-references", "1", "--filter", "status: stable",
+                "--backlinks", "false", "-e", "index", "-e", "log"]
+        calls = {}
+        for label, extra in (("text", ["--max-tokens", str(a.budget), "-f", "markdown"]),
+                             ("kept", ["--max-tokens", str(a.budget), "-f", "keys"]),
+                             ("all", ["--max-tokens", "0", "-f", "keys"])):
+            r = _retrieve_iwe(base + extra, bundle)
+            if r is None:
+                _retrieve_report("unavailable", cause="iwe is not on PATH")
+            if r[0] != 0:
+                _retrieve_report("unavailable", cause="iwe %s failed (exit %d): %s" % (
+                    " ".join(base + extra), r[0], r[2]))
+            calls[label] = r[1]
+        text = calls["text"].replace("\r\n", "\n")
+        if not text.strip():
+            _retrieve_report("empty", cause="iwe returned no documents for %s" % a.root)
+        keys = lambda out: [k for k in out.replace("\r", "").split("\n") if k.strip()]
+        documents, reachable = len(keys(calls["kept"])), len(keys(calls["all"]))
+        data = text.encode("utf-8")
+        with open(a.output, "wb") as f:
+            f.write(data)
+        if documents < reachable:
+            _retrieve_report("truncated", documents, reachable, len(data),
+                             "budget %d kept %d of %d documents" % (a.budget, documents, reachable))
+        _retrieve_report("ok", documents, reachable, len(data))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -2231,6 +2328,15 @@ def main():
     for p in (p_take, p_rel, p_stat):
         p.add_argument("--root", default=None, help="locks directory (default: <git toplevel>/.claude/notion-dev/locks)")
         p.set_defaults(func=cmd_lock)
+
+    p_retr = sub.add_parser(
+        "retrieve", help="epic-root knowledge retrieve from a temporary export at --ref (never --lexical)")
+    p_retr.add_argument("--project", required=True, help="the git repository holding the bundle")
+    p_retr.add_argument("--ref", required=True, help="git ref to export, e.g. origin/<epicBranch>")
+    p_retr.add_argument("--root", required=True, help="epic root key, e.g. epic/<KEY>-<n>-<slug>")
+    p_retr.add_argument("--budget", type=int, default=RETRIEVE_BUDGET, help="knowledge.retrieveBudget (tokens)")
+    p_retr.add_argument("--output", required=True, help="file the retrieved markdown is written to")
+    p_retr.set_defaults(func=cmd_retrieve)
 
     args = parser.parse_args()
     args.func(args)

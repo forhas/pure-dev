@@ -59,12 +59,10 @@ if [ -f "$KS" ]; then
 
     assert_present "knowledge skill: \`retrieve(\` heading returns \`KNOWLEDGE_CONTEXT\` or \`null\`" \
       "$KS" "$R0" "$C0" '^## `retrieve\(<epic-id>, <ticket-title>\?, <ticket-id>\?\)` → `KNOWLEDGE_CONTEXT` or `null`$'
-    assert_present "retrieve: \`iwe retrieve -k epic/<KEY>-<n>-<slug> --expand-references 1\` opens the fenced command, continued by backslash" \
-      "$KS" "$R0" "$C0" 'iwe retrieve -k epic/<KEY>-<n>-<slug> --expand-references 1 \\$'
-    assert_present "retrieve: continuation line carries \`--lexical\`, \`--filter 'status: stable'\`, and \`--max-tokens <knowledge.retrieveBudget>\`" \
-      "$KS" "$R0" "$C0" '--lexical "<ticket title>" --filter '\''status: stable'\'' --max-tokens <knowledge\.retrieveBudget> -f markdown'
-    assert_present "retrieve: \`git archive origin/<epicBranch> <knowledge.dir>\` piped to \`tar -x -C <tmp>\`" \
-      "$KS" "$R0" "$C0" 'git archive origin/<epicBranch> <knowledge\.dir> \| tar -x -C <tmp>'
+    assert_present "retrieve: step 3 calls \`knowledge.py\" retrieve --project\` with \`--root\` and \`--budget <knowledge.retrieveBudget>\`" \
+      "$KS" "$R0" "$C0" 'knowledge\.py" retrieve --project .* --root epic/<KEY>-<n>-<slug> --budget <knowledge\.retrieveBudget> --output'
+    assert_present "retrieve: \`truncated\` keeps the text and records \`partial:knowledge-retrieve-truncated\`" \
+      "$KS" "$R0" "$C0" '^ *\| `truncated` \|.*partial:knowledge-retrieve-truncated'
     assert_present "retrieve: locates the root via \`git ls-tree -r --name-only origin/<epicBranch> -- <knowledge.dir>/epic/\`" \
       "$KS" "$R0" "$C0" 'git ls-tree -r --name-only origin/<epicBranch> -- <knowledge\.dir>/epic/'
     assert_present "retrieve: \`git fetch origin\` before locating the root" \
@@ -72,7 +70,7 @@ if [ -f "$KS" ]; then
     assert_present "retrieve: iwe failure degrades to \`KNOWLEDGE_CONTEXT: unavailable\`" \
       "$KS" "$R0" "$C0" 'KNOWLEDGE_CONTEXT: unavailable'
     assert_present "retrieve: records \`partial:knowledge-retrieve\` on iwe failure" \
-      "$KS" "$R0" "$C0" 'partial:knowledge-retrieve'
+      "$KS" "$R0" "$C0" 'partial:knowledge-retrieve` per'
     assert_present "retrieve: missing root bootstraps in memory with \`BOOTSTRAP: true\`" \
       "$KS" "$R0" "$C0" 'BOOTSTRAP: true'
 
@@ -424,6 +422,7 @@ assert_has "ticket-system: getEpicContext is marked superseded by \`notion-dev:k
 echo "== signatures, README, version =="
 # ---------------------------------------------------------------------------
 assert_has "signature registry has the \`partial:knowledge-retrieve\` row" "$SG" '| `partial:knowledge-retrieve` |'
+assert_has "signature registry has the \`partial:knowledge-retrieve-truncated\` row" "$SG" '| `partial:knowledge-retrieve-truncated` |'
 assert_has "signature registry has the \`partial:knowledge-capture\` row" "$SG" '| `partial:knowledge-capture` |'
 assert_has "signature registry has the \`missing-dependency:iwe\` row" "$SG" '| `missing-dependency:iwe` |'
 
