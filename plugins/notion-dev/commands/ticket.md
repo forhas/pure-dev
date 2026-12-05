@@ -82,6 +82,9 @@ Declare generated evidence in `verify.steps[].outputs` or `--output STEP=PATH`; 
 archives, not mutable reports.
 Full/delta dispatch uses `workflow.py review-prepare` per review-and-merge.
 
+Re-check the lane (`references/lanes.md`):
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <lane>`.
+
 Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.baseBranch`.
 Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
 Use stable named facts per `references/boundaries.md`, retaining all mandatory disclosures and
@@ -111,8 +114,6 @@ Run the workspace pass of `notion-dev:session-closeout` over owned artifacts and
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
 keep evidence outside disposable worktrees. `OUTCOME: resolved` only then.
-Re-check the lane (`references/lanes.md`):
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <lane>`.
 Before `complete`, and before ending a stopped turn, write the `references/result.md` result with
 `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 

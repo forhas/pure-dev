@@ -15,14 +15,23 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" 
 
 Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is the
 resolved `typeMap.internal` label and no path matches `lanes.highRiskPaths` (forward-slash
-globs in the config; `**` crosses directories, `*` does not). Anything else is `product`.
+globs in the config; matching rules below). Anything else is `product`.
 `--lane` can only move toward safety: `--lane product` is honoured, `--lane internal`
 never overrides a high-risk path and never turns a non-internal ticket internal. Record
 the lane in the runtime and the result's `lane` field.
 
-## Re-check at the build end
+## Matching rules (fail closed)
 
-The paths known at intake are guesses; the diff is the fact.
+Every rule can only add matches, so it can only send work to the heavier lane. `**` crosses
+directories, `*` and `?` stay inside one; `**/` also matches zero directories. Case is ignored
+on every platform, a leading `/` is dropped, and a pattern naming a directory (`src` or `src/`)
+matches everything under it. Renames are not detected (`--no-renames`): moving a file out of a
+risky directory still lists its old path.
+
+## Re-check before the PR opens
+
+Run it at the end of the build, before the PR is opened (ticket.md section 3), so an upgrade
+can still change review depth. The paths known at intake are guesses; the diff is the fact.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <recorded>

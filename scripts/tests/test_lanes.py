@@ -27,9 +27,13 @@ class ClassifyTests(unittest.TestCase):
         self.assertTrue(out["reason"])
 
     def test_resolved_label_comes_from_type_map(self):
-        config = dict(CONFIG, typeMap={"internal": "Tooling"})
+        config = dict(CONFIG, ticketSystem={"typeMap": {"internal": "Tooling"}})
         self.assertEqual(lanes.classify(config, "Tooling", [])["lane"], "internal")
         self.assertEqual(lanes.classify(config, "Feature", [])["lane"], "product")
+
+    def test_top_level_type_map_is_not_the_config_shape(self):
+        config = dict(CONFIG, typeMap={"internal": "Tooling"})
+        self.assertEqual(lanes.classify(config, "Tooling", [])["lane"], "product")
 
     def test_other_types_are_product(self):
         for kind in ("Feature", "Bug", "Improvement", "Research", None):
@@ -47,6 +51,18 @@ class ClassifyTests(unittest.TestCase):
     def test_override_never_makes_a_product_ticket_internal(self):
         self.assertEqual(lanes.classify(CONFIG, "Feature", [], "internal")["lane"], "product")
         self.assertEqual(lanes.classify(CONFIG, "Internal", [], "product")["lane"], "product")
+
+    def test_matching_fails_closed(self):
+        def hit(pattern, path):
+            return bool(lanes.risky({"lanes": {"highRiskPaths": [pattern]}}, [path]))
+        self.assertTrue(hit("src/**", "SRC/A.ts"))
+        self.assertTrue(hit("Contracts/*.SOL", "contracts/a.sol"))
+        self.assertTrue(hit("src/", "src/deep/a.ts"))
+        self.assertTrue(hit("src", "src/a.ts"))
+        self.assertTrue(hit("src", "src"))
+        self.assertTrue(hit("/src/**", "src/a.ts"))
+        self.assertFalse(hit("src", "srcs/a.ts"))
+        self.assertFalse(hit("src", "docs/src.md"))
 
     def test_globs(self):
         config = {"lanes": {"highRiskPaths": ["**/*.sol", "a/**/z", "?.k"]}}
@@ -91,6 +107,16 @@ class RecheckTests(unittest.TestCase):
     def test_recheck_never_downgrades_product(self):
         self.commit("docs/a.md")
         self.assertEqual(lanes.recheck(self.repo, "main", "work", "product")["lane"], "product")
+
+    def test_moving_a_file_out_of_a_risky_directory_upgrades(self):
+        self.commit("src/a.ts")
+        run(self.repo, "checkout", "-q", "-b", "base2")
+        (self.repo / "docs").mkdir()
+        run(self.repo, "mv", "src/a.ts", "docs/a.ts")
+        run(self.repo, "commit", "-q", "-m", "move")
+        out = lanes.recheck(self.repo, "work", "base2", "internal")
+        self.assertEqual((out["lane"], out["changed"]), ("product", True))
+        self.assertIn("src/a.ts", out["paths"])
 
     def test_paths_with_unicode_and_spaces(self):
         self.commit("docs/café notes.md", "src/שלום file.ts")

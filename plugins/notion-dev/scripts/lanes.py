@@ -19,8 +19,11 @@ def norm(path):
 
 
 def glob_regex(pattern):
-    """`**` crosses directories, `*` and `?` stay inside one; `**/` also matches zero directories."""
-    pattern = norm(pattern)
+    """Fail-closed glob: case-insensitive, a leading `/` is dropped, and a match on a directory
+    (`src`, `src/`) covers everything under it. `**` crosses directories, `*` and `?` stay inside
+    one, `**/` also matches zero directories. Every rule can only add matches, i.e. more product."""
+    pattern = norm(pattern).casefold().lstrip("/")
+    pattern = pattern.rstrip("/") or pattern
     out, i = [], 0
     while i < len(pattern):
         if pattern.startswith("**/", i): out.append("(?:.*/)?"); i += 3
@@ -28,16 +31,16 @@ def glob_regex(pattern):
         elif pattern[i] == "*": out.append("[^/]*"); i += 1
         elif pattern[i] == "?": out.append("[^/]"); i += 1
         else: out.append(re.escape(pattern[i])); i += 1
-    return re.compile("^" + "".join(out) + "$")
+    return re.compile("^(?:" + "".join(out) + ")(?:/.*)?$")
 
 
 def risky(config, paths):
     globs = [glob_regex(g) for g in (config.get("lanes") or {}).get("highRiskPaths", [])]
-    return [p for p in map(norm, paths) if any(g.match(p) for g in globs)]
+    return [p for p in map(norm, paths) if any(g.match(p.casefold()) for g in globs)]
 
 
 def internal_label(config):
-    return (config.get("typeMap") or {}).get("internal", DEFAULT_INTERNAL_LABEL)
+    return ((config.get("ticketSystem") or {}).get("typeMap") or {}).get("internal", DEFAULT_INTERNAL_LABEL)
 
 
 def classify(config, ticket_type, paths=(), override=None):
@@ -54,7 +57,7 @@ def classify(config, ticket_type, paths=(), override=None):
 
 
 def changed_paths(project, base, head):
-    raw = subprocess.check_output(["git", "-C", str(project), "diff", "--name-only", "-z", base + "..." + head])
+    raw = subprocess.check_output(["git", "-C", str(project), "diff", "--name-only", "--no-renames", "-z", base + "..." + head])
     return [norm(p) for p in raw.decode("utf-8").split("\0") if p]
 
 
