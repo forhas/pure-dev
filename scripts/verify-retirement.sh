@@ -42,11 +42,14 @@ assert_lacks "runtime.py: \`init --legacy\` is gone" "$ND/scripts/runtime.py" '"
 # 2.0.0 also deleted the code only a schema 1-4 runtime could reach: every state the runtime
 # loads is schema 5, so no branch on its schema number may come back.
 assert_lacks "runtime.py: no branch reads a runtime's \`state[\"schema\"]\`" "$ND/scripts/runtime.py" 'state["schema"]'
-assert_lacks "workflow.py: no branch reads a runtime's \`state[\"schema\"]\`" "$ND/scripts/workflow.py" 'state["schema"]'
-assert_lacks "workflow.py: no branch compares \`identity[\"schema\"] >=\`" "$ND/scripts/workflow.py" 'identity["schema"] >='
-assert_lacks "workflow.py: no branch compares \`identity[\"schema\"] <\`" "$ND/scripts/workflow.py" 'identity["schema"] <'
-assert_has "workflow.py: a runtime read directly is refused through \`supported(read_json(\`" \
-  "$ND/scripts/workflow.py" 'supported(read_json('
+# workflow.py reads runtimes directly (`identity`, `read_json(state)`), so any spelling of a
+# comparison on a `["schema"]` value is the deleted mechanism; reporting the value is not.
+WF=$ND/scripts/workflow.py
+assert_absent "workflow.py: no branch compares a runtime's \`[\"schema\"]\` value" \
+  "$WF" 1 "$(total_lines "$WF")" '\["schema"\][[:space:]]*(<|>|==|!=)'
+# One call per direct read: resume_pr, record_plan, record_children.
+assert_has_n "workflow.py: a runtime read directly is refused through \`supported(read_json(\`, at all 3 reads" \
+  "$WF" 'supported(read_json(' 3
 assert_lacks "ticket: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/ticket.md" '--flow=lean|'
 assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/next-task.md" '--flow=lean|'
 

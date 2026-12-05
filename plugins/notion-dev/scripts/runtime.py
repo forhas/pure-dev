@@ -2432,8 +2432,7 @@ class Runtime:
             # then `confirmed` — left the operation permanently listed as unconfirmed, and
             # a run that reconciled everything still reported itself incompletely recorded.
             # A gate that cries wolf on a clean run is one people learn to skip, which is
-            # the opposite of what this list is for. Later entries override earlier ones,
-            # so a retry after a confirmation correctly puts the operation back on the list.
+            # the opposite of what this list is for.
             current_outcome = {}
             for entry in journal:
                 current_outcome[entry["operation"]] = entry["outcome"]
