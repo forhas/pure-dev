@@ -21,7 +21,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 ND=plugins/notion-dev
-QD=plugins/quick-dev
+LOCAL=.claude/skills
 fails=0
 
 ok()  { printf '  PASS  %s\n' "$1"; }
@@ -30,8 +30,8 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 
 echo "== the disposition itself =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   assert_has "$n carries blocked in the ledger disposition enum" "$RM" '`file` / `drop` / `blocked` |'
   assert_has "$n records a blocked_cause field"                  "$RM" '| `blocked_cause` |'
   assert_has "$n requires the cause to be external"              "$RM" '**The cause must be external'
@@ -50,8 +50,8 @@ for RM in $QD/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== the two meanings of the word =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   # `COMPLETENESS: blocked` is a GATE STATUS; a TRIAGE `blocked` is a
   # DISPOSITION. The same token on two keys in one block is a live conflation
   # hazard, and the disambiguation is what stops a reader collapsing them.
@@ -60,8 +60,8 @@ for RM in $QD/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== the completeness gate's terminal rule =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   assert_has "$n offers three terminal dispositions" "$RM" '`file`, `drop`, or `blocked` with a rationale'
   # A free choice among the three is what produced every one of STO-77's tickets.
   # The decision ORDER bounds it — but the RESIDUAL is what decides which way the
@@ -83,8 +83,8 @@ for RM in $QD/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== the PR body must match the gate's final counts =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   # Charge 2 audits the body BEFORE pass 2 can change a verdict, so nothing
   # re-reads it afterwards. PR #83 merged claiming "4/4 met" against a recorded
   # 3 met / 1 unverified.
@@ -93,8 +93,8 @@ for RM in $QD/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== the sweep does not collect blocked =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   assert_has "$n keeps blocked out of the final sweep" "$RM" '**A `blocked` item is not swept either'
   # Not swept as INPUT, but reachable as an OUTCOME: a sweep-round finding
   # awaiting a named external cause is blocked like any other. The terminal round
@@ -105,8 +105,8 @@ for RM in $QD/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== reporting keeps BLOCKED separate from FILED =="
-for RM in $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=${RM#.claude/}
   assert_has "$n names BLOCKED in the CONVERGENCE block" "$RM" 'DROPPED: <n>  BLOCKED: <n>'
   assert_has "$n counts five exhaustive dispositions"    "$RM" 'The five disposition counts are exhaustive'
   assert_has "$n keeps BLOCKED a bucket, not a slice of FILED" "$RM" '**`BLOCKED` is a fifth bucket, not a slice of `FILED`**'
@@ -140,52 +140,17 @@ assert_has "the registry names the id-scoped report path" \
 assert_has "the registry forbids the project-wide packet glob" \
   "$ND/skills/issue-log/references/signatures.md" '**Never glob `followup-<KEY>-*.md`**'
 
-echo "== quick-dev call sites =="
-# The contract-invalid branch demands an issue-log entry, but quick-dev ships no
-# issue-log skill and no signature registry — the instruction was inert there, so
-# a standalone install could not surface the gate defect at all. Each plugin's
-# copy must name a destination that plugin actually has.
-assert_has "quick-dev/skills/review-and-merge names a destination quick-dev has" \
-  "$QD/skills/review-and-merge/SKILL.md" '**`quick-dev` ships no issue-log skill**'
-assert_has "quick-dev/skills/develop gives a BLOCKED item no trailer" \
-  "$QD/skills/develop/SKILL.md" '**A `BLOCKED` item never takes a trailer of either kind.**'
-# The Unmet: template enumerates absorb|file|drop and the rule above it demanded
-# a line for EVERY criterion not settled `met`. A blocked criterion is not met,
-# so the two rules contradicted each other and a runner had to violate one --
-# and encoding externally blocked work as a scope reduction is the worse choice.
-# Cardinality and failure kind must bind develop's interactive branch and its own
-# preamble too — fixing only review-and-merge left local mode, the one path that
-# never enters it, still minting one scope reduction per criterion.
-assert_has "quick-dev/skills/develop keeps contract-invalid to one item" \
-  "$QD/skills/develop/SKILL.md" '**exactly one item for the ticket** on contract-invalid output'
-assert_has "quick-dev/skills/develop's preamble defaults by failure kind" \
-  "$QD/skills/develop/SKILL.md" '**at the failure kind'"'"'s own default and cardinality** rather than filed wholesale'
-assert_has "quick-dev/skills/develop exempts a blocked criterion from the trailer" \
-  "$QD/skills/develop/SKILL.md" '**except one it settled as `blocked`**, which gets no trailer of either kind'
-# Local mode never enters review-and-merge, so develop's OWN completeness gate is
-# the sole producer of a blocked outcome there. Fixing only the trailer and
-# reporting consumers left the producer enumerating absorb/file/drop, so an
-# externally impossible local-mode item still had no route but the backlog.
-assert_has "quick-dev/skills/develop produces a blocked outcome in local mode" \
-  "$QD/skills/develop/SKILL.md" 'this enumeration is the sole producer of a `blocked` outcome here'
-assert_has "quick-dev/skills/develop offers all three at its terminal rule" \
-  "$QD/skills/develop/SKILL.md" '**must be reclassified to `file`, `drop`, or `blocked` with a rationale**'
-assert_has "quick-dev/skills/develop keeps filing as the residual" \
-  "$QD/skills/develop/SKILL.md" 'so it must never fall through to `blocked`'
-# The interactive branch had kept the old `file`-by-default, so an external
-# dispatch failure minted deferred backlog plus an `Unmet:` trailer claiming a
-# scope reduction that never happened — bypassing the blocked default the
-# non-interactive branch had just gained. The failure kinds bind both branches.
-assert_has "quick-dev/skills/develop binds both branches to the failure kind" \
-  "$QD/skills/develop/SKILL.md" '**at the default for its failure kind above, never `file` by default, and at that kind'"'"'s own cardinality**'
-assert_has "quick-dev/skills/develop records triage_blocked in the ledger" \
-  "$QD/skills/develop/SKILL.md" '"triage_blocked":<n>'
-assert_has "quick-dev/skills/flow-triage ledger carries triage_blocked" \
-  "$QD/skills/flow-triage/references/ledger.md" '"triage_blocked":0'
+echo "== repo-local call site =="
+# The contract-invalid branch demands an issue-log entry, but this repo's own
+# review-and-merge has no issue-log skill and no signature registry -- the
+# instruction would be inert there. The copy must name a destination it has.
+assert_has "skills/review-and-merge names a destination the repo-local copy has" \
+  "$LOCAL/review-and-merge/SKILL.md" '**`quick-dev` ships no issue-log skill**'
 
 echo "== session-closeout does not demand a URL for a blocked item =="
-for SC in $ND/skills/session-closeout/SKILL.md $QD/skills/session-closeout/SKILL.md; do
+for SC in $ND/skills/session-closeout/SKILL.md $LOCAL/session-closeout/SKILL.md; do
   n=${SC#plugins/}
+  n=${n#.claude/}
   assert_has "$n excludes the BLOCKED list from the filed-issues source" "$SC" 'A review report'"'"'s `BLOCKED` list is not part of this source.'
   assert_has "$n scopes the tracked: requirement to FILED items"         "$SC" 'Each `FILED` item needs `tracked:` with its URL'
   # `blocked` already means the same thing in this skill's own three states.

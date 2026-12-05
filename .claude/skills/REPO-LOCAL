@@ -1,11 +1,11 @@
-# Skills under .claude/skills/ that are NOT mirrors of plugins/quick-dev/skills/.
-#
-# A directory here is exempt from mirror parity and from nothing else — it is
-# still checked for git-trackedness, it still must exist on disk, and it still
-# must NOT have a plugin counterpart (a mirror cannot relabel itself local to
-# dodge parity). A directory in neither set fails, which is what keeps the
-# un-ignored mirror root safe to `git add -A` into.
+# Repo-local maintainer skills under .claude/skills/. Since notion-dev 2.0.0 retired
+# the quick-dev plugin, every directory here is declared by name below; there is no
+# plugin mirror. A directory not listed here fails scripts/verify-mirror.sh, which also
+# requires each listed skill to exist on disk and every file of it to be tracked by git
+# (that check is what keeps the un-ignored .claude/skills/ root safe to `git add -A`).
 #
 # One name per line. Anything after `#` is a comment.
 
 feedback-harvest
+review-and-merge
+session-closeout

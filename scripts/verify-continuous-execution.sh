@@ -12,9 +12,8 @@
 #
 #   1. Every non-interactive entry point states that the mode also means
 #      *never hand back*, and names the `Next:` shape as the defect.
-#   2. quick-dev's develop, the remaining caller of `superpowers:writing-plans`,
-#      suppresses its `## Execution Handoff` — a scripted "Which approach?"
-#      hand-back sitting in the middle of a flow that continues past it.
+#   2. (retired with quick-dev 2.0.0: develop's suppression of
+#      `superpowers:writing-plans`' `## Execution Handoff`.)
 #   3. The signature registry keeps `unexpected:run-ended-mid-phase`. (2.0.0
 #      removed the legacy notion-dev ticket/finalize/next-task flows this also
 #      pinned; the lean Stop hook is exercised by verify-stop-guard.sh.)
@@ -34,21 +33,18 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 
 ND=plugins/notion-dev
-QD=plugins/quick-dev
 NI=$ND/commands/new-info.md
 CT=$ND/commands/create-task.md
-RM=$QD/skills/review-and-merge/SKILL.md
-DEV=$QD/skills/develop/SKILL.md
+RM=.claude/skills/review-and-merge/SKILL.md
 SIG=$ND/skills/issue-log/references/signatures.md
 NDREADME=$ND/README.md
-QDREADME=$QD/README.md
 
 # ---------------------------------------------------------------------------
 echo "== the rule, at every non-interactive entry point =="
 # ---------------------------------------------------------------------------
 # One phrasing, three orchestrators. Keyed on the mechanism — the two halves of
 # what the mode means, and the shape of the failure — never on a whole sentence.
-for f in "$DEV" "$RM"; do
+for f in "$RM"; do
   assert_has "$f: non-interactive mode is never hand back, not only never ask" \
     "$f" 'non-interactive mode is *never hand back*, not only *never ask*'
   assert_has "$f: names the \`Next: <the thing you were about to do>\` stopping shape" \
@@ -69,7 +65,7 @@ assert_has "$CT: a stopping line naming what comes next is not a question" \
 
 # The rule is worthless if it does not say what DOES end the run — an
 # unqualified "never stop" would swallow the real stop conditions.
-for f in "$DEV" "$RM"; do
+for f in "$RM"; do
   assert_has "$f: only the stop conditions this skill names explicitly end the run" \
     "$f" 'The only things that end a non-interactive run are the stop conditions this skill names explicitly'
 done
@@ -84,35 +80,6 @@ for f in "$RM"; do
     "$f" 'leaves a pull request that is reviewed and not merged with nobody watching'
 done
 
-# Every enumerated stop list must say it is not closed. Written as exhaustive it
-# conflicts with any stop it forgot — a rule against handing back then reads as
-# a licence to continue past a hard abort.
-for f in "$DEV"; do
-  assert_has "$f: the enumerated stop list is illustrative, never exhaustive" \
-    "$f" '**This list is illustrative, never exhaustive**'
-done
-
-
-# ---------------------------------------------------------------------------
-echo "== writing-plans' Execution Handoff is suppressed at its call site =="
-# ---------------------------------------------------------------------------
-assert_has "develop suppresses writing-plans' \`## Execution Handoff\`" \
-  "$DEV" 'Suppress its `## Execution Handoff`'
-assert_has "develop: writing the plan file completes the step — go straight to step 3" \
-  "$DEV" 'completes** this step; go straight to step 3'
-
-# Both call sites must say WHY self-answering cannot recover it: the offer ends
-# the turn, not the missing answer. Drop that and the next editor "simplifies"
-# the suppression back out on the grounds that non-interactive already answers.
-for f in "$DEV"; do
-  assert_has "$f: the offer ends the turn, not the absence of an answer" \
-    "$f" 'what ends the turn is the offer, not the absence of an answer'
-  # ...and therefore the self-answer rule CANNOT recover it. ticket.md stated
-  # only the first half and drew the opposite conclusion from it, which read as
-  # licence to keep the handoff and self-answer it.
-  assert_has "$f: a self-answer rule cannot recover the handoff" \
-    "$f" 'so a self-answer rule cannot recover it'
-done
 
 # ---------------------------------------------------------------------------
 echo "== a mid-phase end is recorded on the next resume =="
@@ -165,8 +132,6 @@ assert_has "notion-dev README scopes the detection to \`/notion-dev:ticket\` onl
   "$NDREADME" 'In `/notion-dev:ticket` only'
 assert_has "notion-dev README: the other commands get the rule and not the detection" \
   "$NDREADME" 'The other commands get the rule and not the detection'
-assert_has "quick-dev README: the flag also never hands the turn back" \
-  "$QDREADME" 'It also never hands the turn back'
 # The guard's coverage claim is the part a user acts on. Left at "from Phase 2
 # on", the README would describe a rule that covers every phase and a mechanism
 # that covers most of them, with nothing saying which phases are which.
@@ -185,8 +150,6 @@ assert_has "notion-dev README: the two shapes count separately, so a run can spe
 
 assert_version_above "notion-dev version bumped above the pre-change 0.28.0" \
   "$ND/.claude-plugin/plugin.json" 0.28.0
-assert_version_above "quick-dev version bumped above the pre-change 0.15.1" \
-  "$QD/.claude-plugin/plugin.json" 0.15.1
 
 echo
 if [ "$fails" -eq 0 ]; then
@@ -195,8 +158,7 @@ else
   echo "$fails CHECK(S) FAILED"
   echo
   echo "This harness pins the continuous-execution contract: a --non-interactive"
-  echo "run never hands the turn back, writing-plans' Execution Handoff is"
-  echo "suppressed at both call sites, and a mid-phase end is recorded by the"
+  echo "run never hands the turn back, and a mid-phase end is recorded by the"
   echo "next resume. If a failure above is a deliberate change, change the"
   echo "assertion with it — in the same commit, with the reasoning."
 fi

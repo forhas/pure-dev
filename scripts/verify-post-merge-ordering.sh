@@ -30,30 +30,21 @@ fails=0
 ok()  { printf '  PASS  %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-# The two flows that own a worktree and clean it up.
-DEVELOP=plugins/quick-dev/skills/develop/SKILL.md
-
-# Every copy of the merge-and-delete sequence. The .claude/ mirror is included
-# deliberately: verify-mirror.sh proves it matches the plugin, this proves the
-# thing it matches is still correct, and the mirror is the copy this repo drives
-# its own PRs with.
+# Every copy of the merge-and-delete sequence. The repo-local .claude/ copy is
+# included deliberately: it is the copy this repo drives its own PRs with.
 MERGE_DOCS=(
   plugins/notion-dev/skills/review-and-merge/references/github-api.md
-  plugins/quick-dev/skills/review-and-merge/SKILL.md
-  plugins/quick-dev/skills/review-and-merge/references/github-api.md
   .claude/skills/review-and-merge/SKILL.md
   .claude/skills/review-and-merge/references/github-api.md
 )
 
-# Head-repository resolution and ref encoding, from PR #23 (quick-dev), #25
+# Head-repository resolution and ref encoding, from PR #23 (quick-dev, since retired), #25
 # (notion-dev) and #26 (the %25 literal the reference copies were missing).
 # Every copy of the merge sequence now carries the resolution, the prose rule and
 # the mapping table, so this is one list rather than the two it needed while they
 # diverged.
 HEADREPO_DOCS=(
   plugins/notion-dev/skills/review-and-merge/references/github-api.md
-  plugins/quick-dev/skills/review-and-merge/SKILL.md
-  plugins/quick-dev/skills/review-and-merge/references/github-api.md
   .claude/skills/review-and-merge/SKILL.md
   .claude/skills/review-and-merge/references/github-api.md
 )
@@ -83,48 +74,11 @@ HEADREPO_DOCS=(
 . ./scripts/lib/assert.sh
 
 # ------------------------------------------------- 1-2. cleanup step ordering
-
-# Asserts, for one flow's cleanup section: the worktree goes first, the local
-# branch next, the primary's checkout second-to-last, the rmdir last — and that
-# the pull is --ff-only. Returns the section bounds via CLEAN_START/CLEAN_END so
-# the hook checks below can reuse them.
-check_cleanup() {
-  local label=$1 file=$2 start_re=$3 end_re=$4 base=$5 wt=$6 branch=$7 rmdir_re=$8
-  CLEAN_START=""; CLEAN_END=""
-
-  if [ ! -f "$file" ]; then bad "$label cleanup section (missing: $file)"; return; fi
-
-  local start end
-  start=$(find_line "$file" 1 "$(total_lines "$file")" "$start_re")
-  if [ -z "$start" ]; then bad "$label — no cleanup section heading in $file"; return; fi
-  end=$(find_line "$file" $((start + 1)) "$(total_lines "$file")" "$end_re")
-  [ -n "$end" ] || end=$(total_lines "$file")
-  CLEAN_START=$start; CLEAN_END=$end
-
-  assert_order "$label cleanup order: worktree -> branch -> checkout -> rmdir" \
-    "$file" "$start" "$end" \
-    "git worktree remove <wt>"      "git worktree remove $wt" \
-    "git branch -D <branch>"        "git branch -D $branch" \
-    "git checkout <base> && git pull" "git checkout $base && git pull" \
-    "rmdir <parent of the worktree>" "$rmdir_re"
-
-  # Separate from the ordering check on purpose: dropping --ff-only is its own
-  # regression (a diverged primary would manufacture a merge commit, which is
-  # the original STO-97 damage) and deserves its own named failure.
-  #
-  # Both anchors carry the base-branch operand. Without it, retargeting the
-  # cleanup to `git checkout <headRefName> && git pull --ff-only origin
-  # <headRefName>` satisfied every check while the primary ended up on the wrong
-  # branch — which is the entire invariant, not a detail of it.
-  assert_present "$label pull is --ff-only onto the base branch" \
-    "$file" "$start" "$end" "git pull --ff-only origin $base"
-}
-
-echo "== cleanup step ordering =="
-# notion-dev's lean flow cleans up through `workflow.py remove-worktree`, whose ordering
-# and refusals are unit-tested (verify-lean-workflow.sh); 2.0.0 removed the legacy
-# record/finalize prose this used to check.
-check_cleanup "develop Phase 5" "$DEVELOP" '^## Phase 5 .*[Cc]lean' '^## Phase 6' '"[$]MAIN"' '"[$]WORKTREE"' '"[$]BRANCH"' 'rmdir .*dirname "[$]WORKTREE"'
+#
+# The only flow whose cleanup this section pinned was quick-dev's develop Phase 5,
+# retired in 2.0.0. notion-dev's lean flow cleans up through
+# `workflow.py remove-worktree`, whose ordering and refusals are unit-tested
+# (verify-lean-workflow.sh).
 
 # ----------------------------------------------------- 5. no --delete-branch
 
@@ -260,7 +214,6 @@ else
   echo "This harness pins the post-merge cleanup contract from PRs #20 and #23."
   echo "If a failure above is a deliberate change to that contract, change the"
   echo "assertion with it — in the same commit, with the reasoning. If it is not,"
-  echo "the ordering has regressed; see:"
-  echo "  $DEVELOP (Phase 5)"
+  echo "the ordering has regressed."
 fi
 exit $(( fails > 0 ? 1 : 0 ))

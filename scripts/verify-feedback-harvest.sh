@@ -207,9 +207,10 @@ assert_present "each new assertion is mutation-tested against the file it guards
   "$SK" 1 "$L" 'break the file it guards, confirm `FAIL`, restore'
 assert_present "the work is committed before any mutation" \
   "$SK" 1 "$L" 'Commit \*\*first\*\*'
-# notion-dev vendors adapted forks of several quick-dev skills; a fix to shared
-# behaviour that lands in one copy silently diverges the other.
-assert_present "a shared-behaviour fix lands in both plugins" \
+# notion-dev carries its own adapted review-and-merge and session-closeout beside the
+# repo-local ones; a fix to shared behaviour that lands in one copy silently diverges
+# the other.
+assert_present "a shared-behaviour fix lands in both copies" \
   "$SK" 1 "$L" 'change both copies and check the wording that differs'
 assert_present "a fix is widened into this pull request rather than deferred" \
   "$SK" 1 "$L" 'is explicitly \*not\* a reason to defer'
@@ -331,24 +332,18 @@ assert_present "--pre-merge-check is supplied explicitly, not assumed automatic"
   "$SK" 1 "$L" 'with `--pre-merge-check` supplied explicitly'
 assert_present "an unsupplied --pre-merge-check is a hook that never fires" \
   "$SK" 1 "$L" 'not a hook that fires on its own'
-# Mandating the flag without the text just moves the reinvention to the call
-# site — copy develop's own --pre-merge-check wording instead (final review,
-# item 3 of the addendum).
-assert_present "the pre-merge-check text is copied from develop's own call, not reinvented" \
-  "$SK" 1 "$L" 'Copy the form `plugins/quick-dev/skills/develop/SKILL.md`'\''s own `--pre-merge-check` call'
 assert_present "the body names every disposition, including the ones with no diff" \
   "$SK" 1 "$L" 'invisible in a diff-shaped review'
 
 # Finding 3937770056: a harvest bumps plugin versions in Phase 4 by definition,
-# so the same stale-bump race develop.md guards against — git merges identical
+# so a stale-bump race exists — git merges identical
 # version-line bumps without conflict — can land a harvest whose version equals
 # the base's. The guard has to be folded into this skill's own --pre-merge-check,
 # not left implicit in a sibling skill's doc.
 assert_present "the pre-merge-check folds in a clause per plugin manifest phase 4 bumped" \
   "$SK" 1 "$L" 'every plugin manifest bumped in Phase 4'
 # Finding 3937903377: this repo is a marketplace with no manifest at the
-# repository root — only plugins/quick-dev/.claude-plugin/plugin.json and
-# plugins/notion-dev/.claude-plugin/plugin.json exist — so a guard comparing
+# repository root — only plugins/<plugin>/.claude-plugin/plugin.json exists — so a guard comparing
 # bare `.claude-plugin/plugin.json` names a path nothing on disk has. The
 # clause has to carry each touched plugin's full repository-relative path.
 assert_present "the stale-bump clause uses each plugin's full repository-relative manifest path" \

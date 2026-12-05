@@ -21,8 +21,8 @@ echo "== signatures: claimed-elsewhere is an outcome =="
 LS=$(total_lines "$SIG")
 assert_absent "signatures: claimed-elsewhere is a run outcome, never a signature row" "$SIG" 1 "$LS" '^\| `claimed-elsewhere` \|'
 
-echo "== review-and-merge: rebase at the gate (quick-dev) =="
-for f in plugins/quick-dev/skills/review-and-merge/SKILL.md; do
+echo "== review-and-merge: rebase at the gate (repo-local) =="
+for f in .claude/skills/review-and-merge/SKILL.md; do
   n=$(total_lines "$f"); M5=$(find_line "$f" 1 "$n" '^## 5\. Merge'); SR=$(find_line "$f" "$M5" "$n" '^## Safety rules')
   assert_present "$f: reads \`mergeStateStatus\` at the gate" "$f" "$M5" "$SR" 'gh pr view <pr> --json mergeStateStatus'
   assert_present "$f: \`BEHIND\` or \`DIRTY\` → \`git rebase origin/<base>\` in the worktree" "$f" "$M5" "$SR" '`BEHIND`.*`DIRTY`.*git rebase origin/<base>'

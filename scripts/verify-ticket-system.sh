@@ -69,25 +69,13 @@ if [ -f "$TS" ]; then
 fi
 
 echo
-echo "== worktrees live in a <repo>-worktrees container =="
-
-# Without the container, `rmdir "$(dirname <worktree-path>)"` in a flow's cleanup
-# names the directory holding the primary checkout — a step that can never succeed.
-# notion-dev's lean claim builds the same container in workflow.py (unit-tested).
-assert_present "develop creates the same <repo>-worktrees container" \
-  plugins/quick-dev/skills/develop/SKILL.md 1 \
-  "$(total_lines plugins/quick-dev/skills/develop/SKILL.md)" \
-  'git worktree add "[$][(]dirname "[$]REPO_ROOT"[)]/[$][{]REPO_NAME[}]-worktrees/[$]SLUG"'
-
-echo
 echo "== a Codex summary comment is not a response until it reads Completed =="
 
 # Codex posts its summary comment within seconds of the trigger, from the same bot
 # login as the review itself, with the status cell reading `Running`. A loop that
 # watches only for a new comment from that author fires on the placeholder and
 # merges before the review exists. Observed live on two scratch pull requests.
-RAM_DOCS="plugins/quick-dev/skills/review-and-merge/SKILL.md
-.claude/skills/review-and-merge/SKILL.md"
+RAM_DOCS=".claude/skills/review-and-merge/SKILL.md"
 for f in $RAM_DOCS; do
   if [ ! -f "$f" ]; then bad "$f is missing"; continue; fi
   n=$(total_lines "$f")

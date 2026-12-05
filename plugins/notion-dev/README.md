@@ -345,8 +345,7 @@ mandatory requirement resolved with intact evidence. Raw JSONL telemetry separat
 reads, cache creation, uncached input, output and peak context, correlates each child
 log to its worker's role, and reports missing and unattributable logs as unknown rather
 than absorbing them. See
-[the runtime protocol](references/runtime.md). This changes notion-dev's gates;
-quick-dev's independent workflow is not opted into this protocol.
+[the runtime protocol](references/runtime.md). This changes notion-dev's gates.
 
 ## Prerequisites
 
@@ -730,7 +729,7 @@ No v1 refactor required to adopt phase 2.
 
 ## Credits
 
-`skills/review-and-merge/` and `skills/session-closeout/` are vendored and adapted from the `quick-dev` plugin.
+`skills/review-and-merge/` and `skills/session-closeout/` were originally adapted from the since-retired `quick-dev` plugin.
 
 ## License
 

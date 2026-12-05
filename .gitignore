@@ -1,19 +1,16 @@
 # Claude Code local session state — not part of the marketplace
 .claude/*
-# ...except this repo's own mirrors of the skills it ships, which are versioned with
-# the repo so they cannot silently drift from the plugin skills they mirror.
+# ...except this repo's own maintainer skills, which are versioned with the repo.
 #
-# The whole mirror directory is un-ignored, not one skill at a time. Allowlisting
-# each skill by name meant a newly mirrored skill was silently untracked: `git add -A`
+# The whole skills directory is un-ignored, not one skill at a time. Allowlisting
+# each skill by name meant a newly added skill was silently untracked: `git add -A`
 # skipped it without error and every local check passed, because the file was on disk.
-# It took a CI run on a fresh checkout to notice. That is the failure mode this repo
-# refuses to fix with a reminder.
 #
-# What this un-ignoring would otherwise risk — sweeping a contributor's project-local
-# scratch skill into a commit — is covered by a mechanism rather than by scoping:
-# scripts/verify-mirror.sh rejects EVERY file under this directory that has no
-# counterpart under plugins/quick-dev/skills/ — recursively, not just SKILL.md and
-# references/* — and also any mirrored file git is not tracking.
+# What this un-ignoring would otherwise risk -- sweeping a contributor's project-local
+# scratch skill into a commit -- is covered by a mechanism rather than by scoping:
+# scripts/verify-mirror.sh rejects EVERY directory or loose file under this directory
+# that is not declared in .claude/skills/REPO-LOCAL, and any declared file git is not
+# tracking.
 !.claude/skills/
 
 # Python bytecode. The shipped script is only ever executed, never imported by the plugin —

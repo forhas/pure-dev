@@ -29,21 +29,17 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 # (cd to the repo root already happened above, so this path is stable.)
 . ./scripts/lib/assert.sh
 
-QD=plugins/quick-dev
 ND=plugins/notion-dev
-MIRROR=.claude/skills
+MIRROR=.claude/skills   # repo-local skills
 
-# Every copy of the review-and-merge skill that ships or drives this repo.
-RAM_DOCS="$QD/skills/review-and-merge/SKILL.md
-$MIRROR/review-and-merge/SKILL.md"
+# Every copy of the review-and-merge skill that drives this repo.
+RAM_DOCS="$MIRROR/review-and-merge/SKILL.md"
 
 # Every document carrying the blast-radius triage criteria.
-CRITERIA_DOCS="$RAM_DOCS
-$QD/skills/plan-review/references/reviewer-rubric.md"
+CRITERIA_DOCS="$RAM_DOCS"
 
 # Every copy of the closeout skill.
-CLOSEOUT_DOCS="$QD/skills/session-closeout/SKILL.md
-$ND/skills/session-closeout/SKILL.md
+CLOSEOUT_DOCS="$ND/skills/session-closeout/SKILL.md
 $MIRROR/session-closeout/SKILL.md"
 
 echo "== blast-radius criteria: widening beats splitting =="
@@ -279,76 +275,9 @@ for f in $CLOSEOUT_DOCS; do
   fi
 done
 
-echo "== every flow invokes the closeout before reporting =="
-
-# <file> <report-heading ere> <plugin prefix for the skill reference>
-check_caller() {
-  local label=$1 file=$2 heading=$3 skillref=$4
-  local n rep inv
-  if [ ! -f "$file" ]; then bad "$label: $file is missing"; return; fi
-  n=$(total_lines "$file")
-  rep=$(find_line "$file" 1 "$n" "$heading")
-  if [ -z "$rep" ]; then bad "$label: no report section matching $heading"; return; fi
-  inv=$(find_line "$file" "$rep" "$n" "$skillref")
-  if [ -z "$inv" ]; then bad "$label: never invokes $skillref in its report phase"; return; fi
-  # Anchor on the invocation sentence's own leading "Before", not on the word
-  # appearing anywhere nearby. A bare 'before' within five lines was satisfied by
-  # "its completion pass already ran *before* the merge" later in the same
-  # sentence, so inverting all three callers to "After …" left this green — an
-  # assertion that cannot fail on the thing its label names.
-  assert_present "$label invokes the closeout before writing the report" \
-    "$file" "$rep" "$n" '^[*][*]Closeout — zero tails[.][*][*] Before '
-  ok "$label references $skillref in its report phase"
-}
-
-# The completion pass must be wired BEFORE the merge, or the split is decorative.
-check_premerge() {
-  local label=$1 file=$2 n
-  n=$(total_lines "$file")
-  assert_present "$label passes the closeout completion pass as a pre-merge check" \
-    "$file" 1 "$n" 'completion pass of (quick|notion)-dev:session-closeout'
-  # NOT '(last moment|before the merge)': the second alternative is satisfied by the
-  # closeout invocation sentence ("already ran before the merge") and, in the notion-dev
-  # callers, by an unrelated appendToSection line — so deleting the mechanism and flipping
-  # the heading to "after the merge" left this green. Anchor on the mechanism alone.
-  assert_present "$label states the merge is the last moment a fix can enter the PR" \
-    "$file" 1 "$n" 'last moment a fix can still enter'
-}
-check_premerge "develop"  "$QD/skills/develop/SKILL.md"
-# Local mode squash-merges itself and never enters review-and-merge, so the
-# --pre-merge-check hook cannot reach it. It needs its own wire-in or the split
-# is GitHub-only.
-# The sweep only ever sees review-and-merge's own ledger, in GitHub mode. Claiming
-# it covered plan-review items or local-mode items is an unsupported claim.
-assert_present "develop does not claim the sweep covered plan-review or local-mode items" \
-  "$QD/skills/develop/SKILL.md" 1 "$(total_lines "$QD/skills/develop/SKILL.md")" \
-  'only one of the two sources of .file. items is ever swept'
-assert_present "develop local mode runs the completion pass before its own squash" \
-  "$QD/skills/develop/SKILL.md" 1 "$(total_lines "$QD/skills/develop/SKILL.md")" \
-  'Local mode never enters .quick-dev:review-and-merge'
-
-check_caller "develop Phase 6" \
-  "$QD/skills/develop/SKILL.md" '^## Phase 6 ' 'quick-dev:session-closeout'
-
-echo "== one pull request per session =="
-
-# <label> <file> <start ere> <end ere>
-check_one_pr() {
-  local label=$1 file=$2 start_re=$3 end_re=$4
-  local n s e
-  if [ ! -f "$file" ]; then bad "$label: $file is missing"; return; fi
-  n=$(total_lines "$file")
-  s=$(find_line "$file" 1 "$n" "$start_re")
-  if [ -z "$s" ]; then bad "$label: no section matching $start_re"; return; fi
-  e=$(find_line "$file" $((s + 1)) "$n" "$end_re"); [ -n "$e" ] || e=$n
-  assert_present "$label states the one-PR default" "$file" "$s" "$e" 'One pull request per'
-  assert_present "$label checks for an already-open PR first" \
-    "$file" "$s" "$e" 'gh pr list --state open'
-  assert_present "$label requires a technical reason to split" \
-    "$file" "$s" "$e" '[*][*]technical[*][*] reason'
-}
-
-check_one_pr "develop Phase 3" "$QD/skills/develop/SKILL.md" '^## Phase 3 ' '^## Phase 4 '
+# The callers that invoked the closeout before reporting -- quick-dev's develop
+# Phase 6, its pre-merge wiring and its Phase 3 one-PR rule -- were retired with
+# quick-dev in 2.0.0. notion-dev's lean flow is pinned by verify-lean-workflow.sh.
 
 echo "== this repo's own development rules =="
 
