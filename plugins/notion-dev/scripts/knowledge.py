@@ -2171,9 +2171,17 @@ def cmd_retrieve(a):
                     name = m.name.replace("\\", "/")
                     if os.path.isabs(name) or ".." in name.split("/"):
                         _retrieve_report("unavailable", cause="unsafe path in archive: %s" % name)
+                # Only regular files and directories are extracted: a symlink or hardlink in
+                # the bundle is skipped (it must not fail the retrieve, least of all on
+                # Windows, where symlinks cannot be created). `filter="data"` is added where
+                # tarfile has it, which silences the 3.12 deprecation and survives 3.14's
+                # changed default.
+                kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
                 for m in tf.getmembers():
+                    if not (m.isfile() or m.isdir()):
+                        continue
                     m.name = m.name.replace("\\", "/")
-                    tf.extract(m, tmp)
+                    tf.extract(m, tmp, **kw)
         except (tarfile.TarError, OSError) as exc:
             _retrieve_report("unavailable", cause="export failed: %s" % exc)
         bundle = os.path.join(tmp, *kdir.split("/"))

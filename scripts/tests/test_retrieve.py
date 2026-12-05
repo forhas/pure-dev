@@ -80,16 +80,26 @@ class RetrieveTests(unittest.TestCase):
         self.assertEqual((rc, res["status"]), (3, "empty"))
 
     def test_missing_iwe_is_unavailable(self):
-        bare = self.tmp / "bin"
-        bare.mkdir()
-        git_exe = shutil.which("git")
-        shutil.copy(git_exe, bare / os.path.basename(git_exe))
-        env = dict(os.environ, PATH=str(bare))
-        if shutil.which("iwe", path=str(bare)):
-            self.skipTest("iwe resolvable from the stripped PATH")
+        # PATH is the directory holding git, never a copy of it: Git for Windows' git.exe
+        # cannot run outside its install tree.
+        git_dir = os.path.dirname(shutil.which("git"))
+        if shutil.which("iwe", path=git_dir):
+            self.skipTest("iwe resolvable from the directory that holds git")
+        env = dict(os.environ, PATH=git_dir)
         rc, res, _ = self.run_retrieve(env=env)
         self.assertEqual((rc, res["status"]), (2, "unavailable"))
         self.assertIn("iwe", res["cause"])
+
+    def test_symlink_in_bundle_is_skipped(self):
+        link = self.repo / "knowledge" / "link.md"
+        try:
+            os.symlink("/etc/hostname", link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "symlink")
+        rc, res, _ = self.run_retrieve()
+        self.assertEqual((rc, res["status"]), (0, "ok"))
 
     def test_bad_ref_is_unavailable(self):
         rc, res, _ = self.run_retrieve(ref="origin/nope")
