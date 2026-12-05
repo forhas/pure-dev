@@ -66,6 +66,15 @@ class HandoffTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["missing"], ["src/other.py", "docs/guide.md"])
 
+    def test_a_file_is_named_only_by_its_whole_path(self):
+        # GOOD mentions `src/app.py` only: a root `app.py`, a shorter suffix and a longer
+        # file sharing the prefix are each a different file, not named by it.
+        changed = ["app.py", "src/app.py", "app", "src/app.pyc", "src/app.py.bak"]
+        self.assertEqual(handoff.check(self.context(GOOD), changed)["missing"],
+                         ["app.py", "app", "src/app.pyc", "src/app.py.bak"])
+        prose = GOOD + "- see src/app.py. Then (README.md), and \"docs/x.md\": fine\n"
+        self.assertEqual(handoff.check(self.context(prose), ["src/app.py", "README.md", "docs/x.md"])["missing"], [])
+
     def test_generated_paths_exempt(self):
         changed = ["src/app.py", "package-lock.json", "gen/api/client.ts"]
         self.assertEqual(handoff.check(self.context(GOOD), changed, ["package-lock.json", "gen/"]),
@@ -101,10 +110,22 @@ class HandoffTests(unittest.TestCase):
         context = state.parent / "context.md"
         script = ROOT / "plugins/notion-dev/scripts/workflow.py"
 
-        def cli():
-            done = subprocess.run([sys.executable, str(script), "handoff-check", "--state", str(state), "--worktree", str(repo)],
+        def cli(*extra):
+            done = subprocess.run([sys.executable, str(script), "handoff-check", "--state", str(state), "--worktree", str(repo), *extra],
                                   capture_output=True, encoding="utf-8")
-            return done.returncode, json.loads(done.stdout) if done.stdout else done.stderr
+            return done.returncode, json.loads(done.stdout) if done.stdout else json.loads(done.stderr)
+
+        # A base that does not resolve is a refusal naming what was tried, not a traceback.
+        runtime.atomic_json(repo / ".claude/notion-dev.config.json", {"git": {"baseBranch": "develop"}})
+        code, refused = cli()
+        self.assertEqual(code, 2)
+        self.assertIn("neither origin/develop nor develop resolves", refused["error"])
+        self.assertIn("--base", refused["error"])
+        code, refused = cli("--base", "no-such-ref")
+        self.assertEqual(code, 2)
+        self.assertIn("--base no-such-ref does not resolve", refused["error"])
+        runtime.atomic_json(repo / ".claude/notion-dev.config.json",
+                            {"git": {"baseBranch": "main"}, "convergence": {"generatedPaths": ["gen/**"]}})
 
         with context.open("w", encoding="utf-8", newline="\n") as stream:
             stream.write(GOOD.replace("`src/app.py`", "the parser"))

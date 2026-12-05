@@ -96,7 +96,9 @@ running again with `workflow.py marker` and continues where it stopped. An open-
 
 Non-interactive follows authorized work through completion. Worker waits/questions follow
 `workflow.py guide --stage dispatch`; safe yield is not abandonment. For a large paused run,
-prefer a fresh conversation with this command and the existing runtime path; start from
-resume-view and referenced evidence, not the prior chat. Re-issue any required session-bound
-approval challenge after adoption; this is context recovery, never a fresh attempt budget.
+prefer a fresh conversation running the phase's own command with the existing runtime path
+(`/notion-dev:ticket <key> --phase build` for build, `/notion-dev:finalize <pr>` with its
+`--phase` for review, record or all); start from resume-view and referenced evidence, not the
+prior chat. Re-issue any required session-bound approval challenge after adoption; this is
+context recovery, never a fresh attempt budget.
 Never repeat provider writes because a human-readable report is malformed.

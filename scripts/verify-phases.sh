@@ -55,8 +55,11 @@ assert_present "finalize: \`--phase review\` stops after a confirmed merge with 
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase review` runs steps .* stops after a confirmed merge: result `phase-done`, `merge_sha`'
 assert_present "finalize: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
-assert_present "finalize: on the \`internal\` lane recording writes no epic" "$FIN" 1 "$(total_lines "$FIN")" \
-  'On the `internal` lane \(runtime `lane`\)$'
+# The rule is hard-wrapped over two lines: one anchor per line, in order, so each clause is pinned.
+assert_order "finalize: on the \`internal\` lane recording writes no epic, and captures knowledge only when the session learned something" \
+  "$FIN" 1 "$(total_lines "$FIN")" \
+  lane 'On the `internal` lane \(runtime `lane`\)$' \
+  rule '^   write no epic and capture knowledge only when the session learned something'
 
 echo "== phases.md: ends, handoff, owner questions =="
 PL=$(total_lines "$PHASES")
@@ -75,8 +78,10 @@ assert_present "phases: a finding disputing a decision is a \`questions\` entry 
   '`questions: \[\{"to": "build", "text": \.\.\.\}\]`'
 
 echo "== intake: the lane and the handoff sections =="
-assert_present "intake records the lane in the runtime with \`--state \"\$RUNTIME_STATE\"\`" "$INTAKE" 1 "$(total_lines "$INTAKE")" \
-  '^with `--state "\$RUNTIME_STATE"` before planning'
+assert_order "intake: records the lane with \`workflow.py lane\` in the runtime, passing \`--state \"\$RUNTIME_STATE\"\`" \
+  "$INTAKE" 1 "$(total_lines "$INTAKE")" \
+  lane '\(`workflow\.py lane`\) in the runtime$' \
+  state '^with `--state "\$RUNTIME_STATE"` before planning'
 assert_order "intake: context.md opens with \`## Decisions\`, then \`## Rejected alternatives\`" "$INTAKE" 1 "$(total_lines "$INTAKE")" \
   decisions '`context\.md` beside the runtime state opens with `## Decisions` and$' \
   rejected '^`## Rejected alternatives`: a bullet per'

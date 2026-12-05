@@ -56,6 +56,16 @@ def check(context_path, diff_names, generated=()):
     if not declared:
         for name in diff_names:
             name = str(name).replace("\\", "/")
-            if not is_generated(name, list(generated)) and name not in text and name not in missing:
+            if not is_generated(name, list(generated)) and not named(name, text) and name not in missing:
                 missing.append(name)
     return {"passed": not missing, "missing": missing}
+
+
+def named(path, text):
+    """`path` appears whole: `src/app.py` does not name `app.py`, nor `app.py.bak` name `app.py`.
+
+    No path character may precede it, and after it neither a path character nor a further
+    extension; a sentence's closing period still ends it.
+    """
+    pattern = r"(?<![\w./\\-])" + re.escape(path) + r"(?![\w/\\-]|\.\w)"
+    return re.search(pattern, text) is not None

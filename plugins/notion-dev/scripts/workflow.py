@@ -1158,12 +1158,18 @@ def handoff_check(state, worktree, base=None):
     """The build phase's checked handoff: `context.md` beside the runtime against the PR diff."""
     import handoff
     config = read_json(primary(worktree) / ".claude/notion-dev.config.json")
-    if not base:
+    def resolves(ref):
+        return subprocess.run(["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
+                              capture_output=True).returncode == 0
+    if base:
+        require(resolves(base), "handoff-check: --base " + base + " does not resolve in " + str(worktree))
+    else:
         name = config.get("git", {}).get("prTargetBranch") or config.get("git", {}).get("baseBranch")
         require(name, "git.baseBranch missing from the config; pass --base")
-        remote = subprocess.run(["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", "origin/" + name],
-                                capture_output=True).returncode == 0
-        base = "origin/" + name if remote else name
+        tried = ["origin/" + name, name]
+        base = next((ref for ref in tried if resolves(ref)), None)
+        require(base, "handoff-check: neither " + " nor ".join(tried) + " resolves in " + str(worktree)
+                + "; fetch the base or pass --base <ref>")
     raw = subprocess.check_output(["git", "-C", str(worktree), "diff", "--name-only", "--no-renames", "-z", base + "...HEAD"])
     names = [n for n in raw.decode("utf-8", "backslashreplace").split("\0") if n]
     globs = config.get("convergence", {}).get("generatedPaths", [])
