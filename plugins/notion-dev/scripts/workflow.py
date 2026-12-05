@@ -228,7 +228,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         require(identity["ticket"] == ticket, "runtime belongs to another ticket")
         require(not old or pending.get("claude_session"),
                 "schema-5 takeover needs the actual host session in preflight --session")
-        require(Runtime(runtime_path).ready()["passed"], "requirements/readiness must pass before claiming")
+        # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
+        require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
         if not old:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
             # The branch the PR will actually target, which is what the implementation
@@ -336,7 +337,8 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
         if not merged:
             require(worktree != root and worktree.is_dir(), "OPEN PR requires its own worktree")
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
-            require(Runtime(runtime_path).ready()["passed"], "requirements/readiness must pass before review")
+            # Each phase is a new host session; an earlier owner's capture is expected here.
+            require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:
@@ -392,7 +394,7 @@ def resume_view(state, worktree=None):
     directory = Path(state).resolve().parent
     return {"runtime": str(Path(state).resolve()), "runtime_sha256": digest(state),
             "run": identity["run"], "ticket": identity["ticket"], "schema": identity["schema"],
-            "stage": identity.get("stage"), "completed": identity.get("completed", False),
+            "stage": identity.get("stage"), "lane": identity.get("lane"), "completed": identity.get("completed", False),
             "revision": revision(worktree) if worktree else None,
             "requirements": {"count": len(inventory.get("items", [])), "source": inventory.get("source"),
                              "provider_response": source.get("response"),
@@ -1152,6 +1154,53 @@ def route_view(route_path):
             "routed": route["routed"], "handed_off": route["handed_off"]}
 
 
+def handoff_check(state, worktree, base=None):
+    """The build phase's checked handoff: `context.md` beside the runtime against the PR diff."""
+    import handoff
+    config = read_json(primary(worktree) / ".claude/notion-dev.config.json")
+    if not base:
+        name = config.get("git", {}).get("prTargetBranch") or config.get("git", {}).get("baseBranch")
+        require(name, "git.baseBranch missing from the config; pass --base")
+        remote = subprocess.run(["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", "origin/" + name],
+                                capture_output=True).returncode == 0
+        base = "origin/" + name if remote else name
+    raw = subprocess.check_output(["git", "-C", str(worktree), "diff", "--name-only", "--no-renames", "-z", base + "...HEAD"])
+    names = [n for n in raw.decode("utf-8", "backslashreplace").split("\0") if n]
+    globs = config.get("convergence", {}).get("generatedPaths", [])
+    return handoff.check(Path(state).resolve().parent / "context.md", names, globs)
+
+
+def lane_store(state, lane):
+    """Persist the run's lane in its runtime; a recorded lane only ever moves toward product."""
+    rt = Runtime(state)
+    with rt.transaction() as data:
+        recorded = data.get("lane")
+        lane = "product" if "product" in (recorded, lane) else lane
+        if recorded != lane:
+            data["lane"] = lane
+            rt.event(data, "lane_recorded", lane=lane, previous=recorded)
+    return lane
+
+
+def lane(project, ticket_type, paths=(), override=None, state=None):
+    import lanes
+    result = lanes.classify(lanes.load_config(project), ticket_type, paths, override)
+    if state:
+        result["lane"] = lane_store(state, result["lane"])
+    return result
+
+
+def lane_recheck(project, base, head, given=None, state=None):
+    import lanes
+    recorded = read_json(state).get("lane") if state else None
+    require(given or recorded, "no lane to re-check: pass --lane or a --state whose intake recorded one")
+    current = "product" if "product" in (given, recorded) else (given or recorded)
+    result = lanes.recheck(project, base, head, current)
+    if state:
+        result["lane"] = lane_store(state, result["lane"])
+    return result
+
+
 def complete(state, marker_path, session):
     """Validate recording/ownership once, then set phase AND terminal state together."""
     path = Path(state).resolve()
@@ -1283,10 +1332,12 @@ def main():
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("lane", help="classify a ticket into the product or internal lane")
     p.add_argument("--project", required=True); p.add_argument("--type", required=True); p.add_argument("--path", action="append", default=[])
-    p.add_argument("--lane", choices=("product", "internal"))
+    p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="record the lane in this runtime")
     p = commands.add_parser("lane-recheck", help="re-check the recorded lane against the actual diff")
     p.add_argument("--project", required=True); p.add_argument("--base", required=True); p.add_argument("--head", required=True)
-    p.add_argument("--lane", required=True, choices=("product", "internal"))
+    p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="read and update the runtime's recorded lane")
+    p = commands.add_parser("handoff-check", help="the build phase's context.md names its decisions and the diff")
+    p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--base")
     p = commands.add_parser("complete"); p.add_argument("--state", required=True); p.add_argument("--marker", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
@@ -1386,12 +1437,9 @@ def main():
         result = {"result": str(results.write(args.project, args.session, results.parse(raw)))}
     elif args.command == "fact-route":
         result = fact_route(args.state, args.worker, args.own_epic, not args.non_interactive, args.output)
-    elif args.command == "lane":
-        import lanes
-        result = lanes.classify(lanes.load_config(args.project), args.type, args.path, args.lane)
-    elif args.command == "lane-recheck":
-        import lanes
-        result = lanes.recheck(args.project, args.base, args.head, args.lane)
+    elif args.command == "lane": result = lane(args.project, args.type, args.path, args.lane, args.state)
+    elif args.command == "lane-recheck": result = lane_recheck(args.project, args.base, args.head, args.lane, args.state)
+    elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)
     elif args.command == "route-view": result = route_view(args.route)
     elif args.command == "record-input": result = record_input(args.state, args.operation, args.begin, args.field)
     else: result = record_summary(args.state)

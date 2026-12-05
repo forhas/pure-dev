@@ -789,7 +789,13 @@ class Runtime:
         return {"requirements": len(items), "source_sha256": digest(source)}
 
     @staticmethod
-    def readiness(state):
+    def readiness(state, takeover=False):
+        """Why the retained requirements are not ready; empty when they are.
+
+        `takeover` is the adoption check a new host session runs before it owns the run:
+        the capture must exist but may belong to any earlier owner, since adoption itself
+        moves `host_session` and leaves readiness failing until the new owner re-captures.
+        """
         inventory = state["requirements"]
         if not inventory:
             return ["requirements inventory missing"]
@@ -799,7 +805,7 @@ class Runtime:
         if source:
             # A takeover transfers host_session but keeps this binding; recapture first.
             capture = state.get("host_captures", {}).get(source["response"])
-            if not capture or capture["session"] != state.get("host_session"):
+            if not capture or (capture["session"] != state.get("host_session") and not takeover):
                 return ["ticket source predates this host session; capture-ticket again"]
         from scope import premise_problems
         premises = state.get("premises") or {}
@@ -824,10 +830,10 @@ class Runtime:
         return {"checked": len(checks), "false": verdicts["false"], "moot": verdicts["moot"],
                 "action": "stop and recommend drop" if verdicts["moot"] else "plan from the corrected premises"}
 
-    def ready(self):
+    def ready(self, takeover=False):
         with self.transaction() as state:
-            reasons = self.readiness(state)
-            self.event(state, "readiness_checked", passed=not reasons)
+            reasons = self.readiness(state, takeover)
+            self.event(state, "readiness_checked", passed=not reasons, **({"takeover": True} if takeover else {}))
         return {"passed": not reasons, "reasons": reasons}
 
     def correction_needed(self, worktree, reason=None):

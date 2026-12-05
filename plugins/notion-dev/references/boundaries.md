@@ -54,6 +54,10 @@ PR facts use `requirement` (string) and `behavior`, `validation`, `risks`, `mand
 with stable semantic keys and fact-string values). Legacy lists remain readable; new corrections
 replace a key, not a positional array element or an appended competing explanation. Duplicate
 named paragraphs fail rendering. Review status stays outside these facts.
+Use stable named facts, retaining all mandatory disclosures and distinguishing merge
+prerequisites from release obligations. Never invent sign-off. Use the rendered file for the PR;
+rendering is not verification. Correct facts into a new output file, keeping human edits.
+Review history stays in runtime, not the PR body.
 For numerical claims a value may be `{kind:"ratio",numerator:19,denominator:71,unit:"errors",
 population:"retained tail only",source:"archive reference"}`, or `{kind:"comparison",
 baseline:{p50:100,p95:200},observed:{p50:104,p95:190},nonincrease:false,unit:"ms",

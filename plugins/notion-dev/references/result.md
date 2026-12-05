@@ -31,7 +31,9 @@ Schema 1: every key below is required and no other key is allowed.
 
 `resolved` is valid once recording and closeout are done and `workflow.py complete` is the only
 step left: the result is written just before `complete`. A stopped turn writes `stopped` (or
-`blocked` / `failed`) with its cause in `blocked` or `notes`.
+`blocked` / `failed`) with its cause in `blocked` or `notes`. A phase session (`--phase build`
+or `review`) writes `phase-done` with the `phase` it finished (an internal build finishes
+`review`); the record phase ends `resolved` (`references/phases.md`).
 
 `facts` holds only facts handed off for confirmation (a NEW-INFO entry with `route: handed off`),
 never an already-applied one (`routed — applied`). `epic` is the single epic the fact concerns, or

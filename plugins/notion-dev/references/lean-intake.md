@@ -69,7 +69,13 @@ Extract every mandatory requirement, constraint, prerequisite and AC into the ru
 as that intake guide specifies; record release-only obligations without treating an
 explicitly optional sign-off branch as a new merge prerequisite. Run `requirements` and `ready`.
 
-**Lane.** Record the ticket's lane per `references/lanes.md` (`workflow.py lane`) before planning.
+**Lane.** Record the ticket's lane per `references/lanes.md` (`workflow.py lane`) in the runtime
+with `--state "$RUNTIME_STATE"` before planning; later phases read it there, not from prose.
+
+**Context.** `context.md` beside the runtime state opens with `## Decisions` and
+`## Rejected alternatives`: a bullet per non-obvious choice and per alternative dropped, each
+with its reason and the files it touches. A change with none says `no non-obvious choices` in
+a Decisions bullet. A `--phase build` run cannot end until `workflow.py handoff-check` passes.
 
 **Declared folds.** Follow `references/scope.md`'s pre-plan `workflow.py fold-scan`:
 discovery, prerequisite checks and approved requirement consolidation; no automatic
@@ -157,6 +163,9 @@ A session launched inside the worktree has nothing to exit: run cleanup as
 At each stage run `runtime.py stage <name>` and `workflow.py marker --path "$RUN_MARKER"
 --phase <name>`. The raw `NOTION_DEV_SESSION_ID` identifies ownership; do not sanitize its value
 or use an unrelated ambient Claude variable. For worker waits use runtime's one-shot yield.
+Non-interactive continues authorized work without suppressing missing authority. Follow
+`workflow.py guide --stage dispatch` for worker waits, delivery and cancellation; pending is
+unfinished, not failed. No duplicate waiters.
 
 On a stop, preserve existing work and owned artifacts, update the marker with cause, and give
 the actual resume command plus runtime path. For a long/large-context run, explicitly tell the

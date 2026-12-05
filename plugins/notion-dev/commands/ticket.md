@@ -1,6 +1,6 @@
 ---
 description: Resolve one Notion ticket with a cohesive implementation owner, independent review, and journaled recording.
-argument-hint: "[<ticket>] [--non-interactive] [| guidance]"
+argument-hint: "[<ticket>] [--phase build|all] [--lane product|internal] [--non-interactive] [| guidance]"
 ---
 
 # /notion-dev:ticket
@@ -13,7 +13,8 @@ self-select a ticket.
 
 `--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
 before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
-pre-0.36 marker or pre-schema-5 runtime is refused with the same message. Reject unknown flags.
+pre-0.36 marker or pre-schema-5 runtime is refused with the same message. `--phase build`/`--lane`:
+read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. Reject unknown flags.
 
 ## 1. Intake and ownership
 
@@ -83,18 +84,20 @@ archives, not mutable reports.
 Full/delta dispatch uses `workflow.py review-prepare` per review-and-merge.
 
 Re-check the lane (`references/lanes.md`):
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <lane>`.
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --state "$RUNTIME_STATE"`.
 
 Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.baseBranch`.
 Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
-Use stable named facts per `references/boundaries.md`, retaining all mandatory disclosures and
-distinguishing merge prerequisites from release obligations. Never invent sign-off. Use the file
-for the PR; rendering is not verification. Correct facts into a new output file,
-keeping human edits. Review history stays in runtime, not the PR body.
+Write the facts and use the file per the PR facts rules in `references/boundaries.md`.
 
 Through ticket-system, set the PR property. Save branch, tests, PR identity and the implementation
 summary in context. Defer the Notion `Implementation` narrative to recording; preserve
 unrelated sections. Write no review history into the ticket while its source is frozen.
+
+**`--phase build`** ends here with a checked handoff (phases.md): run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" handoff-check --state "$RUNTIME_STATE" --worktree "$WORKTREE"`,
+fixing context.md until it passes. Product lane: `workflow.py result-write` (`phase-done`,
+`phase: build`), marker stopped, stop. Internal lane: go on to section 4.
 
 ## 4. Review and merge
 
@@ -103,6 +106,7 @@ inventory and the verification receipts. It owns configured external review, a c
 independent code/completeness review, delta checks and merge gates. Do not dispatch a separate
 whole-branch reviewer and then a completeness worker rediscovering its facts.
 Persist the returned structured result and review report; no re-summarization for another agent.
+An internal `--phase build` ends after the confirmed merge (`phase: review`, phases.md).
 
 ## 5. Record and finish
 
@@ -119,9 +123,7 @@ Before `complete`, and before ending a stopped turn, write the `references/resul
 
 ## Failure and waiting
 
-Non-interactive continues authorized work without suppressing missing authority. Follow
-`workflow.py guide --stage dispatch` for worker waits, delivery and cancellation; pending is unfinished,
-not failed. No duplicate waiters.
+Waiting and non-interactive continuation follow lean-intake's Boundaries and stop.
 
 On failure preserve the branch/worktree/PR and runtime; `ExitWorktree` keep. Update the owned
 marker to `stopped` with the actual cause before ending the turn. Name only artifacts whose existence was checked.

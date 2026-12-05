@@ -10,15 +10,16 @@ epic. `/notion-dev:create-task --type internal` does that filing.
 ## Classify at intake
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --type "<ticket type>" [--path <expected path>]... [--lane <override>]
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --type "<ticket type>" [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
 ```
 
 Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is the
 resolved `typeMap.internal` label and no path matches `lanes.highRiskPaths` (forward-slash
 globs in the config; matching rules below). Anything else is `product`.
 `--lane` can only move toward safety: `--lane product` is honoured, `--lane internal`
-never overrides a high-risk path and never turns a non-internal ticket internal. Record
-the lane in the runtime and the result's `lane` field.
+never overrides a high-risk path and never turns a non-internal ticket internal. `--state`
+records the lane in the runtime, where a fresh phase session reads it (`resume-view` prints
+`lane`); a recorded `product` is never lowered by a later call. Results carry it in `lane`.
 
 ## Matching rules (fail closed)
 
@@ -34,10 +35,12 @@ Run it at the end of the build, before the PR is opened (ticket.md section 3), s
 can still change review depth. The paths known at intake are guesses; the diff is the fact.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --lane <recorded>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --state "$RUNTIME_STATE"
 ```
 
-Prints `{"lane", "changed", "paths"}` from the three-dot name-only diff of base and head. An
+Prints `{"lane", "changed", "paths"}` from the three-dot name-only diff of base and head, and
+writes the lane back to the runtime. `--state` supplies the recorded lane; `--lane` without
+`--state` re-checks a lane given by hand, and with both the safer one is checked. An
 `internal` run whose diff touches a high-risk path comes back `lane: product, changed: true`:
 write that lane into the result and run the full product process for the rest. A `product`
 lane is never downgraded.

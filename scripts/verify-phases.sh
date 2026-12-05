@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Standing invariant: a product-lane ticket runs as fresh phase sessions -- build, then
+# review+merge, then record -- each ending on the JSON result the coordinator chains. The
+# build cannot hand over until a script has checked context.md, and each phase is a new host
+# session adopting the same run. The mechanisms are code (tested below); these assertions pin
+# where each command wires them, never the prose around them.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+fails=0
+ok()  { printf '  PASS  %s\n' "$1"; }
+bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+. ./scripts/lib/assert.sh
+PYBIN=${KNOWLEDGE_PY:-python3}
+ND=plugins/notion-dev
+TICKET=$ND/commands/ticket.md
+FIN=$ND/commands/finalize.md
+PHASES=$ND/references/phases.md
+INTAKE=$ND/references/lean-intake.md
+HANDOFF=$ND/scripts/handoff.py
+
+echo "== handoff.py, lane in the runtime, phase-session adoption =="
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_handoff.py'; then
+  ok "handoff sections, empty sections, unnamed files, generated paths, explicit no-choices, CLI exit, adoption"
+else
+  bad "handoff sections, empty sections, unnamed files, generated paths, explicit no-choices, CLI exit, adoption"
+fi
+
+echo "== ticket: the build phase =="
+TL=$(total_lines "$TICKET")
+assert_present "ticket: the hint offers \`--phase build|all\` and \`--lane product|internal\`" "$TICKET" 1 5 \
+  '^argument-hint: .*--phase build[|]all.*--lane product[|]internal'
+S3=$(find_line "$TICKET" 1 "$TL" '^## 3\. ')
+S4=$(find_line "$TICKET" 1 "$TL" '^## 4\. ')
+if [ -z "$S3" ] || [ -z "$S4" ]; then
+  bad "ticket: sections 3 and 4 exist (the build-phase checks below are scoped to section 3)"
+else
+  assert_order "ticket section 3: \`lane-recheck\` runs before the PR is opened (Open a PR)" "$TICKET" "$S3" "$S4" \
+    recheck 'workflow\.py" lane-recheck --project "\$REPO_ROOT" .*--state "\$RUNTIME_STATE"' \
+    open '^Push only the ticket branch\. Open a PR against'
+  assert_order "ticket section 3: \`lane-recheck\`, then \`handoff-check\`, then \`result-write\`" "$TICKET" "$S3" "$S4" \
+    recheck 'workflow\.py" lane-recheck --project' \
+    handoff 'workflow\.py" handoff-check --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"' \
+    result '`workflow\.py result-write` \(`phase-done`,$'
+  assert_present "ticket section 3: the build result is \`phase: build\`, then the marker is stopped and the session stops" \
+    "$TICKET" "$S3" "$S4" '^`phase: build`\), marker stopped, stop\.'
+fi
+assert_present "ticket section 4: an internal \`--phase build\` ends after the confirmed merge as \`phase: review\`" \
+  "$TICKET" "${S4:-1}" "$TL" 'internal `--phase build` ends after the confirmed merge \(`phase: review`'
+
+echo "== finalize: the review and record phases =="
+assert_present "finalize: the hint offers \`--phase review|record|all\`" "$FIN" 1 5 '^argument-hint: .*--phase review[|]record[|]all'
+assert_present "finalize: reads \`references/phases.md\` first" "$FIN" 1 "$(total_lines "$FIN")" \
+  '^Read `\$\{CLAUDE_PLUGIN_ROOT\}/references/phases\.md` first'
+assert_present "finalize: \`--phase review\` stops after a confirmed merge with \`phase-done\` and \`merge_sha\`" \
+  "$FIN" 1 "$(total_lines "$FIN")" '^`--phase review` runs steps .* stops after a confirmed merge: result `phase-done`, `merge_sha`'
+assert_present "finalize: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
+  "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
+assert_present "finalize: on the \`internal\` lane recording writes no epic" "$FIN" 1 "$(total_lines "$FIN")" \
+  'On the `internal` lane \(runtime `lane`\)$'
+
+echo "== phases.md: ends, handoff, owner questions =="
+PL=$(total_lines "$PHASES")
+assert_present "phases: a phase marks its marker stopped with \`--cause \"phase-done: <phase>\"\`" "$PHASES" 1 "$PL" \
+  'workflow\.py marker --path "\$RUN_MARKER" --phase <phase> --status stopped --cause "phase-done: <phase>"'
+assert_present "phases: a product build ends at an open PR with \`handoff-check\` passed: \`phase-done\`, \`phase: build\`" "$PHASES" 1 "$PL" \
+  '^\| build, `product` lane \| the PR is open and `handoff-check` passed \| `phase-done`, `phase: build` \|$'
+assert_present "phases: review ends at a confirmed merge: \`phase-done\`, \`phase: review\`, \`merge_sha\`" "$PHASES" 1 "$PL" \
+  '^\| review \| review-and-merge confirmed the merge \| `phase-done`, `phase: review`, `merge_sha` \|$'
+assert_present "phases: record ends \`resolved\`, \`phase: record\`" "$PHASES" 1 "$PL" '^\| record \|.*`resolved`, `phase: record`'
+assert_present "phases: documents \`handoff-check\`" "$PHASES" 1 "$PL" \
+  'workflow\.py" handoff-check --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$'
+assert_present "phases: a phase needing the owner stops with \`questions\` and \`approvals_needed\` in its result" "$PHASES" 1 "$PL" \
+  '`questions: \[\{"to": "owner", "text": \.\.\.\}\]`, `approvals_needed: \[\{"phrase":'
+assert_present "phases: a finding disputing a decision is a \`questions\` entry \`to\` the build session" "$PHASES" 1 "$PL" \
+  '`questions: \[\{"to": "build", "text": \.\.\.\}\]`'
+
+echo "== intake: the lane and the handoff sections =="
+assert_present "intake records the lane in the runtime with \`--state \"\$RUNTIME_STATE\"\`" "$INTAKE" 1 "$(total_lines "$INTAKE")" \
+  '^with `--state "\$RUNTIME_STATE"` before planning'
+assert_order "intake: context.md opens with \`## Decisions\`, then \`## Rejected alternatives\`" "$INTAKE" 1 "$(total_lines "$INTAKE")" \
+  decisions '`context\.md` beside the runtime state opens with `## Decisions` and$' \
+  rejected '^`## Rejected alternatives`: a bullet per'
+# The prose and the checker must name the same sections and the same opt-out phrase.
+assert_has "handoff.py checks \`## Decisions\` and \`## Rejected alternatives\`" "$HANDOFF" 'SECTIONS = ("## Decisions", "## Rejected alternatives")'
+assert_has "handoff.py's opt-out is \`no non-obvious choices\`" "$HANDOFF" 'NO_CHOICES = "no non-obvious choices"'
+assert_has "intake names the same opt-out, \`no non-obvious choices\`" "$INTAKE" '`no non-obvious choices`'
+
+echo
+if [ "$fails" -eq 0 ]; then
+  echo "All checks passed."
+else
+  echo "$fails CHECK(S) FAILED"
+fi
+exit $((fails > 0))
