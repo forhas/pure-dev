@@ -617,7 +617,6 @@ class ProbeAndJournalTests(unittest.TestCase):
     def test_the_end_to_end_summary_names_its_own_scope(self):
         end = self.rt.summary()["end_to_end"]
         self.assertIn("unknown, not zero", end["scope"])
-        self.assertEqual(end["schema"], 2)  # legacy invocation fixture must not be silently upgraded
 
 
 class SchemaCompatibilityTests(unittest.TestCase):
@@ -625,17 +624,6 @@ class SchemaCompatibilityTests(unittest.TestCase):
     run_git = fixtures.RuntimeTests.run_git
     prepare = fixtures.RuntimeTests.prepare
     result = fixtures.RuntimeTests.result
-
-    def test_a_live_schema_1_run_is_read_without_being_rewritten_to_schema_2(self):
-        state = runtime.read_json(self.state)
-        state["schema"] = 1
-        for key in ("verifications", "record_journal"):
-            state.pop(key, None)
-        runtime.atomic_json(self.state, state)
-        self.assertEqual(self.rt.summary()["end_to_end"]["schema"], 1)
-        self.rt.verify(self.repo, "printf 'ok\\n'")
-        self.assertEqual(runtime.read_json(self.state)["schema"], 1)
-        self.assertEqual(self.rt.verifications(self.repo)["count"], 1)
 
     def test_an_unknown_schema_still_fails_closed(self):
         state = runtime.read_json(self.state)

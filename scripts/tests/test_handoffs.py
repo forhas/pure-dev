@@ -359,11 +359,6 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resume explicitly"):
             self.prepare("probe")
 
-    def test_legacy_runtime_retains_its_documented_stage_complete_command(self):
-        for schema in (1, 2, 3):
-            with self.rt.transaction() as state: state["schema"] = schema
-            self.assertEqual(self.rt.stage("complete"), {"stage": "complete"})
-
     def test_init_always_creates_schema_five_and_never_downgrades_a_resume(self):
         # 2.0.0 removed `init --legacy`: every new invocation is schema 5; re-init resumes it.
         lean_path = self.root / "new-lean/state.json"

@@ -177,10 +177,15 @@ def legacy_runs(project):
 
     Read-only, for the client move-over: only unfinished (running or stopped) runs are
     listed, since each still needs notion-dev 1.x to finish. Unreadable files are skipped.
+    Only ticket run markers (`<KEY>-<id>.json`) are judged: a `preflight-*` marker and
+    run-epic's `coordinator-*` marker share the directory, carry no `flow`, and are not
+    ticket runs, so a missing `flow` means a pre-0.36 run only on a ticket marker.
     """
     runs = primary(project) / ".claude/notion-dev/runs"
     found = []
     for path in sorted(runs.glob("*.json")) if runs.is_dir() else []:
+        if path.stem.startswith(("preflight-", "coordinator-")) or not re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", path.stem):
+            continue
         try:
             marker = read_json(path)
         except (OSError, ValueError):

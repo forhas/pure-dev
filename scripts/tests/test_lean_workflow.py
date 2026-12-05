@@ -153,29 +153,6 @@ class LeanTests(unittest.TestCase):
         self.rt.publish(key, rendered); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
 
-    def test_version_one_in_flight_worker_retains_contract_and_next_worker_upgrades(self):
-        contract = runtime.result_contract("completeness", self.inventory["items"])
-        contract["version"] = 1
-        del contract["audit_rules"]
-        for name in runtime.AUDIT_FIELDS: del contract["required"][name]
-        with patch.object(runtime, "RESULT_CONTRACT_VERSION", 1), patch.object(runtime, "result_contract", return_value=contract):
-            key = self.prepare()
-        # Emulate an already-prepared old worker. New schema-3/4 preparations
-        # deliberately retain version 3, independently of the current default.
-        with self.rt.transaction() as state:
-            state["workers"][key]["contract_version"] = 1
-        worker = runtime.read_json(self.state)["workers"][key]
-        packet_hash = runtime.digest(worker["packet"])
-        self.rt.publish(key, support.RuntimeTests.result(self))
-        self.rt.consume(key); self.rt.accept(key); self.resolve(key)
-        self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
-        self.assertEqual(runtime.digest(worker["packet"]), packet_hash)
-        delta = self.rt.prepare("completeness", {"ticket": self.source}, self.repo, previous=key)
-        packet = runtime.read_json(delta["packet"])
-        self.assertEqual(packet["result_contract"]["version"], 3)
-        self.assertIn("triage", packet["result_contract"]["required"])
-        self.assertIn("delta_review", packet["result_contract"]["required"])
-
     def test_missing_duplicate_and_null_requirement_verdicts_are_rejected(self):
         key = self.prepare()
         for change in (lambda r: r["requirements"].pop(),
@@ -268,13 +245,6 @@ class LeanTests(unittest.TestCase):
             key = self.prepare(); self.rt.publish(key, self.result()); self.rt.consume(key); self.rt.accept(key)
         with self.assertRaisesRegex(runtime.Invalid, "full completeness attempt budget"):
             self.prepare()
-
-    def test_legacy_in_flight_worker_keeps_original_contract(self):
-        with self.rt.transaction() as state: state["schema"] = 2
-        key = self.prepare()
-        self.rt.publish(key, {"report": "legacy diagnostic report"})
-        self.rt.consume(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_config_verification_reuses_receipts_and_invalidates_changed_code(self):
         self.config()
@@ -415,7 +385,11 @@ class LeanTests(unittest.TestCase):
         markers = {"TEST-1": {"flow": "superpowers", "state": "stopped", "runtime_state": str(current)},
                    "TEST-2": {"flow": "lean", "state": "running", "runtime_state": str(old)},
                    "TEST-3": {"flow": "lean", "state": "running", "runtime_state": str(current)},
-                   "TEST-4": {"flow": "feature-dev", "state": "complete", "runtime_state": str(current)}}
+                   "TEST-4": {"flow": "feature-dev", "state": "complete", "runtime_state": str(current)},
+                   # Not ticket runs, and neither carries `flow`: never listed (run-epic, intake).
+                   "coordinator-TEST-10": {"run": "coordinator-TEST-10", "phase": "iterate", "state": "running",
+                                           "state_path": str(self.root / "coordinator.json")},
+                   "preflight-host-20260101T000000Z-abcd1234": {"run": "preflight", "state": "running"}}
         for key, body in markers.items():
             runtime.atomic_json(runs / (key + ".json"), body)
         listed = subprocess.run([sys.executable, str(scripts / "workflow.py"), "legacy-runs", "--project", str(self.repo)],

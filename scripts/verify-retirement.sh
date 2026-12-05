@@ -42,6 +42,9 @@ assert_lacks "runtime.py: \`init --legacy\` is gone" "$ND/scripts/runtime.py" '"
 assert_lacks "ticket: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/ticket.md" '--flow=lean|'
 assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/next-task.md" '--flow=lean|'
 
+assert_lacks "issue-log: a routine stop no longer leans on the retired flow-triage ledger" \
+  "$ND/skills/issue-log/SKILL.md" 'The ledger already records'
+
 echo "== no live file routes to a retired path =="
 # A dangling route is the defect this release could leave behind: every hit is named.
 hits=$(grep -rnE 'references/legacy/|notion-dev:(flow-triage|plan-review|local-code-review)|skills/(flow-triage|plan-review|local-code-review)/' \
