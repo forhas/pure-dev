@@ -422,7 +422,7 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("retrieve(<epic-id>)", next_task)
         retrieve = (plugin / "skills/knowledge/references/retrieve.md").read_text(encoding="utf-8")
         self.assertIn('skills/epic-doc/references/parse.md', retrieve)
-        self.assertIn('--lexical "<ticket title>"', retrieve)
+        self.assertIn('knowledge.py" retrieve --project', retrieve)
         self.assertNotIn('## `capture', retrieve)
         self.assertNotIn('## `migrate', retrieve)
         schedule = (plugin / "skills/epic-doc/references/schedule.md").read_text(encoding="utf-8")
@@ -498,7 +498,7 @@ class HandoffTests(unittest.TestCase):
             "skills/epic-doc/references/record.md": ["dependencies_known: false", "external_statuses"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
             "commands/create-task.md": ["--reviewed-followup", "Every implementation-", "only the missing questions"],
-            "skills/knowledge/references/retrieve.md": ['--lexical "<ticket title>"', 'skills/epic-doc/references/parse.md'],
+            "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
             "skills/ticket-system/references/fetch-ticket.md": ["actual host tool-call ID", "complete original notion-fetch"],
             "skills/review-and-merge/SKILL.md": ["refresh-ticket", "--call-id", "Resolve baseline citations BEFORE"],
             "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-reconcile", "--readback-verdict", "Begin before invoking Skill"],

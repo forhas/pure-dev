@@ -65,6 +65,7 @@ Signatures, recorded through `notion-dev:issue-log` at the moment they happen; f
 the log never fails the run:
 
 - `partial:knowledge-retrieve` — `iwe` missing or `retrieve` failed; the brief was served alone.
+- `partial:knowledge-retrieve-truncated` — `retrieve` kept its text but the budget dropped reachable concepts.
 - `partial:knowledge-capture` — `check` failed or the push was rejected; nothing was written, or
   a commit is unpushed.
 - `missing-dependency:iwe` — `iwe` absent or below 0.19, at the three places that probe for it:

@@ -631,6 +631,17 @@ assert_has "write path: the header names B's start"        "$CV/c/$B" 'after sta
 assert_lacks "write path: no merge commit was manufactured" "$OUT/cv-log.txt" 'Merge'
 rm -rf "$CV"
 
+echo "== retrieve =="
+RV=plugins/notion-dev/skills/knowledge/references/retrieve.md
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_retrieve.py' >"$OUT/retrieve-unittest.txt" 2>&1; then
+  ok "retrieve: scripts/tests/test_retrieve.py passes"
+else
+  bad "retrieve: scripts/tests/test_retrieve.py fails"; sed 's/^/    /' "$OUT/retrieve-unittest.txt"
+fi
+RVL=$(total_lines "$RV")
+assert_present "retrieve.md step 3 calls knowledge.py\" retrieve --project, one line" "$RV" 1 "$RVL" 'knowledge\.py" retrieve --project'
+assert_lacks "retrieve.md never passes --lexical" "$RV" '--lexical'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL CHECKS PASSED"; else echo "$fails CHECK(S) FAILED"; fi
 exit $(( fails > 0 ? 1 : 0 ))
