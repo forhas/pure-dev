@@ -211,6 +211,9 @@ class PhaseSessionTests(unittest.TestCase):
         # A later classification or recheck never downgrades the recorded lane.
         self.assertEqual(workflow.lane(self.repo, "Internal", [], "internal", self.state)["lane"], "product")
         self.assertEqual(workflow.lane_recheck(self.repo, "main", "main", "internal", self.state)["lane"], "product")
+        # A hand-given `internal` against a recorded `product` re-checks product: nothing changed.
+        again = workflow.lane_recheck(self.repo, "main", "HEAD", "internal", self.state)
+        self.assertEqual((again["lane"], again["changed"]), ("product", False))
         self.assertEqual(runtime.read_json(self.state)["lane"], "product")
 
     def test_recheck_without_a_recorded_or_given_lane_is_refused(self):
