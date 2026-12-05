@@ -14,7 +14,7 @@ import subprocess
 import sys
 import uuid
 
-from runtime import Runtime, Invalid, atomic_json, git, read_json, require, state_lock
+from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock
 
 
 RECORD_PAYLOAD_VERSION = 3
@@ -172,6 +172,32 @@ def preflight(project, session, non_interactive=False):
         raise
 
 
+def legacy_runs(project):
+    """Run markers 2.0.0 cannot resume: a non-lean flow, or a runtime older than schema 5.
+
+    Read-only, for the client move-over: only unfinished (running or stopped) runs are
+    listed, since each still needs notion-dev 1.x to finish. Unreadable files are skipped.
+    """
+    runs = primary(project) / ".claude/notion-dev/runs"
+    found = []
+    for path in sorted(runs.glob("*.json")) if runs.is_dir() else []:
+        try:
+            marker = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(marker, dict) or marker.get("state") not in {"running", "stopped"}:
+            continue
+        legacy = marker.get("flow") != "lean"
+        if not legacy and marker.get("runtime_state"):
+            try:
+                legacy = read_json(marker["runtime_state"]).get("schema") in RETIRED_SCHEMAS
+            except (OSError, ValueError, AttributeError):
+                pass
+        if legacy:
+            found.append(str(path))
+    return {"runs": found}
+
+
 def marker_update(path, session, phase, state="running", cause=None):
     path = Path(path).resolve()
     require(state in {"running", "stopped", "complete"}, "invalid marker state")
@@ -210,7 +236,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         old = read_json(marker) if marker.exists() else None
         if old:
             require(resume, "existing run; use explicit resume, never replace its runtime")
-            require(old.get("flow") == "lean", "legacy run: resume with references/legacy/ticket.md")
+            require(old.get("flow") == "lean", "the " + str(old.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
             require(old.get("state") != "running" or old.get("session") == pending["session"],
                     "run is owned by a live or unconfirmed session; obtain explicit takeover and stop its workers first")
             runtime_path = old["runtime_state"]
@@ -1230,6 +1256,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("preflight"); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--non-interactive", action="store_true")
+    p.add_argument("--flow", help="retired in 2.0.0: any value is refused before a marker is written")
+    p = commands.add_parser("legacy-runs", help="unfinished runs only notion-dev 1.x can resume")
+    p.add_argument("--project", required=True)
     p = commands.add_parser("marker"); p.add_argument("--path", required=True); p.add_argument("--phase", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
     p = commands.add_parser("claim"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
@@ -1319,7 +1348,10 @@ def main():
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
     args = parser.parse_args()
-    if args.command == "preflight": result = preflight(args.project, args.session, args.non_interactive)
+    if args.command == "preflight":
+        require(args.flow is None, "--flow " + str(args.flow) + ": the build-flow override was " + RETIRED)
+        result = preflight(args.project, args.session, args.non_interactive)
+    elif args.command == "legacy-runs": result = legacy_runs(args.project)
     elif args.command == "marker": result = marker_update(args.path, args.session, args.phase, args.status, args.cause)
     elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume)
     elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)

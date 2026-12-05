@@ -661,6 +661,8 @@ class CommandLineTests(unittest.TestCase):
         key = self.prepare()
         self.rt.publish(key, self.result())
         self.rt.consume(key)
+        # The schema-2 fixture builds the worker; the shipped CLI then loads only schema 5.
+        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA
         citations = self.root / "citations.json"
         runtime.atomic_json(citations, [{"id": "P1", "artifact": str(self.code),
                                          "quote": "original"}])
@@ -676,6 +678,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertFalse(json.loads(out.decode("utf-8"))["complete"])
 
     def test_verifications_and_record_op_round_trip_through_the_cli(self):
+        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA  # the shipped CLI loads only schema 5
         code, _ = self.run_cli("verify", "--worktree", str(self.repo),
                                "--shell-command", "printf 'ok\\n'", "--reuse")
         self.assertEqual(code, 0)

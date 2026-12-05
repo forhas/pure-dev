@@ -39,6 +39,21 @@ class Clock:
                 "utc": datetime.fromtimestamp(wall, timezone.utc).isoformat()}
 
 
+def accept_retired_schemas(test):
+    """Fixture-only: let this test's in-process runtime load schema 1-4 states.
+
+    2.0.0 ships SCHEMAS = (5,) and refuses older runtimes (test_legacy_refusals pins that
+    through the CLI, which this patch never reaches). These fixtures still drive the
+    schema-agnostic worker mechanics through schema 2/3 states; widening is explicit and
+    undone after each test. Both module objects are patched: this file loads runtime.py
+    by path while workflow.py imports it by name.
+    """
+    for loaded in {id(m): m for m in (runtime, sys.modules.get("runtime")) if m is not None}.values():
+        widened = patch.object(loaded, "SCHEMAS", (1, 2, 3, 4, loaded.SCHEMA))
+        widened.start()
+        test.addCleanup(widened.stop)
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="notion-runtime-")
@@ -63,6 +78,7 @@ class RuntimeTests(unittest.TestCase):
         self.run_git("add", "code.txt")
         self.run_git("commit", "-qm", "fixture")
         self.clock = Clock()
+        accept_retired_schemas(self)
         self.state = self.root / "runtime" / "state.json"
         self.rt = runtime.Runtime(self.state, self.clock)
         self.rt.init("invocation-1", "STO-153")
@@ -375,6 +391,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(result["complete"])
 
     def test_cli_returns_nonzero_for_closed_gate(self):
+        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA  # the shipped CLI loads only schema 5
         path = ROOT / "plugins/notion-dev/scripts/runtime.py"
         self.inventory["items"][0]["readiness"] = "unknown"
         self.rt.requirements(self.source, self.inventory)

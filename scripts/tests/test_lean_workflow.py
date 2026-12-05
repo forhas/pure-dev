@@ -388,6 +388,46 @@ class LeanTests(unittest.TestCase):
         self.run_git("checkout", "-q", "main")
         self.assertIn("marker", workflow.preflight(self.repo, "host", True))
 
+    def test_legacy_refusals(self):
+        """2.0.0 retired the build flows and pre-schema-5 runtimes: each stops before any write."""
+        retired = "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x"
+        scripts = ROOT / "plugins/notion-dev/scripts"
+        self.config()
+        runs = self.repo / ".claude/notion-dev/runs"
+        # Subprocesses: the CLI is the contract, and it sees the shipped SCHEMAS, never a fixture's.
+        flow = subprocess.run([sys.executable, str(scripts / "workflow.py"), "preflight", "--project", str(self.repo),
+                               "--flow", "superpowers"], capture_output=True, encoding="utf-8")
+        self.assertEqual(flow.returncode, 2, flow.stderr)
+        self.assertIn(retired, flow.stderr)
+        self.assertFalse(runs.exists() and any(runs.iterdir()), "a refused --flow wrote a marker")
+        old = self.root / "schema-4/state.json"
+        runtime.atomic_json(old, {"schema": 4, "run": "old", "ticket": "TEST-1", "events": []})
+        before = old.read_bytes()
+        refused = subprocess.run([sys.executable, str(scripts / "runtime.py"), "--state", str(old), "stage", "review"],
+                                 capture_output=True, encoding="utf-8")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn(retired, refused.stderr)
+        self.assertEqual(old.read_bytes(), before)
+        # A lean marker over a schema-5 runtime is not legacy; a flow marker and a schema-4 lean one are.
+        runs.mkdir(parents=True, exist_ok=True)
+        current = self.root / "schema-5/state.json"
+        runtime.atomic_json(current, {"schema": 5, "run": "new", "ticket": "TEST-3"})
+        markers = {"TEST-1": {"flow": "superpowers", "state": "stopped", "runtime_state": str(current)},
+                   "TEST-2": {"flow": "lean", "state": "running", "runtime_state": str(old)},
+                   "TEST-3": {"flow": "lean", "state": "running", "runtime_state": str(current)},
+                   "TEST-4": {"flow": "feature-dev", "state": "complete", "runtime_state": str(current)}}
+        for key, body in markers.items():
+            runtime.atomic_json(runs / (key + ".json"), body)
+        listed = subprocess.run([sys.executable, str(scripts / "workflow.py"), "legacy-runs", "--project", str(self.repo)],
+                                capture_output=True, encoding="utf-8")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(sorted(Path(p).name for p in json.loads(listed.stdout)["runs"]), ["TEST-1.json", "TEST-2.json"])
+        # Claiming over a legacy flow marker refuses with the same message, before any Git side effect.
+        pending = workflow.preflight(self.repo, "host", True)
+        with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
+            workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state, True)
+        self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
+
     def test_save_report_lands_in_primary_from_a_worktree(self):
         tree = self.root / "report-tree"
         self.run_git("worktree", "add", "-q", str(tree), "-b", "ticket/TEST-1-report")
@@ -706,7 +746,8 @@ class LeanTests(unittest.TestCase):
 
     def test_record_cli_freezes_and_consumes_parent_and_child_inputs(self):
         def command(*args):
-            completed = subprocess.run([sys.executable, str(ROOT / "plugins/notion-dev/scripts/workflow.py"),
+            completed = subprocess.run([sys.executable, str(ROOT / "scripts/tests/retired_schema_cli.py"),
+                str(ROOT / "plugins/notion-dev/scripts/workflow.py"),
                 *args, "--state", str(self.state)], capture_output=True, encoding="utf-8")
             self.assertEqual(completed.returncode, 0, completed.stderr)
             return json.loads(completed.stdout)

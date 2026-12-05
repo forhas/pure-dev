@@ -173,6 +173,7 @@ class ConvergenceTests(unittest.TestCase):
         self.assertIn("deleted file mode", Path(runtime.Runtime.ref_path(manifest, manifest["patch"])).read_text(encoding="utf-8"))
 
     def test_cli_packet_is_compact_utf8_json_with_lf(self):
+        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA  # the shipped CLI loads only schema 5
         output = subprocess.check_output([sys.executable, str(fixtures.ROOT / "plugins/notion-dev/scripts/runtime.py"),
             "--state", str(self.state), "prepare", "--role", "implementation", "--slot", "task-a",
             "--worktree", str(self.repo), "--file", "ticket=" + str(self.source)])

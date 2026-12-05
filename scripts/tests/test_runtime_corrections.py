@@ -138,6 +138,7 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(self.rt.summary()["delta_attempts"], 1)
 
     def test_cli_registers_original_revision(self):
+        with self.rt.transaction() as state: state["schema"] = runtime.SCHEMA  # the shipped CLI loads only schema 5
         command = [sys.executable, str(fixtures.ROOT / "plugins/notion-dev/scripts/runtime.py"),
                    "--state", str(self.state), "correction-needed", "--worktree", str(self.repo)]
         result = subprocess.run(command, check=True, capture_output=True)

@@ -87,7 +87,7 @@ class ConvergenceTests(unittest.TestCase):
 
     def test_review_prepare_cli_uses_configured_steps_and_native_paths(self):
         self.verified_project(schema=4)
-        proc = subprocess.run([sys.executable, workflow.__file__, 'review-prepare', '--project', str(self.repo),
+        proc = subprocess.run([sys.executable, str(Path(__file__).with_name('retired_schema_cli.py')), workflow.__file__, 'review-prepare', '--project', str(self.repo),
             '--worktree', str(self.repo), '--state', str(self.state), '--file', 'ticket=' + str(self.source)],
             capture_output=True, encoding='utf-8')
         self.assertEqual(proc.returncode, 0, proc.stderr)

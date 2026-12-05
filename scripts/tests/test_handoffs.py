@@ -307,7 +307,7 @@ class HandoffTests(unittest.TestCase):
     def test_portable_stdin_child_payload_and_cli_confirmation(self):
         plan = workflow.record_plan(self.state, self.facts()); parent = plan["operations"][0]["operation"]
         script = ROOT / "plugins/notion-dev/scripts/workflow.py"
-        command = [sys.executable, str(script), "record-child", "--state", str(self.state), "--parent", parent,
+        command = [sys.executable, str(ROOT / "scripts/tests/retired_schema_cli.py"), str(script), "record-child", "--state", str(self.state), "--parent", parent,
                    "--name", "unicode", "--target", "https://example.invalid/ticket", "--payload", "-"]
         result = subprocess.run(command, input='{"fact":"résolu – שלום"}', encoding="utf-8", capture_output=True, check=True)
         child = json.loads(result.stdout)
@@ -364,20 +364,15 @@ class HandoffTests(unittest.TestCase):
             with self.rt.transaction() as state: state["schema"] = schema
             self.assertEqual(self.rt.stage("complete"), {"stage": "complete"})
 
-    def test_explicit_new_legacy_flow_uses_its_own_contract_without_downgrading_resumes(self):
-        path = self.root / "legacy/state.json"
-        legacy = runtime.Runtime(path)
-        legacy.init("legacy-flow", "TEST-1", legacy=True)
-        self.assertEqual(runtime.read_json(path)["schema"], 2)
-        packet = legacy.prepare("probe", {"input": self.source})
-        self.assertNotIn("result_contract", runtime.read_json(packet["packet"]))
-        legacy.init("legacy-flow", "TEST-1")
-        self.assertEqual(len(runtime.read_json(path)["workers"]), 1)
+    def test_init_always_creates_schema_five_and_never_downgrades_a_resume(self):
+        # 2.0.0 removed `init --legacy`: every new invocation is schema 5; re-init resumes it.
         lean_path = self.root / "new-lean/state.json"
         lean_runtime = runtime.Runtime(lean_path)
         lean_runtime.init("lean-flow", "TEST-1")
-        lean_runtime.init("lean-flow", "TEST-1", legacy=True)
+        self.assertTrue(lean_runtime.init("lean-flow", "TEST-1")["resumed"])
         self.assertEqual(runtime.read_json(lean_path)["schema"], 5)
+        with self.assertRaises(TypeError):
+            lean_runtime.init("lean-flow", "TEST-1", legacy=True)
 
     def test_owned_lock_outstanding_worker_and_partial_recording_block_completion(self):
         marker = self.completion_fixture()

@@ -31,7 +31,11 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 SCHEMA = 5
-SCHEMAS = (1, 2, 3, 4, SCHEMA)
+# 2.0.0 retired the pre-0.36 build flows and every pre-schema-5 runtime with them: such a
+# run stops before any write, naming the release line that can still finish it.
+SCHEMAS = (SCHEMA,)
+RETIRED_SCHEMAS = (1, 2, 3, 4)
+RETIRED = "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x"
 
 # A delta index is read by a fresh reviewer as its first act, so it is a table of
 # contents, not the material. Lists that do not fit are paged out to a side file and
@@ -568,11 +572,13 @@ class Runtime:
         with state_lock(self.path.with_suffix(".lock"), self.lock_timeout):
             if self.path.exists():
                 state = read_json(self.path)
-                # Schema 1/2 runs retain their schema: an in-flight invocation is never force-
-                # rewritten into the new version. The additive records below are read
-                # through `setdefault`, so a schema 1 state gains them only when this
-                # runtime actually writes one, and an old binary still accepts it.
-                require(state.get("schema") in SCHEMAS, "unsupported runtime schema")
+                # An in-flight invocation is never force-rewritten into a new schema; one this
+                # release cannot run is refused before any write. The additive records below
+                # are read through `setdefault`, so they appear only when this runtime writes one.
+                schema = state.get("schema")
+                require(schema in SCHEMAS or schema not in RETIRED_SCHEMAS,
+                        "runtime schema " + str(schema) + " was " + RETIRED)
+                require(schema in SCHEMAS, "unsupported runtime schema")
                 for key, empty in (("verifications", []), ("record_journal", [])):
                     state.setdefault(key, empty)
             else:
@@ -589,13 +595,13 @@ class Runtime:
         state["events"].append(event)
         return event
 
-    def init(self, run, ticket, legacy=False):
+    def init(self, run, ticket):
         with self.transaction(create=True) as state:
             if state:
                 require(state["run"] == run and state["ticket"] == ticket,
                         "state belongs to a different invocation")
                 return {"state": str(self.path), "run": run, "resumed": True}
-            state.update(schema=2 if legacy else SCHEMA, run=run, ticket=ticket, stage=None, events=[],
+            state.update(schema=SCHEMA, run=run, ticket=ticket, stage=None, events=[],
                          workers={}, requirements=None, awaiting_worker=None,
                          verifications=[], record_journal=[],
                          host_session=os.environ.get("NOTION_DEV_SESSION_ID") or None)
@@ -2507,7 +2513,6 @@ def main():
     parser.add_argument("--state", required=True, help="per-invocation state.json outside disposable worktrees")
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("init"); p.add_argument("--run", required=True); p.add_argument("--ticket", required=True)
-    p.add_argument("--legacy", action="store_true", help="only for an explicitly selected legacy build flow; never changes an existing invocation")
     p = commands.add_parser("stage"); p.add_argument("name")
     p = commands.add_parser("requirements"); p.add_argument("--source", required=True); p.add_argument("--inventory", required=True)
     p = commands.add_parser("premises", help="record each premise-to-verify check before planning")
@@ -2574,7 +2579,7 @@ def main():
     args = parser.parse_args()
     runtime = Runtime(args.state)
     name = args.command
-    if name == "init": result = runtime.init(args.run, args.ticket, args.legacy)
+    if name == "init": result = runtime.init(args.run, args.ticket)
     elif name == "stage": result = runtime.stage(args.name)
     elif name == "requirements": result = runtime.requirements(args.source, read_json(args.inventory))
     elif name == "premises": result = runtime.premises(read_json(args.checks))
