@@ -389,7 +389,7 @@ class LeanTests(unittest.TestCase):
                    # Not ticket runs, and neither carries `flow`: never listed (run-epic, intake).
                    "coordinator-TEST-10": {"run": "coordinator-TEST-10", "phase": "iterate", "state": "running",
                                            "state_path": str(self.root / "coordinator.json")},
-                   "preflight-host-20260101T000000Z-abcd1234": {"run": "preflight", "state": "running"}}
+                   "preflight-host-20260101T000000Z-12345678": {"run": "preflight", "state": "running"}}
         for key, body in markers.items():
             runtime.atomic_json(runs / (key + ".json"), body)
         listed = subprocess.run([sys.executable, str(scripts / "workflow.py"), "legacy-runs", "--project", str(self.repo)],
