@@ -64,8 +64,11 @@ def check(context_path, diff_names, generated=()):
 def named(path, text):
     """`path` appears whole: `src/app.py` does not name `app.py`, nor `app.py.bak` name `app.py`.
 
-    No path character may precede it, and after it neither a path character nor a further
-    extension; a sentence's closing period still ends it.
+    No path character may precede it except one leading `./` (itself not preceded by a path
+    character, so `../src/app.py` and `lib/src/app.py` still name something else); after it,
+    neither a path character nor a further extension. A sentence's closing period still ends
+    it. Windows separators in the text read as `/`, as the changed names already do.
     """
-    pattern = r"(?<![\w./\\-])" + re.escape(path) + r"(?![\w/\\-]|\.\w)"
-    return re.search(pattern, text) is not None
+    text = text.replace("\\", "/")
+    pattern = r"(?:^|(?<=[^\w./-]))(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)"
+    return re.search(pattern, text, re.M) is not None

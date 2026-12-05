@@ -75,6 +75,16 @@ class HandoffTests(unittest.TestCase):
         # The other direction: a longer path in the text does not name the shorter changed one.
         longer = GOOD.replace("`src/app.py`", "`lib/src/app.py` and `src/app.py.bak`")
         self.assertEqual(handoff.check(self.context(longer), ["src/app.py"])["missing"], ["src/app.py"])
+        # One leading `./` still names the file; `../`, `.../` and a longer path do not.
+        for mention, expected in (("`./src/app.py`", []), ("./src/app.py", []), ("`../src/app.py`", ["src/app.py"]),
+                                  ("`.../src/app.py`", ["src/app.py"]), ("`lib/./src/app.py`", ["src/app.py"])):
+            text = GOOD.replace("`src/app.py`", mention)
+            self.assertEqual(handoff.check(self.context(text), ["src/app.py"])["missing"], expected, mention)
+        # Windows separators in the text match the `/`-normalised changed name, in both directions.
+        for mention, expected in (("`src\\app.py`", []), (".\\src\\app.py", []), ("`lib\\src\\app.py`", ["src/app.py"])):
+            text = GOOD.replace("`src/app.py`", mention)
+            self.assertEqual(handoff.check(self.context(text), ["src/app.py"])["missing"], expected, mention)
+        self.assertEqual(handoff.check(self.context(GOOD.replace("`src/app.py`", "`src\\app.py`")), ["src\\app.py"])["missing"], [])
         prose = GOOD + "- see src/app.py. Then (README.md), and \"docs/x.md\": fine\n"
         self.assertEqual(handoff.check(self.context(prose), ["src/app.py", "README.md", "docs/x.md"])["missing"], [])
 
