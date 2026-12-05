@@ -23,8 +23,7 @@ Clearing dirt is the user's call; any commit or pull you then make in the primar
 --phase <phase> --status stopped --cause <actual-cause>` before ending the turn.
 
 Probe `gh auth status`, `jq --version`, Git origin and the configured interpreter. The lean
-flow has no Superpowers/feature-dev dependency. Verify external skills only for an explicit
-legacy override, using `references/dependencies.md`. Missing tools stop with install/auth
+flow has no Superpowers/feature-dev dependency. Missing tools stop with install/auth
 guidance; do not install or modify credentials automatically. `iwe >=0.19` is needed for
 knowledge operations: missing/unavailable knowledge is reported, never silently replaced by
 an invented brief. Installation alternatives include `cargo install iwe --root ~/.local`
@@ -96,8 +95,8 @@ Read the retained compact context and full current ticket; retrieve specific evi
 
 Inspect `.claude/notion-dev/runs/<key>.json` before initializing a new ticket runtime. Reuse its
 runtime on a lean resume, including attempt budgets, receipts and journal. Refresh the source/
-inventory there only after resolving its old workers. A pre-0.36 run reads the legacy ticket
-reference and keeps its own state. Never adopt a running marker merely because a heartbeat is
+inventory there only after resolving its old workers. A pre-0.36 or pre-schema-5 run is
+refused before any write: notion-dev 1.x finishes it. Never adopt a running marker merely because a heartbeat is
 old: confirm its workers stopped and obtain takeover authority first. Do not auto-stash edits.
 For a schema-5 takeover, the authorized claim/resume-pr transfers host-session ownership using
 the retained readiness state first; then capture the new full source and re-establish readiness

@@ -260,14 +260,8 @@ if [ -n "$CF" ] && [ -n "$CE" ]; then
     release '^Release the lock\.$' route '^\*\*Route the facts\.\*\* With the lock released'
   assert_present "record.md: several \`run:\` lines pasted into one prompt run as one \`/notion-dev:new-info\` invocation" "$REC" "$CF" "$CE" '^one prompt run as one `/notion-dev:new-info` invocation'
 else
-  bad "record.md: could not locate the \`**Cross-epic facts.**\` section that new-info.md and the legacy reports cite"
+  bad "record.md: could not locate the \`**Cross-epic facts.**\` section that new-info.md cites"
 fi
-for f in ticket finalize; do
-  assert_has "legacy $f.md reports the \`NEW-INFO:\` block from \`references/record.md\`" "$ND/references/legacy/$f.md" \
-    '- **New info** — the `NEW-INFO:` block, exactly as `${CLAUDE_PLUGIN_ROOT}/references/record.md`'
-  assert_has "legacy $f.md hands every fact off (\`the legacy flow does not route facts\`): fact-check needs a schema-5 runtime" \
-    "$ND/references/legacy/$f.md" '`handed off — the legacy flow does not route facts`'
-done
 
 # ---------------------------------------------------------------------------
 echo "== fact-routing.md: a routed fact is checked, decided by script, and bounded =="

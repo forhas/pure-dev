@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Standing-invariant checks for notion-dev's Notion adapter and the worktree
 # layout its commands depend on.
 #
@@ -27,8 +26,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 TS=$(instruction_view ticket-system)
 TSCREATE=plugins/notion-dev/skills/ticket-system/references/create-ops.md
-TICKET=plugins/notion-dev/references/legacy/ticket.md
-FINALIZE=plugins/notion-dev/references/legacy/finalize.md
 
 echo "== the ID read back off the page is normalized =="
 
@@ -74,23 +71,9 @@ fi
 echo
 echo "== worktrees live in a <repo>-worktrees container =="
 
-# Without the container, `rmdir "$(dirname <worktree-path>)"` in each flow's
-# cleanup names the directory holding the primary checkout — a step that can
-# never succeed and that points at a directory the flow does not own. quick-dev's
-# develop has always had the container; these two had not.
-for f in "$TICKET" "$FINALIZE"; do
-  if [ ! -f "$f" ]; then bad "$f is missing"; continue; fi
-  n=$(total_lines "$f")
-  assert_present "$f: resolves the worktree under a <repo-name>-worktrees container" \
-    "$f" 1 "$n" '[$][(]dirname "[$]REPO_ROOT"[)]/<repo-name>-worktrees/<prefix>'
-done
-
-assert_present "$TICKET: says why the container is load-bearing for the rmdir step" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  '^[*][*]The .<repo-name>-worktrees. container is load-bearing'
-
-# quick-dev is the layout the two above were aligned to; if it ever moves, they
-# have to move with it, so assert the pair rather than each alone.
+# Without the container, `rmdir "$(dirname <worktree-path>)"` in a flow's cleanup
+# names the directory holding the primary checkout — a step that can never succeed.
+# notion-dev's lean claim builds the same container in workflow.py (unit-tested).
 assert_present "develop creates the same <repo>-worktrees container" \
   plugins/quick-dev/skills/develop/SKILL.md 1 \
   "$(total_lines plugins/quick-dev/skills/develop/SKILL.md)" \
@@ -104,7 +87,6 @@ echo "== a Codex summary comment is not a response until it reads Completed =="
 # watches only for a new comment from that author fires on the placeholder and
 # merges before the review exists. Observed live on two scratch pull requests.
 RAM_DOCS="plugins/quick-dev/skills/review-and-merge/SKILL.md
-plugins/notion-dev/references/legacy/review-and-merge.md
 .claude/skills/review-and-merge/SKILL.md"
 for f in $RAM_DOCS; do
   if [ ! -f "$f" ]; then bad "$f is missing"; continue; fi

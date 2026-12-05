@@ -55,7 +55,7 @@ This list is as load-bearing as the standing rule. The plugin deliberately treat
 
 `$REPO_ROOT/.claude/notion-dev/notion-dev-issues.md`
 
-In the **primary checkout** of the target repo, never inside a feature worktree — worktrees get deleted. Same directory and same `$REPO_ROOT` resolution as `ledger.jsonl` and `review-report-<KEY>-<id>.md`.
+In the **primary checkout** of the target repo, never inside a feature worktree — worktrees get deleted. Same directory and same `$REPO_ROOT` resolution as the run markers under `runs/`.
 
 **Resolve `$REPO_ROOT` against the primary checkout**: use the caller's recorded `$REPO_ROOT` when provided, else the first path listed by `git worktree list` — never `git rev-parse --show-toplevel`, which returns the *worktree* root when run inside one. Two of this skill's four callers (`/notion-dev:create-task`, `/notion-dev:init`) never record or pass a `$REPO_ROOT`, so this skill resolves it itself rather than depending on the caller — the same self-sufficiency `skills/ticket-system/SKILL.md` documents for its own config-path resolution.
 

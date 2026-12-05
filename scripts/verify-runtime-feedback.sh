@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # The mechanisms the client issue logs forced into these plugins.
 #
 # `notion-dev:issue-log` writes a runtime deviation into every client repo at the
@@ -63,14 +62,6 @@ for S in plugins/*/skills/plan-review/SKILL.md plugins/*/skills/flow-triage/SKIL
 
   echo "== $n $k — zero-byte agent result =="
 
-  # notion-dev's measured async protocol supersedes the old idle/age heuristic.
-  # Functional timing, cancellation and delivery regressions run in verify-runtime.
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n $k: dispatch uses the runtime reference" "$S" 'references/runtime.md'
-    assert_has "$n $k: completion precedes degradation" "$S" '**Completion before degradation.**'
-    continue
-  fi
-
   assert_present "$n $k: a zero-byte result is its own failure shape, not a malformed one" \
     "$S" 1 "$L" 'A zero-byte result is its own failure shape — not a malformed one'
 
@@ -104,9 +95,10 @@ for S in plugins/*/skills/plan-review/SKILL.md plugins/*/skills/flow-triage/SKIL
     "no remedy"               '\*\*The nudge is not a remedy'
 done
 
-[ "$zero_byte_sites" -ge 4 ] \
+# 2.0.0 deleted notion-dev's forks; quick-dev's plan-review and flow-triage remain.
+[ "$zero_byte_sites" -ge 2 ] \
   && ok "every plan-review and flow-triage seat was checked ($zero_byte_sites)" \
-  || bad "expected at least 4 zero-byte dispatch sites, walked $zero_byte_sites"
+  || bad "expected at least 2 zero-byte dispatch sites, walked $zero_byte_sites"
 
 # The retry conditions themselves must admit the empty case, or the paragraphs
 # above guard a branch the control flow never reaches.
@@ -179,9 +171,10 @@ done
 rm_sites=0
 for S in plugins/*/skills/review-and-merge/SKILL.md; do
   [ -f "$S" ] || continue
-  rm_sites=$((rm_sites + 1))
   n=$(plugin_of "$S")
-  [ "$n" != notion-dev ] || S=plugins/notion-dev/references/legacy/review-and-merge.md
+  # notion-dev's lean skill is checked by verify-lean-workflow.sh; 2.0.0 deleted the legacy copy.
+  [ "$n" != notion-dev ] || continue
+  rm_sites=$((rm_sites + 1))
   L=$(total_lines "$S")
 
   echo "== $n review-and-merge — completeness degradation =="
@@ -336,9 +329,9 @@ for S in plugins/*/skills/review-and-merge/SKILL.md; do
     "$S" 1 "$L" '\*\*A zero-byte result is its own failure shape\*\*, distinct from a malformed one'
 done
 
-[ "$rm_sites" -ge 2 ] \
+[ "$rm_sites" -ge 1 ] \
   && ok "every review-and-merge fork was checked ($rm_sites)" \
-  || bad "expected at least 2 review-and-merge forks, walked $rm_sites"
+  || bad "expected at least 1 review-and-merge fork, walked $rm_sites"
 
 # The pending-request reference carries the same empty-is-not-evidence rule, and
 # it is the file the skill points callers at for this check.
@@ -469,66 +462,6 @@ fi
 # repo (3 for 3 in one client), not the incidental leftovers case the text named.
 echo "== worktree provisioning =="
 
-T=plugins/notion-dev/references/legacy/ticket.md
-R=plugins/notion-dev/references/legacy/record.md
-if [ -f "$T" ]; then
-  L=$(total_lines "$T")
-
-  # Phase 9's cleanup step (git worktree remove --force, the submodule refusal) moved
-  # into references/record.md with the rest of the record unit (Task 8).
-  if [ -f "$R" ]; then
-    LR=$(total_lines "$R")
-    assert_present "record.md: the submodule refusal is named as a cause of the --force retry" \
-      "$R" 1 "$LR" 'retry with `git worktree remove --force <worktree-path>`.*working trees containing submodules cannot be moved or removed'
-
-    assert_present "record.md: the submodule refusal is deterministic, not an anomaly" \
-      "$R" 1 "$LR" '\*\*deterministic, not an anomaly\*\*'
-  else
-    bad "missing: $R"
-  fi
-
-  assert_present "ticket.md: gitignored local files are not carried into the worktree" \
-    "$T" 1 "$L" '\*\*Gitignored local files are not carried into the worktree'
-
-  assert_present "ticket.md: the missing file is recreated before the failure is read as a finding" \
-    "$T" 1 "$L" '\*\*Recreate it from its committed example before treating'
-
-  assert_present "ticket.md: the harness-managed local settings file is exempt from the clean-tree stop" \
-    "$T" 1 "$L" '\*\*harness-managed local settings file\*\* \(`\.claude/settings\.local\.json`\)'
-
-  assert_present "ticket.md: the exemption list is exhaustive" \
-    "$T" 1 "$L" 'Exactly two kinds of dirt are exempt, and the list is exhaustive'
-
-  if [ -f "$R" ]; then
-    assert_present "record.md: a failed pull is diagnosed against the primary checkout's status" \
-      "$R" 1 "$(total_lines "$R")" '\*\*A failed pull must be diagnosed, not merely reported'
-  else
-    bad "missing: $R"
-  fi
-
-  assert_present "ticket.md: the primary checkout is asserted unchanged after each build task" \
-    "$T" 1 "$L" '\*\*Assert the primary checkout is unchanged after each build task\.\*\*'
-
-  assert_present "ticket.md: a long PR body goes through --body-file, never \`@-\`" \
-    "$T" 1 "$L" '\*\*Pass a long PR body with `--body-file`, never `--body`, and never `@-`'
-
-  assert_present "ticket.md: the created body is read back and its length confirmed" \
-    "$T" 1 "$L" '\*\*read the body back and confirm a realistic length\*\*'
-
-  assert_present "ticket.md: \`--body-file -\` reads the body from standard input" \
-    "$T" 1 "$L" '`--body-file -` is the correct spelling of what `@-` was reaching for'
-
-  assert_present "ticket.md: a body file left in the worktree blocks the clean-tree gate" \
-    "$T" 1 "$L" 'would stop every run before review'
-fi
-
-F=plugins/notion-dev/references/legacy/finalize.md
-if [ -f "$F" ]; then
-  L=$(total_lines "$F")
-  assert_present "finalize.md: the submodule refusal is named alongside untracked leftovers" \
-    "$F" 1 "$L" 'deterministic in any repo that vendors dependencies as submodules'
-fi
-
 D=plugins/quick-dev/skills/develop/SKILL.md
 if [ -f "$D" ]; then
   L=$(total_lines "$D")
@@ -584,14 +517,6 @@ for S in plugins/*/skills/plan-review/SKILL.md plugins/*/skills/flow-triage/SKIL
 
   echo "== $n $k — a dispatch that never returns =="
 
-  # notion-dev's measured async protocol supersedes the old idle/age heuristic.
-  # Functional timing, cancellation and delivery regressions run in verify-runtime.
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n $k: dispatch uses the runtime reference" "$S" 'references/runtime.md'
-    assert_has "$n $k: completion precedes degradation" "$S" '**Completion before degradation.**'
-    continue
-  fi
-
   assert_present "$n $k: never-returning is a third shape neither earlier rule covers" \
     "$S" 1 "$L" 'A dispatch that never returns is a third shape, and neither rule above covers it'
 
@@ -624,26 +549,19 @@ for S in plugins/*/skills/plan-review/SKILL.md plugins/*/skills/flow-triage/SKIL
     "never returns"   'A dispatch that never returns is a third shape'
 done
 
-[ "$never_returns_sites" -ge 4 ] \
+[ "$never_returns_sites" -ge 2 ] \
   && ok "every plan-review and flow-triage seat was checked ($never_returns_sites)" \
-  || bad "expected at least 4 never-returns dispatch sites, walked $never_returns_sites"
+  || bad "expected at least 2 never-returns dispatch sites, walked $never_returns_sites"
 
 # The same shape at review-and-merge's two seats, which have their own failure
 # paths (one replacement then stop; the Degradation path with its charges item).
 for S in plugins/*/skills/review-and-merge/SKILL.md; do
   [ -f "$S" ] || continue
   n=$(plugin_of "$S")
-  [ "$n" != notion-dev ] || S=plugins/notion-dev/references/legacy/review-and-merge.md
+  # notion-dev's lean skill is checked by verify-lean-workflow.sh; 2.0.0 deleted the legacy copy.
+  [ "$n" != notion-dev ] || continue
   L=$(total_lines "$S")
   echo "== $n review-and-merge — a seat that never returns =="
-
-  # notion-dev's measured async protocol supersedes the old idle/age heuristic.
-  # Functional timing, cancellation and delivery regressions run in verify-runtime.
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n: pending acknowledgements are not failures" "$S" '**Completed results, not launch acknowledgements.**'
-    assert_has "$n: confirmed termination precedes replacement" "$S" 'confirm termination before replacement'
-    continue
-  fi
 
   assert_present "$n review-and-merge: a seat that never returns is a third failure shape" \
     "$S" 1 "$L" 'A seat that never returns is a third failure shape'
@@ -673,13 +591,6 @@ for S in plugins/*/skills/plan-review/SKILL.md; do
   n=$(plugin_of "$S")
   L=$(total_lines "$S")
   echo "== $n plan-review — control probe and correlated seats =="
-
-  # notion-dev's measured async protocol supersedes the old idle/age heuristic.
-  # Functional timing, cancellation and delivery regressions run in verify-runtime.
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n: automatic control probe is prohibited" "$S" 'Do not run an automatic control probe'
-    continue
-  fi
 
   assert_present "$n plan-review: a control probe tells a broken dispatch from a broken host" \
     "$S" 1 "$L" 'Tell "this dispatch is broken" from "dispatch is broken on this host" with a control probe'
@@ -713,7 +624,8 @@ done
 for S in plugins/*/skills/review-and-merge/SKILL.md; do
   [ -f "$S" ] || continue
   n=$(plugin_of "$S")
-  [ "$n" != notion-dev ] || S=plugins/notion-dev/references/legacy/review-and-merge.md
+  # notion-dev's lean skill is checked by verify-lean-workflow.sh; 2.0.0 deleted the legacy copy.
+  [ "$n" != notion-dev ] || continue
   L=$(total_lines "$S")
   echo "== $n review-and-merge — gate 2 is its own command =="
 
@@ -868,39 +780,6 @@ fi
 # as dirty — measured twice in one client. And a stop report is the one record a
 # resume trusts: measured in a client, a deliberate work-preserving stop asserted
 # a worktree, a branch and an 8-task plan were intact when none existed.
-TK=plugins/notion-dev/references/legacy/ticket.md
-if [ -f "$TK" ]; then
-  L=$(total_lines "$TK")
-  echo "== notion-dev ticket — preconditions, gate 1.3, stop report =="
-
-  assert_present "ticket: untracked dirt is named, with git stash -u as its remedy" \
-    "$TK" 1 "$L" 'say so and name `git stash -u`'
-
-  assert_present "ticket: plain git stash is stated not to touch untracked files" \
-    "$TK" 1 "$L" 'does not touch untracked files'
-
-  assert_present "ticket: a clear but not-yet-satisfiable requirement is its own gate outcome" \
-    "$TK" 1 "$L" 'If the requirement is clear but not satisfiable \*now\*'
-
-  assert_present "ticket: it is reported as blocked on a named external precondition, not as under-spec" \
-    "$TK" 1 "$L" 'not as under-spec'
-
-  assert_present "ticket: a watch ticket can be well-formed and still unbuildable" \
-    "$TK" 1 "$L" 'well-formed and still unbuildable'
-
-  assert_present "ticket: the stop report confirms each artifact exists at the moment it names it" \
-    "$TK" 1 "$L" '\*\*Confirm each artifact exists at the moment you name it\*\*'
-
-  # Copy, not move: 1.2's resume detection reads the worktree's own PLAN.md and
-  # its checkboxes, and this path leaves the worktree intact by design — so a
-  # move makes a stopped superpowers run look like a fresh one.
-  assert_present "ticket: PLAN.md is copied out before stopping, never moved" \
-    "$TK" 1 "$L" '\*\*Copy `PLAN\.md` out before stopping — copy, never move\.\*\*'
-
-  assert_present "ticket: the worktree's own PLAN.md is left where it is, because resume reads it" \
-    "$TK" 1 "$L" "leave the worktree's own \`PLAN.md\` exactly where it is"
-fi
-
 D=plugins/quick-dev/skills/develop/SKILL.md
 if [ -f "$D" ]; then
   L=$(total_lines "$D")

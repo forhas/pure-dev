@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Structural verification for the absorb-by-default triage change.
 # This repo ships markdown instruction files, not code — these greps and
 # diffs are the test suite. Run from anywhere: ./scripts/verify-convergence.sh
@@ -21,7 +20,8 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 
 echo "== Task 1: rubric =="
-RUBRIC=$ND/skills/plan-review/references/reviewer-rubric.md
+# 2.0.0 deleted notion-dev's byte-identical fork; quick-dev's copy carries the checks.
+RUBRIC=$QD/skills/plan-review/references/reviewer-rubric.md
 assert_has    "rubric declares 'absorb'"            "$RUBRIC" '`absorb`'
 assert_has    "rubric declares 'file'"              "$RUBRIC" '`file`'
 assert_has    "rubric declares 'drop'"              "$RUBRIC" '`drop`'
@@ -34,11 +34,9 @@ assert_has    "rubric has blast-radius criterion 3" "$RUBRIC" "obscure the plan'
 assert_lacks  "rubric no longer defers on file location" "$RUBRIC" 'reaches code the ticket was not already changing'
 assert_has    "rubric emits TRIAGE-COMPLETE"        "$RUBRIC" 'TRIAGE-COMPLETE:'
 assert_lacks  "rubric drops NOT-IN-SCOPE-PRESENT"   "$RUBRIC" 'NOT-IN-SCOPE-PRESENT'
-assert_identical "rubric copies are byte-identical" \
-  "$QD/skills/plan-review/references/reviewer-rubric.md" "$RUBRIC"
 
 echo "== Task 2: plan-review skill =="
-for P in "$ND" "$QD"; do
+for P in "$QD"; do
   S=$P/skills/plan-review/SKILL.md
   n=$(basename "$P")
   assert_has   "$n plan-review parses TRIAGE-COMPLETE" "$S" 'TRIAGE-COMPLETE'
@@ -49,9 +47,8 @@ for P in "$ND" "$QD"; do
 done
 
 echo "== Task 3: review-and-merge =="
-for P in "$ND" "$QD"; do
+for P in "$QD"; do
   S=$P/skills/review-and-merge/SKILL.md
-  [ "$P" != "$ND" ] || S=$ND/references/legacy/review-and-merge.md
   n=$(basename "$P")
   assert_has "$n r&m has the absorb merge gate"  "$S" 'No `absorb` item may be outstanding at merge'
   assert_has "$n r&m has the reclassify escape"  "$S" 'reclassification, not a bypass'
@@ -67,15 +64,9 @@ assert_has "develop reports FILED items"      "$D" 'FILED'
 assert_lacks "develop drops stale NOT-IN-SCOPE key" "$D" 'NOT-IN-SCOPE'
 
 echo "== Task 5: REVIEW_REPORT three lists =="
-for F in $ND/references/legacy/ticket.md $ND/references/legacy/finalize.md; do
-  n=$(basename "$F")
-  assert_has "$n records ABSORBED" "$F" 'ABSORBED'
-  assert_has "$n records DROPPED"  "$F" 'DROPPED'
-  assert_has "$n passes only FILED to epic-update" "$F" 'the `FILED` list'
-done
+# 2.0.0 removed the legacy ticket/finalize that recorded the three lists.
 assert_has "ticket-system renders Absorbed" "$ND/skills/ticket-system/references/styling.md" 'Absorbed'
 assert_has "ticket-system renders Dropped"  "$ND/skills/ticket-system/references/styling.md" 'Dropped'
-assert_lacks "ticket.md drops stale NOT-IN-SCOPE key" "$ND/references/legacy/ticket.md" 'NOT-IN-SCOPE'
 
 echo "== Task 6: epic-update =="
 E=$ND/skills/epic-update/references/with-followups.md
@@ -95,14 +86,11 @@ assert_version_above "notion-dev version bumped" "$ND/.claude-plugin/plugin.json
 assert_version_above "quick-dev version bumped"  "$QD/.claude-plugin/plugin.json" 0.7.2
 assert_has   "spec carries a worked trace"     docs/superpowers/specs/2026-08-28-convergence-design.md 'Appendix: worked trace'
 assert_lacks "issue-log signature drops SKIPPED" "$ND/skills/issue-log/references/signatures.md" 'SKIPPED'
-assert_lacks "ticket.md has no stale SKIPPED"   "$ND/references/legacy/ticket.md"   'SKIPPED'
-assert_lacks "finalize.md has no stale SKIPPED" "$ND/references/legacy/finalize.md" 'SKIPPED'
 
 # The spec requires that no plugin invent a synonym for the vocabulary.
-for S in $ND/skills/plan-review/SKILL.md $QD/skills/plan-review/SKILL.md \
-         $ND/skills/plan-review/references/reviewer-rubric.md \
+for S in $QD/skills/plan-review/SKILL.md \
          $QD/skills/plan-review/references/reviewer-rubric.md \
-         $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md \
+         $QD/skills/review-and-merge/SKILL.md \
          $ND/skills/epic-update/references/with-followups.md; do
   n=${S#plugins/}
   assert_lacks "$n avoids synonym 'fold in'"   "$S" 'fold in'
@@ -117,16 +105,13 @@ assert_has   "develop gate requires reclassify"     "$D" 'reclassify and merge'
 assert_lacks "develop drops the bare merge-anyway"  "$D" 'merge anyway /'
 
 echo "== triage metrics =="
-for L in $ND/skills/flow-triage/references/ledger.md $QD/skills/flow-triage/references/ledger.md; do
+for L in $QD/skills/flow-triage/references/ledger.md; do
   n=${L#plugins/}
   assert_has "$n documents triage_reclassified" "$L" 'triage_reclassified'
   assert_has "$n documents triage_filed"        "$L" 'triage_filed'
 done
-assert_has "ticket.md writes triage counts"    "$ND/references/legacy/ticket.md"   'triage_reclassified'
-assert_has "finalize.md writes triage counts"  "$ND/references/legacy/finalize.md" 'triage_reclassified'
 assert_has "develop writes triage counts"      "$QD/skills/develop/SKILL.md" 'triage_reclassified'
 assert_has "develop surfaces the reclassify rate" "$QD/skills/develop/SKILL.md" 'reclassified to `file`'
-assert_has "ticket.md surfaces the reclassify rate" "$ND/references/legacy/ticket.md" 'reclassified to `file`'
 
 echo "== legacy skip disclosure =="
 assert_has "epic-update discloses legacy skips" "$E" 'recorded before `0.13.0`'
@@ -135,9 +120,8 @@ assert_has "epic-update logs legacy disclosure" "$E" '**Legacy follow-ups closed
 assert_has "epic-update reads its legacy line back" "$E" 'unioned with what the legacy-spelling line yielded'
 
 echo "== review-loop convergence =="
-for P in "$ND" "$QD"; do
+for P in "$QD"; do
   S=$P/skills/review-and-merge/SKILL.md
-  [ "$P" != "$ND" ] || S=$ND/references/legacy/review-and-merge.md
   n=$(basename "$P")
   assert_has "$n r&m has the convergence controls" "$S" '### Convergence controls'
   assert_has "$n r&m has the findings ledger"      "$S" '**The findings ledger.**'

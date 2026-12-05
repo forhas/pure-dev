@@ -1,20 +1,19 @@
 ---
 description: Resolve one Notion ticket with a cohesive implementation owner, independent review, and journaled recording.
-argument-hint: "[<ticket>] [--non-interactive] [--flow=lean|superpowers|feature-dev] [| guidance]"
+argument-hint: "[<ticket>] [--non-interactive] [| guidance]"
 ---
 
 # /notion-dev:ticket
 
 Default flow: **lean**. This command's owner investigates and implements the whole cohesive
-change. Do not invoke flow-triage, writing-plans or subagent-driven-development by default.
+change. Do not invoke writing-plans or subagent-driven-development.
 A ticket's risk controls investigation/review depth, not the number of tiny implementation tasks.
 Invoke only at the user's request or through an authorized next-task or run-epic run; never autonomously
 select a ticket merely because this command is available.
 
-Explicit `--flow=superpowers` or `--flow=feature-dev`: read
-`${CLAUDE_PLUGIN_ROOT}/references/legacy/ticket.md` and execute that opt-in flow.
-A pre-0.36 marker/runtime resumes through that reference too; preserve its invocation and budgets.
-Do not read legacy workflows on a new lean run. Reject unknown flags/flows.
+`--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
+before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
+pre-0.36 marker or pre-schema-5 runtime is refused with the same message. Reject unknown flags.
 
 ## 1. Intake and ownership
 

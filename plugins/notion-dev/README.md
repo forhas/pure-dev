@@ -271,9 +271,9 @@ their parent's completion policy. Already-dispatched workers retain their origin
 No additional review stage is introduced; live-ticket token/time savings remain unmeasured.
 
 `next-task → ticket → implementation/validation → review-and-merge → shared record`.
-`finalize` resumes that same sequence at its first incomplete stage. Superpowers/feature-dev
-are optional explicit `--flow` overrides, not prerequisites of the default path. Older runs
-retain their runtime contract and legacy recovery path; their budgets are not reset.
+`finalize` resumes that same sequence at its first incomplete stage. 2.0.0 retired the
+`--flow=superpowers|feature-dev` overrides and pre-schema-5 runs: each stops before any write,
+and `workflow.py legacy-runs --project <repo>` lists unfinished ones for notion-dev 1.x to finish.
 
 New workers receive a generated result contract; invalid output is repaired before publication.
 Questions use durable runtime state, one waiter owns each worker, and safe yield permits host
@@ -289,9 +289,9 @@ to update; actual speed/token improvement must be measured on real tickets, not 
 instruction size or unit tests. See [runtime](references/runtime.md) and
 [recording](references/record.md).
 
-The historical release notes and dual-flow details below describe the opt-in legacy paths where
-they differ from this default. Legacy instruction contracts remain regression-tested separately;
-the lean path has behavioral lifecycle, reuse, recording and command-routing tests.
+The historical release notes below describe earlier releases; the legacy build flows they
+mention were removed in 2.0.0. The lean path has behavioral lifecycle, reuse, recording and
+command-routing tests.
 
 ## Reliability fixes (0.34.0)
 
@@ -350,14 +350,14 @@ quick-dev's independent workflow is not opted into this protocol.
 
 ## Prerequisites
 
-- **`superpowers` and `feature-dev` plugins** — optional for explicit legacy build flows only. The default lean flow does not need them; init does not auto-install them unless you select legacy setup.
+- **`superpowers` and `feature-dev` plugins** — not needed by the default lean flow. `/notion-dev:new-info --pr` checks `superpowers:receiving-code-review` live ([dependency diagnostics](references/dependencies.md)).
 - **`gh` CLI, authenticated** (`gh auth login`) — **required**. The review loop in `/notion-dev:ticket` and `/notion-dev:finalize` uses `gh` for paginated comment reads and GraphQL review-thread resolution, which the GitHub MCP cannot perform.
 - **`jq` on `PATH`** — **required**. The same review loop parses `gh api` JSON responses with it (`gh api`'s own `--jq` flag does not substitute for the standalone binary). Not preinstalled on Windows: `winget install jqlang.jq` (or `choco install jq` / `scoop install jq`). Usually already present on macOS/Linux; if not, `brew install jq` / `apt install jq`.
 - **`iwe` ≥ 0.19 on `PATH`** — **required**. `notion-dev:knowledge` uses it for budgeted search-plus-graph retrieval and dedupe over the knowledge bundle. Two install routes: `cargo install iwe --root ~/.local` (works wherever Rust does; required on hosts whose GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL); or `brew install iwe` / `npm i -g @iwe-org/iwe` where the prebuilt binary runs. On Windows `npm i -g @iwe-org/iwe` (win32-x64 binary).
 - **Python 3.8+** — **required** for `scripts/knowledge.py`, the bundle's shape validator, migrator, and touched-concept finder. Standard library only; no `pip` step. `/notion-dev:init` records which interpreter it found (`python3`, `python`, or `py -3`) as `knowledge.python`; every command uses that.
 - **Git for Windows** — required on Windows. Claude Code's Bash tool runs through Git Bash there, and the commands use its `dirname`, `mktemp`, `od`, `tr`, `tar` and `/dev/urandom`. WSL 2 Ubuntu needs nothing extra.
 - **GitHub MCP server** — optional. `/notion-dev:init` patches the entry into `.mcp.json`; when present, commands prefer it for the operations it supports (PR create, metadata reads, merge) and fall back to `gh`.
-- **Codex GitHub app** — optional. Powers the PR review loop's Codex rounds. Without it, `/notion-dev:ticket` and `/notion-dev:finalize` fall back to a local independent-context reviewer (`notion-dev:local-code-review`) — merges still happen, but without cross-model review.
+- **Codex GitHub app** — optional. Powers the PR review loop's Codex rounds. Without it, `/notion-dev:ticket` and `/notion-dev:finalize` fall back to a combined independent internal review ([reviewer recovery](references/reviewer-recovery.md)) — merges still happen, but without cross-model review.
 - **Notion MCP** — **required**. `/notion-dev:init` patches the entry into `.mcp.json`.
 - `git` on the standard PATH.
 
@@ -466,7 +466,7 @@ Then:
 | `/notion-dev:ticket <ticket-id>` | Full implementation cycle, end to end through merge: intake/readiness → worktree → cohesive implementation → verify → PR → external + combined independent review → merge → journaled record. Also accepts the Notion page id/URL. |
 | `/notion-dev:finalize <pr-number>` | Standalone resume/review entry point for an already-open ticket PR: review loop (Codex or local fallback) → merge → update ticket → clean up → post-merge hooks. |
 | `/notion-dev:run-epic <epic-id>` | Drive a whole epic: each ticket runs as `/notion-dev:next-task` in its own fresh background session (`claude attach <id>` to watch), and the coordinator judges every outcome — merge, CI, Notion status, follow-ups, recording, workspace — before the next. Flags: `--serial` (default; `--parallel` is not available yet), `--non-interactive`, `| guidance`. See 1.0.0. |
-| `/notion-dev:next-task <epic-id>` | Resolve the next ticket of an epic from its markdown brief: read `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md`, pick the recommended next unblocked ticket and run `/notion-dev:ticket` on it — exactly one ticket (`--depth` was removed in 1.0.0; use `run-epic`). Flags: `--non-interactive`, `--flow=…`. Bootstraps the brief on first use — from an existing `docs/*<KEY>-<n>*.md` plan when one exists (which it then removes), else from the Notion epic. So it can chain into `/notion-dev:ticket`, that command is no longer marked user-only in its frontmatter; its body carries an invocation guard instead. |
+| `/notion-dev:next-task <epic-id>` | Resolve the next ticket of an epic from its markdown brief: read `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md`, pick the recommended next unblocked ticket and run `/notion-dev:ticket` on it — exactly one ticket (`--depth` was removed in 1.0.0; use `run-epic`). Flag: `--non-interactive`. Bootstraps the brief on first use — from an existing `docs/*<KEY>-<n>*.md` plan when one exists (which it then removes), else from the Notion epic. So it can chain into `/notion-dev:ticket`, that command is no longer marked user-only in its frontmatter; its body carries an invocation guard instead. |
 | `/notion-dev:new-info <information>` | Route one new fact ("the customer deployed v1.4.2") to every epic brief it affects: judges each brief, shows the proposed diff per epic (Apply / Skip / Revise), commits it straight to the epic branch, appends a dated entry to the Notion epic's `Notes`, and comments on the tickets a cleared thread unblocked. Never edits a ticket's requirements. The same fact reaches the knowledge bundle through `capture --fact`. Flags: `--epic <id>` (repeatable), `--non-interactive`, `--pr` (land through one reviewed pull request instead). Several facts in one prompt: start each further one on its own line with `/notion-dev:new-info` — they run in order as one run, each with its own `--epic` scope. A ticket run routes the facts it established through `--route` after an independent check (see 0.50.0). |
 | `/notion-dev:knowledge capture <ticket-id> <merge-sha> \| migrate [--apply] \| curate` | Person-invoked knowledge-bundle maintenance. `capture` re-runs by hand the post-merge write a ticket run skipped or failed; `migrate` moves an existing client bundle onto the plugin's schema (prints the diff, `--apply` to write, then a removal checklist); `curate` walks near-duplicate concepts and supersedes the losers, one `AskUserQuestion` per cluster. Reading the bundle happens automatically inside `/notion-dev:ticket`, not through this command. |
 
@@ -540,7 +540,7 @@ Key fields:
 - `knowledge.python` — the Python 3 interpreter every notion-dev command runs `scripts/knowledge.py` with (default `python3`). Written by `/notion-dev:init` from its probe: `python3`, `python`, or `py -3` on Windows, where `python3` does not resolve.
 - `inputSources` — enabled source adapters: any of `"prompt"`, `"existing-ticket"`, `"notion-page"`.
 - `git.{baseBranch, prTargetBranch, mergeStrategy, preMergeChecks, postMergeHooks}` — git-flow config; `preMergeChecks` runs as a merge gate inside the review loop (`notion-dev:review-and-merge`). `postMergeHooks` is set to `["notion-dev:knowledge"]` by `/notion-dev:init` (the knowledge-bundle capture hook); additional phase-2 hooks (e.g. `hotfix-sync`, `epic-progress-report`) will be appended to it.
-- `dependencies.{superpowers, featureDev}` — optional setup-time hints written by `/notion-dev:init`. Only opt-in legacy flows require those current live skills; lean does not. Cached booleans are not availability checks; mismatches are diagnosed without changing enablement. See [dependency diagnostics](references/dependencies.md).
+- `dependencies.{superpowers, featureDev}` — optional setup-time hints written by `/notion-dev:init`. Lean does not require those skills; `new-info --pr` checks the one it needs live. Cached booleans are not availability checks; mismatches are diagnosed without changing enablement. See [dependency diagnostics](references/dependencies.md).
 - `worktree.prefix` — template for worktree directory names. Tokens: `{name}`, `{key}`, `{id}`. Default: `"{name}-{key}-{id}"`. Worktrees are created at `<parent-of-repo>/<repo-name>-worktrees/<prefix>`; the `-worktrees` container is what cleanup's `rmdir` removes once the last worktree is gone.
 
   **Changed in 0.20.0.** Before that, worktrees were created directly under the repository's parent directory, with no container — which made cleanup's "remove the worktrees parent directory" step name the directory holding the primary checkout, so it could never succeed. If you have a worktree from an in-flight pre-0.20 run, it is at the old path (`<parent-of-repo>/<prefix>`); finish or remove it by hand (`git worktree remove <path>`), since `/notion-dev:finalize` now resolves the new location.
@@ -713,10 +713,7 @@ No v1 refactor required to adopt phase 2.
 │   ├── input-source/         # input adapters (SKILL.md + prompt.md + existing-ticket.md + notion-page.md)
 │   ├── ticket-interviewer/   # depth-calibrated requirements interview (used by create-task)
 │   ├── task-breakdown/       # single-vs-mission split analysis (used by create-task)
-│   ├── flow-triage/          # legacy build-flow chooser, scorecard and ledger
 │   ├── review-and-merge/     # PR review loop: Codex rounds, local fallback, merge gates
-│   ├── local-code-review/    # legacy fallback reviewer contract
-│   ├── plan-review/          # pre-implementation plan review: fresh agent vs. the codebase (used by ticket)
 │   ├── epic-update/          # records a resolved ticket against its epic (used by ticket, finalize)
 │   ├── epic-doc/             # per-epic markdown brief: rewritten at resolution, noted by new-info (used by ticket, finalize, next-task, new-info)
 │   ├── knowledge/            # the OKF knowledge bundle: retrieve, capture, curate, migrate (used by ticket, finalize, next-task, new-info, knowledge)
@@ -733,7 +730,7 @@ No v1 refactor required to adopt phase 2.
 
 ## Credits
 
-`skills/flow-triage/`, `skills/review-and-merge/`, `skills/local-code-review/`, `skills/plan-review/`, and `skills/session-closeout/` are vendored and adapted from the `quick-dev` plugin. `local-code-review` was itself originally adapted from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills/blob/main/skills/code-review-and-quality/SKILL.md) `code-review-and-quality` (MIT License, © 2025 Addy Osmani).
+`skills/review-and-merge/` and `skills/session-closeout/` are vendored and adapted from the `quick-dev` plugin.
 
 ## License
 

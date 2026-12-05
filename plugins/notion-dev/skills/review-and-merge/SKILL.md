@@ -8,8 +8,8 @@ description: Review and merge a ticket PR with one independent code/completeness
 Inputs: PR number; optional --non-interactive, --criteria-file, --pre-merge-check; caller
 REPO_ROOT, RUNTIME_STATE, RUN_MARKER and authoritative source/inventory when available.
 Standalone use resolves the primary checkout/config and establishes source/readiness first.
-For a schema 1/2 runtime or explicit legacy build flow, read
-`${CLAUDE_PLUGIN_ROOT}/references/legacy/review-and-merge.md` instead; do not reset the run.
+A pre-schema-5 runtime or legacy build-flow run stops before any write, never reset:
+"removed in notion-dev 2.0.0; finish this run with notion-dev 1.x".
 
 Use configured knowledge.python for all `python3` examples. Native Windows runs in Git Bash.
 Load `workflow.py guide --stage dispatch` before dispatch and `--stage review` for review
@@ -145,9 +145,9 @@ the phase changed. Any check that changes source/claims invalidates relevant evi
 through review. On plugin repos ensure the manifest version still exceeds the current base.
 
 Immediately before merge:
-1. Re-fetch the authoritative ticket and refresh its source file on legacy schema 1–3 runs.
-   On schema 4/5 perform the guarded full-fetch receipt at step 5 below, after potentially slow
-   checks. Changed requirement-bearing content invalidates inventory/review even when the
+1. Re-fetch the authoritative ticket and refresh its source file through the guarded
+   full-fetch receipt at step 5 below, after potentially slow checks. Changed
+   requirement-bearing content invalidates inventory/review even when the
    criterion count is unchanged; never edit the ticket to pass the gate.
 2. Re-fetch live PR HEAD/base/body and require equality with reviewed inputs. Base movement
    triggers safe stabilization and applicable rechecks, not silent retargeting.

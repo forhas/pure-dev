@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Every review seat in these plugins is filled by a separate agent — unless the
 # user forbade it.
 #
@@ -54,13 +53,8 @@ for S in plugins/*/skills/plan-review/SKILL.md; do
 
   echo "== $n plan-review dispatch =="
 
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n: dispatch uses the runtime protocol" "$S" 'references/runtime.md'
-    assert_has "$n: dispatch consumes a completed result" "$S" 'prepare/attach/wait/consume'
-  else
-    assert_present "$n: the dispatch is one \`general-purpose\` agent, synchronously" \
-      "$S" 1 "$L" 'Dispatch \*\*one\*\* `general-purpose` agent, \*\*synchronously\*\*'
-  fi
+  assert_present "$n: the dispatch is one \`general-purpose\` agent, synchronously" \
+    "$S" 1 "$L" 'Dispatch \*\*one\*\* `general-purpose` agent, \*\*synchronously\*\*'
 
   assert_present "$n: invoking the skill is itself the request for that agent" \
     "$S" 1 "$L" '\*\*Invoking this skill \*is\* the request for that agent\.\*\*'
@@ -110,9 +104,11 @@ done
 rms=0
 for S in plugins/*/skills/review-and-merge/SKILL.md; do
   [ -f "$S" ] || continue
-  rms=$((rms + 1))
   n=$(plugin_of "$S")
-  [ "$n" != notion-dev ] || S=plugins/notion-dev/references/legacy/review-and-merge.md
+  # notion-dev's lean skill has one combined review seat under its own contract
+  # (verify-lean-workflow.sh); 2.0.0 deleted the legacy copy this loop used to read.
+  [ "$n" != notion-dev ] || continue
+  rms=$((rms + 1))
   L=$(total_lines "$S")
 
   echo "== $n review-and-merge dispatch =="
@@ -212,43 +208,6 @@ assert_present "develop: a forbidden dispatch emits \`PLAN-REVIEW: degraded\` an
 assert_present "develop: \"explicitly disallowed\" is an instruction aimed at this dispatch, not a general default" \
   "$DEV" 1 "$L" '\*\*"Explicitly disallowed" means an instruction aimed at this dispatch'
 
-TK=plugins/notion-dev/references/legacy/ticket.md
-L=$(total_lines "$TK")
-# The call site, not just the skill. `plan-review/SKILL.md` Step 2 already states that
-# invoking it *is* the request for its agent — and only a run that invokes the skill can
-# read that. A run that decides at this step not to invoke never sees it, so the mandate
-# has to be pinned here too, or deleting it leaves every harness green.
-#
-# Cited twice on purpose (`assert_count`, not a region-scoped `assert_present`): Phase
-# 8's record-unit dispatch (Task 9) makes the identical mandate argument for its own,
-# unrelated agent — reaching that step is that dispatch's request too, for the same
-# reason (a standing no-subagents default must not silently skip it). Two genuine sites
-# for one mechanism, re-checked in both directions: this goes red if either drops the
-# sentence, or if a third copy appears unaccounted for.
-assert_count "ticket: 'reaching this step is itself the request for that agent' is cited for both mandatory dispatches (plan-review, the record-unit)" \
-  "$TK" 1 "$L" 'Reaching this step is itself the request for that agent' 2
-assert_present "ticket: a standing no-subagents rule is already satisfied by reaching the step" \
-  "$TK" 1 "$L" 'already satisfied by reaching here'
-assert_present "ticket: reviewing the plan yourself is never the substitute" \
-  "$TK" 1 "$L" '\*\*Never review the plan yourself instead\.\*\*'
-assert_present "ticket: a self-review is the absence of the check, reported as the check" \
-  "$TK" 1 "$L" 'the absence of the check, reported as the check'
-assert_present "ticket: a forbidden dispatch emits \`PLAN-REVIEW: degraded\` and reports the plan unreviewed" \
-  "$TK" 1 "$L" 'emits `PLAN-REVIEW: degraded`, and the final report must say plainly that the plan went unreviewed'
-
-# Was "is the one place in this command that may substitute" — Task 9's Phase 8
-# record-unit dispatch made that a false uniqueness claim (there are now two such
-# places), so 4.2's sentence was rewritten to name the class and cross-reference
-# Phase 8 instead of counting members. Retitled and repointed to match.
-assert_present "ticket: this delegation may substitute, naming the record-unit dispatch as the same class rather than counting members" \
-  "$TK" 1 "$L" 'this delegation may substitute — as may Phase 8.s record-unit dispatch, the same class for the same reason'
-assert_present "ticket: the substitution carve-out reaches only a prohibition aimed at this dispatch" \
-  "$TK" 1 "$L" 'means an instruction aimed at this dispatch'
-assert_present "ticket: execution subagents buy throughput, not independence" \
-  "$TK" 1 "$L" 'buy context hygiene and throughput, not independence'
-assert_present "ticket: the review seats never substitute the same way" \
-  "$TK" 1 "$L" 'The review seats never substitute this way'
-
 # A DISPATCHED FLOW UNIT DISPATCHES NOTHING IT MUST WAIT ON.
 # The proxy respondent exists to keep the agent that wrote a review finding out of the
 # interview seat. A dispatched record unit never wrote it — it got the packet second-hand —
@@ -256,15 +215,15 @@ assert_present "ticket: the review seats never substitute the same way" \
 # state, so it ends with no `RECORD:` block, the caller reads that as a dispatch failure and
 # recovers inline, and the grandchildren deliver after the run is over. Measured twice on
 # notion-dev 0.29.0 in a client (`unexpected:record-unit-not-dispatched`). The rule is one
-# flag threaded through four files, so each hop is pinned separately: a hop that goes quiet
-# silently restores the nested dispatch.
+# flag threaded through create-task and epic-update, so each hop is pinned separately: a hop
+# that goes quiet silently restores the nested dispatch. (2.0.0 removed the legacy record
+# unit, its only dispatched caller; the flag stays for any dispatched unit.)
 CT=plugins/notion-dev/commands/create-task.md; CTL=$(total_lines "$CT")
-RC=plugins/notion-dev/references/legacy/record.md;     RCL=$(total_lines "$RC")
 EU=plugins/notion-dev/skills/epic-update/references/with-followups.md; EUL=$(total_lines "$EU")
 assert_present "create-task: the \`--no-proxy\` flag answers Phase 2.1 from the \`--context-file\` packet instead of dispatching a proxy respondent" \
   "$CT" 1 "$CTL" '`--no-proxy` \| Answer Phase 2\.1.s interview from `--context-file`.s packet directly, in this agent, instead of dispatching a proxy-respondent subagent'
-assert_present "create-task: a dispatched agent has no waiting state, so a grandchild proxy leaves no \`RECORD:\` block" \
-  "$CT" 1 "$CTL" 'A dispatched agent has no way to be \*waiting\*.*emitted no `RECORD:` block at all'
+assert_present "create-task: a dispatched unit cannot wait on a grandchild proxy" \
+  "$CT" 1 "$CTL" 'cannot wait on a grandchild agent: a proxy spawned from inside it ends the unit'
 assert_present "create-task: only a dispatched flow unit passes \`--no-proxy\`; the inline paths keep the proxy respondent" \
   "$CT" 1 "$CTL" 'a dispatched flow unit passes `--no-proxy`.*inline paths.*do \*\*not\*\* pass it, and keep the proxy respondent'
 # A carve-out stated once, beside three operational instructions that still say "dispatch",
@@ -276,19 +235,12 @@ assert_present "create-task: the dispatch instruction itself is conditioned on \
   "$CT" 1 "$CTL" 'Unless `--no-proxy` was supplied.*dispatch the subagent with the context packet'
 assert_present "create-task: Phase 2.1's non-interactive routing names the \`--no-proxy\` exception" \
   "$CT" 1 "$CTL" "In \*\*non-interactive mode\*\*, the interviewer.s questions go to the proxy-respondent subagent.*unless \`--no-proxy\` was supplied"
-# The completeness gate caught the prose naming the wrong mechanism for the second inline path:
-# finalize never reads record.md at all. The behaviour was right and the sentence was not, which
-# is exactly the class that rots into a wrong fix later.
 assert_has "create-task: lean inline callers share record without the dispatched-unit exemption" \
-  "$CT" 'The lean ticket and finalize both run `references/record.md` inline.'
+  "$CT" 'lean ticket and finalize running `references/record.md` — do **not** pass it'
 # The hint is the user-visible flag list; a table counting eight beside a hint listing seven is
 # the kind of drift nobody reads until it is wrong in a client.
 assert_present "create-task: the \`argument-hint\` frontmatter lists \`--no-proxy\` with the other flags" \
   "$CT" 1 "$CTL" '^argument-hint:.*\[--provenance=<marker>\] \[--no-proxy\]' 
-assert_present "record: passes \`NO_PROXY: true\` exactly when the caller passed \`DISPATCHED: true\`" \
-  "$RC" 1 "$RCL" 'pass `NO_PROXY: true` whenever the caller passed `DISPATCHED: true`'
-assert_present "ticket: the record-unit dispatch carries \`DISPATCHED: true\` and the inline recovery omits it" \
-  "$TK" 1 "$L" '`DISPATCHED: true`.*inline recovery path below omits it and keeps the proxy'
 assert_present "epic-update: includes \`--no-proxy\` exactly when the caller passed \`NO_PROXY: true\`, never otherwise" \
   "$EU" 1 "$EUL" 'Include `--no-proxy` exactly when the caller passed `NO_PROXY: true`\*\*, and never otherwise'
 # Position is the whole of this one: create-task parses flags off the FRONT of the argument

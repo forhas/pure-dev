@@ -38,9 +38,9 @@ bookkeeping is captured before freezing the first internal review.
 signed response, so no local helper can prove a request happened. A provider-signed fetch
 response would unblock it; until then the receipt fails closed on missing or incomplete capture.
 
-Version boundaries are explicit: schema 1/2 legacy workflows (new explicit legacy flows use
-`init --legacy`, never on a lean invocation), schema 3 existing lean invocations,
-and already-prepared result contracts 1/2 keep their original obligations. New lean workers get
+Version boundaries are explicit: a pre-schema-5 runtime is refused before any write (removed in
+2.0.0; notion-dev 1.x finishes it), and already-prepared result contracts 1/2 keep their
+original obligations. New lean workers get
 contract 3; new invocations get schema 4. Version-2 recording payloads remain consumable. Do not
 reset state, edit published evidence, or create a new invocation to replenish review budgets.
 

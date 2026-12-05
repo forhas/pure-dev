@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Windows CLI support — notion-dev works from a Windows-native Claude Code session (Git Bash)
 # exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:init` writes and
 # every command reads, LF-forced knowledge.py output, a repo-wide .gitattributes, a
@@ -105,7 +104,7 @@ rm -f "$GUARDCODE"
 for helper in runtime telemetry dependencies workflow; do
   assert_has "$helper forces UTF-8 and LF output" "$ND/scripts/$helper.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 done
-assert_has "runtime protocol uses the configured interpreter" "$ND/references/legacy/runtime.md" '`knowledge.python` interpreter'
+assert_has "runtime protocol uses the configured interpreter" "$ND/references/runtime.md" 'Use configured `knowledge.python` for `python3`'
 assert_has "runtime harness supports Windows interpreter selection" scripts/verify-runtime.sh 'PYBIN=${KNOWLEDGE_PY:-python3}'
 
 # A bare `bash` is not the Git for Windows bash. Windows `CreateProcess` — what
@@ -147,8 +146,6 @@ assert_has  "verify-evidence.sh supports Windows interpreter selection" \
 # The probe compares BYTES, so the expectation file it is given must be LF. Python's
 # default text mode writes CRLF on Windows, which would make a correctly delivered
 # payload read as `mangled` on that leg alone -- it did, on this change's first CI run.
-assert_has  "the protocol requires an LF expectation file for the probe" \
-  "$ND/references/legacy/runtime.md" '**Write the expectation file as UTF-8 with LF**'
 assert_has  "the probe regression writes its expectation without newline translation" \
   scripts/tests/test_runtime_evidence.py 'with path.open("w", encoding="utf-8", newline="") as stream'
 # `tempfile` hands back Windows' 8.3 short path (`C:\Users\RUNNER~1\...`) while

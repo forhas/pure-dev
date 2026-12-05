@@ -291,37 +291,5 @@ class ConvergenceTests(unittest.TestCase):
                 with self.assertRaises(runtime.Invalid):
                     self.rt.publish(key, result)
 
-    def test_prompt_contracts_fail_under_in_memory_mutation(self):
-        review = (fixtures.ROOT / "plugins/notion-dev/references/legacy/review-and-merge.md").read_text(encoding="utf-8")
-        candidate = self.root / "review.md"
-        # Python runs natively on Windows; Git Bash needs forward-slash arguments.
-        library = (fixtures.ROOT / "scripts/lib/assert.sh").as_posix()
-        prefix = 'fails=0; ok() { :; }; bad() { fails=$((fails + 1)); }; . "$1"; '
-        for fragment in ("The full verifier runs at most twice.",
-                         "require an explicit independent code verdict",
-                         "correction-needed",
-                         "**no previous completeness receipt**",
-                         "hash-bound code verdict is enforced by the runtime merge gate",
-                         "bounded fixes/reverts but no second sweep or reviewer round",
-                         "delta attempts per invocation",
-                         "exhausted budget or an unmet mandatory",
-                         "changed behavior needs independent review"):
-            command = prefix + 'assert_has contract "$2" "$3"; test "$fails" -eq 0'
-            for text, expected in ((review, 0), (review.replace(fragment, "REMOVED"), 1)):
-                candidate.write_text(text, encoding="utf-8")
-                actual = subprocess.run([runtime.bash_exe(), "-c", command, "--", library,
-                                         candidate.as_posix(), fragment], capture_output=True)
-                self.assertEqual(actual.returncode, expected, actual.stderr.decode("utf-8"))
-        order = ["**Rebase at the gate.**", "**Caller's pre-merge check**",
-                 "4. **Completeness gate**", "gh pr merge <pr>"]
-        command = prefix + r'''assert_order order "$2" 1 2000 rebase '^\*\*Rebase at the gate' premerge '^\*\*Caller' completeness '^4\. \*\*Completeness gate' merge '^gh pr merge <pr>'; test "$fails" -eq 0'''
-        swapped = review.replace(order[0], "TEMP").replace(order[2], order[0]).replace("TEMP", order[2])
-        for text, expected in ((review, 0), (swapped, 1)):
-            candidate.write_text(text, encoding="utf-8")
-            actual = subprocess.run([runtime.bash_exe(), "-c", command, "--", library,
-                                     candidate.as_posix()], capture_output=True)
-            self.assertEqual(actual.returncode, expected, actual.stderr.decode("utf-8"))
-
-
 if __name__ == "__main__":
     unittest.main()

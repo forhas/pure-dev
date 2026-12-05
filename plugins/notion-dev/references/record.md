@@ -241,8 +241,7 @@ Generate `workflow.py record-summary --state "$RUNTIME_STATE"` from the operatio
 first; use its facts and attach the actual epic/knowledge output references. A missing field
 is repaired from receipts, not by repeating the operation. Preserve failures and skip reasons.
 
-Append the existing ledger's outcome once per invocation (read prior event/session first),
-with real plan-review metrics only if that review ran. Sweep unexpected issues once.
+Sweep unexpected issues once.
 Runtime summary is the canonical operational measurement; do not ask another model to tally it.
 
 **Cross-epic facts.** A fact this run established that changes an epic other than this

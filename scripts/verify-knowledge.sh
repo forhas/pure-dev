@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # The knowledge bundle — one shared implementation of the OKF v0.2 bundle,
 # consumed by every notion-dev client through config alone.
 #
@@ -33,12 +32,11 @@ ND=plugins/notion-dev
 KS=$(instruction_view knowledge)
 KC=$ND/commands/knowledge.md
 ED=$(instruction_view epic-doc)
-TK=$ND/references/legacy/ticket.md
-RK=$ND/references/legacy/record.md
-NT=$ND/references/legacy/next-task.md
+TK=$ND/commands/ticket.md
+NT=$ND/commands/next-task.md
 NI=$ND/commands/new-info.md
 IN=$ND/commands/init.md
-FZ=$ND/references/legacy/finalize.md
+FZ=$ND/commands/finalize.md
 TS=$(instruction_view ticket-system)
 SG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
@@ -304,59 +302,6 @@ assert_has "config schema: has the \`\"extraTypes\"\` key" "$SCHEMA" '"extraType
 assert_lacks "config schema: \`epicDocs\` key removed" "$SCHEMA" '"epicDocs"'
 
 # ---------------------------------------------------------------------------
-echo "== call sites: ticket.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$TK" ]; then
-  L=$(total_lines "$TK")
-  S11=$(find_line "$TK" 1 "$L" '^### 1\.1 ')
-  S12=$(find_line "$TK" 1 "$L" '^### 1\.2 ')
-
-  if [ -n "$S11" ] && [ -n "$S12" ]; then
-    assert_present "ticket.md 1.1: invokes \`notion-dev:knowledge\`, operation \`retrieve(metadata.parentTaskProperty, <title>, <id>)\`" \
-      "$TK" "$S11" "$S12" 'invoke the `notion-dev:knowledge` skill, operation `retrieve\(metadata\.parentTaskProperty, <title>, <id>\)`'
-    assert_present "ticket.md 1.1: \`skip the fetch when the caller supplied KNOWLEDGE_CONTEXT\`" \
-      "$TK" "$S11" "$S12" '\*\*skip the fetch when the caller supplied `KNOWLEDGE_CONTEXT`\*\*'
-  else
-    bad "ticket.md: could not locate the 1.1/1.2 headings"
-  fi
-  assert_lacks "ticket.md: no leftover \`epic-doc\` \`read(metadata.parentTaskProperty\` call" \
-    "$TK" 'operation `read(metadata.parentTaskProperty'
-  assert_has "ticket.md: carries \`KNOWLEDGE_CONTEXT\`" "$TK" 'KNOWLEDGE_CONTEXT'
-  assert_lacks "ticket.md: no leftover \`getEpicContext(\` call" "$TK" 'getEpicContext('
-
-  # Phase 9 (including the post-merge-hooks paragraph) moved into
-  # references/record.md with the rest of the record unit (Task 8).
-  if [ -f "$RK" ]; then
-    LR=$(total_lines "$RK")
-    PH0=$(find_line "$RK" 1 "$LR" '^### Post-merge hooks$')
-    if [ -n "$PH0" ]; then
-      assert_count "record.md Phase 9 hook paragraph names \`notion-dev:knowledge\` (cited twice on purpose: the hook name, and the ordering rationale's example)" \
-        "$RK" "$PH0" "$LR" 'notion-dev:knowledge' 2
-    else
-      bad "record.md: could not locate the Phase 9 post-merge-hooks paragraph"
-    fi
-  else
-    bad "missing: $RK"
-  fi
-else
-  bad "missing: $TK"
-fi
-
-# ---------------------------------------------------------------------------
-echo "== call sites: next-task.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$NT" ]; then
-  L=$(total_lines "$NT")
-  assert_has "next-task.md: invokes \`notion-dev:knowledge\`, operation \`retrieve(<epic-id>)\`" \
-    "$NT" 'the `notion-dev:knowledge` skill, operation `retrieve(<epic-id>)`'
-  assert_has "next-task.md: carries \`KNOWLEDGE_CONTEXT\`" "$NT" 'KNOWLEDGE_CONTEXT'
-  assert_lacks "next-task.md: no leftover \`epic-doc\` \`read(<epic-id>)\` call" \
-    "$NT" 'operation `read(<epic-id>)`'
-else
-  bad "missing: $NT"
-fi
-
-# ---------------------------------------------------------------------------
 echo "== call sites: new-info.md =="
 # ---------------------------------------------------------------------------
 if [ -f "$NI" ]; then
@@ -400,16 +345,6 @@ if [ -f "$IN" ]; then
     "$IN" 'create the canonical type directories'
 else
   bad "missing: $IN"
-fi
-
-# ---------------------------------------------------------------------------
-echo "== call sites: finalize.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$FZ" ]; then
-  assert_has "finalize.md: hook paragraph names \`notion-dev:knowledge\`" "$FZ" 'notion-dev:knowledge'
-  assert_lacks "finalize.md: the remote-equality check decision 8 KEEPS is never written as the prose shorthand \`HEAD == origin\`" "$FZ" 'HEAD == origin'
-else
-  bad "missing: $FZ"
 fi
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Standing invariant: a command that needs a build-flow skill probes the HOST for
 # it, and never gates on the cached `dependencies.*` booleans in the config.
 #
@@ -35,12 +34,11 @@ assert_has "dependencies.py is invoked through the configured interpreter" \
   "$ND/references/dependencies.md" 'scripts/dependencies.py'
 
 echo "== every command that needs a build-flow skill probes live =="
-# The fifth entry is the one 0.34.0 shipped without. It is listed here by name so
-# a future command added without the probe is a missing line in this loop, not an
-# absence nobody notices.
-for C in ticket next-task finalize new-info init; do
+# Listed by name so a future command added without the probe is a missing line in
+# this loop, not an absence nobody notices. 2.0.0 removed the legacy ticket,
+# next-task and finalize flows, the only other commands that needed one.
+for C in new-info init; do
   F="$ND/commands/$C.md"
-  case "$C" in ticket|next-task|finalize) F="$ND/references/legacy/$C.md" ;; esac
   assert_has "commands/$C.md references references/dependencies.md" "$F" 'references/dependencies.md'
 done
 
@@ -48,10 +46,6 @@ echo "== the cached booleans are hints, never gates =="
 # Each command that still MENTIONS the flags must say they do not gate. A command
 # may legitimately not mention them at all; what it may not do is read one as
 # permission.
-assert_has "commands/ticket.md calls the flags cached hints only" \
-  "$ND/references/legacy/ticket.md" 'cached hints only'
-assert_has "commands/finalize.md calls the flags hints only" \
-  "$ND/references/legacy/finalize.md" 'Cached config flags are hints only'
 assert_has "commands/new-info.md calls dependencies.superpowers a cached hint only" \
   "$ND/commands/new-info.md" '`dependencies.superpowers` is a cached hint only'
 

@@ -64,7 +64,7 @@ an empty accepted delta does not waive that check. Missing evidence uses the com
 below. This is targeted validation, not permission to trust unsupported author claims.
 
 **Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
-review report and `PLAN_REVIEW` when present, `gh pr view <n> --json body,comments` plus the
+review report, `gh pr view <n> --json body,comments` plus the
 review threads, and `git show <merge-sha>`. For `--fact`, the inputs are the fact text and that
 epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception, and only because
 there is no session to read: it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Standing invariant: an item that cannot be done from anywhere, for a named
 # EXTERNAL cause, has its own disposition — `blocked` — and never becomes a
 # ticket, a `Deferred:` trailer, or anything else a later run is expected to
@@ -31,7 +30,7 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 
 echo "== the disposition itself =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
   assert_has "$n carries blocked in the ledger disposition enum" "$RM" '`file` / `drop` / `blocked` |'
   assert_has "$n records a blocked_cause field"                  "$RM" '| `blocked_cause` |'
@@ -51,7 +50,7 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
 done
 
 echo "== the two meanings of the word =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
   # `COMPLETENESS: blocked` is a GATE STATUS; a TRIAGE `blocked` is a
   # DISPOSITION. The same token on two keys in one block is a live conflation
@@ -61,14 +60,9 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
 done
 
 echo "== the completeness gate's terminal rule =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
-  if [ "$RM" = "$ND/references/legacy/review-and-merge.md" ]; then
-    assert_has "$n stops on an unresolved mandatory criterion" "$RM" 'exhausted budget or an unmet mandatory'
-    assert_has "$n forbids a budget-driven scope reduction" "$RM" 'or round cap does not authorize scope reduction'
-  else
   assert_has "$n offers three terminal dispositions" "$RM" '`file`, `drop`, or `blocked` with a rationale'
-  fi
   # A free choice among the three is what produced every one of STO-77's tickets.
   # The decision ORDER bounds it — but the RESIDUAL is what decides which way the
   # ordering leaks. An earlier revision of this PR defaulted the residual to
@@ -89,7 +83,7 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
 done
 
 echo "== the PR body must match the gate's final counts =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
   # Charge 2 audits the body BEFORE pass 2 can change a verdict, so nothing
   # re-reads it afterwards. PR #83 merged claiming "4/4 met" against a recorded
@@ -99,7 +93,7 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
 done
 
 echo "== the sweep does not collect blocked =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
   assert_has "$n keeps blocked out of the final sweep" "$RM" '**A `blocked` item is not swept either'
   # Not swept as INPUT, but reachable as an OUTCOME: a sweep-round finding
@@ -107,15 +101,11 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
   # removes another REVIEW, never the ability to name an item's state — and
   # forcing it to `file` mints the unactionable backlog entry this all prevents.
   assert_has "$n lets the sweep round reach a blocked outcome" "$RM" 'sweep-round finding that cannot be acted on until a named external cause changes is `blocked`'
-  if [ "$RM" = "$ND/references/legacy/review-and-merge.md" ]; then
-    assert_has "$n keeps corrective sweep edits bounded" "$RM" 'bounded fixes/reverts but no second sweep or reviewer round'
-  else
-    assert_has "$n keeps the sweep bounded across all three outcomes" "$RM" 'The sweep round can only file, drop, or block'
-  fi
+  assert_has "$n keeps the sweep bounded across all three outcomes" "$RM" 'The sweep round can only file, drop, or block'
 done
 
 echo "== reporting keeps BLOCKED separate from FILED =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
+for RM in $QD/skills/review-and-merge/SKILL.md; do
   n=${RM#plugins/}
   assert_has "$n names BLOCKED in the CONVERGENCE block" "$RM" 'DROPPED: <n>  BLOCKED: <n>'
   assert_has "$n counts five exhaustive dispositions"    "$RM" 'The five disposition counts are exhaustive'
@@ -133,47 +123,8 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
   assert_has "$n forbids callers filing BLOCKED"         "$RM" '**`BLOCKED` in particular must never be filed.**'
 done
 
-echo "== notion-dev call sites =="
-for CMD in $ND/references/legacy/ticket.md $ND/references/legacy/finalize.md; do
-  n=${CMD#plugins/}
-  # `BLOCKED` items appears twice in ticket.md, so it is vocabulary, not a place —
-  # mutating one occurrence left the other and the check stayed green. Pin the
-  # never-file rule itself, which each command states exactly once.
-  assert_has_n "$n never files a BLOCKED item" "$CMD" 'A `BLOCKED` item filed as a ticket is strictly worse than a forgotten one' 1
-  assert_has "$n reports each as a blocked: line"      "$CMD" 'blocked: <item> — <external cause>; unblocked by <what>'
-  # Both artifact writes are best-effort, so a skipped one and a completed one
-  # are indistinguishable afterwards unless the caller checks. STO-77 filed
-  # three tickets, wrote zero packets and no persisted report, and said nothing.
-  assert_has "$n asserts the review report persisted"  "$CMD" '`unexpected:review-report-not-persisted`'
-  # Existence alone is not evidence: the path is deterministic per ticket and
-  # both entry points are re-runnable, so a stale report from an earlier run of
-  # the SAME ticket satisfies it while this run's write failed.
-  assert_has "$n checks this run's write, not mere presence" "$CMD" "confirm **this run's** write landed"
-
-  # For ticket.md, the Merged-record write, the ledger append and the packet-count
-  # assertion all live in 8.2/8.3, which moved into references/record.md with the
-  # rest of the record unit (Task 8). finalize.md carries its own copy unmoved.
-  RCMD=$CMD; rn=$n
-  if [ "$CMD" = "$ND/references/legacy/ticket.md" ]; then
-    RCMD=$ND/references/legacy/record.md; rn=${RCMD#plugins/}
-  fi
-  # The terminal summary scrolls away. The ticket's `## Merged` record is the
-  # shared durable one, and the Completeness record covers acceptance criteria
-  # only — so an ordinary review finding's block has no other home.
-  assert_has "$rn writes a Blocked field into the Merged record" "$RCMD" '- **Blocked** — items from `REVIEW_REPORT`'"'"'s `BLOCKED` list'
-  assert_has "$rn records triage_blocked in the ledger" "$RCMD" '"triage_blocked":N'
-  assert_has "$rn asserts packets written vs filed"     "$RCMD" '`unexpected:followup-packet-missing`'
-  # `<KEY>` is the PROJECT key, shared by every ticket in the repo, so a
-  # `followup-<KEY>-*.md` glob counts the whole project's packets and fires a
-  # false mismatch on nearly every run. The producer's path carries `<id>`.
-  assert_has "$rn scopes the packet glob to this ticket's id" "$RCMD" 'Scope it to `followup-<KEY>-<id>-*.md`'
-  assert_has "$rn states the producer's real packet path" "$RCMD" 'writes one `followup-<KEY>-<id>-<n>.md` context packet'
-  # epic-update step 1a retries a historical FAILED item by REUSING the packet the
-  # original attempt wrote, and reports it in this invocation's FILED. Asserting
-  # the packet was created by this run would flag that successful retry as a
-  # missing packet. Assert existence at the recorded identity, not authorship.
-  assert_has "$rn accepts a packet reused by a successful retry" "$RCMD" 'that is the producer'"'"'s contract working, not a missing packet'
-done
+echo "== notion-dev signature registry =="
+# 2.0.0 removed the legacy ticket/finalize/record call sites this section also pinned.
 assert_has "notion-dev/skills/issue-log registers review-report-not-persisted" \
   "$ND/skills/issue-log/references/signatures.md" '| `unexpected:review-report-not-persisted` |'
 assert_has "notion-dev/skills/issue-log registers followup-packet-missing" \
@@ -188,8 +139,6 @@ assert_has "the registry names the id-scoped report path" \
   "$ND/skills/issue-log/references/signatures.md" "**this invocation's** \`review-report-<KEY>-<id>.md\` write did not land"
 assert_has "the registry forbids the project-wide packet glob" \
   "$ND/skills/issue-log/references/signatures.md" '**Never glob `followup-<KEY>-*.md`**'
-assert_has "notion-dev/skills/flow-triage ledger carries triage_blocked" \
-  "$ND/skills/flow-triage/references/ledger.md" '"triage_blocked":0'
 
 echo "== quick-dev call sites =="
 # The contract-invalid branch demands an issue-log entry, but quick-dev ships no
@@ -198,8 +147,6 @@ echo "== quick-dev call sites =="
 # copy must name a destination that plugin actually has.
 assert_has "quick-dev/skills/review-and-merge names a destination quick-dev has" \
   "$QD/skills/review-and-merge/SKILL.md" '**`quick-dev` ships no issue-log skill**'
-assert_has "notion-dev/skills/review-and-merge cites its registered signature" \
-  "$ND/references/legacy/review-and-merge.md" '`unexpected:completeness-verifier-contract-invalid`'
 assert_has "quick-dev/skills/develop gives a BLOCKED item no trailer" \
   "$QD/skills/develop/SKILL.md" '**A `BLOCKED` item never takes a trailer of either kind.**'
 # The Unmet: template enumerates absorb|file|drop and the rule above it demanded

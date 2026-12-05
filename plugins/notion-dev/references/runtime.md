@@ -79,7 +79,7 @@ New packets also contain `publication`: an editable `submission.json` skeleton, 
 command using the active configured interpreter, and the canonical result path. Use those;
 do not read global state.json to discover worker metadata. The skeleton intentionally lacks
 passing verdicts/evidence. A lean plan worker reports its required findings, evidence and risk
-invariants in the current contract; it does not load the legacy plan-review formatting rubric.
+invariants in the current contract.
 
 After real host dispatch: `attach --worker <id> --agent <actual-host-id>`.
 A dispatch acknowledgement is not a result. Do not invent an ID or launch a replacement while
@@ -237,12 +237,11 @@ Read `references/record.md` only at recording time.
 
 `summary` reports stages, attempts, outstanding workers, verification reuse and record outcomes.
 Import raw parent/child JSONL with telemetry.py for token counts. Unknown telemetry is not zero.
-Schema 1/2 resumes retain original contracts; do not rewrite them to obtain new attempt budgets.
-Already-prepared version-1/2 workers also retain their packet/validation contract.
+A pre-schema-5 runtime is refused before any write (removed in 2.0.0); never rewrite one to
+obtain new attempt budgets. Already-prepared version-1/2 workers retain their packet/validation contract.
 New schema-5 workers use version 5; schema-3/4 workers keep version 3. Prepared workers retain
 their frozen contract, including version 4. No budget or invocation reset.
-New lean invocations use schema 5 and require the host-captured full-source refresh receipt. Never use
-`init --legacy` on this path; it belongs only to an explicitly selected legacy build flow.
+New lean invocations use schema 5 and require the host-captured full-source refresh receipt.
 Never downgrade state
 to bypass it. Old frozen version-2 recording payloads remain readable without rebinding.
 

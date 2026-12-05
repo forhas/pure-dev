@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Standing invariants for evidence reuse, bounded delta indexes, verification receipts,
 # host publication probes, and the generic evaluation fixture.
 #
@@ -29,9 +28,7 @@ PYBIN=${KNOWLEDGE_PY:-python3}
 ND=plugins/notion-dev
 RT=$ND/scripts/runtime.py
 TM=$ND/scripts/telemetry.py
-PROTOCOL=$ND/references/legacy/runtime.md
 CONVERGENCE=$ND/references/convergence.md
-REVIEW=$ND/references/legacy/review-and-merge.md
 EVAL=scripts/fixtures/evaluation
 
 echo "== behavioural fixtures =="
@@ -93,8 +90,6 @@ assert_has "the merge gate blocks a section that was never paged in full" \
 assert_has "which pages a reviewer read is recorded on the worker" "$RT" 'def unread_delta_sections'
 assert_has "only a \`sufficient\` disposition owes complete input" \
   "$RT" 'Only `sufficient` makes this claim'
-assert_has "protocol says the merge gate enforces the unread-page rule" \
-  "$PROTOCOL" 'the merge gate enforces'
 # `delta sections changed` is also the message `section` raises, so the whole-file
 # literal would stay green with the publication check deleted. Pin the tuple entry.
 assert_has "publication rehashes the delta sections file" "$RT" '("sections_file", "delta sections changed")'
@@ -149,33 +144,6 @@ assert_has "an unmatched log is reported rather than absorbed" "$TM" '"unmatched
 # Peaks are concurrent scopes. Summing them describes a window no request ever held.
 assert_has "peaks are reported separately and never summed" "$TM" 'peaks are never summed'
 assert_has "summary names its own scope instead of implying whole-run totals" "$RT" 'unknown, not zero'
-
-echo "== the protocol documents each new command =="
-assert_has "protocol documents per-item citation resolution" "$PROTOCOL" 'Ingestion is per item'
-assert_has "protocol documents the \`depends_on\` obligation" "$PROTOCOL" '`depends_on` is how a receipt goes stale'
-assert_has "protocol documents the \`evidence\` index command" "$PROTOCOL" 'evidence --worker <worker>'
-assert_has "protocol documents paged \`section\` retrieval" "$PROTOCOL" 'section --worker <worker> --name changed_paths'
-assert_has "protocol documents the \`verifications\` index" "$PROTOCOL" 'verifications --worktree <absolute-worktree>'
-assert_has "protocol documents \`verify --reuse\`" "$PROTOCOL" '`verify --reuse` returns a reusable receipt'
-assert_has "protocol documents \`--depends\` for non-Git inputs" "$PROTOCOL" '--depends <ignored-config>'
-assert_has "protocol says an undeclarable input means no reuse at all" \
-  "$PROTOCOL" 'must simply not be given `--reuse`'
-assert_has "protocol documents the \`probe\` command" "$PROTOCOL" 'probe --worker <worker> --expect <payload-file>'
-assert_has "protocol documents \`record-op\` outcomes" "$PROTOCOL" 'record-op --operation <stable-logical-id>'
-assert_has "protocol documents the \`correction-needed\` reason" "$PROTOCOL" 'correction-needed --worktree <worktree> --reason'
-assert_has "protocol says an unread page is not complete input" \
-  "$PROTOCOL" 'no unread page is complete input'
-assert_has "protocol says a reuse candidate is not a verdict" "$PROTOCOL" 'marks a **reuse candidate**, not a'
-PL=$(total_lines "$PROTOCOL")
-assert_present "protocol says reuse is a stated choice, never a silent cache" \
-  "$PROTOCOL" 1 "$PL" 'never a silent cache'
-
-echo "== the review skill resolves evidence at the boundary =="
-assert_has "review resolves citations when the result is consumed" \
-  "$REVIEW" 'resolve every citation it supports'
-assert_has "review reads the returned unresolved list" "$REVIEW" 'read the returned `unresolved` list'
-assert_has "review pages a section the index marked incomplete" "$REVIEW" 'section --name <list> --page <n>'
-assert_has "review keeps reuse-applicable a candidate set" "$REVIEW" 'is a candidate set, never a verdict'
 
 echo "== the slice claims nothing it has not measured =="
 assert_has "convergence records the live-host disposition as blocked" \

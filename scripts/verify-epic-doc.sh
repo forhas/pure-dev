@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Epic docs — the per-epic markdown brief and /notion-dev:next-task.
 #
 # Spec: docs/superpowers/specs/2026-09-13-epic-doc-design.md
@@ -29,10 +28,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 ND=plugins/notion-dev
 ED=$(instruction_view epic-doc)
-NT=$ND/references/legacy/next-task.md
-TICKET=$ND/references/legacy/ticket.md
-RECORD=$ND/references/legacy/record.md
-FINALIZE=$ND/references/legacy/finalize.md
 TS=$(instruction_view ticket-system)
 TSREAD=$(instruction_view ticket-reads)
 SIG=$ND/skills/issue-log/references/signatures.md
@@ -182,86 +177,6 @@ assert_lacks "schema no longer declares \`epicDocs\`" "$SCHEMA" '"epicDocs"'
 assert_has "config schema: \`knowledge\` block's dir key defaults to \`knowledge\`" "$SCHEMA" '"default": "knowledge"'
 
 # ---------------------------------------------------------------------------
-echo "== ticket.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$TICKET" ]; then
-  L=$(total_lines "$TICKET")
-  P1=$(find_line "$TICKET" 1 "$L" '^## Phase 1 ')
-  P2=$(find_line "$TICKET" 1 "$L" '^## Phase 2 ')
-  P8=$(find_line "$TICKET" 1 "$L" '^## Phase 8 ')
-  P10=$(find_line "$TICKET" 1 "$L" '^## Phase 10 ')
-  PF=$(find_line "$TICKET" 1 "$L" '^## Failure and stop conditions')
-
-  assert_absent "ticket.md frontmatter no longer disables model invocation" \
-    "$TICKET" 1 5 '^disable-model-invocation:'
-  assert_present "ticket.md carries the invocation guard" \
-    "$TICKET" 1 "$P1" '^\*\*Invocation guard\.\*\*'
-  assert_present "ticket.md 1.1 reads the brief via \`notion-dev:knowledge\` \`retrieve(\`" \
-    "$TICKET" "$P1" "$P2" 'notion-dev:knowledge. skill, operation .retrieve\(metadata\.parentTaskProperty, <title>, <id>\)'
-  assert_lacks "ticket.md no longer calls getEpicContext" "$TICKET" 'getEpicContext('
-
-  # The `record` step itself (the `epic-doc` `record(<id>)` invocation and its
-  # `partial:epic-doc` cite) moved into references/record.md with the rest of Phase
-  # 8-10's record unit (Task 8); ticket.md's own Phase 10 now opens with the lock
-  # release, not this paragraph.
-  if [ -f "$RECORD" ]; then
-    LR=$(total_lines "$RECORD")
-    assert_present "record.md records after the draft, before the closeout" \
-      "$RECORD" 1 "$LR" '^\*\*Epic doc — record the resolution\.\*\*'
-    assert_present "record.md cites \`partial:epic-doc\`" \
-      "$RECORD" 1 "$LR" 'record `partial:epic-doc` per `notion-dev:issue-log`'
-    assert_count "record.md still invokes epic-update exactly once" \
-      "$RECORD" 1 "$LR" 'Invoke the `notion-dev:epic-update` skill' 1
-  else
-    bad "missing: $RECORD"
-  fi
-
-  # The three-way order this used to prove — `record` before the workspace pass
-  # before the summary — now spans two files (the `record` anchor lives in
-  # record.md; `assert_order` cannot span files). What remains checkable in
-  # ticket.md is that Phase 8's dispatch to references/record.md (Task 9 replaced
-  # the placeholder delegation sentence with the actual synchronous dispatch) is
-  # wired in before Phase 10's workspace pass and summary; record.md's own
-  # `record` content is covered by the assertions above and by
-  # verify-context-split.sh.
-  assert_order "ticket Phase 10 order: the record dispatch precedes the workspace pass before the summary" \
-    "$TICKET" "$P8" "$PF" \
-    "dispatch" '\*\*Dispatch one .general-purpose. agent using the runtime protocol\*\*' \
-    "closeout" 'invoke the \*\*workspace pass\*\* of the .notion-dev:session-closeout' \
-    "summary"  '^Print a summary covering:'
-  assert_present "ticket.md reports the epic doc line" \
-    "$TICKET" "$P10" "$PF" '^- \*\*Epic doc\*\*'
-else
-  bad "missing: $TICKET"
-fi
-
-# ---------------------------------------------------------------------------
-echo "== finalize.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$FINALIZE" ]; then
-  L=$(total_lines "$FINALIZE")
-  P5=$(find_line "$FINALIZE" 1 "$L" '^## Phase 5 ')
-  PF=$(find_line "$FINALIZE" 1 "$L" '^## Failure and stop conditions')
-  assert_present "finalize.md keeps \`disable-model-invocation: true\`" \
-    "$FINALIZE" 1 5 '^disable-model-invocation: true'
-  assert_present "finalize.md records after the draft, before the closeout" \
-    "$FINALIZE" "$P5" "$PF" '^\*\*Epic doc — record the resolution\.\*\*'
-  assert_order "finalize Phase 5 order: \`record\` before the workspace pass before the summary" \
-    "$FINALIZE" "$P5" "$PF" \
-    "record"   'notion-dev:epic-doc. skill, operation .record\(<id>\)' \
-    "closeout" 'invoke the \*\*workspace pass\*\* of the .notion-dev:session-closeout' \
-    "summary"  '^Print a summary covering:'
-  assert_present "finalize.md cites \`partial:epic-doc\`" \
-    "$FINALIZE" "$P5" "$PF" 'record `partial:epic-doc` per `notion-dev:issue-log`'
-  assert_present "finalize.md reports the epic doc line" \
-    "$FINALIZE" "$P5" "$PF" '^- \*\*Epic doc\*\*'
-  assert_count "finalize.md still invokes epic-update exactly once" \
-    "$FINALIZE" 1 "$L" 'Invoke the `notion-dev:epic-update` skill' 1
-else
-  bad "missing: $FINALIZE"
-fi
-
-# ---------------------------------------------------------------------------
 echo "== ticket-system: getEpicContext kept as the bootstrap source =="
 # ---------------------------------------------------------------------------
 assert_has "ticket-system still defines \`## getEpicContext(\`" "$TSREAD" '## getEpicContext('
@@ -272,23 +187,6 @@ assert_has "ticket-system: getEpicContext superseded by \`notion-dev:knowledge\`
 echo "== issue-log: partial:epic-doc =="
 # ---------------------------------------------------------------------------
 assert_has "signature registry has the \`partial:epic-doc\` row" "$SIG" '| `partial:epic-doc` |'
-
-# ---------------------------------------------------------------------------
-echo "== next-task.md =="
-# ---------------------------------------------------------------------------
-if [ -f "$NT" ]; then
-  assert_present "next-task.md is user-invoked only (\`disable-model-invocation: true\`)" \
-    "$NT" 1 5 '^disable-model-invocation: true'
-  assert_has "next-task: \`--depth\` defaults to 1"           "$NT" '`--depth` absent → 1'
-  assert_has "next-task: depth accepts \`all\`"          "$NT" '`all` → unbounded'
-  assert_has "next-task: the epic guard is inverted"           "$NT" 'not an epic → abort'
-  assert_has "next-task delegates to \`/notion-dev:ticket\`"   "$NT" 'invoke `/notion-dev:ticket <key>'
-  assert_has "next-task stops early on a failed run"           "$NT" '**Stop early**'
-  assert_has "next-task reads the brief via \`retrieve(<epic-id>)\`"      "$NT" 'operation `retrieve(<epic-id>)`'
-  assert_has "next-task bootstraps with \`record --bootstrap\`" "$NT" 'operation `record --bootstrap <epic-id>`'
-else
-  bad "missing: $NT"
-fi
 
 # ---------------------------------------------------------------------------
 echo "== README and release =="

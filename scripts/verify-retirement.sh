@@ -28,10 +28,10 @@ for path in "$ND/references/legacy" "$ND/skills/flow-triage" "$ND/skills/plan-re
 done
 
 echo "== entry points refuse with the retirement message =="
-assert_has "ticket: \`--flow\` stops with the retirement message" "$ND/commands/ticket.md" "$RETIRED"
-assert_has "ticket: \`--flow\` goes to \`workflow.py preflight --flow\`, which refuses it" \
+assert_has "ticket: a build-flow override stops with the retirement message" "$ND/commands/ticket.md" "$RETIRED"
+assert_has "ticket: the override goes to \`preflight --flow <value>\`, which refuses it" \
   "$ND/commands/ticket.md" 'preflight --flow <value>'
-assert_has "next-task: \`--flow\` stops with the retirement message" "$ND/commands/next-task.md" "$RETIRED"
+assert_has "next-task: a build-flow override stops with the retirement message" "$ND/commands/next-task.md" "$RETIRED"
 assert_has "finalize: a legacy marker or pre-schema-5 runtime stops with the retirement message" \
   "$ND/commands/finalize.md" "$RETIRED"
 assert_has "review-and-merge: a pre-schema-5 runtime stops with the retirement message" \

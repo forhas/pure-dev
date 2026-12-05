@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # The primary-checkout lock — every section that commits from the primary checkout or rewrites
 # the Notion epic page takes `knowledge.py lock take` and releases it, with the wait spec §4
 # assigns; `read` never takes it.
@@ -17,10 +16,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/instruction-view.sh
 
 ND=plugins/notion-dev
-TICKET=$ND/references/legacy/ticket.md
-RECORD=$ND/references/legacy/record.md
-FINALIZE=$ND/references/legacy/finalize.md
-NT=$ND/references/legacy/next-task.md
 NI=$ND/commands/new-info.md
 KC=$ND/commands/knowledge.md
 CT=$ND/commands/create-task.md
@@ -49,62 +44,6 @@ section() {
   fi
 }
 
-echo "== ticket.md =="
-section "ticket Phase 2 start"   "$TICKET" '^## Phase 2 '  '^## Phase 3 '            start  600
-# Task 9 folded the `### 8.2` heading into flowing Phase 8 dispatch prose (nothing
-# under it literally "updates the epic" any more — that now happens inside the
-# dispatched unit), so this section starts at the phase heading instead.
-section "ticket record section"  "$TICKET" '^## Phase 8 '  '^\*\*Closeout — zero tails' record 3600
-section "ticket stop path"       "$TICKET" '^## Failure and stop conditions' '^## [^F]' stop 600
-echo "== finalize.md =="
-section "finalize record section" "$FINALIZE" '^## Phase 3 ' '^\*\*Closeout — zero tails' record 3600
-
-L=$(total_lines "$TICKET")
-P2=$(find_line "$TICKET" 1 "$L" '^## Phase 2 '); P3=$(find_line "$TICKET" 1 "$L" '^## Phase 3 ')
-assert_present "ticket Phase 2: \`refresh(<epic-id>, start <key>)\` is invoked" "$TICKET" "$P2" "$P3" 'operation `refresh\(<epic-id>, start <key>\)`'
-# refresh has no missing-brief path, so the start section must not run when Phase 1.1 said
-# the brief does not exist yet — Phase 10's record is what creates it.
-assert_present "ticket Phase 2: the start section is skipped on BOOTSTRAP: true" "$TICKET" "$P2" "$P3" \
-  'start` section.*and Phase 1\.1.*did not report.*`BOOTSTRAP: true`'
-assert_order "ticket Phase 2: worktree, then status, then refresh start" "$TICKET" "$P2" "$P3" \
-  worktree 'git worktree add <worktree-path>' status 'updateStatus\(id, "inProgress"\)' refresh 'operation `refresh\(<epic-id>, start <key>\)`'
-FS=$(find_line "$TICKET" 1 "$L" '^## Failure and stop conditions')
-assert_present "ticket stop path: \`refresh(<epic-id>, stop <key> <phase> <cause> <worktree-path>)\`" "$TICKET" "$FS" "$L" 'operation `refresh\(<epic-id>, stop <key> <phase> <cause> <worktree-path>\)`'
-P10=$(find_line "$TICKET" 1 "$L" '^## Phase 10 ')
-LR=$(total_lines "$RECORD")
-# The epic-update invocation, the epic-doc `record` invocation and the post-merge hook
-# paragraph all moved into references/record.md with the rest of Phase 8-10's record unit
-# (Task 8); `ticket.md` itself no longer carries any of the three LOCK_HELD grants.
-assert_present "record.md: \`epic-update\` runs with \`LOCK_HELD\`" "$RECORD" 1 "$LR" 'epic-update.*LOCK_HELD'
-assert_present "record.md: \`record\` runs with \`LOCK_HELD\`" "$RECORD" 1 "$LR" 'operation `record\(<id>\)`.*LOCK_HELD'
-assert_present "record.md: hook receives \`LOCK_HELD\`" "$RECORD" 1 "$LR" 'hook receives .*LOCK_HELD'
-assert_present "ticket report names lock waits" "$TICKET" "$P10" "$L" '^- \*\*Lock waits\*\*'
-
-# The record sections span epic-update, whose interactive filing gate asks File/Drop. The lock
-# goes stale in 60 minutes, so those answers are taken before the take, never under it.
-#
-# Task 9: `epic-update` is no longer invoked directly from ticket.md (it moved into the
-# dispatched references/record.md, per Task 8), so the filing gate here only carries its
-# answers forward as `FILING_DECISIONS` for that later dispatch — it no longer "passes
-# into the invocation below", since there is no invocation below any more.
-TR0=$(find_line "$TICKET" 1 "$L" '^## Phase 8 ')
-TR1=$(find_line "$TICKET" "$((TR0 + 1))" "$L" '^\*\*Closeout — zero tails'); [ -n "$TR1" ] || TR1=$L
-assert_order "ticket record section: the filing gate is resolved before the lock take" "$TICKET" "$TR0" "$TR1" \
-  AskUserQuestion 'filing gate before the lock is taken.*`AskUserQuestion`' take "${TAKE}record"
-assert_present "ticket record section: the answers carry forward as FILING_DECISIONS" "$TICKET" "$TR0" "$TR1" \
-  'carry the answers forward as .FILING_DECISIONS.'
-
-LF=$(total_lines "$FINALIZE")
-F32=$(find_line "$FINALIZE" 1 "$LF" '^### 3\.2 '); F5=$(find_line "$FINALIZE" 1 "$LF" '^## Phase 5 ')
-assert_present "finalize 3.2: \`epic-update\` runs with \`LOCK_HELD\`" "$FINALIZE" "$F32" "$F5" 'epic-update.*LOCK_HELD'
-assert_present "finalize phase 4 hooks: hook receives \`LOCK_HELD\`" "$FINALIZE" "$F32" "$F5" 'hook receives .*LOCK_HELD'
-assert_present "finalize phase 5: \`record\` runs with \`LOCK_HELD\`" "$FINALIZE" "$F5" "$LF" 'operation `record\(<id>\)`.*LOCK_HELD'
-FR0=$(find_line "$FINALIZE" 1 "$LF" '^## Phase 3 ')
-FR1=$(find_line "$FINALIZE" "$((FR0 + 1))" "$LF" '^\*\*Closeout — zero tails'); [ -n "$FR1" ] || FR1=$LF
-assert_order "finalize record section: the filing gate is resolved before the lock take" "$FINALIZE" "$FR0" "$FR1" \
-  AskUserQuestion 'filing gate before the lock is taken.*`AskUserQuestion`' take "${TAKE}record"
-assert_present "finalize record section: the answers reach epic-update as FILING_DECISIONS" "$FINALIZE" "$FR0" "$FR1" \
-  'pass the result into the invocation below as.*FILING_DECISIONS'
 echo "== epic-update: the gate is silent under the lock =="
 EU=$ND/skills/epic-update/references/with-followups.md; LEU=$(total_lines "$EU")
 assert_present "epic-update: FILING_DECISIONS in context means the gate asks nothing" "$EU" 1 "$LEU" \
@@ -114,17 +53,6 @@ echo "== epic-doc read takes nothing =="
 LE=$(total_lines "$ED"); R0=$(find_line "$ED" 1 "$LE" '^## `read\('); RB=$(find_line "$ED" 1 "$LE" '^## Bootstrap')
 assert_absent "epic-doc read never takes the lock" "$ED" "$R0" "$RB" 'lock take'
 
-echo "== next-task.md =="
-section "next-task bootstrap" "$NT" '^\*\*`BOOTSTRAP: true`' '^\*\*`DRIFT: true`' bootstrap 600
-section "next-task drift"     "$NT" '^\*\*`DRIFT: true`'     '^### 2\. Pick' drift 600
-LN=$(total_lines "$NT"); S1=$(find_line "$NT" 1 "$LN" '^### 1\. Read the brief'); S2=$(find_line "$NT" 1 "$LN" '^### 2\. Pick')
-assert_present "next-task step 1: \`refresh(<epic-id>, drift)\` on \`DRIFT: true\`" "$NT" "$S1" "$S2" '`DRIFT: true`.*operation `refresh\(<epic-id>, drift\)`'
-assert_present "next-task step 1: splices the refreshed brief into \`KNOWLEDGE_CONTEXT\` — no second retrieve" "$NT" "$S1" "$S2" 'replace the root document of .*KNOWLEDGE_CONTEXT.*no second `retrieve`'
-assert_present "next-task step 1: a failed drift refresh stops the loop" "$NT" "$S1" "$S2" 'drift refresh .*`EPIC-DOC: failed` → stop'
-# The drift path must stop on a timed-out take, as the bootstrap path does: without it the
-# run hands LOCK_HELD to a write path that holds nothing and races the real holder.
-assert_present "next-task drift: a timed-out lock take stops with the CAUSE line" "$NT" "$S1" "$S2" \
-  'lock take --run <run id> --section drift --wait 600. \(exit 1 → stop with .CAUSE: primary lock held by'
 echo "== new-info.md =="
 section "new-info apply" "$NI" '^### Apply' '^### Notion epic' apply 600 ffpull
 LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Notion epic')
