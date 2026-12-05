@@ -27,10 +27,13 @@ class RetrieveTests(unittest.TestCase):
         shutil.copytree(FIXTURE, self.repo / "knowledge")
         epic = self.repo / "knowledge" / "epic" / "STO-1-demo-epic.md"
         # Three concepts one hop away, so a tiny budget has something to drop.
-        epic.write_text(epic.read_text(encoding="utf-8")
-                        + "\n- [Old trap](../gotcha/old-trap.md)\n- [New trap](../gotcha/new-trap.md)\n"
-                        + "- [Legacy cache](../decision/legacy-cache.md)\n"
-                        + "- [Index](../index.md)\n- [Log](../log.md)\n", encoding="utf-8", newline="\n")
+        text = (epic.read_text(encoding="utf-8")
+                + "\n- [Old trap](../gotcha/old-trap.md)\n- [New trap](../gotcha/new-trap.md)\n"
+                + "- [Legacy cache](../decision/legacy-cache.md)\n"
+                + "- [Index](../index.md)\n- [Log](../log.md)\n")
+        # Path.write_text gained `newline` only in 3.10; the floor is 3.8.
+        with epic.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "config", "user.name", "Test")
         git(self.repo, "config", "user.email", "t@example.invalid")
