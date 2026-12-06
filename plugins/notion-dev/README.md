@@ -342,7 +342,7 @@ Questions use durable runtime state, one waiter owns each worker, and safe yield
 delivery. Current-head verification receipts are shared across validation, review and closeout.
 The reviewer returns both code-quality and whole-ticket requirement evidence; scoped deltas
 reuse unaffected evidence. Two full/two delta attempts are enforced; unresolved mandatory work
-still blocks merge. The lean external-review default is three rounds (explicit reviewsCap wins; internal-lane tickets need one).
+still blocks merge. The lean external-review default is three rounds (explicit reviewsCap wins).
 
 Recording uses immutable payloads and a journal: confirmed work skips, uncertain writes reconcile
 before retry, and malformed reports never re-execute provider operations. Follow-up creation
@@ -597,7 +597,7 @@ Key fields:
 - `verify.steps[]` — ordered list of `{ name, cmd, retries }` commands run after implementation and before PR.
 - `reviewer` — PR reviewer selection: `"codex"` (default) or `"copilot"`. Set during `/notion-dev:init`; can be changed by re-running that command.
 - `ticketSystem.statusMap.{done, cancelled}` — **read-only** entries (defaults `"Done"` / `"Cancelled"`). Together with `implemented` they form the *resolved set*: the statuses that count as finished when deciding whether an Epic's children are all done and the Epic should close. No plugin command ever moves a ticket into these states — they exist purely so the Epic-close check understands your board. `/notion-dev:init` asks which of your live Status options belong in the set.
-- `reviewsCap` — maximum external review rounds on the lean path; default **3**, with explicit positive values honored. Internal review has two full/two delta attempts per invocation, including failed attempts. No budget waives required work. Legacy workflows retain their documented 15-round default. Init and review never rewrite this key.
+- `reviewsCap` — maximum external review rounds on the lean path; default **3**, with explicit positive values honored. Internal review has two full/two delta attempts per invocation, including failed attempts. No budget waives required work. Init and review never rewrite this key.
 - `ticketSystem.typeMap.internal` — the Type label (default `Internal`) that puts a ticket on the light `internal` lane ([lanes](references/lanes.md)); `/notion-dev:init` checks it exists among the Type options.
 - `lanes.highRiskPaths` — hand-edited forward-slash globs (`**` crosses directories); an `internal` ticket whose diff matches one is upgraded to `product` before review. Default `[]`.
 - `phases.splitReview` — hand-edited; `true` (default): a `product` build ends at the open PR and a fresh session reviews and merges it; `false`: the build session reviews and merges too.

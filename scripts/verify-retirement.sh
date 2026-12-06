@@ -56,6 +56,11 @@ assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gon
 assert_lacks "issue-log: a routine stop no longer leans on the retired flow-triage ledger" \
   "$ND/skills/issue-log/SKILL.md" 'The ledger already records'
 
+assert_lacks "README: no legacy 15-round review default survives the retired workflows" "$ND/README.md" '15-round'
+assert_lacks "init: no legacy review-cap default survives the retired workflows" "$ND/commands/init.md" 'legacy defaults to'
+assert_lacks "init: no optional build-flow availability is reported" "$ND/commands/init.md" 'build-flow availability'
+assert_lacks "README: internal-lane tickets claim no one-round review cap" "$ND/README.md" 'internal-lane tickets need one'
+
 echo "== no live file routes to a retired path =="
 # A dangling route is the defect this release could leave behind: every hit is named.
 hits=$(grep -rnE 'references/legacy/|notion-dev:(flow-triage|plan-review|local-code-review)|skills/(flow-triage|plan-review|local-code-review)/' \

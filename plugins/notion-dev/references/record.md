@@ -42,10 +42,11 @@ Pass `LOCK_HELD: true` to invoked skills; they must not take/release it again.
 
 **Catch up first, under that lock.** `git fetch origin <base>`, then
 `workflow.py catch-up --project "$REPO_ROOT"` (configured `knowledge.python`). It lists the
-first-parent commits of `origin/<base>` inside a bounded window (reported as `bound`) that no
-`Notion-Dev-Recorded:` trailer in that window names by merge sha, runs `knowledge.py touched` on
-each (`touched`), and returns `notes` for merges with no ticket and for a window the commit cap
-truncated (`bound.truncated`); both go into the result `notes`. Hand those merges and their
+first-parent commits of `origin/<base>` in a bounded window (`bound`) that no
+`Notion-Dev-Recorded:` trailer in that window names by sha, runs `knowledge.py touched` on
+each (`touched`), and `notes` ticketless merges and a capped window
+(`bound.truncated`). The result `notes` take the count ("N merges without a ticket") and the
+cap, never the list. Hand those merges and their
 touched concepts to the knowledge hook beside this ticket's own delta; never open a ticket
 here. Pass this ticket's merge SHA and every merge it listed
 to `workflow.py knowledge-commit` as `--recorded <sha>` (a ticket key may follow; only the sha
