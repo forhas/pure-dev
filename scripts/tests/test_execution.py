@@ -108,6 +108,31 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(body.splitlines()[0], 'docs(knowledge): capture')
         self.assertEqual(body.splitlines()[-2:], ['Notion-Dev-Recorded: ' + sha, 'Notion-Dev-Recorded: STO-9'])
 
+    def test_unchanged_bundle_with_recorded_lands_a_trailer_only_commit(self):
+        import catchup
+        folder, branch = self.knowledge_setup()
+        self.run_git('checkout', '--', 'knowledge/concept.md')
+        (self.repo / 'merged.txt').write_text('merged work', encoding='utf-8')
+        self.run_git('add', 'merged.txt'); self.run_git('commit', '-qm', 'feat: internal (#5)')
+        merge = runtime.git(self.repo, 'rev-parse', 'HEAD')
+        self.run_git('update-ref', 'refs/remotes/origin/main', merge)
+        self.assertIn(merge, [m['sha'] for m in catchup.unrecorded(self.repo, 'main')['unrecorded']])
+        other = self.repo / 'unrelated.txt'; other.write_text('user work', encoding='utf-8')
+        self.run_git('add', 'unrelated.txt')
+        with self.checker(0): bare = execution.knowledge_commit(self.repo, branch, 'fixture', 'docs: none')
+        self.assertIsNone(bare['commit'])  # Nothing to record and no trailer: no commit at all.
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD'), merge)
+        with self.checker(0):
+            result = execution.knowledge_commit(self.repo, branch, 'fixture', 'docs(knowledge): record', [merge])
+        self.assertEqual(result['commit'], runtime.git(self.repo, 'rev-parse', 'HEAD'))
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD^'), merge)
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD^{tree}'), runtime.git(self.repo, 'rev-parse', merge + '^{tree}'))
+        self.assertEqual(runtime.git(self.repo, 'log', '-1', '--format=%B').splitlines()[-1], 'Notion-Dev-Recorded: ' + merge)
+        self.assertIn('A  unrelated.txt', runtime.git(self.repo, 'status', '--porcelain'))
+        self.run_git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        listed = [m['sha'] for m in catchup.unrecorded(self.repo, 'main')['unrecorded']]
+        self.assertNotIn(merge, listed); self.assertNotIn(result['commit'], listed)
+
     def test_knowledge_change_during_check_and_foreign_lock_block_commit(self):
         folder, branch = self.knowledge_setup(); before = runtime.git(self.repo, 'rev-parse', 'HEAD')
         with self.assertRaisesRegex(ValueError, 'lock'): execution.knowledge_commit(self.repo, branch, 'foreign', 'docs')

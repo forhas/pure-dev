@@ -99,9 +99,14 @@ def knowledge_commit(project, branch, run, message, recorded=()):
             and owner.is_file() and ("run: " + run) in owner.read_text(encoding="utf-8").splitlines(),
             "knowledge/head/branch/lock changed during validation; do not commit")
     if not git(root, "status", "--porcelain", "--", relative):
-        return {**receipt, "passed": True, "commit": None}
-    git(root, "add", "--", relative)
-    git(root, "commit", "--only", "-m", message, "--", relative)
+        if not recorded:
+            return {**receipt, "passed": True, "commit": None}
+        # Trailer-only: without it catch-up re-lists every merge a capture-free record saw.
+        # `--only` with no path commits HEAD's tree, never unrelated staged work.
+        git(root, "commit", "--only", "--allow-empty", "-m", message)
+    else:
+        git(root, "add", "--", relative)
+        git(root, "commit", "--only", "-m", message, "--", relative)
     require(tree_digest(directory) == before, "commit hook changed validated knowledge; do not push; inspect and recheck")
     require(not git(root, "status", "--porcelain", "--", relative), "knowledge changed during commit; do not push")
     return {**receipt, "passed": True, "commit": git(root, "rev-parse", "HEAD"),
