@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 
 from runtime import Invalid, require
 
@@ -195,6 +196,30 @@ def write_atomic(path, data):
         raise
 
 
+LOCK_NAME = ".issue-log.lock"
+LOCK_WAIT = 10.0      # seconds to wait for another session's write
+LOCK_STALE = 60.0     # a lock older than this was left by a killed writer
+
+
+def take_lock(directory):
+    """Serialise the whole read/modify/replace: parallel sessions share one primary-checkout log."""
+    lock = directory / LOCK_NAME
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            lock.mkdir()
+            return lock
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE:
+                    lock.rmdir()
+                    continue
+            except OSError:
+                continue                         # released (or broken) between the two calls
+        require(time.monotonic() < deadline, "the issue log is locked by another session: " + str(lock))
+        time.sleep(0.05)
+
+
 def record(project, signature, kind, where, evidence, now=None, version=None, note=None):
     where, clean = validate(signature, kind, where, evidence)
     note_lines = render_note(note) if note is not None else None
@@ -203,6 +228,17 @@ def record(project, signature, kind, where, evidence, now=None, version=None, no
     stamp = (now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")) + \
         " (notion-dev " + (version or plugin_version()) + ")"
     fresh = entry(signature, kind, where, clean, stamp)
+    lock = take_lock(path.parent)
+    try:
+        return update(path, signature, fresh, stamp, note_lines)
+    finally:
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+
+
+def update(path, signature, fresh, stamp, note_lines):
     try:
         raw = path.read_bytes()
     except FileNotFoundError:

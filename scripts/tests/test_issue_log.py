@@ -165,6 +165,43 @@ class WriteTests(Repo):
         self.assertIn("(notion-dev " + manifest["version"] + ")", self.text())
 
 
+class LockTests(Repo):
+    def test_concurrent_records_keep_every_entry(self):
+        import threading, time
+        self.record()
+        original = issue_log.write_atomic
+
+        def slow(path, data):
+            time.sleep(0.3)                      # widen the read/replace window
+            original(path, data)
+        issue_log.write_atomic = slow
+        self.addCleanup(setattr, issue_log, "write_atomic", original)
+        threads = [threading.Thread(target=self.record, args=(sig,))
+                   for sig in ("mcp-unavailable:notion", "abort:project-scope")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for sig in (SIG, "mcp-unavailable:notion", "abort:project-scope"):
+            self.assertIn("## " + sig + "\n", self.text())
+        self.assertFalse((self.log.parent / issue_log.LOCK_NAME).exists())
+
+    def test_a_held_lock_times_out_and_a_stale_one_is_broken(self):
+        self.record()
+        lock = self.log.parent / issue_log.LOCK_NAME
+        lock.mkdir()
+        self.addCleanup(lambda: lock.exists() and lock.rmdir())
+        wait, stale = issue_log.LOCK_WAIT, issue_log.LOCK_STALE
+        self.addCleanup(setattr, issue_log, "LOCK_WAIT", wait)
+        self.addCleanup(setattr, issue_log, "LOCK_STALE", stale)
+        issue_log.LOCK_WAIT, issue_log.LOCK_STALE = 0.2, 3600
+        with self.assertRaisesRegex(Invalid, "issue log is locked"):
+            self.record("abort:project-scope")
+        issue_log.LOCK_STALE = 0                 # the held lock is now older than the stale bound
+        self.assertEqual(self.record("abort:project-scope")["recorded"], "appended")
+        self.assertFalse(lock.exists())
+
+
 class ValidationTests(Repo):
     def refused(self, field, value):
         with self.assertRaises(Invalid) as caught:
