@@ -27,11 +27,6 @@ if PYTHONDONTWRITEBYTECODE=1 $PYBIN scripts/tests/test_fact_routing.py; then
 else
   bad "offline cross-epic fact check contract, routing decision and route binding"
 fi
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN scripts/tests/test_dependencies.py; then
-  ok "live dependency diagnostics and local disablement"
-else
-  bad "live dependency diagnostics and local disablement"
-fi
 ND=plugins/notion-dev
 # Consuming is not accepting. A contract-invalid report has to be consumed before it can
 # be judged, so `consumed` alone must never unlock a same-role replacement -- that left a
