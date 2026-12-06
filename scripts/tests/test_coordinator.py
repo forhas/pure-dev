@@ -824,6 +824,12 @@ class PhaseTests(ProjectBase):
         with self.assertRaisesRegex(Invalid, "no matching user answer"):
             coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
         uuid = self.row("ISO 8601, always.")
+        with self.assertRaisesRegex(Invalid, "no such question"):          # only a question the session asked
+            coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question="Deploy now?")
+        with self.assertRaisesRegex(Invalid, "never both"):
+            coordinator.relay(self.state, review["session"], "approve STO-7 round 4", self.transcript, "a", asked,
+                              question=question)
+        self.assertEqual(self.resumes(), [])
         sent = coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
         self.assertEqual(sent["user_message"], uuid)
         self.assertEqual(self.resumes()[-1], ["--bg", "--resume", review["session"], "--model", "opus", "--effort", "high",

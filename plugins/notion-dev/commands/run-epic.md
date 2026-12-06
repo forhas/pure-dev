@@ -124,7 +124,7 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
 | `outcome` | meaning | action |
 |---|---|---|
 | `working` | busy, including a deliberate yield on a worker | wait again |
-| `done` | settled with its saved result, run marker not `running` | judge §5 |
+| `done` | settled with its saved result, run marker not `running` | read it and ask `next-phase` (steps 3.3–3.4) |
 | `handback` | settled, but no result or the marker still `running`: it stopped mid-run | resume the same session: "continue this run from its runtime to its final result" (§6) |
 | `blocked` | a permission prompt or dialog | interactive: tell the user `claude attach <id>`, keep waiting; non-interactive: end the run (§7) |
 | `failed` / `stopped` | the process ended | resume the same session, as for `handback` |
