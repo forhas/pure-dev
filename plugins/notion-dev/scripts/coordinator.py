@@ -774,9 +774,9 @@ def workspace(project, ticket):
 
 PHASE_PROMPT = "/notion-dev:finalize {pr} --non-interactive --phase {phase}"
 BUILD_QUESTION = ("A review of this ticket's PR disputes a choice this build made. Answer only this, as the "
-                  "Escalation section of notion-dev's references/phases.md says: {questions}")
+                  "Escalation section of notion-dev's references/review-phase.md says: {questions}")
 REVIEW_ANSWER = ("The build session answers your question, as the Escalation section of notion-dev's "
-                 "references/phases.md says: {answer}")
+                 "references/review-phase.md says: {answer}")
 
 
 def split_review(config):

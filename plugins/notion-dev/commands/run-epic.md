@@ -289,7 +289,7 @@ Otherwise remediate the same session ("continue this new-info run to its result"
 
 A review finding that disputes a choice the build made stops the review session with a
 question `to: build` (`next-phase` reads `escalate: true`). The build session answers it,
-resumed under its own id for that question only (`references/phases.md`, Escalation):
+resumed under its own id for that question only (`references/review-phase.md`, Escalation):
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" escalate --state "$STATE" --from <review-session> --to <build-session>

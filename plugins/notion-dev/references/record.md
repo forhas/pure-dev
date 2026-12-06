@@ -1,23 +1,19 @@
 # Shared post-merge record routine
 
-Ticket and finalize execute this routine inline, once per merged ticket, using the existing
-runtime journal. No generic record agent, new investigation, or duplicated finalize path.
-For a recording-only fresh conversation begin with `workflow.py resume-view --state <state>`;
-adopt ownership through finalize, confirm MERGED, then consume record-next. Do not import the
-implementation conversation or reset the journal. Keep canonical technical facts by reference.
-Execute epic brief refresh inline with the lifecycle planner, not a delegated dependency scan.
-`python3` denotes configured `knowledge.python` (`references/runtime.md`, Platform).
-It runs from the primary: a session that entered the ticket worktree first calls
+Ticket and finalize run this routine inline, once per merged ticket, on the existing runtime
+journal: no record agent, new investigation or imported implementation conversation, and
+never a journal reset. Keep canonical technical facts by reference. Run the epic brief refresh
+inline with the lifecycle planner, not a delegated dependency scan. It runs from the
+primary: a session that entered the ticket worktree first calls
 `ExitWorktree` with `action: "keep"` (lean-intake's Session placement).
 
 ## 1. Establish facts and authority before writes
 
-Record runtime stage `record` and update the owned marker. At completion, use stage `closeout`
-for the workspace pass so provider/cleanup time is not charged to implementation or review.
+Record runtime stage `record` and update the owned marker; use stage `closeout` for the
+workspace pass.
 Confirm the PR is MERGED using GitHub; capture full merge SHA, actual base, strategy, merged
 timestamp and URL. Load the retained ticket metadata, structured independent review,
 verification receipts and compact technical decisions. Do not reconstruct them from chat.
-A missing review on merged-PR recovery remains unknown; do not infer all AC met from MERGED.
 
 Resolve any interactive FILED follow-up decisions BEFORE acquiring the primary lock. Pass only
 approved FILED items to creation; ABSORBED, DROPPED and externally BLOCKED items are not new tickets.
@@ -50,10 +46,9 @@ first-parent commits of `origin/<base>` inside a bounded window (reported as `bo
 `Notion-Dev-Recorded:` trailer in that window names by merge sha, runs `knowledge.py touched` on
 each (`touched`), and returns `notes` for merges with no ticket and for a window the commit cap
 truncated (`bound.truncated`); both go into the result `notes`. Hand those merges and their
-touched concepts to the knowledge hook beside this ticket's own delta, and carry `notes` into the
-result `notes`; never open a ticket here. Pass this ticket's merge SHA and every merge it listed
+touched concepts to the knowledge hook beside this ticket's own delta; never open a ticket here. Pass this ticket's merge SHA and every merge it listed
 to `workflow.py knowledge-commit` as `--recorded <sha>` (a ticket key may follow; only the sha
-excludes): that trailer is what stops a re-listing.
+excludes); that trailer stops a re-listing.
 Remain in the primary checkout for recording/cleanup. Always release after the routine unless
 an unconfirmed live writer could still perform side effects; then preserve the lock and report.
 
@@ -62,11 +57,10 @@ an unconfirmed live writer could still perform side effects; then preserve the l
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-plan --state "$RUNTIME_STATE" --facts <record-facts.json> --review-worker <final-accepted-id>
 ```
+(When a merged PR has no surviving review worker, read `references/record-recovery.md` first.)
 Read the recording contract (record-next, record-view, record-receipt, record-run, the
-ticket-status/resolution builders) through `workflow.py guide --stage record`. It reuses this
-journal; no new scheduler or provider authority. The plan archives full named evidence by
-content identity; provider views keep every requirement verdict, audit, evidence reference,
-release obligation and accepted claim correction. Each source file is limited to 4 MiB: larger
+ticket-status/resolution builders) through `workflow.py guide --stage record`; no new
+scheduler or provider authority. Each source file is limited to 4 MiB: larger
 inputs require scoped evidence, never silent truncation. Keep these private artifacts outside
 commits; do not copy entire logs or secrets into provider pages.
 
@@ -79,9 +73,8 @@ operation's frozen data use:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-input --state "$RUNTIME_STATE" --operation <id> --begin
 ```
-It verifies the saved payload against the plan/journal and returns that same data; with
-`--begin`, execute is durably journaled as `--outcome attempted` BEFORE the provider call. Use
-the returned data for the authorized write; never reopen the source files to construct it.
+With `--begin` it durably journals execute as `--outcome attempted` BEFORE the provider call.
+Use the returned data for the authorized write; never reopen the source files to construct it.
 Without `--begin`, record-input is read-only; `--field <name>` retrieves one top-level field,
 including after confirmation. Do not combine --field with --begin: an attempt must receive its
 complete input. Downstream epic/brief steps use the frozen review/requirements fields from
@@ -120,10 +113,10 @@ The child ID is `<planned-id>:child:<stable-name>`. Names match
 once and retain them on resume. No nested children or IDs invented from display names.
 Derive each child payload from frozen record-input data, not live evidence paths, and execute
 it through record-input like its parent; do not run effects first because a parent requires
-children. Use actual epic/local targets, not the ticket URL for every kind; real UTF-8 JSON files or
-`--payload -` / `--writes -` on stdin (native Windows Python cannot open /dev/fd paths).
-Children inherit their parent's required/best-effort policy: only knowledge-delta and
-epic-brief are best-effort; unknown IDs remain required. Failed optional children stay visible in ISSUES and unresolved
+children. Use actual epic/local targets, not the ticket URL for every kind; `--payload -` /
+`--writes -` read stdin. Children inherit their parent's required/best-effort policy: only
+knowledge-delta and epic-brief are best-effort; unknown IDs remain required. Failed optional
+children stay visible in ISSUES and unresolved
 operations, but do not block resolution. The parent confirms only after all children are
 confirmed or explicitly not applicable; never hide partial effects behind a confirmed parent.
 
@@ -138,8 +131,7 @@ launch acknowledgement alone is not completion. Dynamic provider writes inside a
 follow its write-ahead plan; an outer Skill receipt does not certify unobserved nested effects.
 
 Write the final Notion Implementation/review narrative here from accepted facts. Preserve
-unrelated content and human edits; the review phase deferred these writes to avoid invalidating
-its own frozen source. Keep required explanations concise and consistent with the corrected
+unrelated content and human edits. Keep required explanations concise and consistent with the corrected
 code/docs/PR claims; do not invent new rationale during recording.
 
 1. **ticket-status:** ticket-system `updateStatus(id, "implemented")`. Never advance to deployed/
@@ -149,9 +141,9 @@ code/docs/PR claims; do not invent new rationale during recording.
    independently verified verdicts, and upsert `Merged` with merge/PR/base/test/review facts.
    Check existing sections for this exact PR/SHA before appending. Retain unmet/unknown verdicts,
    release obligations and approved scope decisions. Batch compatible provider updates where
-   the adapter supports it, without replacing unrelated/user-edited content.
-   Unsupported/ambiguous page structures use
-   the ticket-system adapter with the same complete child journal, not a guessed replacement.
+   the adapter supports it, without replacing unrelated/user-edited content. Unsupported or
+   ambiguous page structures use the ticket-system adapter with the same complete child
+   journal, not a guessed replacement.
 3. **epic-record:** invoke epic-update with retained ticket/epic identity, REVIEW_REPORT,
    approved FILING_DECISIONS, REPO_ROOT and LOCK_HELD. With no FILED items, take its short
    resolution-only path; do not load follow-up interview/creation instructions. Capture
@@ -166,8 +158,7 @@ code/docs/PR claims; do not invent new rationale during recording.
    then the merged local ticket branch;
    verify/delete only its authorized remote branch. From primary, checkout the actual base and
    pull --ff-only. If pull fails, inspect and report primary changes before doing anything else;
-   never stash/discard someone else's work. The helper removes only the empty worktrees container
-   (rmdir), never a recursive deletion of the parent. The run marker remains live through recording.
+   never stash/discard someone else's work. The run marker remains live through recording.
 5. **knowledge-delta:** the supplied delta is already the technical synthesis. Preserve it as
    the input to the configured knowledge hook; this step itself performs no duplicate capture.
    Empty or hook-not-configured is stated explicitly, not passed off as a capture. On the
@@ -175,9 +166,9 @@ code/docs/PR claims; do not invent new rationale during recording.
 6. **post-merge-hooks:** run configured skills in order, with one journal child operation each.
    Before EACH hook require primary branch == base, merge SHA ancestor of HEAD, and HEAD ==
    origin/base after fetch. Missing prerequisites skip/record the failure, never run on an
-   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. For
-   notion-dev:knowledge call capture once with that delta; validate it against the merge and
-   affected concepts, without synthesizing it again. An arbitrary hook with unknown external
+   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. When the hook
+   is notion-dev:knowledge, call capture once with that delta; validate it against the merge
+   and affected concepts, without synthesizing it again. An arbitrary hook with unknown external
    outcome must not be rerun automatically.
 7. **epic-brief:** invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
    completion-closeout and a small facts-based DRAFT_REPORT, LOCK_HELD, base and merge SHA.
@@ -229,14 +220,12 @@ Release the lock.
 checks each fact independently, decides by `workflow.py fact-route`, routes what qualifies
 through `/notion-dev:new-info --route`, and fills in every `route:` line.
 
-Caller performs workspace closeout over the finished report and owned
-artifacts. Report merge success separately from partial recording, preserving exact unknown/
+Report merge success separately from partial recording, preserving exact unknown/
 failed operations and recovery command. Only fully reconciled required record operations permit
 `OUTCOME: resolved`; best-effort knowledge/brief failures remain explicit in their outcome fields,
 never hidden by that label. Do not load old code-review history to make the final report longer.
 
 After workspace closeout, run `workflow.py complete --state "$RUNTIME_STATE" --marker
-"$RUN_MARKER"`. It verifies required recording outcomes, worker accounting, invocation/session
-ownership and release of this run's primary writer lock, then sets BOTH phase and state to
-complete. Do not use a phase-only marker update or disable the Stop hook. A stopped run must
+"$RUN_MARKER"`: it checks recording outcomes, worker accounting, ownership and this run's lock
+release, then sets BOTH phase and state to complete. Do not use a phase-only marker update or disable the Stop hook. A stopped run must
 be explicitly resumed first. Foreign locks are never released by this helper.

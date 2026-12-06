@@ -147,15 +147,16 @@ def guide(stage):
     """Route existing authoritative sections without copying their contracts."""
     require(stage in GUIDES, "unknown stage")
     root = Path(__file__).resolve().parent.parent / "references"
-    parts = ["# notion-dev " + stage + " contract\n\nUse configured knowledge.python. "
+    parts = ["# notion-dev " + stage + " contract\n\n"
              "Preserve the invocation, evidence, ownership and budgets. Load other stages only when reached."]
     for name, headings in GUIDES[stage].items():
         text = (root / name).read_text(encoding="utf-8")
         matches = list(re.finditer(r"^## (.+)$", text, re.M))
+        parts.append("Source: references/" + name)
         for heading in headings:
             indexes = [i for i, m in enumerate(matches) if m[1] == heading]
             require(len(indexes) == 1, "stage guide heading missing or ambiguous: " + name + ":" + heading)
             i = indexes[0]
-            parts.append("Source: references/" + name + "\n\n" + text[matches[i].start():
+            parts.append(text[matches[i].start():
                 matches[i + 1].start() if i + 1 < len(matches) else len(text)].rstrip())
     return "\n\n".join(parts) + "\n"

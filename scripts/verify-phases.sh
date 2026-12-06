@@ -76,7 +76,8 @@ assert_present "ticket: documents the handoff check's \`{\"passed\", \"missing\"
   '^fixing context\.md until it passes\. It prints `\{"passed", "missing"\}`'
 assert_present "phases: a phase needing the owner stops with \`questions\` and \`approvals_needed\` in its result" "$PHASES" 1 "$PL" \
   '`questions: \[\{"to": "owner", "text": \.\.\.\}\]`, `approvals_needed: \[\{"phrase":'
-assert_present "phases: a finding disputing a decision is a \`questions\` entry \`to\` the build session" "$PHASES" 1 "$PL" \
+RP=$ND/references/review-phase.md
+assert_present "review-phase: a finding disputing a decision is a \`questions\` entry \`to\` the build session" "$RP" 1 "$(total_lines "$RP")" \
   '`questions: \[\{"to": "build", "text": \.\.\.\}\]`'
 
 echo "== intake: the lane and the handoff sections =="

@@ -160,10 +160,6 @@ Recovery (reconcile, unknown outcome, mismatched readback) is `references/record
 `record-plan --review-worker <final-accepted-id>` selects the actual result, inventory and
 runtime verification receipts; no consume wrapper, older result or manual evidence copying. Unknown verification stays unknown. Full review archives
 remain intact; only the redundant rendered narrative is omitted from the canonical view.
-Exception: `resume-pr --merged` with no surviving completeness worker allows record-plan without
---review-worker. It records review/coverage as unknown and an explicit release-readiness warning;
-neither the merge nor copied PR prose becomes an accepted verdict. Existing workers cannot be
-bypassed by this recovery path.
 
 `record-next --state <state> [--begin]` returns one operation in the existing plan order.
 `plan-children` means declare the complete write set, not execute the parent. Use `record-view
@@ -189,15 +185,14 @@ saves logs and confirms exit 0. The command's contract must mean completed work,
 launch. Nonzero/timeout/interruption is unknown outcome because partial effects may exist.
 Confirmed hooks never replay. Do not invent a script to replace a configured skill.
 
-Unknown outcomes never authorize blind retry. Use actual UTF-8 JSON files, not /dev/fd or
-hand-escaped Python path literals.
+Use actual UTF-8 JSON files, not /dev/fd or hand-escaped Python path literals.
 
 ## Measurement
 
 ### Common recording builders
 
 For ticket-status/ticket-resolution `plan-children`, use a NEW live notion-fetch of the target
-page, then (configured `knowledge.python` for `python3`):
+page, then:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-capture --state "$RUNTIME_STATE" --page <page-uuid>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id> --config "$REPO_ROOT/.claude/notion-dev.config.json" --snapshot <returned-snapshot>

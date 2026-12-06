@@ -1,8 +1,8 @@
 # Recording recovery — when an operation is not simply confirmed
 
 Read by `references/record.md` when `record-next`/`record-input` returns `reconcile`, an
-operation is unknown-outcome, a readback does not match the intended effect, or an effect
-happened before its begin. `python3` stands for `knowledge.python`, as everywhere.
+operation is unknown-outcome, a readback does not match the intended effect, an effect
+happened before its begin, or a merged PR has no surviving review worker. `python3` stands for `knowledge.python`, as everywhere.
 
 **Landed-effect recovery:** never undo a correct write to obtain a matching receipt. Never
 untick/re-tick AC or replay an append after unknown outcome. For the known Notion differences
@@ -38,6 +38,11 @@ provider. After an authorized session takeover, the original write may be captur
 `--write-transcript <original-log> --write-session <original-session>`; fresh readback and
 approval still belong to the CURRENT owning session. Neither the old approval nor its page
 snapshot transfers authority. Unsupported/missing original evidence remains unresolved.
+
+**Merged recovery with no surviving review:** `resume-pr --merged` with no surviving
+completeness worker allows record-plan without --review-worker. It records review/coverage as
+unknown and an explicit release-readiness warning; neither the merge nor copied PR prose becomes
+an accepted verdict. Existing workers cannot be bypassed by this recovery path.
 
 **An effect before begin:** use `record-observed --receipt <readback evidence>`, then reconcile.
 This records the missing write-ahead boundary honestly, without retroactively inventing it.
