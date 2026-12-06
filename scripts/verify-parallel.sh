@@ -82,17 +82,20 @@ else
 fi
 RM=$ND/skills/review-and-merge/SKILL.md; LR=$(total_lines "$RM")
 S4=$(find_line "$RM" 1 "$LR" '^## 4\. Final gates and merge'); SF=$(find_line "$RM" "$S4" "$LR" '^## Safety')
-assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>\`, \`workflow.py\" verify\`, the pre-merge re-take \`--seconds 0\`, merge, \`merge-turn release\`" "$RM" "$S4" "$SF" \
+assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>\`, \`workflow.py\" verify\`, the pre-merge \`merge-turn confirm\`, merge, \`merge-turn release\`" "$RM" "$S4" "$SF" \
   take '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn take --ticket <key>$' \
   rebase '^git fetch origin <base> && git rebase origin/<base>$' \
   verify '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" verify --project "\$REPO_ROOT" --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$' \
-  retake '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn take --ticket <key> --seconds 0$' \
+  confirm '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn confirm$' \
   merge '^   gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>$' \
   release '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn release$'
-assert_present "review-and-merge waits for a review in the script: \`await-review\` with the \`--seen-file\` snapshot" "$RM" 1 "$S4" \
-  '^`python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-review --pr <pr> --seen-file "\$SEEN"`\.$'
-assert_present "review-and-merge snapshots the known ids with \`review-seen\` before every trigger" "$RM" 1 "$S4" \
-  '^Before EVERY trigger snapshot the known IDs: `workflow\.py review-seen --pr <pr> --output "\$SEEN"`;$'
+assert_present "review-and-merge waits for a review in the script: \`await-review\` reads the snapshot" "$RM" 1 "$S4" \
+  '^`python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-review --pr <pr>` \(reads that snapshot\)\.$'
+assert_present "review-and-merge snapshots the known ids with \`review-seen\` at its fixed path before every trigger" "$RM" 1 "$S4" \
+  '^Before EVERY trigger snapshot the known IDs: `workflow\.py review-seen --pr <pr>` \(fixed path\);$'
+assert_lacks "review-and-merge passes no shell variable from the snapshot call to the wait (\`\$SEEN\`)" "$RM" '$SEEN'
+assert_has "the snapshot's fixed path is review-seen-<pr>.json in the primary's \`local_dir\`" \
+  "$ND/scripts/workflow.py" '    return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")'
 assert_lacks "review-and-merge has no \`sleep\` loop" "$RM" 'sleep'
 assert_lacks "review-and-merge no longer waits with a host mechanism the model polls" "$RM" 'blocking host/task mechanism'
 assert_present "review-and-merge force-pushes only inside the merge turn" "$RM" 1 "$S4" 'force-push outside the merge turn'
@@ -107,8 +110,11 @@ assert_present "merge-turn.md: the recheck is \`review-prepare --previous <accep
   '`review-prepare --previous <accepted-worker>`\) while holding$'
 assert_present "merge-turn.md: required checks are waited on in \`gh pr checks <pr> --required --watch --interval 30\`, not polled" "$MT" 1 "$LM" \
   'Wait in `gh pr checks <pr> --required --watch --interval 30`'
-assert_present "merge-turn.md: the re-take is \`--seconds 0\` immediately before \`gh pr merge\`; anything but \`held: true\`..." "$MT" 1 "$LM" \
-  '^takes it again with `--seconds 0` immediately before `gh pr merge`: anything but `held: true`$'
+assert_present "merge-turn.md: step 6 runs \`merge-turn confirm\` immediately before \`gh pr merge\`, never a take" "$MT" 1 "$LM" \
+  '^session.s rebase\. So step 6 runs `merge-turn confirm` immediately before `gh pr merge`, never a$'
+assert_present "merge-turn.md: anything but \`held: true\` at the confirm..." "$MT" 1 "$LM" '^`take`: anything but `held: true`$'
+assert_present "merge-turn.md: \`merge-turn confirm\` never creates a turn" "$MT" 1 "$LM" \
+  '^\| `merge-turn confirm` \| .*never creates a turn \| 0 held; 1 anything else: stop \|$'
 assert_present "merge-turn.md: ...for this session stops the merge; never merge on an earlier take" "$MT" 1 "$LM" \
   '^for this session stops the merge, naming the holder \(nothing of yours to release\); never merge$'
 assert_present "merge-turn.md: adoption only when the run marker names the caller (\`claude_session\`)" "$MT" 1 "$LM" \
@@ -127,6 +133,10 @@ assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops befo
 assert_present "run-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
   '^   `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-ci --project \. --ref <sha> --seconds 540`$'
 assert_lacks "run-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
+assert_present "run-epic: \`none\` only for a repository without a push workflow" "$RE" 1 "$LE" \
+  '`none` \(the repository has no workflow that runs on push\)$'
+assert_present "run-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
+  '`pending` \(exit 1, including runs not listed yet\) means run it$'
 assert_present "run-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
 assert_lacks "README no longer says \`--parallel\` is not available" "$ND/README.md" 'is not available yet'
 

@@ -9,15 +9,19 @@ and `since`. It resolves the primary itself, so it runs the same from the PR wor
 | call | prints | exit |
 |---|---|---|
 | `merge-turn take --ticket <key>` | `{"held", "owner"}`; waits for a held turn inside the script, up to `--seconds` (default and most 540, inside the Bash tool's 600 s) | 0 held; 1 not yet: take again |
+| `merge-turn confirm` | `{"held", "owner"}`; held only when the existing turn is this session's and not stale (renews `since`); never creates a turn | 0 held; 1 anything else: stop |
 | `merge-turn release` | `{"released", "owner"}`; a free turn is `released: false` (idempotent) | 0; 2 when another session holds it |
 | `merge-turn status` | `{"owner", "stale"}` | 0 |
 
 A turn whose owner was written over 60 minutes ago is stale and the next `take` breaks it — the
-rule of `knowledge.py lock` — so a long recheck can lose it. A `take` by the holder renews it
-(`since` becomes now) and holds only while the turn is still that session's, which is why step 6
-takes it again with `--seconds 0` immediately before `gh pr merge`: anything but `held: true`
+rule of `knowledge.py lock` — so a long recheck can lose it. Once another session broke it,
+merged and released it, a `take` would make a fresh turn on a base that moved under this
+session's rebase. So step 6 runs `merge-turn confirm` immediately before `gh pr merge`, never a
+`take`: anything but `held: true`
 for this session stops the merge, naming the holder (nothing of yours to release); never merge
-on an earlier take. A turn left by an earlier session of the same ticket is adopted only when that
+on an earlier take. A `take` or `confirm` by the holder renews it (`since` becomes now).
+
+A turn left by an earlier session of the same ticket is adopted only when that
 ticket's run marker names the caller (`claude_session`); otherwise it waits for the stale rule.
 Of two adopters of one turn exactly one holds. A refused `release` means the turn was broken
 and is no longer yours: never retry it, and `take` again before any merge.

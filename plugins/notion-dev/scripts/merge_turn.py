@@ -174,6 +174,24 @@ def take(project, session, ticket, seconds=0, poll=POLL_SECONDS):
         time.sleep(min(poll, left))
 
 
+def confirm(project, session):
+    """The pre-merge check: `held: true` only when the EXISTING turn is this session's and not
+    stale, renewing its `since`. Never creates a turn: after a break and a release by another
+    session the turn is gone or someone else's, and the base may have moved under this session's
+    rebase, so anything but held stops the merge."""
+    require(session, "NOTION_DEV_SESSION_ID missing; the SessionStart hook publishes it")
+    directory = lock_dir(project)
+    if not directory.is_dir():
+        return {"held": False, "owner": None}
+    owner = read_owner(directory)
+    if owner.get("session") != session or age_seconds(owner, directory) > STALE_SECONDS:
+        return {"held": False, "owner": owner or None, "stale": age_seconds(owner, directory) > STALE_SECONDS}
+    renewed = rewrite(directory, owner, session, owner.get("ticket"))
+    if renewed or read_owner(directory) == owner:
+        return {"held": True, "owner": renewed or owner}
+    return {"held": False, "owner": read_owner(directory) or None}
+
+
 def release(project, session):
     """Give the turn back. Idempotent for its owner (a free turn: `released: false`); a turn
     another session holds is refused, never removed."""

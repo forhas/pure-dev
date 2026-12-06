@@ -1252,7 +1252,6 @@ AWAIT_MAX_SECONDS = 540     # one call stays inside the Bash tool's 600 s limit
 AWAIT_MARGIN_SECONDS = 30   # every read and retry of a call ends by `--seconds` + this (570 s < 600 s)
 AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no change" or green
 AWAIT_RETRY_SECONDS = 5
-AWAIT_NONE_GRACE = 90       # await-ci: a fresh merge's runs take a moment to be listed
 TRIGGERS = {"@codex review"}  # the request itself is not a response to it
 CI_GREEN = {"success", "skipped", "neutral"}
 SEEN_KINDS = ("reviews", "issue_comments", "review_comments")
@@ -1339,8 +1338,15 @@ def review_items(project, pr, budget_end):
             "review_comments": gh_list(project, base + "pulls/" + str(pr) + "/comments?per_page=100", budget_end)}
 
 
-def review_seen(project, pr, output):
-    """The ids of every review and comment on the PR now: `await-review --seen-file`'s snapshot."""
+def seen_path(project, pr):
+    """The fixed snapshot path, `<primary>/.claude/notion-dev/review-seen-<pr>.json`: no shell
+    variable survives from the snapshot's Bash call to the wait's."""
+    return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")
+
+
+def review_seen(project, pr, output=None):
+    """The ids of every review and comment on the PR now: `await-review`'s snapshot."""
+    output = output or seen_path(project, pr)
     items = review_items(project, pr, time.monotonic() + AWAIT_MAX_SECONDS)
     seen = {kind: sorted({i.get("id") for i in items[kind] if i.get("id") is not None}, key=str) for kind in SEEN_KINDS}
     atomic_json(Path(output), seen)
@@ -1356,7 +1362,10 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
     snapshot is what re-arms the wait: an earlier unrelated comment is in it, so it never wakes
     the caller again. The trigger comment itself never counts.
     """
-    require(since or seen_file, "await-review needs --seen-file (the review-seen snapshot) or --since")
+    if not seen_file and seen_path(project, pr).is_file():
+        seen_file = seen_path(project, pr)
+    require(since or seen_file, "await-review needs the review-seen snapshot (run review-seen --pr " + str(pr) +
+            " before the trigger) or --since")
     seen = {kind: set() for kind in SEEN_KINDS}
     if seen_file:
         try:
@@ -1390,13 +1399,61 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
     return await_poll(seconds, read, lambda value, _: value["changed"])
 
 
+EVENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def triggers_on_push(text):
+    """Whether a workflow file may run on `push`. Fail closed: anything not read with certainty
+    (no top-level `on:`, an expression, an empty block, an unfamiliar shape) counts as push."""
+    lines = [re.sub(r"\s+#.*$", "", line.rstrip()) for line in text.splitlines()]
+    top = [i for i, line in enumerate(lines) if re.match(r"""^(on|"on"|'on'|true)\s*:""", line)]
+    if len(top) != 1:
+        return True
+    value = lines[top[0]].split(":", 1)[1].strip()
+    if value:
+        inner = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+        events = [e.strip().strip("'\"") for e in inner.split(",")]
+        return not all(EVENT.match(e) for e in events) or "push" in events
+    events = []
+    for line in lines[top[0] + 1:]:
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            break
+        found = re.match(r"^(\s+)(?:-\s*)?['\"]?([^'\":\s]+)['\"]?\s*(:.*)?$", line)
+        if found is None:
+            return True
+        events.append((len(found.group(1)), found.group(2)))
+    if not events:
+        return True
+    depth = min(indent for indent, _ in events)
+    names = [name for indent, name in events if indent == depth]
+    return not all(EVENT.match(n) for n in names) or "push" in names
+
+
+def push_ci_configured(project):
+    """Whether any workflow under `.github/workflows/` may run on push (`triggers_on_push`)."""
+    directory = Path(project) / ".github" / "workflows"
+    files = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml")) if directory.is_dir() else []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return True
+        if triggers_on_push(text):
+            return True
+    return False
+
+
 def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
     """Block until the workflow runs of `ref` (a commit sha, or a branch's newest head) settle,
     polling gh every 30 s, at most `seconds`; one result either way.
 
     `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral;
-    `success` once every run did; `pending` while any runs; `none` when no run is listed after
-    a short grace (no CI configured). A failed read is retried, then raises: never green.
+    `success` once every run did; `pending` while any runs, or while none is listed yet in a
+    repository with a push workflow; `none` only when no run is listed and the repository has no
+    workflow that runs on push (`push_ci_configured`), never because time passed. A failed read
+    is retried, then raises: never green.
     """
     require(ref and not str(ref).startswith("-"), "--ref names a commit sha or a branch")
     by_commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) is not None
@@ -1411,10 +1468,13 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
             runs = [r for r in runs if r.get("headSha") == runs[0].get("headSha")]   # newest first
         failed = [r.get("name") for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CI_GREEN]
         pending = [r.get("name") for r in runs if r.get("status") != "completed"]
-        state = "none" if not runs else "failure" if failed else "pending" if pending else "success"
+        if not runs:
+            state = "pending" if configured else "none"
+        else:
+            state = "failure" if failed else "pending" if pending else "success"
         return {"state": state, "runs": len(runs), "failed": failed, "pending": pending}
-    return await_poll(seconds, read, lambda value, elapsed: value["state"] in ("success", "failure") or
-                      (value["state"] == "none" and elapsed >= AWAIT_NONE_GRACE))
+    configured = push_ci_configured(project)
+    return await_poll(seconds, read, lambda value, _: value["state"] != "pending")
 
 
 def merge_turn_op(op, project, session, ticket=None, seconds=0):
@@ -1422,6 +1482,8 @@ def merge_turn_op(op, project, session, ticket=None, seconds=0):
     if op == "take":
         require(0 <= seconds <= merge_turn.MAX_WAIT, "--seconds must be 0-" + str(merge_turn.MAX_WAIT))
         return merge_turn.take(project, session, ticket, seconds)
+    if op == "confirm":
+        return merge_turn.confirm(project, session)
     if op == "release":
         return merge_turn.release(project, session)
     return merge_turn.status(project)
@@ -1533,15 +1595,16 @@ def main():
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
     p = commands.add_parser("await-review", help="block until the PR has a review or comment not seen yet; one JSON line")
     p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True)
-    p.add_argument("--seen-file", help="the review-seen snapshot taken before the trigger"); p.add_argument("--since")
+    p.add_argument("--seen-file", help="default: review-seen's fixed path, when it exists"); p.add_argument("--since")
     p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
     p = commands.add_parser("review-seen", help="snapshot the ids of every review and comment on the PR")
-    p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True); p.add_argument("--output", required=True)
+    p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--output", help="default: <primary>/.claude/notion-dev/review-seen-<pr>.json")
     p = commands.add_parser("await-ci", help="block until the workflow runs of a commit or branch settle; one JSON line")
     p.add_argument("--project", default="."); p.add_argument("--ref", required=True)
     p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
     p = commands.add_parser("merge-turn", help="one merge at a time per primary checkout")
-    p.add_argument("op", choices=("take", "release", "status")); p.add_argument("--project", default=".")
+    p.add_argument("op", choices=("take", "confirm", "release", "status")); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--ticket")
     p.add_argument("--seconds", type=int, default=540, help="take: how long to wait for a held turn")
     args = parser.parse_args()

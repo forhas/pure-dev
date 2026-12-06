@@ -143,6 +143,37 @@ class MergeTurnTests(RepoBase):
         with patch.object(merge_turn, "rewrite", side_effect=lost):
             self.assertFalse(merge_turn.take(self.project, "s-1", "STO-1")["held"])
 
+    def stale(self):
+        owner = merge_turn.read_owner(self.lock())
+        owner["since"] = (datetime.now(timezone.utc) - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.lock() / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+
+    def test_confirm_after_a_break_and_release_does_not_hold(self):
+        # A takes and holds past 60 min; B breaks it, rebases, merges and releases. A's pre-merge
+        # check must not come back held: a fresh turn would let A merge onto a moved base.
+        merge_turn.take(self.project, "s-1", "STO-1")
+        self.stale()
+        self.assertTrue(merge_turn.take(self.project, "s-2", "STO-2")["held"])
+        merge_turn.release(self.project, "s-2")
+        confirmed = merge_turn.confirm(self.project, "s-1")
+        self.assertFalse(confirmed["held"])
+        self.assertIsNone(confirmed["owner"])
+        self.assertFalse(self.lock().exists())                          # confirm never creates a turn
+        merge_turn.take(self.project, "s-2", "STO-2")
+        self.assertEqual(merge_turn.confirm(self.project, "s-1")["owner"]["session"], "s-2")
+
+    def test_confirm_renews_only_the_existing_owner(self):
+        merge_turn.take(self.project, "s-1", "STO-1")
+        owner = merge_turn.read_owner(self.lock())
+        owner["since"] = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.lock() / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+        confirmed = merge_turn.confirm(self.project, "s-1")
+        self.assertTrue(confirmed["held"])
+        self.assertLess(merge_turn.age_seconds(confirmed["owner"], self.lock()), 60)
+        self.stale()                                                     # past 60 min: breakable, so not held
+        self.assertFalse(merge_turn.confirm(self.project, "s-1")["held"])
+        self.assertEqual(merge_turn.read_owner(self.lock())["session"], "s-1")   # and left alone
+
     def test_a_broken_holder_does_not_hold_before_its_merge(self):
         merge_turn.take(self.project, "s-1", "STO-1")
         owner = merge_turn.read_owner(self.lock())
@@ -226,6 +257,8 @@ class MergeTurnTests(RepoBase):
         refused = run("release", "--project", ".", NOTION_DEV_SESSION_ID="s-2")
         self.assertEqual(refused.returncode, 2)
         self.assertIn("error", json.loads(refused.stderr))
+        self.assertEqual(run("confirm", "--project", ".").returncode, 0)
+        self.assertEqual(run("confirm", "--project", ".", NOTION_DEV_SESSION_ID="s-2").returncode, 1)
         for _ in range(2):
             done = run("release", "--project", ".")
             self.assertEqual(done.returncode, 0, done.stderr)
@@ -306,6 +339,12 @@ class AwaitReviewTests(RepoBase):
         (self.dir / "bad.json").write_text("[1, 2]", encoding="utf-8")
         with self.assertRaises(Invalid):
             workflow.await_review(self.project, 41, None, seconds=0, seen_file=self.dir / "bad.json")
+        # No shell variable survives between Bash calls: both calls name the same fixed path.
+        fixed = self.project / ".claude/notion-dev/review-seen-41.json"
+        self.assertEqual(workflow.review_seen(self.project, 41)["seen"], str(fixed))
+        self.assertTrue(fixed.is_file())
+        self.assertEqual(workflow.await_review(self.project, 41, None, seconds=0),
+                         {"changed": False, "reviews": 0, "comments": 0})
 
     def test_a_slow_gh_never_outlives_the_budget(self):
         self.world({"delay": 5})
@@ -342,19 +381,39 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=10)["state"], "success")
         self.assertGreater(len(self.world()["calls"]), 1)
 
-    def test_await_ci_branch_reads_its_newest_head_and_none_waits_for_the_grace(self):
+    def workflow_file(self, name, text):
+        directory = self.project / ".github/workflows"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_text(text, encoding="utf-8")
+
+    def test_await_ci_branch_reads_its_newest_head(self):
         self.world({"runs": [self.ci_run("verify", sha="b" * 40), self.ci_run("verify", conclusion="failure", sha="c" * 40)]})
         self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "success")
         self.assertEqual(self.world()["calls"][0][2:4], ["--branch", "main"])
+
+    def test_no_runs_is_none_only_without_a_push_workflow(self):
         self.world({"runs": []})
-        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")
-        with patch.object(workflow, "AWAIT_NONE_GRACE", 0.2):
-            calls = len(self.world()["calls"])
-            began = time.monotonic()
-            self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=5)["state"], "none")
-            self.assertLess(time.monotonic() - began, 3)
-            self.assertGreaterEqual(time.monotonic() - began, 0.2)       # runs may still be listed: it waited
-            self.assertGreater(len(self.world()["calls"]) - calls, 1)
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")       # no workflows
+        self.workflow_file("pr.yml", "name: pr\non:\n  pull_request:\n    branches: [main]\njobs: {}\n")
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")       # no push trigger
+        self.workflow_file("verify.yml", "name: verify\non: [push, pull_request]\njobs: {}\n")
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "pending")    # not listed yet
+        began = time.monotonic()
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0.3)["state"], "pending")  # time alone never none
+        self.assertGreaterEqual(time.monotonic() - began, 0.3)
+
+    def test_push_triggers_are_read_conservatively(self):
+        cases = {"on: push\n": True, "'on':\n  push:\n    branches: [main]\n": True,
+                 "on:\n  - pull_request\n  - push\n": True, "on:\n  workflow_dispatch:\n  pull_request:\n": False,
+                 "on: [pull_request]\n": False, "true:\n  push:\n": True, "name: x\njobs: {}\n": True,
+                 "on: ${{ weird }}\n": True, "on:\n": True, "on: pull_request # not push\n": False}
+        for text, pushes in cases.items():
+            self.assertEqual(workflow.triggers_on_push(text), pushes, text)
+        self.assertFalse(workflow.push_ci_configured(self.project))
+        self.workflow_file("notes.txt", "on: push\n")                    # not a workflow file
+        self.assertFalse(workflow.push_ci_configured(self.project))
+        self.workflow_file("ci.yaml", "on:\n  push:\n")
+        self.assertTrue(workflow.push_ci_configured(self.project))
 
     def test_await_ci_failed_read_is_never_green(self):
         self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})

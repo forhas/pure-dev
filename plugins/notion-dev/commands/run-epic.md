@@ -171,9 +171,9 @@ Check each from its source, never from the result's own claims:
 2. `gh pr view <pr> --json state,mergeCommit` reads `MERGED`, and the merge commit's checks on
    the base are green, or none are configured. The script waits, not you (Bash timeout 600000 ms):
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-ci --project . --ref <sha> --seconds 540`
-   prints one line: `state` `success`, `none` (no CI) or `failure` (§6's red-base row); `pending`
-   (exit 1) means run it again, and still `pending` after 20 minutes is an escalation. Exit 2 is a
-   failed read: never green.
+   prints one line: `state` `success`, `none` (the repository has no workflow that runs on push)
+   or `failure` (§6's red-base row); `pending` (exit 1, including runs not listed yet) means run it
+   again, and still `pending` after 20 minutes is an escalation. Exit 2 is a failed read: never green.
 3. The ticket's status, fetched through ticket-system, is the configured done status.
 4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
    GitHub) — check existence, never second-guess the destination it was filed to. Every

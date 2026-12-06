@@ -39,7 +39,7 @@ Run configured verification through `workflow.py verify`; reuse valid passing re
 ## 2. Configured external review
 
 Record runtime stage `external-review` and update the owned marker.
-Before EVERY trigger snapshot the known IDs: `workflow.py review-seen --pr <pr> --output "$SEEN"`;
+Before EVERY trigger snapshot the known IDs: `workflow.py review-seen --pr <pr>` (fixed path);
 for Copilot also snapshot matching review_requested timeline event IDs. Save pre-call UTC
 and current HEAD. Unset/invalid JSON is a failed read, not `[]`.
 Correlate new responses by ID, never by timestamp. Inline comments
@@ -52,7 +52,7 @@ logins—use the API reference to correlate them. Only a response attributable t
 and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed SHA.
 
 Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: nothing new, run again):
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr> --seen-file "$SEEN"`.
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr>` (reads that snapshot).
 On `changed`, read all pages of review summaries, inline comments and issue comments. For
 Copilot use the REST requested_reviewers endpoint, not `gh pr view reviewRequests`, to tell
 slow from absent. A trigger error has an unknown outcome: reread its effects before retrying;
@@ -172,9 +172,9 @@ In the turn:
    without repeating unchanged review. For typed packets run `workflow.py review-check` per
    boundaries first; changed PR facts need review. Then `runtime.py --state "$RUNTIME_STATE" merge-gate --worker <accepted-review-id> --worktree "$WORKTREE"`
    must pass.
-6. Respect explicit user merge approval conditions. Re-take (not `held`: stop), merge, release:
+6. Respect explicit user merge approval conditions. Confirm (not `held`: stop), merge, release:
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key> --seconds 0
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn confirm
    gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn release
    ```
