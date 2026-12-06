@@ -56,7 +56,8 @@ this run created or pushed to; `--state` only with a runtime. Judge `stashes` an
 3. *(workspace)* `worktrees` — linked worktrees and local branches whose pull request is
    `MERGED` or `CLOSED`. Only `MERGED` means the work landed. A closed-unmerged branch takes
    `tracked:` or `blocked:` and is resolved by a decision, never a deletion; when unsure, keep
-   the branch. With no pull-request backend, say there is no reliable ancestry test.
+   the branch. With no pull-request backend, say there is no reliable ancestry test: a flow
+   checks the branch it created by name; cleaning up after someone else needs a human.
 4. *(workspace)* `open_prs` — only PRs whose head is an `--owned` branch, never a bare open-PR
    list. An owned open PR is a tail unless leaving it open for human review was the stated
    deliverable: then it is `resolved`, and the report says so.
