@@ -62,15 +62,31 @@ class UnrecordedTests(Repo):
         sha = self.commit("feat: thing STO-12 (#34)", {"src/a.py": "a"}, age=1)
         out = self.listed()
         self.assertEqual(out["unrecorded"], [{"sha": sha, "subject": "feat: thing STO-12 (#34)", "pr": 34, "ticket": "STO-12"}])
-        self.assertEqual(out["bound"]["kind"], "default")
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
 
     def test_recorded_merge_excluded(self):
         sha = self.commit("feat: thing STO-12 (#34)", {"src/a.py": "a"}, age=2)
         self.commit("docs(knowledge): capture STO-12\n\nNotion-Dev-Recorded: " + sha, {"knowledge/c.md": "c"}, age=1)
         later = self.commit("fix: later (#35)", {"src/b.py": "b"})
-        out = self.listed()
-        self.assertEqual([m["sha"] for m in out["unrecorded"]], [later])
-        self.assertEqual(out["bound"]["kind"], "trailer")
+        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [later])
+
+    def test_a_bypassed_merge_before_a_recorded_one_is_still_listed(self):
+        a = self.commit("chore: bypassed (#1)", {"src/a.py": "a"}, age=4)
+        b = self.commit("feat: ticket STO-7 (#2)", {"src/b.py": "b"}, age=3)
+        self.commit("docs(knowledge): capture STO-7\n\nNotion-Dev-Recorded: " + b, {"knowledge/c.md": "c"}, age=2)
+        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [a])
+
+    def test_a_ticket_key_never_excludes_a_merge(self):
+        b = self.commit("feat: ticket STO-7 (#2)", {"src/b.py": "b"}, age=3)
+        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: STO-7\nNotion-Dev-Recorded: " + b,
+                    {"knowledge/c.md": "c"}, age=2)
+        again = self.commit("fix: more STO-7 bypassing the plugin (#3)", {"src/c.py": "c"}, age=1)
+        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [again])
+
+    def test_a_short_abbreviation_never_excludes(self):
+        a = self.commit("feat: a (#1)", {"src/a.py": "a"}, age=3)
+        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: " + a[:11], {"knowledge/c.md": "c"}, age=1)
+        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [a])
 
     def test_merge_named_by_a_trailer_is_never_listed(self):
         a = self.commit("feat: a (#1)", {"src/a.py": "a"}, age=3)
@@ -80,20 +96,9 @@ class UnrecordedTests(Repo):
     def test_trailer_may_abbreviate_the_sha_and_repeat(self):
         a = self.commit("feat: a (#1)", {"src/a.py": "a"}, age=3)
         b = self.commit("feat: b (#2)", {"src/b.py": "b"}, age=2)
-        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: " + a[:10] + "\nNotion-Dev-Recorded: " + b,
+        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: " + a[:12] + "\nNotion-Dev-Recorded: " + b,
                     {"knowledge/c.md": "c"}, age=1)
         self.assertEqual(self.listed()["unrecorded"], [])
-
-    def test_a_ticket_trailer_names_the_merge_carrying_that_ticket(self):
-        self.commit("feat: a STO-5 (#1)", {"src/a.py": "a"}, age=3)
-        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: STO-5", {"knowledge/c.md": "c"}, age=1)
-        self.assertEqual(self.listed()["unrecorded"], [])
-
-    def test_a_ticket_the_newest_trailer_names_covers_its_later_merge(self):
-        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: STO-5", {"knowledge/c.md": "c"}, age=2)
-        self.commit("fix: STO-5 landed after its record (#3)", {"src/a.py": "a"}, age=1)
-        other = self.commit("fix: STO-6 (#4)", {"src/b.py": "b"}, age=1)
-        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [other])
 
     def test_ticketless_merge_has_null_ticket(self):
         self.commit("chore: bump deps (#40)", {"package.json": "{}"}, age=1)
@@ -124,7 +129,7 @@ class UnrecordedTests(Repo):
         new = self.commit("new (#2)", {"src/b.py": "b"}, age=5)
         out = self.listed()
         self.assertEqual([m["sha"] for m in out["unrecorded"]], [new])
-        self.assertEqual(out["bound"], {"kind": "default", "days": 30, "commits": 50})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
 
     def test_no_trailer_bounds_by_count(self):
         shas = [self.commit("c%d (#%d)" % (i, i), {"src/f%d.py" % i: "a"}, age=1) for i in range(5)]
@@ -137,12 +142,12 @@ class UnrecordedTests(Repo):
         self.commit("older (#1)", {"src/a.py": "a"}, age=5)
         out = self.listed()
         self.assertEqual(out["unrecorded"], [])
-        self.assertEqual(out["bound"], {"kind": "default", "days": 3, "commits": 9})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 3, "commits": 9})
 
-    def test_trailer_bound_ignores_the_default_window(self):
+    def test_a_trailer_does_not_widen_the_window(self):
         self.commit("ancient (#1)", {"src/a.py": "a"}, age=90)
-        self.commit("docs(knowledge): c\n\nNotion-Dev-Recorded: STO-1", {"knowledge/c.md": "c"}, age=89)
-        later = self.commit("later (#2)", {"src/b.py": "b"}, age=60)
+        self.commit("docs(knowledge): c\n\nNotion-Dev-Recorded: " + "f" * 40, {"knowledge/c.md": "c"}, age=89)
+        later = self.commit("later (#2)", {"src/b.py": "b"}, age=5)
         self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [later])
 
     def test_only_first_parent_commits_count(self):
@@ -169,7 +174,7 @@ class CliTests(Repo):
         self.commit("chore: bump (#40)", {"package.json": "{}"}, age=1)
         out = self.run_cli()
         self.assertEqual(len(out["unrecorded"]), 1)
-        self.assertEqual(out["bound"]["kind"], "default")
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
         self.assertEqual(len(out["notes"]), 1)
         self.assertIn("#40", out["notes"][0])
         self.assertEqual(out["touched"], {})

@@ -1,9 +1,10 @@
 """Merges on the base that no record step saw (spec 5.12).
 
 Only the plugin's own record step re-checks a concept's `applies_to`, so work merged outside any
-lane never triggered it. `unrecorded` lists the first-parent commits of `origin/<base>` after the
-newest `Notion-Dev-Recorded:` trailer (the record step's knowledge commit carries one) that no
-trailer names; `catch_up` adds the `knowledge.py touched` re-check and the ticketless report.
+lane never triggered it. `unrecorded` lists the first-parent commits of `origin/<base>` inside a
+bounded window (30 days / 50 commits by default) that no `Notion-Dev-Recorded:` trailer in the
+window names by sha (the record step's knowledge commit carries it); `catch_up` adds the
+`knowledge.py touched` re-check and the ticketless report.
 Squash merges are the norm, so a "merge" is a first-parent commit, not a two-parent one.
 """
 import json
@@ -20,7 +21,7 @@ TRAILER = "Notion-Dev-Recorded"
 TRAILER_LINE = re.compile(r"^" + TRAILER + r":[ \t]*(\S+)[ \t]*$", re.M)
 DEFAULT_DAYS = 30
 DEFAULT_COMMITS = 50
-SCAN_LIMIT = 1000
+ABBREVIATION = 12
 
 
 def _git(project, *args, check=True):
@@ -66,14 +67,6 @@ def _changed(project, sha):
     return [p for p in out.split("\0") if p]
 
 
-def _newest_trailer(project, ref):
-    """The newest first-parent commit whose message really carries the trailer line."""
-    for commit in _log(project, "-n", "50", "--grep=^" + TRAILER + ":", ref):
-        if TRAILER_LINE.search(commit["body"]):
-            return commit
-    return None
-
-
 def _parse(commit, config, base_key):
     subject = commit["subject"]
     pr = re.search(r"\(#(\d+)\)\s*$", subject) or re.match(r"Merge pull request #(\d+)\b", subject)
@@ -83,7 +76,13 @@ def _parse(commit, config, base_key):
 
 
 def unrecorded(project, base, days=None, commits=None, config=None, now=None):
-    """-> {"unrecorded": [{sha, subject, pr, ticket}] oldest first, "bound": {...}}"""
+    """-> {"unrecorded": [{sha, subject, pr, ticket}] oldest first, "bound": {...}}
+
+    Always the bounded window: the newest `commits` first-parent commits of origin/<base> no older
+    than `days`. A trailer is newer than the merge it records, so a recorded merge inside the
+    window has its trailer inside it too. A merge is excluded only when a trailer names its sha
+    (full, or an abbreviation of at least ABBREVIATION characters); a ticket key never excludes.
+    """
     config = load_config(project) if config is None else config
     ref = "refs/remotes/origin/" + base
     require(_git(project, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False)[0] == 0,
@@ -91,32 +90,23 @@ def unrecorded(project, base, days=None, commits=None, config=None, now=None):
     setting = config.get("catchup") or {}
     days = int(setting.get("days", DEFAULT_DAYS)) if days is None else days
     count = int(setting.get("commits", DEFAULT_COMMITS)) if commits is None else commits
-    marker = _newest_trailer(project, ref)
-    if marker:
-        scan = _log(project, marker["sha"] + ".." + ref)
-        named = set(TRAILER_LINE.findall(marker["body"]))
-        bound = {"kind": "trailer", "sha": marker["sha"]}
-    else:
-        scan = _log(project, "-n", str(SCAN_LIMIT), ref)
-        named = set()
-        bound = {"kind": "default", "days": days, "commits": count}
-    for commit in scan:
-        named.update(TRAILER_LINE.findall(commit["body"]))
+    cutoff = (time.time() if now is None else now) - days * 86400
+    window = [c for c in _log(project, "-n", str(count), ref) if c["time"] >= cutoff]
+    named = set()
+    for commit in window:
+        named.update(v.lower() for v in TRAILER_LINE.findall(commit["body"]))
     key = (config.get("project") or {}).get("key")
     hidden = _tracked_dirs(config)
-    cutoff = (time.time() if now is None else now) - days * 86400
     found = []
-    for commit in scan:                       # newest first
-        if not marker and (commit["time"] < cutoff or len(found) >= count):
-            continue
-        item = _parse(commit, config, key)
-        if TRAILER_LINE.search(commit["body"]) or item["ticket"] in named \
-                or any(len(v) >= 7 and commit["sha"].startswith(v.lower()) for v in named):
+    for commit in window:                     # newest first
+        if TRAILER_LINE.search(commit["body"]) \
+                or any(len(v) >= ABBREVIATION and commit["sha"].startswith(v) for v in named):
             continue
         if all(any(_under(p, d) for d in hidden) for p in _changed(project, commit["sha"])):
             continue                          # the plugin's own knowledge/epic commits, or empty
-        found.append(item)
-    return {"unrecorded": list(reversed(found)), "bound": bound}
+        found.append(_parse(commit, config, key))
+    return {"unrecorded": list(reversed(found)),
+            "bound": {"kind": "window", "days": days, "commits": count}}
 
 
 def _touched(project, bundle, sha):

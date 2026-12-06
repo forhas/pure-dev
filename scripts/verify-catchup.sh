@@ -26,7 +26,7 @@ fi
 
 echo "== call sites =="
 assert_present "record runs \`workflow.py catch-up\`" "$RECORD" 1 "$(total_lines "$RECORD")" 'workflow\.py catch-up --project'
-assert_present "record names the \`Notion-Dev-Recorded:\` trailer the scan starts from" "$RECORD" 1 "$(total_lines "$RECORD")" 'newest `Notion-Dev-Recorded:` trailer'
+assert_present "record names the \`Notion-Dev-Recorded:\` trailer the scan starts from" "$RECORD" 1 "$(total_lines "$RECORD")" '^`Notion-Dev-Recorded:` trailer in that window'
 assert_present "record passes \`--recorded <sha>\` to \`knowledge-commit\`" "$RECORD" 1 "$(total_lines "$RECORD")" 'knowledge-commit` as `--recorded <sha>`'
 assert_present "capture passes \`--recorded\` to \`knowledge-commit\`" "$CAPTURE" 1 "$(total_lines "$CAPTURE")" 'knowledge-commit --project .* --recorded <merge-sha>'
 assert_present "the \`catch-up\` CLI is registered" "$WORKFLOW" 1 "$(total_lines "$WORKFLOW")" 'add_parser\("catch-up"'

@@ -235,7 +235,7 @@
     "catchup": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Hand-edited. Bounds the first catch-up on a repo with no `Notion-Dev-Recorded` trailer yet: merges within `days` and at most `commits`, whichever is fewer. Once a trailer exists the scan starts from it and these are unused.",
+      "description": "Hand-edited. The catch-up window: first-parent merges within `days` and at most the newest `commits`, whichever is fewer. A merge the window's `Notion-Dev-Recorded` trailers do not name by sha is unrecorded.",
       "properties": {
         "days": { "type": "integer", "minimum": 1, "default": 30 },
         "commits": { "type": "integer", "minimum": 1, "default": 50 }
