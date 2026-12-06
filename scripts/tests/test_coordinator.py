@@ -724,10 +724,14 @@ class PhaseTests(ProjectBase):
                            prompt="/notion-dev:ticket STO-9 --non-interactive --phase build")
         self.assertEqual(len(self.fresh_launches()), before + 2)
         coordinator.retire(self.state, second["session"])              # retired without a verdict frees it too
-        self.config({"parallel": {"maxConcurrent": 1}})
-        with self.assertRaisesRegex(Invalid, "maxConcurrent"):
-            self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
-                       parent=third["session"])
+        self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+                   parent=third["session"])
+        self.assertEqual(len(self.fresh_launches()), before + 3)
+        self.config({"parallel": {"maxConcurrent": 3}})
+        self.phase("build", "build-product", ticket="STO-11", prompt="/notion-dev:ticket STO-11 --non-interactive --phase build")
+        with self.assertRaisesRegex(Invalid, "maxConcurrent is 3 and 3"):
+            self.phase("build", "build-product", ticket="STO-12",
+                       prompt="/notion-dev:ticket STO-12 --non-interactive --phase build")
         self.config({"parallel": {"maxConcurrent": 0}})
         with self.assertRaisesRegex(Invalid, "maxConcurrent"):
             self.phase("build", "build-product", ticket="STO-10",

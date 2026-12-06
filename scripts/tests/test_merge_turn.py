@@ -182,6 +182,12 @@ class AwaitReviewTests(RepoBase):
         self.assertTrue(all(c[:2] == ["api", "--paginate"] for c in calls))
         self.assertIn("repos/{owner}/{repo}/pulls/41/reviews?per_page=100", calls[0])
 
+    def test_every_page_counts(self):
+        self.world({"reviews": [{"id": n, "submitted_at": iso(0)} for n in range(3)] + [{"id": 9, "submitted_at": iso(3600)}],
+                    "review_comments": [{"id": n, "created_at": iso(0)} for n in range(3)]})
+        self.assertEqual(workflow.await_review(self.project, 41, iso(60), seconds=0),
+                         {"changed": True, "reviews": 3, "comments": 3})
+
     def test_no_change_within_the_slice(self):
         self.world({"issue_comments": [{"id": 5, "created_at": iso(0), "body": " @codex review\n"}]})
         result = workflow.await_review(self.project, 41, iso(60), seconds=0.2)
