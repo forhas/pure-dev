@@ -139,7 +139,7 @@
     "dependencies": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional setup-time hints. Current host skills, not these cached booleans, determine build-flow availability.",
+      "description": "Optional and ignored since 2.0.0: no command needs a build-flow plugin. Kept so older configs still validate.",
       "properties": {
         "superpowers": {
           "type": "boolean",

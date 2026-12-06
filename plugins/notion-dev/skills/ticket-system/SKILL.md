@@ -47,7 +47,7 @@ about whether they apply it: `notion-fetch` returns the property as the *prefixe
 verified against a live database. So `fetchTicket` normalizes whatever it read — strip a leading
 `<live unique_id prefix>` or `<KEY>` and any separator, then parse the remainder as an integer —
 before putting it in `metadata` as the `idProperty` value. Every caller that says "the numeric
-`<id>`" (`/notion-dev:ticket` Phase 1.1 derives branch, worktree and file names from it) depends
+`<id>`" (the ticket claim derives branch, worktree and file names from it) depends
 on that value already being numeric; taken unnormalized it yields `ticket/PDS-PDS-1-<slug>`.
 
 A `number` ID column is unaffected — it has no prefix to strip — and the normalization is a

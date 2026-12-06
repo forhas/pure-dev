@@ -6,7 +6,7 @@ The bundle's only writer. Invoked by the hook, by `/notion-dev:new-info` on two 
 hand — one procedure behind all of them:
 
 - **As the post-merge hook.** A client's `git.postMergeHooks` names `notion-dev:knowledge`; the
-  hook contract in `/notion-dev:ticket` Phase 9 and `/notion-dev:finalize` runs this operation
+  hook contract in the record routine (`references/record.md` step 6) runs this operation
   with `<ticket-id>` and `<merge-sha>`. A hook the flow skipped — a precondition it could not
   assert — or one that failed is re-run by hand, unchanged, as
   `/notion-dev:knowledge capture <ticket-id> <merge-sha>`.
@@ -24,7 +24,7 @@ hand — one procedure behind all of them:
   a re-run of the same fact before the branch merges sees the earlier capture and reports
   `untouched` rather than writing a duplicate concept.
 
-**Preconditions** — exactly the three assertions `/notion-dev:ticket` Phase 9 makes before
+**Preconditions** — exactly the three assertions the record routine's step 6 makes before
 invoking any hook, in its form, plus a fourth that guards the bundle:
 
 ```bash

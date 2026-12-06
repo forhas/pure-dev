@@ -155,7 +155,7 @@ None of that is a claim it *cannot* be done. If the partial-support tradeoff is 
 
    Each line is `[{key}] {title} · {url}`.
 
-   **Plain bullets, not to-do blocks, and no status** — a deliberate divergence from `## Tasks`, which renders both. `refreshEpicTasks` can afford live statuses because it is re-run on every resolution (`/notion-dev:ticket` Phase 8, `/notion-dev:finalize` Phase 3) and points readers at a live column for truth. This section is written **once**, at Pass-2 of mission creation, and nothing ever refreshes it: a checkbox left unticked after its blocker ships asserts something false, where no checkbox asserts nothing. The `url` carries the navigability the relation column used to provide, so a reader can still click through for live status.
+   **Plain bullets, not to-do blocks, and no status** — a deliberate divergence from `## Tasks`, which renders both. `refreshEpicTasks` can afford live statuses because it is re-run on every resolution (the record routine) and points readers at a live column for truth. This section is written **once**, at Pass-2 of mission creation, and nothing ever refreshes it: a checkbox left unticked after its blocker ships asserts something false, where no checkbox asserts nothing. The `url` carries the navigability the relation column used to provide, so a reader can still click through for live status.
 3. `upsertSection(id, "Blocked by", <rendered bullets>)` — replacement semantics, so re-running a mission re-renders the section instead of stacking a duplicate.
 
 Safe to call repeatedly. Never raises over the live schema — the only raise paths are the two title-resolution failures in step 1.

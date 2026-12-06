@@ -43,7 +43,7 @@ The plugin actively **writes** only `inProgress` (set by `/notion-dev:ticket` at
 
 The **resolved set** is the call's `resolvedSet`: the live option names of `statusMap.implemented`, `statusMap.done`, and `statusMap.cancelled`. A ticket counts as resolved when its status matches any member, case-insensitively.
 
-Used wherever a ticket's or epic's resolution is decided — among them the epic-close check (in `/notion-dev:ticket` Phase 8 and `/notion-dev:finalize` Phase 3 — the same check, run from both entry points), ticking the checkboxes in an epic's `## Tasks` section, and `startEpic`'s refusal to reopen a resolved epic.
+Used wherever a ticket's or epic's resolution is decided — among them the epic-close check (in the record routine, `references/record.md`, which both ticket and finalize run), ticking the checkboxes in an epic's `## Tasks` section, and `startEpic`'s refusal to reopen a resolved epic.
 
 A missing `done` or `cancelled` key falls back to its default option name. If that option does not exist on the live DB it simply never matches — a status the plugin has not been told about is not resolved, so the epic does not auto-close. Wrong in the safe direction.
 

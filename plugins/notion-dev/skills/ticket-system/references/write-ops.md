@@ -88,7 +88,7 @@ Different section names (e.g. `"Implementation"` and `"Merged"`) coexist — `up
 
 ## refreshAcceptanceCriteria(id, verdicts)
 
-Re-renders the ticket's `## Acceptance Criteria` section as to-do blocks, ticking each box that its verdict marks `met`. **The single owner of the `Acceptance Criteria` section's format** after creation — `/notion-dev:ticket` Phase 8 and `/notion-dev:finalize` Phase 3 both write it, and without one owner they drift apart exactly as `refreshEpicTasks` exists to prevent for `## Tasks`.
+Re-renders the ticket's `## Acceptance Criteria` section as to-do blocks, ticking each box that its verdict marks `met`. **The single owner of the `Acceptance Criteria` section's format** after creation — ticket and finalize both write it through the record routine, and without one owner they drift apart exactly as `refreshEpicTasks` exists to prevent for `## Tasks`.
 
 `verdicts` is an ordered list matching the caller's criteria file line-for-line: `{ criterion, verdict }` with `verdict` ∈ `met` | `not-met` | `unverified`.
 

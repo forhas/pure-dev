@@ -16,3 +16,9 @@ plugin got there. Newest first.
   operation does not simply confirm.
 - The checked-handoff detail moved from `phases.md` into `ticket.md` (build only); the record
   phase's rules live in `finalize.md` and `record.md`.
+- The build-flow dependency probe (`references/dependencies.md`, `scripts/dependencies.py`) is
+  retired with the flows that needed it; init no longer offers the optional legacy-flow install
+  branch or writes `dependencies`, and `new-info --pr` no longer requires
+  `superpowers:receiving-code-review` (review-and-merge never used it).
+- Pointers to the old numbered `ticket`/`finalize` phases ("Phase 8", "Phase 3.1", …) name the
+  lean files instead: `lean-intake.md`, `record.md` and its steps.

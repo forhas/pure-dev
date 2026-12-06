@@ -298,14 +298,11 @@ command-routing tests.
 
 ## Reliability fixes (0.34.0)
 
-Commands check live build-flow skills, with read-only diagnostics for stale setup flags
-and disabled local plugins; init does not reinstall over intentional disablement.
 Runtime state locks release on process death without stale-PID guessing, while live
 holders remain protected. Terminal-sweep corrections receive an explicit hash-bound
 code verdict from the already-budgeted independent completeness worker, including on
 its first pass. No extra agent round or weaker requirement gate is introduced.
-See [dependency diagnostics](references/dependencies.md) and
-[runtime protocol and legacy lock recovery](references/runtime.md).
+See [runtime protocol and legacy lock recovery](references/runtime.md).
 
 ## Review convergence and scoped handoffs (0.33.0)
 
@@ -352,7 +349,7 @@ than absorbing them. See
 
 ## Prerequisites
 
-- **`superpowers` and `feature-dev` plugins** — not needed by the default lean flow. `/notion-dev:new-info --pr` checks `superpowers:receiving-code-review` live ([dependency diagnostics](references/dependencies.md)).
+- **`superpowers` and `feature-dev` plugins** — not needed: no notion-dev command uses them since 2.0.0.
 - **`gh` CLI, authenticated** (`gh auth login`) — **required**. The review loop in `/notion-dev:ticket` and `/notion-dev:finalize` uses `gh` for paginated comment reads and GraphQL review-thread resolution, which the GitHub MCP cannot perform.
 - **`jq` on `PATH`** — **required**. The same review loop parses `gh api` JSON responses with it (`gh api`'s own `--jq` flag does not substitute for the standalone binary). Not preinstalled on Windows: `winget install jqlang.jq` (or `choco install jq` / `scoop install jq`). Usually already present on macOS/Linux; if not, `brew install jq` / `apt install jq`.
 - **`iwe` ≥ 0.19 on `PATH`** — **required**. `notion-dev:knowledge` uses it for budgeted search-plus-graph retrieval and dedupe over the knowledge bundle. Two install routes: `cargo install iwe --root ~/.local` (works wherever Rust does; required on hosts whose GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL); or `brew install iwe` / `npm i -g @iwe-org/iwe` where the prebuilt binary runs. On Windows `npm i -g @iwe-org/iwe` (win32-x64 binary).
@@ -542,7 +539,7 @@ Key fields:
 - `knowledge.python` — the Python 3 interpreter every notion-dev command runs `scripts/knowledge.py` with (default `python3`). Written by `/notion-dev:init` from its probe: `python3`, `python`, or `py -3` on Windows, where `python3` does not resolve.
 - `inputSources` — enabled source adapters: any of `"prompt"`, `"existing-ticket"`, `"notion-page"`.
 - `git.{baseBranch, prTargetBranch, mergeStrategy, preMergeChecks, postMergeHooks}` — git-flow config; `preMergeChecks` runs as a merge gate inside the review loop (`notion-dev:review-and-merge`). `postMergeHooks` is set to `["notion-dev:knowledge"]` by `/notion-dev:init` (the knowledge-bundle capture hook); additional phase-2 hooks (e.g. `hotfix-sync`, `epic-progress-report`) will be appended to it.
-- `dependencies.{superpowers, featureDev}` — optional setup-time hints written by `/notion-dev:init`. Lean does not require those skills; `new-info --pr` checks the one it needs live. Cached booleans are not availability checks; mismatches are diagnosed without changing enablement. See [dependency diagnostics](references/dependencies.md).
+- `dependencies.{superpowers, featureDev}` — retired in 2.0.0: no command needs either plugin, init no longer writes the block, and an existing one is ignored.
 - `worktree.prefix` — template for worktree directory names. Tokens: `{name}`, `{key}`, `{id}`. Default: `"{name}-{key}-{id}"`. Worktrees are created at `<parent-of-repo>/<repo-name>-worktrees/<prefix>`; the `-worktrees` container is what cleanup's `rmdir` removes once the last worktree is gone.
 
   **Changed in 0.20.0.** Before that, worktrees were created directly under the repository's parent directory, with no container — which made cleanup's "remove the worktrees parent directory" step name the directory holding the primary checkout, so it could never succeed. If you have a worktree from an in-flight pre-0.20 run, it is at the old path (`<parent-of-repo>/<prefix>`); finish or remove it by hand (`git worktree remove <path>`), since `/notion-dev:finalize` now resolves the new location.

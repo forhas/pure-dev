@@ -28,7 +28,7 @@ once here; the others cite it.
    a primary that is dirty or not on the branch; never stash, never reset a diverged base. A
    non-null `broke` → record `lock-stale:primary` per `notion-dev:issue-log` and name the old owner
    in the report. Read-only checks of the primary and `git worktree add` never take it.
-2. **Assert the base.** After step 1 the three ref assertions of `/notion-dev:ticket` Phase 9 hold
+2. **Assert the base.** After step 1 the three ref assertions of the record routine's post-merge hooks (`references/record.md` step 6) hold
    by construction, and the porcelain check on the operation's pathspec must be empty, as before.
 3. **Derive and commit.** Write the files, `git add` them, then, if
    `git diff --cached --quiet -- <pathspec>` succeeds → `unchanged`, `COMMIT: none`, go to 5.

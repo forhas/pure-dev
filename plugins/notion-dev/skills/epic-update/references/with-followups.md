@@ -1,11 +1,11 @@
 ---
 name: epic-update
-description: Use after a ticket reaches Implemented, from /notion-dev:ticket Phase 8 or /notion-dev:finalize Phase 3, to record the resolution on the ticket's Epic container — file deferred follow-ups, refresh the Epic's task list, append a dated log entry, and close the Epic when everything under it is resolved.
+description: Use after a ticket reaches Implemented, from the record routine (ticket or finalize), to record the resolution on the ticket's Epic container — file deferred follow-ups, refresh the Epic's task list, append a dated log entry, and close the Epic when everything under it is resolved.
 ---
 
 # epic-update
 
-Records a resolved ticket against its Epic container. Invoked by `/notion-dev:ticket` (Phase 8) and `/notion-dev:finalize` (Phase 3) — the two entry points that take a ticket to `Implemented`.
+Records a resolved ticket against its Epic container. Invoked by the record routine of `/notion-dev:ticket` and `/notion-dev:finalize` — the two entry points that take a ticket to `Implemented`.
 
 **Args:** `<ticket-id>` (the numeric or logical key of the just-resolved ticket), plus `--non-interactive` when the caller is in that mode.
 

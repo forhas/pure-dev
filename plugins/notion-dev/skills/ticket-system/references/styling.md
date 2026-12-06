@@ -20,7 +20,7 @@ Tickets are first-class user-facing documents. The adapter applies a fixed visua
 | `Implementation` | `/notion-dev:ticket` | `blue` | `blue_background` | 🔨 |
 | `Merged` | `/notion-dev:finalize` | `green` | `green_background` | ✅ |
 | `Overview` | `createEpic` | `gray` | — | — |
-| `Tasks` | `createEpic` (empty at creation), create-task Pass 1.5 (populated when a mission is filed), and epic refresh (`/notion-dev:ticket` Phase 8, `/notion-dev:finalize` Phase 3) | `blue` | — | — |
+| `Tasks` | `createEpic` (empty at creation), create-task Pass 1.5 (populated when a mission is filed), and epic refresh (the record routine, `references/record.md`) | `blue` | — | — |
 | `Resolution Log` | epic update (same) | `purple` | — | — |
 | `Notes` | `/notion-dev:new-info` | `gray` | — | — |
 

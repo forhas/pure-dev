@@ -14,7 +14,6 @@ from test_runtime import runtime, telemetry, ROOT, account_findings  # noqa: F40
 
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
 import workflow
-import dependencies
 
 
 class LeanTests(unittest.TestCase):
@@ -259,11 +258,6 @@ class LeanTests(unittest.TestCase):
         config = self.config(); config["verify"]["steps"][0]["cmd"] = "false | cat"
         runtime.atomic_json(self.repo / ".claude/notion-dev.config.json", config)
         self.assertFalse(workflow.verify_config(self.state, self.repo, self.repo)["passed"])
-
-    def test_lean_dependencies_do_not_require_external_frameworks(self):
-        self.config()
-        self.assertTrue(dependencies.check(self.repo, [], "lean")["passed"])
-        self.assertFalse(dependencies.check(self.repo, [], "ticket")["passed"])
 
     def test_preflight_self_ignores_and_stops_its_marker_on_dirty_checkout(self):
         self.config()
