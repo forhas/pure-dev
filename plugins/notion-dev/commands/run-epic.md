@@ -1,6 +1,6 @@
 ---
 description: Drive an epic to done — each ticket in its own fresh background session, every outcome judged before the next ticket starts.
-argument-hint: "<epic-id> [--ticket <key>] [--serial] [--non-interactive] [| guidance]"
+argument-hint: "<epic-id> [--ticket <key>] [--serial|--parallel] [--non-interactive] [| guidance]"
 disable-model-invocation: true
 ---
 
@@ -30,8 +30,8 @@ yet left the list: wait 10 seconds and repeat the same call once; a second refus
 
 ## 1. Arguments
 
-`--serial` is the default and the only mode: `--parallel` stops with "`--parallel` is not
-available yet; run `/notion-dev:run-epic <epic-id>`". `--ticket <key>` runs one unit: that
+`--serial` is the default: one ticket at a time. `--parallel` runs compatible tickets together
+(§3a); with `--ticket` it stops before anything is launched. `--ticket <key>` runs one unit: that
 ticket's phases only (step 3.1), then §7. Any other flag stops before anything is
 launched. `--non-interactive`: never ask; an escalation ends the run with its cause and the exact
 command that resumes it. Text after `|` is guidance, passed to every build launch.
@@ -79,7 +79,8 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" wait --state "$STATE" --session <session> --seconds 540
    ```
-   Exit 1 means still working: run it again at once. Never end your turn while a session is
+   The script waits; you do not. Exit 1 prints only `{"outcome": "working", "session": <id>}`:
+   run it again at once. Never end your turn while a session is
    working (one exception: an interactive §6a or §6b question, whose answer resumes you), never
    run the wait in the background, and never run two waiters.
 3. **Read the outcome** — `outcome` in the table of §4; keep its `recording` (§5.5). For `done`,
@@ -121,6 +122,35 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    still resume it; `finish` keeps a build session listed until its ticket's record session is
    accepted, so §6c can still resume it by its own id. Then the next ticket, from step 1,
    unless `--ticket` was given or §7 ends the run.
+
+## 3a. `--parallel` — compatible tickets together
+
+Only the scheduling changes; each ticket still runs §3's phase chain, judged by §5. Gather the
+epic's children next-task could select now (not done, not in progress, every `## Blocked by` key
+outside the set resolved), each with `blocked_by` (its body's `## Blocked by` keys) and
+`surface` (its body's `## Surface` bullets, the globs a follow-up packet declares; none declared
+means it runs alone), and batch them:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" compatible --project . --from - <<'JSON'
+[{"key": "<key>", "blocked_by": ["<key>"], "surface": ["<glob>"]}]
+JSON
+```
+
+It prints `batches` (tickets with no `Blocked by` relation and disjoint surfaces, `parallel.hotFiles`
+included, at most `max_concurrent` each) — never second-guess them. Launch every ticket of the
+first batch as step 3.1 does with `--ticket <key>`; `launch` refuses past `parallel.maxConcurrent`
+live phase sessions (launched, neither judged nor retired). Wait on all of them in one call:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" wait --state "$STATE" --session <session> --session <session> --seconds 540
+```
+
+It returns the first to settle, named by `session` (exit 1: `{"outcome": "working", "sessions":
+[...]}`, run it again). Take that one through steps 3.3–3.6, launching its next phase at once, and
+wait again on every session still open. Merges stay one at a time: each review session takes the
+merge turn and rebases onto the latest base before it merges (review-and-merge), never you. When
+every ticket of the batch is judged, gather and batch again; a merge may have unblocked others.
 
 ## 4. Session outcomes
 

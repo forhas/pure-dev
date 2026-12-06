@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Parallel ticket picking — `claimed-elsewhere` stays a run outcome, the rebase at
-# the merge gate, per-invocation run ids and the `new-info --pr` epic-branch rebase.
+# the merge gate, per-invocation run ids and the `new-info --pr` epic-branch rebase;
+# and 2.0's run-epic --parallel: script waits, compatible batches, the merge turn.
 # 2.0.0 removed the legacy ticket/next-task marker prose this also pinned; the lean
 # claim and marker live in workflow.py and are unit-tested (verify-lean-workflow.sh).
 #
 # Spec: docs/superpowers/specs/2026-09-15-brief-freshness-and-parallel-tickets-design.md §7, §8
+#       docs/superpowers/specs/2026-12-05-notion-dev-2-design.md §5.5 (waiting; parallel)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -69,6 +71,51 @@ assert_order "apply: take, re-checkout, fetch, rebase" "$NI" "$A0" "$A1" \
   recheckout 'git -C \$REPO_ROOT checkout <noteBranch>` under `--pr`.*`checkout`, never `checkout -b`' \
   fetch 'git -C \$REPO_ROOT fetch origin <epicBranch>' \
   rebase 'git -C \$REPO_ROOT rebase origin/<epicBranch>'
+
+echo "== 2.0: script waits, compatible batches, the merge turn =="
+PYBIN=${KNOWLEDGE_PY:-python3}
+# By module name, not a discover pattern: a pattern that matches no file runs nothing and passes.
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_merge_turn test_parallel; then
+  ok "merge turn (exclusive, stale after 60 min, owner-only release), await-review against a fake gh, batches"
+else
+  bad "merge turn (exclusive, stale after 60 min, owner-only release), await-review against a fake gh, batches"
+fi
+RM=$ND/skills/review-and-merge/SKILL.md; LR=$(total_lines "$RM")
+S4=$(find_line "$RM" 1 "$LR" '^## 4\. Final gates and merge'); SF=$(find_line "$RM" "$S4" "$LR" '^## Safety')
+assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>\`, \`workflow.py\" verify\`, merge, \`merge-turn release\`" "$RM" "$S4" "$SF" \
+  take '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn take --ticket <key>$' \
+  rebase '^git fetch origin <base> && git rebase origin/<base>$' \
+  verify '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" verify --project "\$REPO_ROOT" --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$' \
+  merge '^   gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>$' \
+  release '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn release$'
+assert_present "review-and-merge waits for a review in the script: \`await-review\` with \`--since\`" "$RM" 1 "$S4" \
+  '^`python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-review --pr <pr> --since <pre-call UTC>`\.$'
+assert_lacks "review-and-merge has no \`sleep\` loop" "$RM" 'sleep'
+assert_lacks "review-and-merge no longer waits with a host mechanism the model polls" "$RM" 'blocking host/task mechanism'
+assert_present "review-and-merge force-pushes only inside the merge turn" "$RM" 1 "$S4" 'force-push outside the merge turn'
+MT=$ND/skills/review-and-merge/references/merge-turn.md; LM=$(total_lines "$MT")
+assert_present "merge-turn.md: a conflicting rebase aborts with \`git rebase --abort\`, releases, stops" "$MT" 1 "$LM" \
+  '^- A conflicting rebase: `git rebase --abort`, release, stop as unmergeable\.$'
+assert_present "merge-turn.md: a failed gate, stop or error releases too" "$MT" 1 "$LM" \
+  '^- A failed verify, gate or `merge-gate`, or a stop or error of any kind: release, then stop or$'
+assert_present "merge-turn.md: a moved HEAD is pushed with \`git push --force-with-lease\`, then rechecked" "$MT" 1 "$LM" \
+  '`git push --force-with-lease`.*then recheck the$'
+assert_present "merge-turn.md: the recheck is \`review-prepare --previous <accepted-worker>\` in the turn" "$MT" 1 "$LM" \
+  '`review-prepare --previous <accepted-worker>`\) while holding$'
+assert_present "merge-turn.md: required checks are waited on in \`gh pr checks <pr> --required --watch --interval 30\`, not polled" "$MT" 1 "$LM" \
+  'Wait in `gh pr checks <pr> --required --watch --interval 30`'
+assert_present "merge-turn.md: a refused \`release\` means the turn was broken: never retry, \`take\` again" "$MT" 1 "$LM" \
+  '^`release` means the turn was broken and is no longer yours: never retry it, and `take` again$'
+RE=$ND/commands/run-epic.md; LE=$(total_lines "$RE")
+assert_present "run-epic argument hint offers \`--parallel\`" "$RE" 1 5 '^argument-hint: .*\[--serial[|]--parallel\]'
+assert_lacks "run-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
+assert_present "run-epic --parallel batches through \`compatible\` on stdin (\`--from -\`)" "$RE" 1 "$LE" \
+  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --from - <<.JSON.$'
+assert_present "run-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
+  'coordinator\.py" wait --state "\$STATE" --session <session> --session <session> --seconds 540$'
+assert_present "run-epic: a ticket with no declared \`surface\` runs alone" "$RE" 1 "$LE" '^`surface` .*none declared$'
+assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops before any launch" "$RE" 1 "$LE" '\(§3a\); with `--ticket` it stops before anything is launched'
+assert_lacks "README no longer says \`--parallel\` is not available" "$ND/README.md" 'is not available yet'
 
 if [ "$fails" -gt 0 ]; then echo "verify-parallel: $fails FAIL"; exit 1; fi
 echo "verify-parallel: all PASS"

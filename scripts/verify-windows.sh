@@ -207,6 +207,20 @@ assert_has "the live probe launches from Python, so Git Bash cannot rewrite a /p
   scripts/analysis/probe-background-sessions.sh 'launch() { tool launch "$1"; }'
 assert_has "the coordinator fixtures resolve the temp root, so no path is a short name" \
   scripts/tests/test_coordinator.py 'self.dir = Path(self.temp.name).resolve()'
+assert_has "await-review runs the fake gh under this interpreter, never a .cmd cmd.exe would re-parse" \
+  "$ND/scripts/workflow.py" '        return [sys.executable, fake]'
+assert_has "await-review decodes gh as UTF-8, not the Windows code page" \
+  "$ND/scripts/workflow.py" 'encoding="utf-8", errors="replace", timeout=60)'
+assert_has "the fake gh writes UTF-8 and LF whatever the console code page" \
+  scripts/tests/fake_gh.py 'stream.reconfigure(encoding="utf-8", newline="\n")'
+assert_has "merge_turn.py: a vanished turn directory has its own release handler, never the retry" \
+  "$ND/scripts/merge_turn.py" 'except FileNotFoundError:'
+assert_has "merge_turn.py: only a \`PermissionError\` (a Windows handle) retries the release rename" \
+  "$ND/scripts/merge_turn.py" 'except PermissionError:'
+assert_has "merge_turn.py: \`since\` is parsed with \`strptime\` and \`TIME_FORMAT\`, never with 3.8's fromisoformat" \
+  "$ND/scripts/merge_turn.py" 'datetime.strptime(str(owner.get("since", "")), TIME_FORMAT)'
+assert_has "the merge-turn fixtures resolve the temp root, so no path is a short name" \
+  scripts/tests/test_merge_turn.py 'self.dir = Path(self.temp.name).resolve()'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

@@ -272,6 +272,27 @@
         }
       }
     },
+    "parallel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. run-epic --parallel: which tickets run together (coordinator.py compatible) and how many at once. Merges stay serialized by the merge turn.",
+      "properties": {
+        "maxConcurrent": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "At most this many phase sessions of one coordinator are live (launched, neither judged nor retired); coordinator.py launch refuses another."
+        },
+        "hotFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Forward-slash globs of files many tickets touch (lockfiles, manifests). Two tickets whose declared surfaces both reach one never run together."
+        }
+      }
+    },
     "convergence": {
       "type": "object",
       "additionalProperties": false,

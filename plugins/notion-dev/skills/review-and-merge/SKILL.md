@@ -13,8 +13,7 @@ A pre-schema-5 runtime or legacy build-flow run stops before any write, never re
 
 Use configured knowledge.python for all `python3` examples. Native Windows runs in Git Bash.
 Load `workflow.py guide --stage dispatch` before dispatch and `--stage review` for review
-preparation; these select complete authoritative sections without loading intake/recording.
-No mandatory external build-framework skill.
+preparation. No mandatory external build-framework skill.
 
 ## 1. Resolve and stabilize
 
@@ -32,8 +31,9 @@ Read `references/github-api.md` in THIS skill for paginated comments/reviews and
 threads. A failed read is not an empty result. Check all existing human/bot findings before
 triggering another review; never reply twice or reapply an already-applied fix.
 
-Fetch the actual PR base. Reconcile branch/base safely before final tests; never force-push or
-retarget. Any configured preparation that changes code happens before freezing review inputs.
+Fetch the actual PR base. Reconcile branch/base safely before final tests; never retarget, nor
+force-push outside the merge turn. Configured preparation that changes code precedes the
+review freeze.
 Run configured verification through `workflow.py verify`; reuse valid passing receipts.
 
 ## 2. Configured external review
@@ -42,8 +42,8 @@ Record runtime stage `external-review` and update the owned marker.
 Before EVERY trigger, save validated JSON arrays of existing review IDs and Codex issue-comment
 IDs; for Copilot also snapshot matching review_requested timeline event IDs. Save pre-call UTC
 and current HEAD. Use pipefail for pipelines; unset/invalid JSON is a failed read, not `[]`.
-Correlate new responses by ID, not a strict timestamp comparison (timestamps have one-second
-precision). Inline comments belong to review IDs, not the issue-comment snapshot.
+Correlate new responses by ID, never by timestamp (one-second precision). Inline comments
+belong to review IDs, not the issue-comment snapshot.
 
 Codex: comment `@codex review`. Copilot: request
 `copilot-pull-request-reviewer[bot]` via the GitHub requested_reviewers endpoint.
@@ -51,11 +51,12 @@ Accept Codex connector responses; Copilot's review object and inline comments us
 logins—use the API reference to correlate them. Only a response attributable to this request
 and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed SHA.
 
-Wait with a blocking host/task mechanism, at 30-second provider polling intervals, not a model
-turn per rapid status check. Reuse one outstanding waiter. Read all pages of review summaries,
-inline comments and issue comments. For Copilot use the REST requested_reviewers endpoint, not
-`gh pr view reviewRequests`, to distinguish slow from absent. A trigger error has an unknown
-outcome: reread its effects before retrying; never blind-retry a mutating API call.
+Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: no change yet, run again):
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr> --since <pre-call UTC>`.
+On `changed`, read all pages of review summaries, inline comments and issue comments. For
+Copilot use the REST requested_reviewers endpoint, not `gh pr view reviewRequests`, to tell
+slow from absent. A trigger error has an unknown outcome: reread its effects before retrying;
+never blind-retry a mutating API call.
 
 If there is a transport/auth/rate-limit failure or reviewer silence, load
 `${CLAUDE_PLUGIN_ROOT}/references/reviewer-recovery.md` for bounded recovery/fallback.
@@ -142,34 +143,40 @@ not automatically the whole branch. Never overwrite reviewed evidence or waive r
 Run the completion pass of `notion-dev:session-closeout` plus caller `--pre-merge-check` and
 configured `git.preMergeChecks`. Consume current evidence; do not require a new suite because
 the phase changed. Any check that changes source/claims invalidates relevant evidence and returns
-through review. On plugin repos ensure the manifest version still exceeds the current base.
+through review.
 
-Immediately before merge:
+Read `references/merge-turn.md`, then merge inside the turn (Bash timeout 600000 ms):
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key>
+git fetch origin <base> && git rebase origin/<base>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
+```
+In the turn:
 1. Re-fetch the authoritative ticket and refresh its source file through the guarded
    full-fetch receipt at step 5 below, after potentially slow checks. Changed
    requirement-bearing content invalidates inventory/review even when the
    criterion count is unchanged; never edit the ticket to pass the gate.
-2. Re-fetch live PR HEAD/base/body and require equality with reviewed inputs. Base movement
-   triggers safe stabilization and applicable rechecks, not silent retargeting.
-3. `gh pr checks <pr> --required`: all required checks pass, none pending. No checks reported
-   is different from a read failure. Also check all checks: a failing optional check blocks;
-   a pending optional check alone does not. Required-check timeout (~15m) stops.
+2. Re-fetch live PR HEAD/base/body; require equality with reviewed inputs. Base movement gets
+   the reference's rechecks, never silent retargeting.
+3. `gh pr checks <pr> --required`: all required checks pass, none pending (the reference's rules).
 4. Re-query ALL GraphQL thread pages in a standalone command. Every thread resolved.
    Also fetch new review bodies and issue comments, including late external responses during
    fallback. Triage new substantive feedback. Empty/failed output is not proof. Every absorbed
    finding has an actual fix.
 5. Schema 4/5: `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`,
    then a NEW full notion-fetch of its exact page. Schema 5 finishes with `capture-ticket
-   --worker <accepted-review-id> --request <token>`; the helper extracts
-   the real response from this session's host transcript. Schema 4 keeps `refresh-ticket`
-   with --request, --response and --call-id per references/runtime.md.
+   --worker <accepted-review-id> --request <token>` (from this session's transcript). Schema 4
+   keeps `refresh-ticket` with --request, --response and --call-id per references/runtime.md.
    Status queries and old local copies do not qualify. Failed/changed/stale receipts block.
    Re-inventory/review changed requirements; if only the 5-minute receipt expired, fetch again
    without repeating unchanged review. For typed packets run `workflow.py review-check` per
    boundaries first; changed PR facts need review. Then `runtime.py --state "$RUNTIME_STATE" merge-gate --worker <accepted-review-id> --worktree "$WORKTREE"`
-   must pass. It covers requirements, code review, citations, snapshots, corrections and workers.
-6. Respect explicit user merge approval conditions. Merge using configured strategy and
-   `gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>`.
+   must pass.
+6. Respect explicit user merge approval conditions. Merge (configured strategy), release:
+   ```bash
+   gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn release
+   ```
    On error re-read state before retrying; the merge may already have happened.
 
 Confirm MERGED and actual merge SHA/base. Delete only the remote PR branch where authorized;

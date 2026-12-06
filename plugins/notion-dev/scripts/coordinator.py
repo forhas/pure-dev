@@ -30,6 +30,7 @@ import time
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import lanes
+import parallel
 from result import read as result_read, result_path, view as result_view
 import roles
 from runtime import Invalid, atomic_json, read_json, require, state_lock
@@ -299,6 +300,16 @@ def open_launches(state):
     return [l["session"] for l in state["launches"] if l.get("verdict") is None]
 
 
+def live_phases(state):
+    """Phase sessions not yet settled by the coordinator: launched, neither judged nor retired.
+
+    A settled session awaiting a remediation still holds its slot: a remediation resumes it
+    without a launch, so counting only busy sessions would let the next launch exceed the cap.
+    """
+    return [l["session"] for l in state["launches"]
+            if l.get("kind") == "phase" and l.get("verdict") is None and not l.get("retired")]
+
+
 def pending_facts(state):
     """Facts the user accepted whose new-info session was never launched (§A6b).
 
@@ -431,7 +442,13 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
         require(phase is None, "--phase belongs to a --kind phase launch")
     state = read_json(state_path)
     own(state)
-    model, effort = roles.resolve(lanes.load_config(state["root"]), role) if role else (None, None)
+    config = lanes.load_config(state["root"])
+    if kind == "phase":
+        limit = parallel.settings(config)["max_concurrent"]
+        busy = live_phases(state)
+        require(len(busy) < limit, "parallel.maxConcurrent is " + str(limit) + " and " + str(len(busy)) +
+                " phase session(s) are live (" + ", ".join(busy) + "); wait on one and judge it before launching another")
+    model, effort = roles.resolve(config, role) if role else (None, None)
     if kind == "followup":
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
@@ -617,34 +634,47 @@ def recording(marker):
             "record": result.get("record", {}), "source": str(source)}
 
 
-def wait(state_path, session, seconds=540, interval=15):
-    """Poll until the session settles or `seconds` pass; keeps the coordinator's marker fresh.
+def wait(state_path, sessions, seconds=540, interval=15):
+    """Block until a session settles or `seconds` pass; keeps the coordinator's marker fresh.
 
-    One bounded slice per call, so the coordinator stays in the foreground and never ends its
-    turn while a ticket works (anti-goal). A settled session counts as `done` only with a result
-    file written since its latest launch or resume, and a run marker that is not still `running`
-    (§A4, Review Focus 4). The startup grace also counts from that latest launch or resume.
+    Waiting happens here, never as model polling (spec §5.5): while nothing settles the whole
+    answer is one short line, `{"outcome": "working", "session": id}` (`"sessions"` for several),
+    and the coordinator calls again. Given several sessions (`--parallel`) it returns the first
+    to settle, named by `session`. One bounded slice per call, so the coordinator stays in the
+    foreground and never ends its turn while a ticket works (anti-goal). A settled session counts
+    as `done` only with a result file written since its latest launch or resume, and a run
+    marker that is not still `running` (§A4, Review Focus 4). The startup grace also counts from
+    that latest launch or resume.
     """
+    sessions = [sessions] if isinstance(sessions, str) else list(sessions)
+    require(sessions, "wait names at least one --session")
     state = read_json(state_path)
     caller = own(state)
-    launch = find_launch(state, session)
-    since = launch.get("since") or launch["launched"]
+    launches = {session: find_launch(state, session) for session in sessions}
+    since = {session: launch.get("since") or launch["launched"] for session, launch in launches.items()}
     deadline = time.monotonic() + seconds
+    session = None
     while True:
         heartbeat(state, caller)
-        word = agent_state(entry(session), since)
+        listed = agents()
+        for name in sessions:
+            word = agent_state(next((e for e in listed if e.get("sessionId") == name), None), since[name])
+            if word not in {"busy", "starting"}:
+                session = name
+                break
         left = deadline - time.monotonic()
-        if word not in {"busy", "starting"} or left <= 0:
+        if session or left <= 0:
             break
         time.sleep(min(interval, left))
+    if session is None:
+        return {"outcome": "working", "session": sessions[0]} if len(sessions) == 1 else \
+            {"outcome": "working", "sessions": sessions}
+    launch = launches[session]
     saved = result_path(state["root"], session)
     marker = run_marker(state["root"], session)
-    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since) - 1
-    settled = word not in {"busy", "starting"}
+    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[session]) - 1
     finished = fresh and (marker is None or marker.get("state") != "running")
-    if not settled:
-        outcome = "working"
-    elif word == "blocked":
+    if word == "blocked":
         outcome = "blocked"
     elif finished:
         outcome = "done"
@@ -664,9 +694,23 @@ def wait(state_path, session, seconds=540, interval=15):
                 current["remediations"][ticket] = current["remediations"].get(ticket, 0) + moved
             found["ticket"] = ticket
         update(state_path, change, caller)
-    return {"settled": settled, "agent_state": word, "outcome": outcome,
+    return {"session": session, "settled": True, "agent_state": word, "outcome": outcome,
             "result": str(saved) if fresh else None, "run_marker": marker,
             "recording": recording(marker)}
+
+
+def compatible(project, source):
+    """`--parallel`: `parallel.batches` over the gathered tickets, with the project's hotFiles and
+    maxConcurrent. `source` is a JSON file, or `-` for stdin."""
+    from workflow import primary
+    raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+    try:
+        tickets = json.loads(raw.lstrip("\ufeff"))
+    except ValueError:
+        raise Invalid("compatible reads a JSON list of {key, blocked_by, surface}")
+    settings = parallel.settings(lanes.load_config(primary(project)))
+    return {"batches": parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
+            "max_concurrent": settings["max_concurrent"]}
 
 
 def workspace(project, ticket):
@@ -854,8 +898,8 @@ def escalate(state_path, review_session, build_session, seconds=540, interval=15
             find_launch(current, review_session).setdefault("escalations", []).append(pending)
         update(state_path, asked)
     waited = wait(state_path, build_session, seconds, interval)
-    report = {"stage": "build", "session": build_session, "settled": waited["settled"], "outcome": waited["outcome"]}
-    if not waited["settled"]:
+    report = {"stage": "build", "session": build_session, "outcome": waited["outcome"]}
+    if waited["outcome"] == "working":
         return report
     answered = mtime_ns(result_path(root, build_session)) != pending["build_result"]
     if waited["outcome"] != "done" or not answered:
@@ -875,7 +919,7 @@ def escalate(state_path, review_session, build_session, seconds=540, interval=15
         launch.update(since=since, verdict=None, retired=False)
         find_launch(current, build_session)["retired"] = True
     update(state_path, told)
-    return {"stage": "review", "session": review_session, "settled": True, "outcome": "resumed", "answer": answer}
+    return {"stage": "review", "session": review_session, "outcome": "resumed", "answer": answer}
 
 
 # ---------------------------------------------------------------- approval relay
@@ -993,9 +1037,13 @@ def main():
     p.add_argument("--from", dest="source", required=True, help="the review session asking")
     p.add_argument("--to", dest="target", required=True, help="the build session that made the choice")
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
-    p = commands.add_parser("wait"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
+    p = commands.add_parser("wait"); p.add_argument("--state", required=True)
+    p.add_argument("--session", action="append", required=True, help="repeat to wait on several (--parallel)")
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
     p = commands.add_parser("result-view"); p.add_argument("--project", default="."); p.add_argument("--session", required=True)
+    p = commands.add_parser("compatible", help="--parallel: the tickets that may run together, in batches")
+    p.add_argument("--project", default="."); p.add_argument("--from", dest="source", required=True,
+                                                             help="a JSON file, or - for stdin: [{key, blocked_by, surface}]")
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--prompt", required=True)
@@ -1023,14 +1071,13 @@ def main():
                                   args.phase, args.role))
     if args.command == "next-phase":
         return emit(phase_after(args.state, args.session))
-    if args.command == "escalate":
-        result = escalate(args.state, args.source, args.target, args.seconds, args.interval)
+    if args.command in ("escalate", "wait"):
+        result = escalate(args.state, args.source, args.target, args.seconds, args.interval) \
+            if args.command == "escalate" else wait(args.state, args.session, args.seconds, args.interval)
         emit(result)
-        return 0 if result["settled"] else 1
-    if args.command == "wait":
-        result = wait(args.state, args.session, args.seconds, args.interval)
-        emit(result)
-        return 0 if result["settled"] else 1
+        return 1 if result["outcome"] == "working" else 0
+    if args.command == "compatible":
+        return emit(compatible(args.project, args.source))
     if args.command == "result-view":
         return emit(result_view(args.project, args.session))
     if args.command == "workspace":

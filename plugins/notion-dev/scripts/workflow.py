@@ -10,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock, supported
@@ -1243,6 +1245,102 @@ def complete(state, marker_path, session):
     return {"passed": True, "phase": "complete", "state": "complete", "record": summary}
 
 
+# ---------------------------------------------------------------- review waits (spec §5.5, waiting)
+
+AWAIT_POLL_SECONDS = 30     # provider polling interval, inside the script
+AWAIT_MAX_SECONDS = 540     # one call stays inside the Bash tool's 600 s limit
+AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no change"
+AWAIT_RETRY_SECONDS = 5
+TRIGGERS = {"@codex review"}  # the request itself is not a response to it
+
+
+def gh_command():
+    """`gh`, or the test fake named by $NOTION_DEV_GH_FAKE run under this interpreter."""
+    fake = os.environ.get("NOTION_DEV_GH_FAKE")
+    if fake:
+        return [sys.executable, fake]
+    found = shutil.which("gh")
+    require(found, "gh is not on PATH")
+    return [found]
+
+
+def gh_list(project, endpoint):
+    """Every item of a paginated `gh api` list. A failed or unparsable read raises, never []."""
+    done = subprocess.run(gh_command() + ["api", "--paginate", endpoint], cwd=str(project), capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=60)
+    require(done.returncode == 0, "gh api " + endpoint + " failed (exit " + str(done.returncode) + "): " +
+            (done.stderr or "").strip()[-200:])
+    items, text, index, decoder = [], done.stdout, 0, json.JSONDecoder()
+    while True:
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            return items
+        try:
+            page, index = decoder.raw_decode(text, index)
+        except ValueError:
+            raise Invalid("gh api " + endpoint + " printed something other than JSON pages")
+        require(isinstance(page, list), "gh api " + endpoint + " did not print a JSON list")
+        items.extend(item for item in page if isinstance(item, dict))
+
+
+def utc_time(value):
+    parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def review_activity(project, pr, since):
+    """Reviews submitted and comments created at or after `since` (inclusive: one-second stamps)."""
+    def after(value):
+        try:
+            return isinstance(value, str) and utc_time(value) >= since
+        except ValueError:
+            return True                     # an unreadable stamp wakes the caller rather than hiding a response
+    base = "repos/{owner}/{repo}/"
+    reviews = [r for r in gh_list(project, base + "pulls/" + str(pr) + "/reviews?per_page=100") if after(r.get("submitted_at"))]
+    issue = [c for c in gh_list(project, base + "issues/" + str(pr) + "/comments?per_page=100")
+             if after(c.get("created_at")) and str(c.get("body") or "").strip() not in TRIGGERS]
+    inline = [c for c in gh_list(project, base + "pulls/" + str(pr) + "/comments?per_page=100") if after(c.get("created_at"))]
+    return {"reviews": len(reviews), "comments": len(issue) + len(inline)}
+
+
+def await_review(project, pr, since, seconds=AWAIT_MAX_SECONDS):
+    """Block until the PR has a review or comment since `since`, polling gh every 30 s, at most
+    `seconds`; one result either way. Correlating a response to its request stays with the caller."""
+    require(0 <= seconds <= AWAIT_MAX_SECONDS, "--seconds must be 0-" + str(AWAIT_MAX_SECONDS) +
+            " so one call fits the Bash tool's 600 s limit")
+    try:
+        since = utc_time(since)
+    except ValueError:
+        raise Invalid("--since must be an ISO 8601 time, such as 2026-12-06T10:00:00Z")
+    deadline = time.monotonic() + seconds
+    while True:
+        for attempt in range(1, AWAIT_READ_ATTEMPTS + 1):
+            try:
+                counts = review_activity(project, pr, since)
+                break
+            except (Invalid, OSError, subprocess.SubprocessError) as error:
+                if attempt == AWAIT_READ_ATTEMPTS:
+                    raise Invalid("gh read failed " + str(attempt) + " times in a row (a failed read is not "
+                                  "'no change'): " + str(error))
+                time.sleep(AWAIT_RETRY_SECONDS)
+        changed = counts["reviews"] + counts["comments"] > 0
+        left = deadline - time.monotonic()
+        if changed or left <= 0:
+            return {"changed": changed, "reviews": counts["reviews"], "comments": counts["comments"]}
+        time.sleep(min(AWAIT_POLL_SECONDS, left))
+
+
+def merge_turn_op(op, project, session, ticket=None, seconds=0):
+    import merge_turn
+    if op == "take":
+        require(0 <= seconds <= merge_turn.MAX_WAIT, "--seconds must be 0-" + str(merge_turn.MAX_WAIT))
+        return merge_turn.take(project, session, ticket, seconds)
+    if op == "release":
+        return merge_turn.release(project, session)
+    return merge_turn.status(project)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1347,6 +1445,13 @@ def main():
     p = commands.add_parser("complete"); p.add_argument("--state", required=True); p.add_argument("--marker", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
+    p = commands.add_parser("await-review", help="block until the PR has a new review or comment; one JSON line")
+    p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--since", required=True); p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
+    p = commands.add_parser("merge-turn", help="one merge at a time per primary checkout")
+    p.add_argument("op", choices=("take", "release", "status")); p.add_argument("--project", default=".")
+    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--ticket")
+    p.add_argument("--seconds", type=int, default=540, help="take: how long to wait for a held turn")
     args = parser.parse_args()
     if args.command == "preflight":
         require(args.flow is None, "--flow " + str(args.flow) + ": the build-flow override was " + RETIRED)
@@ -1448,6 +1553,14 @@ def main():
     elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)
     elif args.command == "route-view": result = route_view(args.route)
     elif args.command == "record-input": result = record_input(args.state, args.operation, args.begin, args.field)
+    elif args.command == "await-review":
+        result = await_review(args.project, args.pr, args.since, args.seconds)
+        print(json.dumps(result))
+        return 0 if result["changed"] else 1
+    elif args.command == "merge-turn":
+        result = merge_turn_op(args.op, args.project, args.session, args.ticket, args.seconds)
+        print(json.dumps(result, ensure_ascii=False))
+        return 1 if result.get("held") is False else 0
     else: result = record_summary(args.state)
     print(json.dumps(result, ensure_ascii=False))
     return 1 if result.get("passed") is False else 0

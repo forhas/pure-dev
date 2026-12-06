@@ -43,7 +43,7 @@ assert_present "run-epic argument hint offers \`--serial\` and \`--non-interacti
 assert_order "one ticket's phase chain: start, build launch, wait, result-view, next-phase, next launch, judge, retire, finish" "$RE" 1 "$L" \
   start 'coordinator.py" start --project' \
   build-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase build --role build-product --prompt' \
-  wait 'coordinator.py" wait --state' \
+  wait 'coordinator.py" wait --state "\$STATE" --session <session> --seconds 540$' \
   result-view 'coordinator.py" result-view --project' \
   next-phase 'coordinator.py" next-phase --state "\$STATE" --session <session>' \
   next-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session>' \
@@ -71,7 +71,6 @@ assert_present "\`none-selected\` ends the run (§7)" "$RE" 1 "$L" '^\(`none-sel
 PROBE=scripts/analysis/probe-background-sessions.sh
 assert_present "the live probe's check 9 launches with a role's \`--model\` and \`--effort\` from Python" "$PROBE" 1 "$(total_lines "$PROBE")" \
   '^    bg\("--model", sys\.argv\[2\], "--effort", sys\.argv\[3\], sys\.argv\[4\]\)$'
-assert_has "\`--parallel\` is refused in Part A" "$RE" '`--parallel` stops with "`--parallel` is not'
 assert_has "the epic's build session is a \`/notion-dev:next-task\` launched \`--non-interactive --phase build\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build'
 assert_present "next-task passes \`--phase build\` on to ticket" "$NT" 1 "$(total_lines "$NT")" '^Pass `--phase build`, `--non-interactive` and guidance to ticket\.$'
 assert_present "result.md: \`blocked\` holds only external causes; a stopped turn's cause is in \`notes\`" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" \

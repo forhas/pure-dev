@@ -384,11 +384,32 @@ class OutcomeTests(ProjectBase):
     def test_wait_returns_pending_then_settles(self):
         state, launched = self.started(settle_after=3)
         first = coordinator.wait(state, launched["session"], seconds=0, interval=0)
-        self.assertFalse(first["settled"])
         self.assertEqual(first["outcome"], "working")
         later = coordinator.wait(state, launched["session"], seconds=5, interval=0)
         self.assertTrue(later["settled"])
-        self.assertEqual(later["agent_state"], "idle")
+        self.assertEqual((later["agent_state"], later["session"]), ("idle", launched["session"]))
+
+    def test_wait_working_is_one_line(self):
+        state, launched = self.started(settle_after=1000)
+        self.result(launched["session"])
+        self.ticket_marker(launched["session"], "running")
+        working = coordinator.wait(state, launched["session"], seconds=0, interval=0)
+        self.assertEqual(working, {"outcome": "working", "session": launched["session"]})
+        self.assertLess(len(json.dumps(working)), 100)
+
+    def test_wait_on_several_returns_the_first_to_settle(self):
+        state, first = self.started(settle_after=1000)
+        second = coordinator.record_launch(state, "next-task", "/notion-dev:next-task STO-1", None, None)
+        sessions = [first["session"], second["session"]]
+        self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0),
+                         {"outcome": "working", "sessions": sessions})
+        world = self.world()
+        next(s for s in world["sessions"] if s.get("id") == second["id"]).update(status="idle")
+        self.world(world)
+        settled = coordinator.wait(state, sessions, seconds=5, interval=0)
+        self.assertEqual((settled["session"], settled["outcome"]), (second["session"], "handback"))
+        with self.assertRaisesRegex(Invalid, "not a launch"):
+            coordinator.wait(state, [first["session"], "nope"], seconds=0, interval=0)
 
     def test_done_without_result_is_handback(self):
         state, launched = self.started()
@@ -666,6 +687,7 @@ class PhaseTests(ProjectBase):
         coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
         self.assertEqual(self.resumes()[-1], ["--bg", "--resume", build["session"], "--model", "opus", "--effort",
                                               "high", "continue this run from its runtime"])
+        coordinator.judge(self.state, build["session"], "accepted", "phase-done")   # frees its slot (maxConcurrent)
         self.config({"models": {"record": {"model": "haiku", "effort": "low"}}})
         coordinator.record_launch(self.state, "phase", "/notion-dev:finalize 41 --non-interactive --phase record",
                                   "STO-7", build["session"], phase="record", role="record")
@@ -683,6 +705,33 @@ class PhaseTests(ProjectBase):
         self.assertEqual(len(self.fresh_launches()), before)          # refused before anything starts
         coordinator.record_launch(self.state, "next-task", "/notion-dev:next-task STO-1", None, None)
         self.assertEqual(self.fresh_launches()[-1], ["--bg", "/notion-dev:next-task STO-1"])
+
+    def test_launch_refuses_over_concurrency(self):
+        self.begin()
+        first = self.phase("build", "build-product")
+        second = self.phase("build", "build-product", ticket="STO-8",
+                            prompt="/notion-dev:ticket STO-8 --non-interactive --phase build")
+        before = len(self.fresh_launches())
+        with self.assertRaisesRegex(Invalid, "maxConcurrent"):
+            self.phase("build", "build-product", ticket="STO-9",
+                       prompt="/notion-dev:ticket STO-9 --non-interactive --phase build")
+        self.assertEqual(len(self.fresh_launches()), before)          # refused before anything started
+        coordinator.record_launch(self.state, "new-info", '/notion-dev:new-info "x" --non-interactive', None,
+                                  first["session"])                   # only phase sessions count
+        coordinator.judge(self.state, first["session"], "accepted", "phase-done")
+        coordinator.retire(self.state, first["session"])
+        third = self.phase("build", "build-product", ticket="STO-9",
+                           prompt="/notion-dev:ticket STO-9 --non-interactive --phase build")
+        self.assertEqual(len(self.fresh_launches()), before + 2)
+        coordinator.retire(self.state, second["session"])              # retired without a verdict frees it too
+        self.config({"parallel": {"maxConcurrent": 1}})
+        with self.assertRaisesRegex(Invalid, "maxConcurrent"):
+            self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+                       parent=third["session"])
+        self.config({"parallel": {"maxConcurrent": 0}})
+        with self.assertRaisesRegex(Invalid, "maxConcurrent"):
+            self.phase("build", "build-product", ticket="STO-10",
+                       prompt="/notion-dev:ticket STO-10 --non-interactive --phase build")
 
     def test_next_phase_product_chain(self):
         state = {"root": str(self.project)}
@@ -824,6 +873,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual(self.doc()["escalations"], {"STO-7": 2})
 
     def test_escalation_refuses_the_wrong_sessions_and_an_empty_answer(self):
+        self.config({"parallel": {"maxConcurrent": 3}})
         build, review = self.chain()
         other = self.phase("build", "build-product", ticket="STO-8",
                            prompt="/notion-dev:ticket STO-8 --non-interactive --phase build")
@@ -1012,6 +1062,22 @@ class CliTests(ProjectBase):
         self.assertEqual(asked["stage"], "build")
         refused = self.cli("launch", "--state", state, "--kind", "phase", "--phase", "build", "--prompt", "x", code=2)
         self.assertIn("--role", refused["error"])
+
+    def test_cli_compatible_prints_batches(self):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude/notion-dev.config.json").write_text(json.dumps(
+            {"parallel": {"maxConcurrent": 2, "hotFiles": ["**/package.json"]}}), encoding="utf-8")
+        tickets = [{"key": "STO-1", "blocked_by": [], "surface": ["web/package.json"]},
+                   {"key": "STO-2", "blocked_by": [], "surface": ["api/package.json"]},
+                   {"key": "STO-3", "blocked_by": ["STO-1"], "surface": ["docs/**"]},
+                   {"key": "STO-4", "blocked_by": []}]
+        run = lambda text: subprocess.run([sys.executable, str(self.SCRIPT), "compatible", "--project", ".", "--from", "-"],
+                                          input=text, capture_output=True, encoding="utf-8", cwd=str(self.project))
+        done = run(json.dumps(tickets))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"batches": [["STO-1"], ["STO-2", "STO-3"], ["STO-4"]],
+                                                   "max_concurrent": 2})
+        self.assertEqual(run("[{]").returncode, 2)
 
     def test_cli_wait_exits_one_while_pending(self):
         world = self.world(); world["settle_after"] = 1000; self.world(world)

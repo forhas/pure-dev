@@ -45,10 +45,12 @@ run with its cause and `/notion-dev:run-epic <epic>`, which resumes the run from
 `.claude/notion-dev/results/` (`workflow.py result-write`; `references/result.md`), which is what the
 coordinator reads (`coordinator.py result-view`).
 
-`--parallel` (several compatible tickets at once, merged one at a time) is not available yet.
-Its merge queue depends on the rebase-at-the-merge-gate procedure that "Running two sessions on
-one epic" below still describes: that procedure was reduced to "safe stabilization" in the 0.36
-lean rewrite, and restoring it is part of the parallel mode's plan.
+`--parallel` runs compatible tickets at once: `coordinator.py compatible` batches the tickets with
+no `Blocked by` relation and disjoint declared surfaces (a ticket's `## Surface`; `parallel.hotFiles`
+counts as shared; none declared runs alone), at most `parallel.maxConcurrent` (default 2) live
+phase sessions. Merges stay one at a time: review-and-merge takes the merge turn
+(`workflow.py merge-turn`), rebases onto the latest base, re-verifies, merges and releases it.
+Every wait — a session, a review, the merge turn — blocks inside a script that prints one line.
 
 The background-session behaviour this rests on was measured on Claude Code 2.1.317 by
 `scripts/analysis/probe-background-sessions.sh` in the plugin's repository — 8 of 8 checks under
@@ -465,7 +467,7 @@ Then:
 | `/notion-dev:create-task` | Produce a well-formed ticket from a prompt, an existing ticket, or a Notion page. Runs a depth-calibrated interview (`notion-dev:ticket-interviewer`) when requirements need refinement, then decides via `notion-dev:task-breakdown` whether the result is one ticket or a multi-task mission (Epic / Phase / Step / Depends-on). Flags: `--non-interactive` (answers its own interview via a fresh subagent grounded in `--context-file`), `--context-file=<path>`, `--epic=<name>`, `--parent=<id>`, `--assignee=<id>`. |
 | `/notion-dev:ticket <ticket-id>` | Full implementation cycle, end to end through merge: intake/readiness → worktree → cohesive implementation → verify → PR → external + combined independent review → merge → journaled record. Also accepts the Notion page id/URL. |
 | `/notion-dev:finalize <pr-number>` | Standalone resume/review entry point for an already-open ticket PR: review loop (Codex or local fallback) → merge → update ticket → clean up → post-merge hooks. |
-| `/notion-dev:run-epic <epic-id>` | Drive a whole epic: each ticket runs as `/notion-dev:next-task` in its own fresh background session (`claude attach <id>` to watch), and the coordinator judges every outcome — merge, CI, Notion status, follow-ups, recording, workspace — before the next. Flags: `--serial` (default; `--parallel` is not available yet), `--non-interactive`, `| guidance`. See 1.0.0. |
+| `/notion-dev:run-epic <epic-id>` | Drive a whole epic: each ticket runs as `/notion-dev:next-task` in its own fresh background session (`claude attach <id>` to watch), and the coordinator judges every outcome — merge, CI, Notion status, follow-ups, recording, workspace — before the next. Flags: `--serial` (default), `--parallel` (compatible tickets together, merged one at a time), `--non-interactive`, `| guidance`. See 1.0.0. |
 | `/notion-dev:next-task <epic-id>` | Resolve the next ticket of an epic from its markdown brief: read `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md`, pick the recommended next unblocked ticket and run `/notion-dev:ticket` on it — exactly one ticket (`--depth` was removed in 1.0.0; use `run-epic`). Flag: `--non-interactive`. Bootstraps the brief on first use — from an existing `docs/*<KEY>-<n>*.md` plan when one exists (which it then removes), else from the Notion epic. So it can chain into `/notion-dev:ticket`, that command is no longer marked user-only in its frontmatter; its body carries an invocation guard instead. |
 | `/notion-dev:new-info <information>` | Route one new fact ("the customer deployed v1.4.2") to every epic brief it affects: judges each brief, shows the proposed diff per epic (Apply / Skip / Revise), commits it straight to the epic branch, appends a dated entry to the Notion epic's `Notes`, and comments on the tickets a cleared thread unblocked. Never edits a ticket's requirements. The same fact reaches the knowledge bundle through `capture --fact`. Flags: `--epic <id>` (repeatable), `--non-interactive`, `--pr` (land through one reviewed pull request instead). Several facts in one prompt: start each further one on its own line with `/notion-dev:new-info` — they run in order as one run, each with its own `--epic` scope. A ticket run routes the facts it established through `--route` after an independent check (see 0.50.0). |
 | `/notion-dev:knowledge capture <ticket-id> <merge-sha> \| migrate [--apply] \| curate` | Person-invoked knowledge-bundle maintenance. `capture` re-runs by hand the post-merge write a ticket run skipped or failed; `migrate` moves an existing client bundle onto the plugin's schema (prints the diff, `--apply` to write, then a removal checklist); `curate` walks near-duplicate concepts and supersedes the losers, one `AskUserQuestion` per cluster. Reading the bundle happens automatically inside `/notion-dev:ticket`, not through this command. |
@@ -625,10 +627,9 @@ the worktree, records a run marker under `.claude/notion-dev/runs/`, and moves t
 the brief's `In progress:` line; the other session's next read excludes it. A ticket already
 `In Progress` with no worktree here is reported as held elsewhere; a worktree whose marker says
 `running` with a heartbeat under two hours is held by a live session; `stopped` or stale
-markers resume. Two sessions merging into the same base: the second is rebased once at the
-merge gate when it fell behind, its version is re-checked against the base and re-bumped when
-equal (two minor bumps land as consecutive minors), and a manifest-version conflict resolves
-itself. A worktree carried over from 0.25.0 has no marker and resumes as before. A ticket left
+markers resume. Two sessions merging into the same base take the merge turn one at a time: the
+second is rebased onto the latest base inside its turn, re-verified and rechecked before it merges
+(`review-and-merge`'s `references/merge-turn.md`); a conflicting rebase stops instead of merging. A worktree carried over from 0.25.0 has no marker and resumes as before. A ticket left
 `In Progress` with no worktree here now aborts in non-interactive mode (`held elsewhere`)
 instead of proceeding. Same machine only.
 
