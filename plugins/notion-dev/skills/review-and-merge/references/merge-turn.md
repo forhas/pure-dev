@@ -16,7 +16,7 @@ and `since`. It resolves the primary itself, so it runs the same from the PR wor
 A turn whose owner was written over 60 minutes ago is stale and the next `take` breaks it — the
 rule of `knowledge.py lock` — so a long recheck can lose it. Once another session broke it,
 merged and released it, a `take` would make a fresh turn on a base that moved under this
-session's rebase. So step 6 runs `merge-turn confirm` immediately before `gh pr merge`, never a
+session's rebase. So step 4 runs `merge-turn confirm` immediately before `gh pr merge`, never a
 `take`: anything but `held: true`
 for this session stops the merge; never merge on an earlier take. Which stop it is:
 
@@ -37,7 +37,7 @@ and is no longer yours: never retry it, and `take` again before any merge.
 Each Bash call is its own shell, so no `trap` survives between them: the release is a step of
 every path after a successful take, before anything is reported.
 
-- Merged: `merge-turn release` (step 6).
+- Merged: `merge-turn release` (step 4).
 - A conflicting rebase: `git rebase --abort`, release, stop as unmergeable.
 - A failed verify, gate or `merge-gate`, or a stop or error of any kind: release, then stop or
   return through review as that gate says. A later merge attempt takes the turn again.
@@ -54,6 +54,6 @@ manifest version must exceed the base's, rebased or not.
 ## Required checks
 
 A push restarts them. Wait in `gh pr checks <pr> --required --watch --interval 30` (Bash timeout
-600000 ms; run it again when the tool times out), never a polling loop. No checks reported is
-different from a read failure. Also check all checks: a failing optional check blocks; a pending
-optional check alone does not. Required checks still pending after ~15 minutes stop the merge.
+600000 ms; run it again when the tool times out), never a polling loop, then run `pr_gate.py
+check` again: it owns the verdict (no checks reported passes, a failed read never does, a
+failing optional check blocks). Required checks still pending after ~15 minutes stop the merge.

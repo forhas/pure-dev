@@ -38,7 +38,7 @@ is fine for those.
 
 ## Thread resolution state (GraphQL only)
 
-Thread **resolution state is not in the REST payload**. Query it via GraphQL to know which threads to skip (already resolved), to get each thread's node `id` (needed to resolve it), and to verify the merge gate:
+Thread **resolution state is not in the REST payload**. Query it via GraphQL to know which threads to skip (already resolved) and to get each thread's node `id` (needed to resolve it); the merge gate's own query is `pr_gate.py`'s:
 
 ```bash
 gh api graphql -f query='
@@ -56,7 +56,7 @@ gh api graphql -f query='
 
 Rules that are easy to get wrong:
 
-- **GraphQL is not covered by REST `--paginate`.** `reviewThreads(first:100)` returns one page. If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` and accumulate ALL pages before deciding anything (both when processing and when verifying the merge gate).
+- **GraphQL is not covered by REST `--paginate`.** `reviewThreads(first:100)` returns one page. If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` and accumulate ALL pages before deciding anything.
 - **Map every comment in a thread, not just the root.** A thread can contain replies; map every comment `databaseId` back to that thread's `id`/`isResolved`. Otherwise a reply's REST `comment_id` won't resolve to a thread and its state is lost.
 - **Re-run this query after each review round.** The REST polling reads do not return thread node ids, and new comments create new threads. Without a refresh, new threads have no `threadId` and the merge gate can never clear.
 
@@ -151,15 +151,10 @@ gh api graphql -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:
 
 ## Merge-gate verification
 
-Before merging:
-
-```bash
-gh pr checks <pr> --required            # every required check passing
-gh pr checks <pr>                       # nothing failing anywhere; pending optional checks don't block
-# + full paginated reviewThreads query → every thread isResolved: true
-```
-
-**Exit-code caveat (cli/cli#9682)**: both commands exit non-zero with the message `no checks reported on the '<branch>' branch` when the PR has no checks (or no *required* checks with `--required`). That outcome satisfies the corresponding gate — distinguish it from real failures by the message, not the exit code.
+Before merging, in the turn: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>`
+(`{"passed", "reasons"}`; exit 0 passed, 1 not). It reads the live head and base, every required
+check and every check, and every `reviewThreads` page, and tells gh's `no checks reported` (cli/cli#9682:
+zero checks, which passes) from a failed read (which never does).
 
 Merge and confirm:
 

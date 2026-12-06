@@ -82,10 +82,11 @@ else
 fi
 RM=$ND/skills/review-and-merge/SKILL.md; LR=$(total_lines "$RM")
 S4=$(find_line "$RM" 1 "$LR" '^## 4\. Final gates and merge'); SF=$(find_line "$RM" "$S4" "$LR" '^## Safety')
-assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>\`, \`workflow.py\" verify\`, the pre-merge \`merge-turn confirm\`, merge, \`merge-turn release\`" "$RM" "$S4" "$SF" \
+assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>\`, \`workflow.py\" verify\`, \`pr_gate.py\" check\`, the pre-merge \`merge-turn confirm\`, merge, \`merge-turn release\`" "$RM" "$S4" "$SF" \
   take '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn take --ticket <key>$' \
   rebase '^git fetch origin <base> && git rebase origin/<base>$' \
   verify '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" verify --project "\$REPO_ROOT" --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$' \
+  pr-gate '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>$' \
   confirm '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn confirm$' \
   merge '^   gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>$' \
   release '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn release$'
@@ -110,8 +111,8 @@ assert_present "merge-turn.md: the recheck is \`review-prepare --previous <accep
   '`review-prepare --previous <accepted-worker>`\) while holding$'
 assert_present "merge-turn.md: required checks are waited on in \`gh pr checks <pr> --required --watch --interval 30\`, not polled" "$MT" 1 "$LM" \
   'Wait in `gh pr checks <pr> --required --watch --interval 30`'
-assert_present "merge-turn.md: step 6 runs \`merge-turn confirm\` immediately before \`gh pr merge\`, never a take" "$MT" 1 "$LM" \
-  '^session.s rebase\. So step 6 runs `merge-turn confirm` immediately before `gh pr merge`, never a$'
+assert_present "merge-turn.md: step 4 runs \`merge-turn confirm\` immediately before \`gh pr merge\`, never a take" "$MT" 1 "$LM" \
+  '^session.s rebase\. So step 4 runs `merge-turn confirm` immediately before `gh pr merge`, never a$'
 assert_present "merge-turn.md: anything but \`held: true\` at the confirm..." "$MT" 1 "$LM" '^`take`: anything but `held: true`$'
 assert_present "merge-turn.md: \`merge-turn confirm\` never creates a turn" "$MT" 1 "$LM" \
   '^\| `merge-turn confirm` \| .*never creates a turn \| 0 held; 1 anything else: stop \|$'

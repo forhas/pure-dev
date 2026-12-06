@@ -751,7 +751,7 @@ class LeanTests(unittest.TestCase):
             "commands/next-task.md": ["OUTCOME: resolved", "## Blocked by", "A stop/failure ends this run", "result-write"],
             "commands/finalize.md": ["resume-pr", "--merged", "Missing verdicts remain unknown", "references/record.md"],
             "references/lean-intake.md": ["requirements` and `ready", "live status and ownership", "knowledge.py lock", "Never reset a resumed branch"],
-            "skills/review-and-merge/SKILL.md": ["--match-head-commit", "merge-gate", "code_review", "correction-needed", "ALL GraphQL thread pages", "required checks pass", "review-findings.md", "reviewer-recovery.md"],
+            "skills/review-and-merge/SKILL.md": ["--match-head-commit", "merge-gate", "code_review", "correction-needed", "pr_gate.py\" check --project", "`passed: false` blocks", "review-findings.md", "reviewer-recovery.md"],
             "references/record.md": ["record-plan", "record-summary", "--outcome attempted", "EACH configured hook", "pull --ff-only", "LOCK_HELD: true"],
             "skills/epic-update/SKILL.md": ["references/with-followups.md", "CHILDREN", "already-complete matching entry", "query error", "Omit empty"],
             "references/review-findings.md": ["workflow.py verify", "correction-needed", "No second sweep", "A label never waives"],

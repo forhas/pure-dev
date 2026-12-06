@@ -151,20 +151,18 @@ Read `references/merge-turn.md`, then merge inside the turn (Bash timeout 600000
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key>
 git fetch origin <base> && git rebase origin/<base>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>
 ```
 In the turn:
-1. Re-fetch the authoritative ticket and refresh its source file through step 5's
+1. Re-fetch the authoritative ticket and refresh its source file through step 3's
    guarded full-fetch receipt. Changed
    requirement-bearing content invalidates inventory/review even when the
    criterion count is unchanged; never edit the ticket to pass the gate.
-2. Re-fetch live PR HEAD/base/body; require equality with reviewed inputs. Base movement gets
-   the reference's rechecks, never silent retargeting.
-3. `gh pr checks <pr> --required`: all required checks pass, none pending (see the reference).
-4. Re-query ALL GraphQL thread pages in a standalone command. Every thread resolved.
-   Also fetch new review bodies and issue comments, including late external responses during
-   fallback. Triage new substantive feedback. Empty/failed output is not proof. Every absorbed
-   finding has an actual fix.
-5. Schema 4/5: `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`,
+2. `pr_gate.py` runs alone, never batched with the merge; `passed: false` blocks. Act on its
+   `reasons`: base movement gets the reference's rechecks, pending checks wait per the
+   reference, then run it again. Triage new review bodies and issue comments, late external
+   responses included; every absorbed finding has an actual fix.
+3. Schema 4/5: `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`,
    then a NEW full notion-fetch of its exact page. Schema 5 finishes with `capture-ticket
    --worker <accepted-review-id> --request <token>` (from this session's transcript). Schema 4
    keeps `refresh-ticket` with --request, --response and --call-id per references/runtime.md.
@@ -173,7 +171,7 @@ In the turn:
    without repeating unchanged review. For typed packets run `workflow.py review-check` per
    boundaries first; changed PR facts need review. Then `runtime.py --state "$RUNTIME_STATE" merge-gate --worker <accepted-review-id> --worktree "$WORKTREE"`
    must pass.
-6. Respect explicit user merge approval conditions. Confirm (not `held`: stop), merge, release:
+4. Respect explicit user merge approval conditions. Confirm (not `held`: stop), merge, release:
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn confirm
    gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>
