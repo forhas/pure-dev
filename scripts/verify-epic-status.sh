@@ -32,7 +32,7 @@ assert_present "startEpic: a resolved epic is never moved out of the resolved se
 assert_present "startEpic: a failure never stops the run" "$WO" "$S" "$E" 'never stops the ticket run'
 assert_present "operations table lists \`startEpic\`" "$OPS" 1 "$(total_lines "$OPS")" '^\| `startEpic` \| `id`'
 assert_present "ticket-system routes \`startEpic\` to write-ops" "$TS/SKILL.md" 1 "$(total_lines "$TS/SKILL.md")" \
-  '^\|.* / startEpic / .*\| `references/write-ops\.md` \|$'
+  '^\| updateStatus / startEpic / .*\| `references/write-ops\.md`, '
 
 echo "== call sites =="
 L=$(total_lines "$INTAKE")

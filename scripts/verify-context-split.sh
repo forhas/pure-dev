@@ -200,4 +200,34 @@ echo "== ticket-system: the read-before-use gate on the Reference column is stat
 assert_present "SKILL.md gates every operation behind reading its \`Reference\` file first" \
   "$TS" 1 "$(total_lines "$TS")" 'may not perform an operation whose `Reference` file you have not read in this run'
 
+# ---------------------------------------------------------------------------
+echo "== ticket-system: each operation loads only the references its router row names =="
+
+# A phase that only fetches (review) must not load the write manuals, and a phase that writes must
+# reach them through the operation it performs (scripts/load_chain.py follows the row of the
+# operation a call site names). So the write-only property rules and the styling conventions are
+# routed per row, never read by every operation.
+TSK=$ND/skills/ticket-system/SKILL.md
+L=$(total_lines "$TSK")
+assert_present "router: property writes name exactly \`write-ops.md\` and \`config-write.md\`" "$TSK" 1 "$L" \
+  '^\| updateStatus / startEpic / setPullRequest / postComment \| `references/write-ops\.md`, `references/config-write\.md` \|$'
+assert_present "router: content writes name \`write-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
+  '^\| updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria \| `references/write-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "router: creation names \`create-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
+  '^\| createTicket / .* \| `references/create-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "router: \`fetchTicket\` names only \`fetch-ticket.md\`" "$TSK" 1 "$L" '^\| fetchTicket \| `references/fetch-ticket\.md` \|$'
+assert_absent "SKILL.md no longer reads the write manuals before every operation" "$TSK" 1 "$L" \
+  'Read `references/config-write\.md` and `references/styling\.md`'
+assert_present "SKILL.md reads \`query.md\` when an operation queries a data source" "$TSK" 1 "$L" \
+  '^When an operation queries a data source, read `references/query\.md` before its first query;$'
+assert_present "SKILL.md reads every reference the operation's row names, never the whole catalog" "$TSK" 1 "$L" \
+  '^Before an operation, read every reference its row names and nothing else'
+# The phase call sites name the operation, so the chain loads that row and no other.
+assert_present "finalize fetches the ticket with ticket-system \`fetchTicket\`" "$ND/commands/finalize.md" 1 "$(total_lines "$ND/commands/finalize.md")" \
+  'fetch the full ticket with ticket-system `fetchTicket`'
+assert_present "ticket sets the PR property through ticket-system \`setPullRequest\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+  '^Through ticket-system `setPullRequest`, set the PR property'
+assert_present "epic-update appends its resolution entry through ticket-system \`appendToSection\`" \
+  "$ND/skills/epic-update/SKILL.md" 1 "$(total_lines "$ND/skills/epic-update/SKILL.md")" '^   `appendToSection` \(`Resolution Log`\)'
+
 exit $(( fails > 0 ))

@@ -21,7 +21,7 @@ an OPEN PR stops before any write with `outcome: stopped`.
    number was supplied. With an explicit number accept OPEN or MERGED; reject drafts and
    CLOSED-without-merge.
 2. Fetch PR identity/head/base/state, derive the configured ticket key from its branch, and
-   fetch the full ticket with ticket-system. Find the matching owned run marker/runtime in the
+   fetch the full ticket with ticket-system `fetchTicket`. Find the matching owned run marker/runtime in the
    primary `.claude/notion-dev/` and resume that invocation, preserving review budgets and
    completed operations. Exhaustion uses `references/review-accounting.md`, never a fresh budget.
    Start with `workflow.py resume-view --state <existing-state>`, not the previous conversation.

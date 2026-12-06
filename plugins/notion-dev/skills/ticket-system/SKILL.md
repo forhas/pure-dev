@@ -14,8 +14,9 @@ Resolve the configuration with `notion_config.py resolve` (`references/config.md
 Load `references/config.md` once before the first call. Cache resolved read-only config/schema
 by primary-config hash and provider schema identity within this invocation only; revalidate
 on drift/error. Live page identity, status, ownership and pre-write content are NEVER cached.
-Use the operation's specific reference, not the whole operations catalog. Additional return
-shape details for uncommon callers live in `references/operations.md` (on demand).
+Before an operation, read every reference its row names and nothing else, never the whole
+operations catalog. Additional return shape details for uncommon callers live in
+`references/operations.md` (on demand).
 
 | Operation | Reference |
 |---|---|
@@ -23,12 +24,14 @@ shape details for uncommon callers live in `references/operations.md` (on demand
 | findEpics | `references/find-epics.md` |
 | getEpicContext | `references/epic-context.md` |
 | listEpicChildren | `references/list-children.md` |
-| updateTicket / updateStatus / startEpic / setPullRequest / postComment / upsertSection / appendToSection / refreshAcceptanceCriteria | `references/write-ops.md` |
-| createTicket / createEpic / resolveAssignee / setDependencies / setParent / refreshEpicTasks / getSelectOptions / addSelectOption | `references/create-ops.md` |
+| updateStatus / startEpic / setPullRequest / postComment | `references/write-ops.md`, `references/config-write.md` |
+| updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria | `references/write-ops.md`, `references/config-write.md`, `references/styling.md` |
+| createTicket / createEpic / resolveAssignee / setDependencies / setParent / refreshEpicTasks / getSelectOptions / addSelectOption | `references/create-ops.md`, `references/config-write.md`, `references/styling.md` |
 
-Read `references/query.md` before a data-source query (not needed for a direct page fetch).
-Read `references/config-write.md` and `references/styling.md` before writes; reads do not load
-writing/creation manuals. The complete source comes from fetchTicket, never a status query.
+When an operation queries a data source, read `references/query.md` before its first query;
+a direct page fetch does not need it. The write rows name the write-only property rules and,
+where page content is rendered, the styling conventions; a fetch or query needs neither.
+The complete source comes from fetchTicket, never a status query.
 For schema-5 post-merge ticket-status/resolution with a frozen record plan, use
 `workflow.py record-capture` and `record-build` after the live schema/scope checks. The builder
 owns exact status/AC/resolution rendering; do not recreate its payload in prose or Python.

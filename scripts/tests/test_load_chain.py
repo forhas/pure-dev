@@ -165,6 +165,7 @@ class LoadChain(unittest.TestCase):
             "Runs `knowledge.py touched` on each.",
             "Fetch the ticket with ticket-system first.",
             "Use router `fetchTicket` with the key.",
+            "Through router `setLink`, set the link.",
             "Report why it read `false` and see `references/pastread.md`.",
             "The flag read `true` in `references/pastread2.md`.",
             "Earlier they read the list in `references/pastread3.md`.",
@@ -174,17 +175,23 @@ class LoadChain(unittest.TestCase):
         for skill in ("epic-update", "ticket-system", "issue-log", "review-and-merge", "knowledge", "epic-doc"):
             self.write("skills/" + skill + "/SKILL.md", skill + "\n")
         self.write("skills/router/SKILL.md", "| Operation | Reference |\n|---|---|\n"
-                   "| record | `rrec.md` |\n| note | `rnote.md` |\n| fetchTicket | `rfetch.md` |\n")
+                   "| record | `rrec.md` |\n| note | `rnote.md` |\n| fetchTicket | `rfetch.md` |\n"
+                   "| setStatus / setLink | `rwrite.md`, `rrules.md` |\n| setBody / setTitle | `rstyle.md` |\n")
         self.write("skills/router/references/rfetch.md", "rfetch\n")
         self.write("skills/router/references/rrec.md", "rrec\n")
         self.write("skills/router/references/rnote.md", "rnote\n")
+        for name in ("rwrite", "rrules", "rstyle"):
+            self.write("skills/router/references/" + name + ".md", name + "\n")
         result = load_chain.measure(self.root, "review")
         for name in ("references/also.md", "references/follow.md", "references/per.md",
                      "skills/epic-update/SKILL.md", "skills/ticket-system/SKILL.md", "skills/epic-doc/SKILL.md",
                      "skills/router/SKILL.md", "skills/router/references/rrec.md",
-                     "skills/router/references/rfetch.md"):
+                     "skills/router/references/rfetch.md",
+                     # an operation listed second in a multi-operation row loads every reference the row names
+                     "skills/router/references/rwrite.md", "skills/router/references/rrules.md"):
             self.assertIn(name, result["sizes"])
-        for name in ("skills/router/references/rnote.md", "skills/review-and-merge/SKILL.md",
+        for name in ("skills/router/references/rnote.md", "skills/router/references/rstyle.md",
+                     "skills/review-and-merge/SKILL.md",
                      "references/tableread.md", "skills/issue-log/SKILL.md", "skills/knowledge/SKILL.md",
                      "references/pastread.md", "references/pastread2.md", "references/pastread3.md"):
             self.assertNotIn(name, result["sizes"])

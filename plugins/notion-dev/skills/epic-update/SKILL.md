@@ -64,7 +64,8 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    the user revises the goal or authorizes a suitable gating destination. Present one batch
    with reasons, only after the user confirms apply it. Never delete, merge or drop a ticket
    without that confirmation.
-5. Append one dated resolution entry only after those operations are checked. Include ticket,
+5. Once those operations are checked, append one dated resolution entry through ticket-system
+   `appendToSection` (`Resolution Log`). Include ticket,
    PR, absorbed/dropped/blocked outcomes, child counts and
    next blocker or epic complete. Use the established `### [<key>] resolved — <UTC>` shape;
    preserve old entries. Omit empty follow-up lines (never serialize `none` as a follow-up item);

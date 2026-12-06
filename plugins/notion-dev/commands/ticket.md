@@ -91,7 +91,7 @@ Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.base
 Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
 Write the facts and use the file per the PR facts rules in `references/boundaries.md`.
 
-Through ticket-system, set the PR property. Save branch, tests, PR identity and the implementation
+Through ticket-system `setPullRequest`, set the PR property. Save branch, tests, PR identity and the implementation
 summary in context. Defer the Notion `Implementation` narrative to recording; preserve
 unrelated sections. Write no review history into the ticket while its source is frozen.
 

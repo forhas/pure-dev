@@ -20,7 +20,8 @@ build that next-task selects) and follows, transitively:
 - every skill (a directory under `skills/` with a SKILL.md), named bare or as
   `notion-dev:<skill>`, right after invoke(s), run(s), call(s), through, via, use(s), using,
   with, per or "pass of" (optionally "the"/"its"): its SKILL.md, plus, when an operation word follows the
-  name ("invoke epic-doc record"), the references its router table names for that operation.
+  name ("invoke epic-doc record"), the references its router table names for that operation (a
+  row may list several operations, `a / b / c`, and several references).
   A skill merely cited ("decided by the triage in `notion-dev:review-and-merge` `## 2`") is
   not loaded.
 
@@ -148,11 +149,13 @@ def bare_skills(root):
 
 
 def operation_files(skill_md, operation):
-    """The references an operation-router SKILL.md's table names for `operation`."""
+    """The references an operation-router SKILL.md's table names for `operation`: every backticked
+    `*.md` in the rest of the row whose first cell lists it, alone or among `a / b / c`."""
     found = []
     for line in skill_md.read_text(encoding="utf-8").split("\n"):
         cells = line.split("|")
-        if len(cells) > 2 and re.match(r"\s*[`*]*" + re.escape(operation) + r"\b", cells[1], re.I):
+        if len(cells) > 2 and any(re.match(r"\s*[`*]*" + re.escape(operation) + r"\b", name, re.I)
+                                  for name in cells[1].split("/")):
             found += MD_PATH.findall("|".join(cells[2:]))
     return found
 
