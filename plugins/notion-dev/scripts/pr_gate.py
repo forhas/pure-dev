@@ -6,8 +6,8 @@ before `merge-turn confirm` -> `gh pr merge`. It passes only when every one of t
 
 - the PR is open and not a draft, and its live head is the reviewed head (`--head`, default the
   worktree's HEAD) and its live base the reviewed base (`--base`, when given; never retargeted);
-- its live body equals the frozen rendered body (`--body-file`, when given; CRLF read as LF, no
-  other normalisation);
+- its live body equals the frozen rendered body (`--body-file`, or with `--state` the run's
+  `pr-body.md` beside its runtime, which must exist; CRLF read as LF, no other normalisation);
 - the base is current: `origin/<base>`, freshly fetched, is contained in the head;
 - `gh pr checks --required`: every required check passed or was skipped, none pending; and no
   check at all failed (a pending optional check alone does not block). "No checks reported" is
@@ -177,8 +177,15 @@ def main():
     p.add_argument("--head", help="the reviewed head SHA (default: the worktree's HEAD)")
     p.add_argument("--base", help="the reviewed base branch; a different live base fails")
     p.add_argument("--body-file", help="the frozen rendered PR body; any difference in the live body fails")
+    p.add_argument("--state", help="the run's runtime state: its frozen pr-body.md is the body file")
     args = parser.parse_args()
-    result = check(args.project, args.pr, args.head, args.base, args.body_file)
+    body_file = args.body_file
+    if args.state:
+        from workflow import pr_body_path
+        require(not body_file, "--state and --body-file name the same body; pass one")
+        body_file = pr_body_path(args.state)
+        require(body_file.is_file(), "no frozen PR body at " + str(body_file) + "; the build renders it with pr-body --state")
+    result = check(args.project, args.pr, args.head, args.base, body_file)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result["passed"] else 1
 

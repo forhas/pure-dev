@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -701,14 +702,25 @@ def changed_lines(worktree, base, config=None):
 PR_BODY_BUDGET = 3000
 
 
-def render_pr_body(facts_file, output, config=None):
+def pr_body_path(state):
+    """The run's frozen PR body, beside its runtime: the build renders it, review's gate reads it."""
+    return Path(state).resolve().parent / "pr-body.md"
+
+
+def render_pr_body(facts_file, output=None, config=None, state=None):
     from recording import pr_body
+    require((output is None) != (state is None), "pr-body takes exactly one of --output and --state")
     convergence = read_json(config).get("convergence", {}) if config else {}
     body = pr_body(json_input(facts_file), convergence.get("figureUnits", ()))
     budget = convergence.get("prBodyBudget", PR_BODY_BUDGET)
-    target = Path(output)
+    target = Path(output) if state is None else pr_body_path(state)
+    if state is not None:                 # script-owned: a correction replaces it, the gate compares live
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=str(target.parent), prefix=".pr-body-")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream: stream.write(body)
+        os.replace(temporary, str(target))
     # Never overwrite a hand-edited body by accident; corrections use a new file.
-    if target.exists(): require(target.read_text(encoding="utf-8") == body, "PR output exists with different content; use a new output path")
+    elif target.exists(): require(target.read_text(encoding="utf-8") == body, "PR output exists with different content; use a new output path")
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("x", encoding="utf-8", newline="\n") as stream: stream.write(body)
@@ -1577,7 +1589,7 @@ def main():
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)
     p.add_argument("--pr", required=True); p.add_argument("--source", action="append", default=[])
     p = commands.add_parser("review-check"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--worker", required=True)
-    p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output", required=True); p.add_argument("--config")
+    p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output"); p.add_argument("--state"); p.add_argument("--config")
     p = commands.add_parser("followup-body"); p.add_argument("--packet", required=True)
     p.add_argument("--output", help="write UTF-8 JSON directly instead of returning full body")
     p.add_argument("--recipe", help="single approved create recipe; fills only title/content and emits record-children input")
@@ -1702,7 +1714,7 @@ def main():
         from execution import guide
         print(guide(args.stage))
         return 0
-    elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config)
+    elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config, args.state)
     elif args.command == "followup-body":
         from recording import followup_body
         require(not args.recipe or args.output, "--recipe requires --output")

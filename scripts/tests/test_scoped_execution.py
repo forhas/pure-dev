@@ -132,6 +132,21 @@ class ScopedExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different content'): workflow.render_pr_body(source, target)
         self.assertEqual(target.read_text(), 'human content')
 
+    def test_pr_body_under_state_lands_beside_the_runtime_for_the_review_phase(self):
+        facts = {'requirement': 'Exact requirement', 'behavior': ['Four outcomes.'], 'validation': ['See receipt.'],
+                 'risks': ['None known.'], 'mandatory': []}
+        source = self.root / 'facts.json'; runtime.atomic_json(source, facts)
+        state = self.root / 'run café/state.json'
+        result = workflow.render_pr_body(source, state=state)
+        self.assertEqual(Path(result['body']), workflow.pr_body_path(state))
+        self.assertEqual(workflow.pr_body_path(state), state.resolve().parent / 'pr-body.md')
+        runtime.atomic_json(source, {**facts, 'risks': ['Corrected.']})
+        again = workflow.render_pr_body(source, state=state)       # a script-owned file: a correction replaces it
+        self.assertIn('Corrected.', workflow.pr_body_path(state).read_text(encoding='utf-8'))
+        self.assertNotEqual(result['sha256'], again['sha256'])
+        for both in ({'output': self.root / 'x.md', 'state': state}, {}):
+            with self.assertRaisesRegex(ValueError, 'exactly one'): workflow.render_pr_body(source, **both)
+
     def test_nested_transport_is_decoded_without_losing_unknown_page_fields(self):
         page = runtime.read_json(self.fetch()); page['unknown'] = {'value': '→ café "quotes" C:\\repo'}
         nested = [{'type': 'text', 'text': json.dumps({'content': [{'type': 'text', 'text': json.dumps(page)}]})}]

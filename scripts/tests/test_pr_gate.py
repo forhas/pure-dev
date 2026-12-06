@@ -176,6 +176,16 @@ class CliTests(Gate):
         done = self.cli("--head", self.head, "--body-file", str(self.body_file))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(json.loads(done.stdout)["passed"])
+        state = self.body_file.parent / "run/state.json"
+        missing = self.cli("--head", self.head, "--state", str(state))
+        self.assertEqual(missing.returncode, 2)                 # no frozen body: never a silent skip
+        self.assertIn("pr-body --state", missing.stderr)
+        state.parent.mkdir()
+        (state.parent / "pr-body.md").write_bytes(self.body.encode("utf-8"))
+        self.assertEqual(self.cli("--head", self.head, "--state", str(state)).returncode, 0)
+        self.world["pr"]["body"] = "edited live"
+        self.assertEqual(self.cli("--head", self.head, "--state", str(state)).returncode, 1)
+        self.world["pr"]["body"] = self.body
         self.world["thread_pages"] = [[thread(False)]]
         done = self.cli()
         self.assertEqual(done.returncode, 1)

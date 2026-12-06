@@ -59,10 +59,12 @@ RM=$ND/skills/review-and-merge/SKILL.md
 GA=$ND/skills/review-and-merge/references/github-api.md
 unit test_pr_gate "head and base, base contained, required and failing checks, every GraphQL thread page, failed reads never pass, CLI"
 # The order in the turn (take, rebase, verify, pr-gate, confirm, merge, release) is verify-parallel.sh's.
-assert_count "review-and-merge makes the one \`pr_gate.py\` \`check\` call with \`--head <reviewed-head>\` and \`--body-file\`" "$RM" 1 "$(total_lines "$RM")" \
-  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body\.md>' 1
+assert_count "review-and-merge makes the one \`pr_gate.py\` \`check\` call with \`--head <reviewed-head>\` and the frozen body by \`--state\`" "$RM" 1 "$(total_lines "$RM")" \
+  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "\$RUNTIME_STATE"' 1
+assert_present "ticket renders the frozen PR body with \`pr-body\` under \`--state\`, where the review's gate finds it" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+  'workflow\.py pr-body --facts pr-facts\.json --state "\$RUNTIME_STATE" --config <config>'
 assert_present "github-api's merge gate is the \`pr_gate.py\` \`check\` call" "$GA" 1 "$(total_lines "$GA")" \
-  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body\.md>'
+  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "\$RUNTIME_STATE"'
 assert_absent "review-and-merge no longer re-queries the thread pages by hand" "$RM" 1 "$(total_lines "$RM")" 'Re-query ALL GraphQL thread pages'
 assert_absent "github-api no longer lists the hand-run gate commands" "$GA" 1 "$(total_lines "$GA")" '^gh pr checks <pr> --required  '
 assert_present "the gate reads checks with \`--required\`" "$PG" 1 "$(total_lines "$PG")" '\["pr", "checks", str\(pr\)\] \+ \(\["--required"\] if required else \[\]\)'

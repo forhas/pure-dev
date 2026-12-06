@@ -153,13 +153,13 @@ Read `references/merge-turn.md`, then merge inside the turn (Bash timeout 600000
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key>
 git fetch origin <base> && git rebase origin/<base>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body.md>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "$RUNTIME_STATE"
 ```
 In the turn:
 1. Re-fetch the authoritative ticket and refresh its source file through step 3's guarded
    full-fetch receipt. Changed requirement-bearing content invalidates inventory/review even
    when the criterion count is unchanged; never edit the ticket to pass the gate.
-2. `pr_gate.py` (`<pr-body.md>`: the reviewed body) runs alone, never with the merge;
+2. `pr_gate.py` (`--state`: the run's frozen body) runs alone, never with the merge;
    `passed: false` blocks. `reasons`: base movement gets the reference's rechecks; pending
    checks wait per the reference, then rerun. Triage new review bodies/PR comments, late
    external ones too; every absorbed finding has a real fix.

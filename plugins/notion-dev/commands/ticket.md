@@ -88,7 +88,7 @@ Re-check the lane (`references/lanes.md`):
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --state "$RUNTIME_STATE"`.
 
 Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.baseBranch`.
-Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
+Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --state "$RUNTIME_STATE" --config <config>`.
 Write the facts and use the file per the PR facts rules in `references/boundaries.md`.
 
 Through ticket-system `setPullRequest`, set the PR property. Save branch, tests, PR identity and the implementation

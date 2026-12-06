@@ -84,7 +84,7 @@ gh api graphql -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:
 
 ## Merge-gate verification
 
-Before merging, in the turn: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body.md>`
+Before merging, in the turn: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "$RUNTIME_STATE"`
 (`{"passed", "reasons"}`; exit 0 passed, 1 not). It reads the live head and base, every required
 check and every check, and every `reviewThreads` page, and tells gh's `no checks reported` (cli/cli#9682:
 zero checks, which passes) from a failed read (which never does).
