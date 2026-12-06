@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The primary-checkout lock — every section that commits from the primary checkout or rewrites
-# the Notion epic page takes `knowledge.py lock take` and releases it, with the wait spec §4
-# assigns; `read` never takes it.
+# the Notion epic page takes it through `primary_sync.py take` (which wraps `knowledge.py lock
+# take`, then fetches, checks out and fast-forwards the base) and releases it through
+# `primary_sync.py release`, with the wait spec §4 assigns; `read` never takes it. The take's
+# lock-then-sync order and its release-on-failure are primary_sync.py's, proven by
+# scripts/tests/test_primary_sync.py through verify-prose-scripts.sh.
 #
 # Spec: docs/superpowers/specs/2026-09-15-brief-freshness-and-parallel-tickets-design.md §4, §6
 set -uo pipefail
@@ -22,26 +25,20 @@ CT=$ND/commands/create-task.md
 ED=$(instruction_view epic-doc)
 KS=$(instruction_view knowledge)
 
-TAKE='knowledge\.py" lock take --run <run id> --section '
-REL='knowledge\.py" lock release --run <run id>'
+TAKE='primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section '
+REL='primary_sync\.py" release --project "\$REPO_ROOT" --session <run id>'
 
-# section <label> <file> <start-ere> <end-ere> <section-word> <wait> [ffpull]
-# The optional seventh argument, when non-empty, adds the take-then-checkout-and-pull
-# order check (F5): the region must also show the lock taken before the ff-only pull
-# that establishes the base, exactly once each.
+# section <label> <file> <start-ere> <end-ere> <section-word> <wait>
 section() {
-  local label=$1 f=$2 s_re=$3 e_re=$4 word=$5 wait=$6 ffpull=${7:-}
+  local label=$1 f=$2 s_re=$3 e_re=$4 word=$5 wait=$6
   local L; L=$(total_lines "$f")
   local s; s=$(find_line "$f" 1 "$L" "$s_re")
   [ -n "$s" ] || { bad "$label: start anchor not found ($s_re)"; return; }
   local e; e=$(find_line "$f" "$((s + 1))" "$L" "$e_re"); [ -n "$e" ] || e=$L
-  assert_present "$label: takes the lock with \`--section $word\` and \`--wait $wait\`" "$f" "$s" "$e" "${TAKE}${word} --wait ${wait}"
-  assert_present "$label: releases the lock (\`lock release\`)" "$f" "$s" "$e" "$REL"
+  assert_present "$label: takes the lock with \`primary_sync.py\` \`take\`, \`--section $word\` and \`--wait $wait\`" "$f" "$s" "$e" "${TAKE}${word} --wait ${wait}"
+  assert_present "$label: releases it with \`primary_sync.py\` \`release\`" "$f" "$s" "$e" "$REL"
   assert_order "$label: take before release" "$f" "$s" "$e" take "${TAKE}${word}" release "$REL"
-  if [ -n "$ffpull" ]; then
-    assert_order "$label: take, then checkout and \`pull --ff-only\`" "$f" "$s" "$e" \
-      take "${TAKE}${word}" pull 'pull --ff-only origin <epicBranch>'
-  fi
+  assert_absent "$label: no hand-written \`pull --ff-only\` left beside the call" "$f" "$s" "$e" 'pull --ff-only origin <epicBranch>'
 }
 
 echo "== epic-update: the gate is silent under the lock =="
@@ -54,7 +51,7 @@ LE=$(total_lines "$ED"); R0=$(find_line "$ED" 1 "$LE" '^## `read\('); RB=$(find_
 assert_absent "epic-doc read never takes the lock" "$ED" "$R0" "$RB" 'lock take'
 
 echo "== new-info.md =="
-section "new-info apply" "$NI" '^### Apply' '^### Notion epic' apply 600 ffpull
+section "new-info apply" "$NI" '^### Apply' '^### Notion epic' apply 600
 LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Notion epic')
 # The lock is released between epics, so a later Apply must not assume the primary is still
 # on the branch the previous epic left it on — an intervening locked writer may check out
@@ -67,9 +64,9 @@ assert_present "new-info apply: \`note --apply\` receives \`LOCK_HELD\`" "$NI" "
 assert_present "new-info apply: \`capture --fact\` receives \`LOCK_HELD\`" "$NI" "$A0" "$A1" 'operation `capture --fact <fact> <epic-id>`.*LOCK_HELD'
 assert_present "new-info apply: \`record --bootstrap\` receives \`LOCK_HELD\`" "$NI" "$A0" "$A1" 'operation `record --bootstrap <epic-id>`.*LOCK_HELD'
 echo "== knowledge.md =="
-section "knowledge capture" "$KC" '^## `capture <ticket-id> <merge-sha>`$' '^## `migrate`$' capture 600 ffpull
-section "knowledge migrate" "$KC" '^## `migrate`$' '^## `curate`$'  migrate 600 ffpull
-section "knowledge curate"  "$KC" '^## `curate`$'  '^## Report$'   curate 600 ffpull
+section "knowledge capture" "$KC" '^## `capture <ticket-id> <merge-sha>`$' '^## `migrate`$' capture 600
+section "knowledge migrate" "$KC" '^## `migrate`$' '^## `curate`$'  migrate 600
+section "knowledge curate"  "$KC" '^## `curate`$'  '^## Report$'   curate 600
 # No interactive gate is ever held under the primary lock: the lock goes stale in 60 minutes,
 # so questions answered under it are a live lock another run breaks while this one still writes.
 LKC=$(total_lines "$KC"); CU0=$(find_line "$KC" 1 "$LKC" '^## `curate`$')

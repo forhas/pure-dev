@@ -16,25 +16,20 @@ from a brief whose drift refresh failed.
 (both forms) commit and push from `$REPO_ROOT` through these five steps and no others. Stated
 once here; the others cite it.
 
-1. **Lock.** Unless the caller passed `LOCK_HELD`, take the primary lock:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock take --run <run id> --section <name> --wait <seconds>` — `LOCK_HELD` means an enclosing section already holds it. Run ids: a ticket run uses `<KEY>-<id>`, finalize `finalize <pr>`, next-task `next-task <KEY>-<n>`; every other command generates a per-invocation token at its start (its preconditions or, for create-task, its `create` paragraph say how). On Windows, renaming the lock directory can fail while another process holds a handle inside it; `lock take` treats that as a lost race and retries, so no extra handling is needed.
-   Exit 1 → `failed`, `CAUSE: primary lock held by <run> (<section>) since <time>`; a printed
-   `stale:` line → record `lock-stale:primary` per `notion-dev:issue-log` and name the old owner
+1. **Lock and establish the base.** One call:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section <name> --wait <seconds>`, with `--held` when the caller passed `LOCK_HELD` (an enclosing section holds the lock; the call only syncs). Run ids: a ticket run uses `<KEY>-<id>`, finalize `finalize <pr>`, next-task `next-task <KEY>-<n>`; every other command generates a per-invocation token at its start (its preconditions or, for create-task, its `create` paragraph say how).
+   It takes the primary lock (`knowledge.py lock`), fetches `<epicBranch>`, puts the primary on it
+   and fast-forwards it with `pull --ff-only`. `refresh` (all reasons) and `record --bootstrap` may
+   check out, which the call does only when the primary is clean outside the exempt paths; the
+   other operations pass `--checkout never`, which asserts the branch instead. Under
+   `--branch <noteBranch>` (`/notion-dev:new-info --pr`) pass `--note-branch <noteBranch>`: HEAD's
+   branch must be it and it must still contain `origin/<epicBranch>`; no pull. On Windows, renaming the lock directory can fail while another process holds a handle inside it; `lock take` treats that as a lost race and retries, so no extra handling is needed.
+   Exit 1 → `failed`, `CAUSE: <cause>` — a held lock, `<epicBranch> has diverged from origin`, or
+   a primary that is dirty or not on the branch; never stash, never reset a diverged base. A
+   non-null `broke` → record `lock-stale:primary` per `notion-dev:issue-log` and name the old owner
    in the report. Read-only checks of the primary and `git worktree add` never take it.
-2. **Establish the base.** `git -C $REPO_ROOT fetch origin <epicBranch>`. The primary must be on
-   `<epicBranch>`; the operations whose contract allows a checkout — `refresh` (all reasons) and
-   `record --bootstrap` — run `git -C $REPO_ROOT checkout <epicBranch>` when the primary is clean
-   outside the exempt paths; when it is not clean, the existing branch assertion applies instead —
-   the primary must already be on `<epicBranch>` or the operation is `failed` with `CAUSE: primary
-   checkout is dirty and not on <epicBranch>`; the others assert the branch as before. Then
-   `git -C $REPO_ROOT pull --ff-only origin <epicBranch>`. A `--ff-only` failure → `failed`,
-   `CAUSE: <epicBranch> has diverged from origin` — never stash, never reset a diverged base.
-   After this step the three ref assertions of `/notion-dev:ticket` Phase 9 hold by
-   construction, and the porcelain check on the operation's pathspec must be empty, as before.
-   Under `--branch <noteBranch>` (`/notion-dev:new-info --pr`) the fetch still runs, but in
-   place of the on-branch check and the `--ff-only` pull: HEAD's branch must be `<noteBranch>`
-   and `git -C $REPO_ROOT merge-base --is-ancestor origin/<epicBranch> HEAD` must exit 0 — the
-   branch was cut from the epic branch and still contains it.
+2. **Assert the base.** After step 1 the three ref assertions of `/notion-dev:ticket` Phase 9 hold
+   by construction, and the porcelain check on the operation's pathspec must be empty, as before.
 3. **Derive and commit.** Write the files, `git add` them, then, if
    `git diff --cached --quiet -- <pathspec>` succeeds → `unchanged`, `COMMIT: none`, go to 5.
    Otherwise `git commit --only -m "<subject>" -- <pathspec>`.
@@ -67,4 +62,4 @@ once here; the others cite it.
    restate — to the fresh brief; `refresh` and `capture` simply re-derive. The third rejection
    is `failed` with the local commit left in place and the caller's `blocked:` closeout line, as
    before. Under `--branch <noteBranch>` there is no push and no retry.
-5. **Unlock.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock release --run <run id>` — skipped when the caller passed `LOCK_HELD`. Report `ATTEMPTS: <n>`, the number of times step 3 ran.
+5. **Unlock.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`, on every exit after step 1 — skipped when the caller passed `LOCK_HELD`. Report `ATTEMPTS: <n>`, the number of times step 3 ran.

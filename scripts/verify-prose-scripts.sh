@@ -12,8 +12,9 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 PYBIN=${KNOWLEDGE_PY:-python3}
 ND=plugins/notion-dev
 
+# By module name, not a discover pattern: a pattern that matches no file runs nothing and passes.
 unit() {    # unit <test module> <label>
-  if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p "$1.py" >/dev/null 2>&1; then
+  if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "$1" >/dev/null 2>&1; then
     ok "$2"
   else
     bad "$2"
@@ -31,6 +32,21 @@ assert_absent "issue-log no longer spells out the dedup steps" "$IL" 1 "$(total_
 assert_present "the script writes \`notion-dev-issues.md\`" "$ILPY" 1 "$(total_lines "$ILPY")" '^LOG_NAME = "notion-dev-issues\.md"$'
 assert_present "the script refuses a field that is not \`one line\`" "$ILPY" 1 "$(total_lines "$ILPY")" 'field \+ " must be one line'
 assert_present "the script dedups on the last matching heading, \`starts[-1]\`" "$ILPY" 1 "$(total_lines "$ILPY")" 'start = starts\[-1\]$'
+
+echo "== primary_sync.py =="
+PS=$ND/scripts/primary_sync.py
+unit test_primary_sync "lock then fetch/checkout/ff-pull, release on a failed take, re-entrant and --held keep the lock, idempotent release, CLI"
+TAKE='scripts/primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section '
+REL='scripts/primary_sync\.py" release --project "\$REPO_ROOT" --session <run id>'
+for site in commands/knowledge.md:3 commands/new-info.md:1 commands/create-task.md:1 skills/epic-doc/references/write-path.md:1; do
+  f=$ND/${site%%:*}; n=${site##*:}
+  assert_count "$f: \`primary_sync.py\` \`take\` replaces lock, checkout and pull ($n)" "$f" 1 "$(total_lines "$f")" "$TAKE" "$n"
+  assert_count "$f: \`primary_sync.py\` \`release\` ($n)" "$f" 1 "$(total_lines "$f")" "$REL" "$n"
+  assert_absent "$f: no hand-written \`knowledge.py\` \`lock take\` left" "$f" 1 "$(total_lines "$f")" 'knowledge\.py" lock take'
+done
+assert_present "the take is knowledge.py's primary \`lock\` \`take\` under \`--run\` <run id>" "$PS" 1 "$(total_lines "$PS")" 'code, lines = lock\(root, "take", "--run", session, "--section", section'
+assert_present "the base is fast-forwarded with \`--ff-only\`" "$PS" 1 "$(total_lines "$PS")" 'git\(root, "pull", "-q", "--ff-only", "origin", branch\)'
+assert_present "a failed take releases only a lock it \`taken\` itself" "$PS" 1 "$(total_lines "$PS")" 'if result\["lock"\] == "taken":'
 
 echo
 if [ "$fails" -eq 0 ]; then

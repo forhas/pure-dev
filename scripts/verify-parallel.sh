@@ -67,7 +67,7 @@ assert_present "apply: the \`BOOTSTRAP\` re-check covers every freshness path, n
 assert_present "apply: the first epic re-derives when \`origin/<epicBranch>\` moved since \`read\`" "$NI" "$A0" "$A1" 'Record the sha `read` resolved the brief at; on the first Apply, when `origin/<epicBranch>` no longer names that sha, re-derive'
 assert_present "apply: every later direct Apply runs the same recorded-sha comparison" "$NI" "$A0" "$A1" '\*\*A later epic on the direct path needs that same comparison\.\*\*.*every later direct Apply runs the same recorded-sha comparison'
 assert_order "apply: take, re-checkout, fetch, rebase" "$NI" "$A0" "$A1" \
-  take 'lock take --run <run id> --section apply' \
+  take 'primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section apply' \
   recheckout 'git -C \$REPO_ROOT checkout <noteBranch>` under `--pr`.*`checkout`, never `checkout -b`' \
   fetch 'git -C \$REPO_ROOT fetch origin <epicBranch>' \
   rebase 'git -C \$REPO_ROOT rebase origin/<epicBranch>'

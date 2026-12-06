@@ -65,8 +65,8 @@ if [ -f "$NI" ]; then
       "$NI" 'references/dependencies.md` in `review` mode'
     assert_has "new-info: \`dependencies.superpowers\` is a cached hint only" \
       "$NI" '`dependencies.superpowers` is a cached hint only'
-    assert_present "apply: fast-forwards the epic branch after the lock, not in preconditions (\`pull --ff-only\`)" \
-      "$NI" "$P0" "$PR" 'pull --ff-only origin <epicBranch>'
+    assert_present "apply: fast-forwards the epic branch after the lock, not in preconditions (\`primary_sync.py\` \`take\`)" \
+      "$NI" "$P0" "$PR" 'primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section apply'
     assert_present "preconditions: a non-epic id stops the run (\`is not an epic container\`)" \
       "$NI" 1 "$S0" 'is not an epic container'
     assert_present "new-info: a ticket run routes only through \`references/fact-routing.md\`" \
