@@ -18,8 +18,8 @@ build that next-task selects) and follows, transitively:
   guide's emitted bytes, run through the plugin's own workflow.py, are counted once per stage
   and its text is followed in turn),
 - every skill (a directory under `skills/` with a SKILL.md), named bare or as
-  `notion-dev:<skill>`, right after invoke(s), run(s), call(s), through, via, use(s), per or
-  "pass of" (optionally "the"/"its"): its SKILL.md, plus, when an operation word follows the
+  `notion-dev:<skill>`, right after invoke(s), run(s), call(s), through, via, use(s), using,
+  with, per or "pass of" (optionally "the"/"its"): its SKILL.md, plus, when an operation word follows the
   name ("invoke epic-doc record"), the references its router table names for that operation.
   A skill merely cited ("decided by the triage in `notion-dev:review-and-merge` `## 2`") is
   not loaded.
@@ -58,8 +58,12 @@ CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
 # A sentence that records an issue-log signature (`missing-property:prProperty`) is a failure
 # branch: the signature names the condition it is recorded on.
 SIGNATURE = re.compile(r"`(?!notion-dev:)[a-z]+(?:-[a-z]+)*:[A-Za-z0-9<>_-]+`")
-READ = re.compile(r"(?<!never )(?<!not )\b(?:reads?|loads?|follows?|consults?|per)\b(?![-\w])(?! by\b)", re.I)
-SKILL_VERB = r"\b(?:invokes?|runs?|calls?|through|via|uses?|per|pass of)\s+(?:the\s+|its\s+)?`?(?:notion-dev:)?"
+# Not a reading instruction: "never/not read", "read by", "read-only", and a past-tense report
+# ("it read `false`", "was read", "had read") or a read followed by the value it returned.
+READ = re.compile(r"(?<!never )(?<!not )(?<!it )(?<!they )(?<!was )(?<!were )(?<!had )(?<!has )(?<!have )"
+                  r"\b(?:reads?|loads?|follows?|consults?|per)\b(?![-\w])(?! by\b)(?!\s+[`\"'*]*(?:true|false|null)\b)", re.I)
+SKILL_VERB = (r"\b(?:invokes?|runs?|calls?|through|via|uses?|using|with|per|pass of)\s+(?:the\s+|its\s+)?`?"
+              r"(?:notion-dev:)?")
 MD_PATH = re.compile(r"`([^`\s]+\.md)`")
 GUIDE = re.compile(r"workflow\.py\"? guide --stage ([a-z]+)")
 STAGE = re.compile(r"--stage ([a-z]+)")
@@ -148,7 +152,7 @@ def operation_files(skill_md, operation):
     found = []
     for line in skill_md.read_text(encoding="utf-8").split("\n"):
         cells = line.split("|")
-        if len(cells) > 2 and re.match(r"\s*[`*]*" + re.escape(operation) + r"\b", cells[1]):
+        if len(cells) > 2 and re.match(r"\s*[`*]*" + re.escape(operation) + r"\b", cells[1], re.I):
             found += MD_PATH.findall("|".join(cells[2:]))
     return found
 
@@ -163,7 +167,7 @@ def targets(sentence, bare=None):
         found += [("file", m.group(1)) for m in MD_PATH.finditer(sentence)]
     if bare is not None:
         for m in bare.finditer(sentence):
-            target = ("skill", m.group(1).lower() + "|" + (m.group(2) or "").lower())
+            target = ("skill", m.group(1).lower() + "|" + (m.group(2) or ""))
             if target not in found:
                 found.append(target)
     return found

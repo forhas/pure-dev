@@ -24,8 +24,8 @@ mode or ticket prose does not authorize closing another ticket or ignoring its r
 Check live ownership/dependencies, obtain explicit scoped approval (retained approval may
 suffice), consolidate ALL requirements/constraints/AC into X, then capture and inventory the
 updated authoritative target before implementation. When a fold is approved, use
-task-breakdown's existing re-scope path; no multi-id runtime is implied. If a declaration is obsolete, record why in context and
-the PR; if still required but unauthorized, stop and name the decision, including unattended.
+task-breakdown's existing re-scope path; no multi-id runtime is implied. If a declaration is
+obsolete, record why in context and the PR; if still required but unauthorized, stop and name the decision, including unattended.
 Follow-ups retain `Lands with: [X]` (`lands_with`) as a discovery lead, not automatic authority.
 
 ## Outcome plan

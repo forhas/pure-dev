@@ -46,7 +46,8 @@ first-parent commits of `origin/<base>` inside a bounded window (reported as `bo
 `Notion-Dev-Recorded:` trailer in that window names by merge sha, runs `knowledge.py touched` on
 each (`touched`), and returns `notes` for merges with no ticket and for a window the commit cap
 truncated (`bound.truncated`); both go into the result `notes`. Hand those merges and their
-touched concepts to the knowledge hook beside this ticket's own delta; never open a ticket here. Pass this ticket's merge SHA and every merge it listed
+touched concepts to the knowledge hook beside this ticket's own delta; never open a ticket
+here. Pass this ticket's merge SHA and every merge it listed
 to `workflow.py knowledge-commit` as `--recorded <sha>` (a ticket key may follow; only the sha
 excludes); that trailer stops a re-listing.
 Remain in the primary checkout for recording/cleanup. Always release after the routine unless
@@ -171,8 +172,8 @@ code/docs/PR claims; do not invent new rationale during recording.
    origin/base after fetch. Missing prerequisites skip/record the failure, never run on an
    assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. Init always
    configures the knowledge hook: invoke notion-dev:knowledge capture once with that delta;
-   validate it against the merge and affected concepts, without synthesizing it again. An arbitrary hook with unknown external
-   outcome must not be rerun automatically.
+   validate it against the merge and affected concepts, without synthesizing it again. An
+   arbitrary hook with unknown external outcome must not be rerun automatically.
 7. **epic-brief:** invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
    completion-closeout and a small facts-based DRAFT_REPORT, LOCK_HELD, base and merge SHA.
    Pass every required name explicitly, including absent/unknown signals. It owns the brief,
@@ -230,5 +231,5 @@ never hidden by that label. Do not load old code-review history to make the fina
 
 After workspace closeout, run `workflow.py complete --state "$RUNTIME_STATE" --marker
 "$RUN_MARKER"`: it checks recording outcomes, worker accounting, ownership and this run's lock
-release, then sets BOTH phase and state to complete. Do not use a phase-only marker update or disable the Stop hook. A stopped run must
-be explicitly resumed first. Foreign locks are never released by this helper.
+release, then sets BOTH phase and state to complete. Do not use a phase-only marker update or
+disable the Stop hook. A stopped run must be explicitly resumed first. Foreign locks are never released by this helper.
