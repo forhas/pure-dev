@@ -263,6 +263,9 @@ class MergeTurnTests(RepoBase):
             done = run("release", "--project", ".")
             self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(run("take", "--project", ".", "--ticket", "STO-1", "--seconds", "541").returncode, 2)
+        free = run("confirm", "--project", ".")                          # no turn: confirm never makes one
+        self.assertEqual((free.returncode, json.loads(free.stdout)["held"]), (1, False))
+        self.assertFalse(self.lock().exists())
 
 
 class AwaitReviewTests(RepoBase):
