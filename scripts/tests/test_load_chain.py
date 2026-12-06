@@ -1,0 +1,151 @@
+"""load_chain.py: the per-phase instruction load chain, measured on a fixture plugin tree."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import load_chain
+
+TICKET = """---
+description: names `notion-dev:ghost` in frontmatter, which is never followed
+---
+
+# ticket
+
+Read
+`${CLAUDE_PLUGIN_ROOT}/references/intake.md` and follow it.
+Read `${CLAUDE_PLUGIN_ROOT}/references/rare.md` only for the rare branch.
+Never read `${CLAUDE_PLUGIN_ROOT}/references/forbidden.md` here.
+Status values are read-only; see `references/readonly.md`.
+Run `/notion-dev:other` next; invoke `notion-dev:sk` to review.
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" guide --stage alpha
+```
+
+## 5. Record (`--phase all`)
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/record.md`.
+
+## 6. Finish
+
+Read `references/intake.md` again.
+"""
+
+FINALIZE = """# finalize
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/common.md` first.
+
+1. Shared step: read `references/missing.md`.
+4. **OPEN** (`--phase review|all`): check the PR.
+   Then invoke `notion-dev:sk` to review.
+6. (`--phase record|all`) Read `references/record.md` and run it.
+"""
+
+WORKFLOW = """import sys
+TEXT = {"alpha": "alpha guide: read `references/from-guide.md`.\\n", "beta": "b" * 50 + "\\n"}
+if sys.argv[1:3] != ["guide", "--stage"] or sys.argv[3] not in TEXT:
+    sys.exit(2)
+sys.stdout.write(TEXT[sys.argv[3]])
+"""
+
+FILES = {
+    "commands/ticket.md": TICKET,
+    "commands/finalize.md": FINALIZE,
+    "references/intake.md": "Read `sub.md` next.\n",
+    "references/sub.md": "sub\n",
+    "references/rare.md": "rare\n" * 40,
+    "references/forbidden.md": "forbidden\n" * 40,
+    "references/readonly.md": "readonly\n" * 40,
+    "references/record.md": "record: see `workflow.py guide --stage beta`.\n",
+    "references/common.md": "common\n",
+    "references/from-guide.md": "from guide\n",
+    "skills/sk/SKILL.md": "Read `references/own.md` in this skill.\n",
+    "skills/sk/references/own.md": "own\n",
+    "skills/ghost/SKILL.md": "ghost\n",
+    "skills/other/SKILL.md": "other\n",
+    "scripts/workflow.py": WORKFLOW,
+}
+
+
+class LoadChain(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="load-chain-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for name, text in FILES.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+
+    def size(self, name):
+        return (self.root / name).stat().st_size
+
+    def test_build_follows_wrapped_reads_skills_and_guides(self):
+        result = load_chain.measure(self.root, "build")
+        self.assertEqual(result["files"], [
+            "commands/ticket.md", "references/intake.md", "skills/sk/SKILL.md",
+            "workflow.py guide --stage alpha", "references/sub.md", "skills/sk/references/own.md",
+            "references/from-guide.md"])
+        expected = sum(self.size(n) for n in result["files"] if not n.startswith("workflow.py"))
+        guide = len("alpha guide: read `references/from-guide.md`.\n".encode("utf-8"))
+        self.assertEqual(result["sizes"]["workflow.py guide --stage alpha"], guide)
+        self.assertEqual(result["bytes"], expected + guide)
+
+    def test_conditional_reads_are_listed_not_counted(self):
+        result = load_chain.measure(self.root, "build")
+        self.assertIn("references/rare.md", result["conditional"])
+        self.assertNotIn("references/rare.md", result["sizes"])
+
+    def test_never_read_read_only_and_commands_are_not_reads(self):
+        result = load_chain.measure(self.root, "build")
+        for name in ("references/forbidden.md", "references/readonly.md",
+                     "skills/other/SKILL.md", "skills/ghost/SKILL.md"):
+            self.assertNotIn(name, result["sizes"])
+
+    def test_a_section_for_another_phase_is_skipped_and_ends_at_the_next_heading(self):
+        result = load_chain.measure(self.root, "build")
+        self.assertIn("references/record.md", result["other_phase"])
+        self.assertNotIn("references/record.md", result["sizes"])
+        self.assertEqual(result["files"].count("references/intake.md"), 1)
+
+    def test_review_and_record_differ_by_phase_gated_list_items(self):
+        review = load_chain.measure(self.root, "review")
+        record = load_chain.measure(self.root, "record")
+        self.assertIn("skills/sk/SKILL.md", review["sizes"])
+        self.assertNotIn("references/record.md", review["sizes"])
+        self.assertIn("references/record.md", record["sizes"])
+        self.assertIn("workflow.py guide --stage beta", record["sizes"])
+        self.assertNotIn("skills/sk/SKILL.md", record["sizes"])
+        self.assertIn("skills/sk/SKILL.md", record["other_phase"])
+        self.assertEqual(review["unresolved"], ["commands/finalize.md -> references/missing.md"])
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "scripts/load_chain.py"),
+                               "--plugin-root", str(self.root)] + list(args),
+                              capture_output=True, encoding="utf-8")
+
+    def test_cli_budget_and_require(self):
+        total = load_chain.measure(self.root, "record")["bytes"]
+        done = self.run_cli("--phase", "record", "--max", str(total))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["bytes"], total)
+        self.assertEqual(self.run_cli("--phase", "record", "--max", str(total - 1)).returncode, 1)
+        self.assertEqual(self.run_cli("--phase", "record", "--require", "references/record.md").returncode, 0)
+        missing = self.run_cli("--phase", "review", "--require", "references/record.md")
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("not in the chain: references/record.md", missing.stderr)
+
+    def test_failing_guide_is_unresolved_not_counted(self):
+        (self.root / "references/record.md").write_text("see `workflow.py guide --stage gamma`.\n", encoding="utf-8")
+        result = load_chain.measure(self.root, "record")
+        self.assertEqual(result["unresolved"][-1], "workflow.py guide --stage gamma")
+        self.assertNotIn("workflow.py guide --stage gamma", result["sizes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -728,11 +728,12 @@ class LeanTests(unittest.TestCase):
         workers.append({"agent_id": "review@session-b", "worker": "other", "role": "completeness"})
         self.assertIsNone(telemetry.correlate(workers, logs)["attribution"][logs[0]])
 
-    def test_default_entrypoints_are_small_and_route_to_shared_owners(self):
+    def test_default_entrypoints_route_to_shared_owners(self):
+        # Size is no longer capped per entry file: scripts/verify-load-budget.sh measures the
+        # whole load chain each phase session reads, against the per-phase budgets.
         base = ROOT / "plugins/notion-dev"
         files = [base / "commands" / (n + ".md") for n in ("ticket", "next-task", "finalize")]
         files.append(base / "skills/review-and-merge/SKILL.md")
-        self.assertLess(sum(p.stat().st_size for p in files), 30000)
         ticket, next_task, finalize, review = [p.read_text(encoding="utf-8") for p in files]
         self.assertIn("Default flow: **lean**", ticket)
         self.assertNotIn("disable-model-invocation: true", ticket)
