@@ -472,24 +472,37 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
     return record
 
 
-def remediate(state_path, session, prompt):
+def next_tier(launch):
+    """The tier a failure's remediation resumes on, or None when there is no higher one.
+    A role-less launch has no tier to change and keeps resuming as it was launched."""
+    current = (launch.get("model"), launch.get("effort"))
+    up = roles.escalate(*current)
+    return None if current[0] is not None and up == current else up
+
+
+def remediate(state_path, session, prompt, relay=False):
     """Send an instruction back to the ticket's own session (decision 12), within the bound.
 
-    A remediation is a retry, so it resumes on the next tier (`roles.escalate`, spec §5.6),
-    recorded on the launch: later resumes of the session keep that tier.
+    A failure's remediation is a retry, so it resumes on the next tier (`roles.escalate`, spec
+    §5.6), recorded on the launch: later resumes keep it. With no higher tier it is refused
+    (the owner decides). `relay` (a transient stop, a user decision, a declined approval,
+    recording recovery: not a failure) keeps the session's tier.
     """
     state = read_json(state_path)
     own(state)
     target = find_launch(state, session)
     spend(state, bound_key(state, target))           # refuse before resuming anything
     since = stamp()
-    model, effort = roles.escalate(target.get("model"), target.get("effort"))
+    tier = (target.get("model"), target.get("effort")) if relay else next_tier(target)
+    require(tier is not None, "no higher tier: escalate to the owner (" + session + " already runs " +
+            str(target.get("model")) + "/" + str(target.get("effort")) + "); --relay keeps it for a non-failure")
+    model, effort = tier
     resume(state["root"], session, prompt, model, effort)
 
     def change(current):
         launch = find_launch(current, session)
         spend(current, bound_key(current, launch))
-        launch["remediations"].append({"prompt": prompt, "at": since, "model": model, "effort": effort,
+        launch["remediations"].append({"prompt": prompt, "at": since, "model": model, "effort": effort, "relay": relay,
                                        "from": {"model": launch.get("model"), "effort": launch.get("effort")}})
         launch.update(verdict=None, retired=False, since=since, model=model, effort=effort)
         return {"session": session, "remediations": current["remediations"][bound_key(current, launch)],
@@ -864,7 +877,7 @@ def phase_after(state_path, session):
     tier = lambda model, effort: {"model": model, "effort": effort}
     base = {"session": session, "ticket": launch.get("ticket"), "pr": None,
             "session_tier": tier(launch.get("model"), launch.get("effort")),
-            "remediation_tier": tier(*roles.escalate(launch.get("model"), launch.get("effort")))}
+            "remediation_tier": tier(*next_tier(launch)) if next_tier(launch) else None}
     resume_it = lambda reason: dict(base, phase=None, prompt=None, role=None, action="resume", escalate=False,
                                     reason=reason)
     if fresh_result(state, launch) is None:
@@ -1084,6 +1097,7 @@ def main():
                                                              help="a JSON file, or - for stdin: [{key, blocked_by, surface}]")
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
+    p.add_argument("--relay", action="store_true", help="not a failure: keep the session's model tier")
     p.add_argument("--prompt", required=True)
     p = commands.add_parser("relay"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--phrase"); p.add_argument("--question", help="one of the session's questions to the owner")
@@ -1121,7 +1135,7 @@ def main():
     if args.command == "workspace":
         return emit(workspace(args.project, args.ticket))
     if args.command == "remediate":
-        return emit(remediate(args.state, args.session, args.prompt))
+        return emit(remediate(args.state, args.session, args.prompt, args.relay))
     if args.command == "relay":
         return emit(relay(args.state, args.session, args.phrase, args.transcript,
                           args.coordinator_session, args.asked_at, args.question))

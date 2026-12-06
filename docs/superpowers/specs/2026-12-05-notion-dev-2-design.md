@@ -208,6 +208,10 @@ project's declared `highRiskPaths`.
 Criteria in order: script if deterministic → strongest model on the last gate before product code
 merges → Opus for open-ended, Sonnet for bounded, Haiku for mechanical → escalate once on a signal
 (low confidence, failed check), never retry on the same model → effort explicit per role.
+In 2.0 a failure's remediation resumes on the next tier (`roles.escalate`: haiku → sonnet → opus,
+then effort one step up to at most `high`; Fable is never escalated into), with no higher tier the
+coordinator refuses and the owner decides, and a non-failure resume (`remediate --relay`: a
+transient stop, a user decision, a declined approval, recording recovery) keeps the tier.
 
 | Role | Model / effort |
 |---|---|

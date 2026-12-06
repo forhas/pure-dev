@@ -707,7 +707,7 @@ class PhaseTests(ProjectBase):
                          ("phase", "build", "build-product", "opus", "high"))
         listed = next(s for s in self.world()["sessions"] if s.get("id") == build["id"])
         self.assertEqual((listed["model"], listed["effort"]), ("opus", "high"))
-        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime", relay=True)
         self.assertEqual(self.resumes()[-1], ["--bg", "--resume", build["session"], "--model", "opus", "--effort",
                                               "high", "continue this run from its runtime"])
         coordinator.judge(self.state, build["session"], "accepted", "phase-done")   # frees its slot (maxConcurrent)
@@ -805,6 +805,14 @@ class PhaseTests(ProjectBase):
     def test_a_remediation_resumes_on_the_next_model_tier(self):
         self.begin()
         build = self.phase("build", "build-internal")
+        relayed = coordinator.remediate(self.state, build["session"], "continue after the outage", relay=True)
+        self.assertEqual(self.resumes()[-1][3:7], ["--model", "sonnet", "--effort", "high"])   # a relay keeps the tier
+        self.assertEqual((relayed["model"], relayed["effort"]), ("sonnet", "high"))
+        self.assertTrue(self.doc()["launches"][0]["remediations"][0]["relay"])
+        with patch.dict(coordinator.__dict__, {"REMEDIATION_BOUND": 3}):
+            self.tier_steps(build)
+
+    def tier_steps(self, build):
         after = coordinator.phase_after(self.state, build["session"])
         self.assertEqual((after["action"], after["session_tier"], after["remediation_tier"]),
                          ("resume", {"model": "sonnet", "effort": "high"}, {"model": "opus", "effort": "high"}))
@@ -813,13 +821,18 @@ class PhaseTests(ProjectBase):
         self.assertEqual((done["model"], done["effort"]), ("opus", "high"))
         launch = self.doc()["launches"][0]
         self.assertEqual((launch["model"], launch["effort"]), ("opus", "high"))     # later resumes keep the tier
-        self.assertEqual(launch["remediations"][0]["from"], {"model": "sonnet", "effort": "high"})
-        self.assertEqual(coordinator.phase_after(self.state, build["session"])["session_tier"],
-                         {"model": "opus", "effort": "high"})
-        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        self.assertEqual(launch["remediations"][1]["from"], {"model": "sonnet", "effort": "high"})
+        after = coordinator.phase_after(self.state, build["session"])
+        self.assertEqual((after["session_tier"], after["remediation_tier"]), ({"model": "opus", "effort": "high"}, None))
+        resumed = len(self.resumes())
+        with self.assertRaisesRegex(Invalid, "no higher tier: escalate to the owner"):
+            coordinator.remediate(self.state, build["session"], "retry the failed check")
+        self.assertEqual(len(self.resumes()), resumed)                               # refused before resuming
+        self.assertEqual(len(self.doc()["launches"][0]["remediations"]), 2)          # and spends nothing
+        coordinator.remediate(self.state, build["session"], "the owner chose A", relay=True)
         self.assertEqual(self.resumes()[-1][3:7], ["--model", "opus", "--effort", "high"])
         with self.assertRaisesRegex(Invalid, "remediation bound"):
-            coordinator.remediate(self.state, build["session"], "third")              # the bound stays 2
+            coordinator.remediate(self.state, build["session"], "fourth", relay=True)
 
     def test_stopped_phase_is_resumed_not_advanced(self):
         self.begin()
@@ -835,12 +848,12 @@ class PhaseTests(ProjectBase):
         self.result(build["session"], **dict(self.BUILD_DONE, closeout={"found": 1, "resolved": 0,
                                                                          "tracked": 0, "blocked": 0}))
         self.assertEqual(coordinator.phase_after(self.state, build["session"])["action"], "resume")  # garbled
-        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime", relay=True)
         self.result(build["session"], **self.BUILD_DONE)
         old = time.time() - 600                                       # written before the resume
         os.utime(result_path(self.project, build["session"]), (old, old))
         self.assertEqual(coordinator.phase_after(self.state, build["session"])["action"], "resume")
-        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime", relay=True)
         with self.assertRaisesRegex(Invalid, "remediation bound"):
             coordinator.remediate(self.state, build["session"], "third")
         self.assertEqual(len(self.fresh_launches()), 1)               # never the next phase

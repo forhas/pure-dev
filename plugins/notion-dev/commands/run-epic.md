@@ -173,9 +173,9 @@ Check each from its source, never from the result's own claims:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-ci --project . --ref <sha> --seconds 540`
    prints one line: `state` `success`, `none` (the repository has no workflow that runs on push)
    or `failure` (§6's red-base row); `pending` (exit 1, including runs not listed yet) means run it
-   again, and still `pending` after 20 minutes is an escalation. Exit 2 is a failed read: never green.
-   `superseded` (a later push `cancelled` the runs) means run it again with `--ref <base branch>`;
-   only that result can be red.
+   again. `superseded` (a later push `cancelled` the runs) means run it with `--ref <base branch>`;
+   only that can be red. Still `pending` or `superseded` after 20 minutes is an escalation.
+   Exit 2 is a failed read: never green.
 3. The ticket's status, fetched through ticket-system, is the configured done status.
 4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
    GitHub) — check existence, never second-guess the destination it was filed to. Every
@@ -203,20 +203,21 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" remediate --state "$STATE
 ```
 
 then wait on it again (step 3.2) and judge it again by §5. Each resumes on the next model tier
-(`next-phase` shows it as `remediation_tier`). At most **2** remediations per ticket,
+(`next-phase` shows it as `remediation_tier`); `--relay` (rows marked so) keeps the tier, and a
+refusal "no higher tier" is an escalation. At most **2** remediations per ticket,
 follow-up launches included; the helper refuses a third, and that is an escalation.
 
 | open item | action |
 |---|---|
-| recording `failed` or `unknown` | remediate: "run `/notion-dev:finalize <pr>` recording recovery" |
+| recording `failed` or `unknown` | remediate `--relay`: "run `/notion-dev:finalize <pr>` recording recovery" |
 | a tail with no record, or an internal-cause `blocked:` | remediate: "resolve or record <item> per session-closeout" |
-| stopped on a transient cause (provider outage, flake, timeout) | remediate: "continue this run from its runtime" |
+| stopped on a transient cause (provider outage, flake, timeout) | remediate `--relay`: "continue this run from its runtime" |
 | a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:ticket <key> --non-interactive"`, waited on and judged like any ticket |
 | any other tracked follow-up | nothing: it is recorded and takes its normal turn |
 | the base's CI red on the merge commit | escalate; never launch the next ticket on a red base |
 | stopped for an approval phrase or an owner question | §6a |
 | a question for the build session | §6c |
-| stopped for a missing credential or a decision | escalate; a decision the user gives goes back as a remediation instruction |
+| stopped for a missing credential or a decision | escalate; a decision the user gives goes back as a `--relay` remediation instruction |
 | a fact handed off "awaiting the user's confirmation" | §6b |
 
 **Escalate** = interactive: tell the user the item, the evidence and the session (`claude attach
@@ -247,7 +248,7 @@ again with it:
    answer. Either way it records which message it was. Never compose, reword or re-send what
    the user did not type. An expired window goes back to the ticket for a new request. Then
    wait (step 3.2).
-4. Any other reply to an approval is a decline: tell the ticket session through a remediation,
+4. Any other reply to an approval is a decline: tell the ticket session through a `--relay` remediation,
    or escalate.
 
 An open-ended exchange (a ticket interview, a design discussion) is not relayed: tell the user

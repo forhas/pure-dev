@@ -26,7 +26,8 @@ as repo-local maintainer skills of this repository).
   parsed report.
 - **Models.** The coordinator picks a model and effort per role (`models.<role>`,
   `scripts/roles.py`), escalates on failure (a remediation resumes the session on the next
-  model tier, opus at most effort `high`), and relays the owner's questions and approvals.
+  model tier; with none higher, the owner decides; `remediate --relay` keeps the tier for a
+  non-failure), and relays the owner's questions and approvals.
   The plugin agents `reviewer`, `reviewer-light`, `scout` and `fact-checker` run on fixed
   models without the project's CLAUDE.md.
 - **Waits and parallel.** `await-review` and `await-ci` are script waits, not polling turns.

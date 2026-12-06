@@ -59,8 +59,12 @@ assert_present "one unit builds \`/notion-dev:ticket <key> --non-interactive --p
   'prompt `/notion-dev:ticket <key> --non-interactive --phase build \[\| guidance\]`'
 assert_present "a question for the build session goes through \`escalate\` from \`<review-session>\` to \`<build-session>\`" "$RE" 1 "$L" \
   'coordinator\.py" escalate --state "\$STATE" --from <review-session> --to <build-session>$'
-assert_present "a remediation resumes on the next tier, \`next-phase\`'s \`remediation_tier\` (spec §5.6)" "$RE" 1 "$L" \
-  '^\(`next-phase` shows it as `remediation_tier`\)\. At most \*\*2\*\* remediations per ticket,$'
+assert_present "a remediation resumes on the next tier, \`next-phase\`'s \`remediation_tier\`; \`--relay\` keeps it (spec §5.6)" "$RE" 1 "$L" \
+  '^\(`next-phase` shows it as `remediation_tier`\); `--relay` \(rows marked so\) keeps the tier, and a$'
+assert_present "run-epic: a \"no higher tier\" refusal is an escalation" "$RE" 1 "$L" '^refusal "no higher tier" is an escalation\.'
+assert_count "run-epic: the four non-failure remediations are \`--relay\`" "$RE" 1 "$L" '(remediate|a) `--relay`' 4
+assert_present "the \`remediate\` CLI passes \`--relay\` through" "$ND/scripts/coordinator.py" 1 "$(total_lines "$ND/scripts/coordinator.py")" \
+  'emit\(remediate\(args\.state, args\.session, args\.prompt, args\.relay\)\)'
 assert_present "an owner question is relayed with \`--question\`, never composed" "$RE" 1 "$L" \
   'coordinator\.py" relay --state "\$STATE" --session <session> --question "<question>" --asked-at <ASKED>$'
 assert_present "the relay's source is the result's \`approvals_needed\`" "$RE" 1 "$L" \
