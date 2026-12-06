@@ -146,6 +146,8 @@ assert_present "run-epic: \`none\` only for a repository without a push workflow
   '`none` \(the repository has no workflow that runs on push\)$'
 assert_present "run-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
   '`pending` \(exit 1, including runs not listed yet\) means run it$'
+assert_present "run-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \
+  '^   `superseded` \(a later push `cancelled` the runs\) means run it again with `--ref <base branch>`;$'
 assert_present "run-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
 assert_lacks "README no longer says \`--parallel\` is not available" "$ND/README.md" 'is not available yet'
 

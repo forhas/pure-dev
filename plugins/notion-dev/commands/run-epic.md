@@ -174,6 +174,8 @@ Check each from its source, never from the result's own claims:
    prints one line: `state` `success`, `none` (the repository has no workflow that runs on push)
    or `failure` (§6's red-base row); `pending` (exit 1, including runs not listed yet) means run it
    again, and still `pending` after 20 minutes is an escalation. Exit 2 is a failed read: never green.
+   `superseded` (a later push `cancelled` the runs) means run it again with `--ref <base branch>`;
+   only that result can be red.
 3. The ticket's status, fetched through ticket-system, is the configured done status.
 4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
    GitHub) — check existence, never second-guess the destination it was filed to. Every

@@ -1490,8 +1490,9 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
     """Block until the workflow runs of `ref` (a commit sha, or a branch's newest head) settle,
     polling gh every 30 s, at most `seconds`; one result either way.
 
-    `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral;
-    `success` once every run did; `pending` while any runs, or while none is listed yet in a
+    `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral/cancelled;
+    `success` once every run did; `superseded` once every run settled and each non-green one was
+    `cancelled` (re-check the branch's newest head instead); `pending` while any runs, or while none is listed yet in a
     repository with a push workflow; `none` only when no run is listed and the ref's own tree has
     no workflow that runs on push (`push_ci_configured`), never because time passed. A failed read
     is retried, then raises: never green.
@@ -1514,7 +1515,10 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
                 known["configured"] = push_ci_configured(project, ref, budget_end)
             state = "pending" if known["configured"] else "none"
         else:
-            state = "failure" if failed else "pending" if pending else "success"
+            # `cancelled` alone means a later push superseded the run (cancel-in-progress), not red.
+            real = [r for r in runs if r.get("status") == "completed"
+                    and r.get("conclusion") not in CI_GREEN | {"cancelled"}]
+            state = "failure" if real else "pending" if pending else "superseded" if failed else "success"
         return {"state": state, "runs": len(runs), "failed": failed, "pending": pending}
     known = {}
     return await_poll(seconds, read, lambda value, _: value["state"] != "pending")

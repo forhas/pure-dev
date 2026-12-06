@@ -376,6 +376,17 @@ class AwaitReviewTests(RepoBase):
         call = self.world()["calls"][0]
         self.assertEqual(call[:4], ["run", "list", "--commit", "a" * 40])
 
+    def test_await_ci_cancelled_only_is_superseded_never_failure(self):
+        # cancel-in-progress: the record phase's own push cancels the merge commit's run.
+        self.world({"runs": [self.ci_run("verify", conclusion="cancelled"), self.ci_run("lint")]})
+        result = workflow.await_ci(self.project, "a" * 40, seconds=0)
+        self.assertEqual((result["state"], result["failed"]), ("superseded", ["verify"]))
+        self.world({"runs": [self.ci_run("verify", conclusion="cancelled"), self.ci_run("lint", "in_progress", None)]})
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "pending")
+        self.world({"runs": [self.ci_run("verify", conclusion="cancelled"), self.ci_run("lint", conclusion="failure")]})
+        result = workflow.await_ci(self.project, "a" * 40, seconds=0)
+        self.assertEqual((result["state"], result["failed"]), ("failure", ["verify", "lint"]))
+
     def test_await_ci_polls_until_green(self):
         self.world({"runs": [self.ci_run("verify", "queued", None)]})
         timer = threading.Timer(0.3, lambda: self.world({**self.world(), "runs": [self.ci_run("verify")]}))
