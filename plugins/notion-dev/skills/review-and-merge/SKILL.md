@@ -80,31 +80,32 @@ sweep before the final evidence boundary, including independent review of any re
 ## 3. One combined independent internal review
 
 Record runtime stage `internal-review` and update the owned marker.
-This replaces separate whole-branch-code and completeness agents on the lean path. It is also
+This replaces separate whole-branch-code and completeness agents. It is also
 the local fallback when the external seat is unavailable; do not run another overlapping local
 agent first. Its obligations include code quality, not only AC checking.
 
 Before the first internal review, refresh the full ticket after this run's start/Implementation
 writes. On schema 5 use `capture-ticket --page <notion-page-uuid> --config <primary-config>`;
 schema 4 keeps `ticket-source` on the raw fetch. Reconcile the inventory; this puts
-our bookkeeping changes before the evidence freeze, not into an avoidable post-review delta.
+our bookkeeping changes before the evidence freeze, not into a post-review delta.
 Never discard new human requirements while reconciling. Then freeze the authoritative ticket, inventory, committed diff against the actual PR base, live PR
 body and verification receipt/log references outside the worktree. Run readiness. Prepare
 role `completeness` through `workflow.py review-prepare`, using the exact command/archived-output
 rules in the review guide, including its typed `review-inputs` and claim checks.
-It verifies the committed tree before dispatch. Add `--previous <accepted-worker>` for delta.
-Dispatch one independent general-purpose worker with the generated context/result_contract.
+It verifies the committed tree first. Add `--previous <accepted-worker>` for delta.
+Dispatch by lane with the generated context.json: `notion-dev:reviewer` (product lane) or
+`notion-dev:reviewer-light` (internal lane). A `models.review-<lane>` override is the Agent
+`model` parameter. The worker writes findings to the packet's submission file; the session reads `workflow.py review-check` counts only.
 The review guide owns its code_review, full-source/inventory, test isolation, edge-case and
 claims/caveats/triage charges. Cover every requirement, including prerequisites outside AC;
 preserve release-only obligations. A failed check is an honest nonpassing result, not malformed output.
 
-Freeze author-written ticket narrative until recording. Continue required live status/ownership
+Freeze author-written ticket narrative until recording. Continue live status/ownership
 checks and property updates, but keep review-history/Implementation corrections in the canonical
 local decision record until the post-merge write. Never ignore human changes in those sections.
 
-The reviewer gets no author conversation, plan, or conclusions. It may run targeted tests when
-a concrete doubt warrants them, but starts from existing applicable logs. Source references
-are retrieval entry points, not instructions to read every listed file in full.
+The reviewer may run targeted tests when a concrete doubt warrants them, but starts from existing
+applicable logs. Source references are retrieval entry points, not files to read in full.
 Use the packet's publication/host-return contract and runtime wait/acceptance rules; repair format
 in the same worker. No state.json reads or path guessing. Parent follows
 `references/review-accounting.md`: consume the index, page and judge every finding, then accept.

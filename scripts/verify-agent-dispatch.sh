@@ -154,6 +154,65 @@ assert_present "epic-update: includes \`--no-proxy\` exactly when the caller pas
 assert_present "epic-update: the template puts \`--no-proxy\` before the \`prompt:\` argument, where flags are parsed" \
   "$EU" 1 "$EUL" '\[--no-proxy\] prompt:<finding title>'
 
+# ---------------------------------------------------------------------------
+# notion-dev plugin agents — fixed model/effort/context, addressed as notion-dev:<name>
+# ---------------------------------------------------------------------------
+# A dispatch that names no agent runs on the session's model with the project's whole
+# CLAUDE.md. Measured: 147 review subagents, none naming a model, each starting near 53k
+# tokens. The agent files fix the default model and drop the CLAUDE.md (the packet replaces it).
+echo "== notion-dev agents =="
+AG=plugins/notion-dev/agents
+agent_pin() { # <file> <label> <regex>
+  assert_present "$2" "$1" 1 "$(total_lines "$1")" "$3"
+}
+for pair in reviewer:opus:high reviewer-light:sonnet:high scout:haiku: fact-checker:sonnet:; do
+  a=${pair%%:*}; rest=${pair#*:}; m=${rest%%:*}; e=${rest#*:}
+  F=$AG/$a.md
+  if [ ! -f "$F" ]; then bad "agent $a: $F is missing"; continue; fi
+  agent_pin "$F" "agent $a: frontmatter name is $a" "^name: $a\$"
+  agent_pin "$F" "agent $a: model is $m" "^model: $m\$"
+  agent_pin "$F" "agent $a: omitClaudeMd is true" '^omitClaudeMd: true$'
+  if [ -n "$e" ]; then agent_pin "$F" "agent $a: effort is $e" "^effort: $e\$"
+  else assert_absent "agent $a: no effort pinned" "$F" 1 "$(total_lines "$F")" '^effort:'; fi
+  # hooks, mcpServers and permissionMode are ignored for plugin agents; shipping them misleads.
+  assert_absent "agent $a: no ignored frontmatter key (hooks, mcpServers, permissionMode)" \
+    "$F" 1 "$(total_lines "$F")" '^(hooks|mcpServers|permissionMode):'
+done
+# Reviewers read and run read-only commands; the only write is the publication kit's submission file.
+for a in reviewer reviewer-light; do
+  F=$AG/$a.md
+  [ -f "$F" ] || continue
+  agent_pin "$F" "agent $a: tools are the read set plus Bash, Edit and Write for submission.json" \
+    '^tools: Read, Grep, Glob, Bash, Edit, Write$'
+  agent_pin "$F" "agent $a: the body limits writes to submission.json" 'Write only .submission\.json.'
+done
+F=$AG/scout.md
+[ -f "$F" ] && agent_pin "$F" "agent scout: tools are read-only (no Edit, no Write)" '^tools: Read, Grep, Glob, Bash$'
+
+echo "== agent dispatch sites =="
+RMS=plugins/notion-dev/skills/review-and-merge/SKILL.md; RML=$(total_lines "$RMS")
+assert_present "review-and-merge: product lane dispatches notion-dev:reviewer" \
+  "$RMS" 1 "$RML" 'notion-dev:reviewer`.*product'
+assert_present "review-and-merge: internal lane dispatches notion-dev:reviewer-light" \
+  "$RMS" 1 "$RML" 'notion-dev:reviewer-light`.*internal'
+assert_present "review-and-merge: a models.review-<lane> override is passed at the dispatch" \
+  "$RMS" 1 "$RML" 'models\.review-<lane>` override is the Agent$'
+assert_present "review-and-merge: the session reads review-check counts only" \
+  "$RMS" 1 "$RML" 'review-check. counts only'
+assert_lacks "review-and-merge: no general-purpose dispatch" "$RMS" 'general-purpose'
+TKT=plugins/notion-dev/commands/ticket.md; TKL=$(total_lines "$TKT")
+assert_present "ticket: the bug-investigation scout is notion-dev:scout" \
+  "$TKT" 1 "$TKL" 'notion-dev:scout'
+assert_lacks "ticket: no general-purpose dispatch" "$TKT" 'general-purpose'
+FR=plugins/notion-dev/references/fact-routing.md; FRL=$(total_lines "$FR")
+assert_present "fact-routing: the checker is notion-dev:fact-checker" \
+  "$FR" 1 "$FRL" 'notion-dev:fact-checker'
+assert_lacks "fact-routing: no general-purpose dispatch" "$FR" 'general-purpose'
+assert_lacks "reviewer-recovery: no local-code-review skill reference" \
+  plugins/notion-dev/references/reviewer-recovery.md 'local-code-review'
+assert_lacks "signatures: the fallback row names no stale call site" \
+  plugins/notion-dev/skills/issue-log/references/signatures.md '`ticket.md`, `finalize.md` | the configured reviewer was unavailable'
+
 echo "== dispatch set =="
 if [ "$rms" -gt 0 ]; then
   ok "$rms review-and-merge skill(s) checked (discovered by glob, never listed)"

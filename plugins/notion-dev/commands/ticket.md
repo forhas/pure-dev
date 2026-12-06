@@ -48,7 +48,7 @@ Apply `references/scope.md` to the plan: sibling sweep, failure-mode classes, fi
 migration/data-loss risk, or a public contract change merits a bounded independent `plan`
 worker via `workflow.py guide --stage dispatch`. Give it the short decision record and authoritative
 requirements, not implementation code written in advance. Resolve its required findings before
-coding. For a bug, reproduce the failure and inspect root cause; delegate a separate scout
+coding. For a bug, reproduce the failure and inspect root cause; delegate `notion-dev:scout`
 only for a concrete unanswered question that benefits from independent investigation.
 
 Implement and test in the worktree. Preserve unrelated changes. Use existing helpers. Validate

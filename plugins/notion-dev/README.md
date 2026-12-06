@@ -283,7 +283,7 @@ Questions use durable runtime state, one waiter owns each worker, and safe yield
 delivery. Current-head verification receipts are shared across validation, review and closeout.
 The reviewer returns both code-quality and whole-ticket requirement evidence; scoped deltas
 reuse unaffected evidence. Two full/two delta attempts are enforced; unresolved mandatory work
-still blocks merge. The lean external-review default is three rounds (explicit reviewsCap wins).
+still blocks merge. The lean external-review default is three rounds (explicit reviewsCap wins; internal-lane tickets need one).
 
 Recording uses immutable payloads and a journal: confirmed work skips, uncertain writes reconcile
 before retry, and malformed reports never re-execute provider operations. Follow-up creation

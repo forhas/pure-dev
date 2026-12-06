@@ -34,7 +34,7 @@ id twice, an empty field, an epic that is not a logical key.
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" prepare --role fact-check --file facts=<facts.json>
 ```
 
-Dispatch one fresh worker for the returned packet under `references/runtime.md`'s
+Dispatch `notion-dev:fact-checker` for the returned packet under `references/runtime.md`'s
 **Dispatch contract**: the compact instruction, runtime path, plugin root, interpreter, the
 objective *check each fact's evidence and classify its source*, and its permissions —
 **read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run,
