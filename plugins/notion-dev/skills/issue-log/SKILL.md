@@ -51,81 +51,20 @@ This list is as load-bearing as the standing rule. The plugin deliberately treat
 
 `fetchTicket` owns this for every path that flows through it. The exceptions are `findEpics` and `createEpic`, which reach the live schema **directly, with no ticket fetch in front of them**, and therefore record on their own — same two signatures, different detection path. `createTicket` records nothing about the marker on any path: its `isEpic: true` write applies the usability check as defence in depth, but `createEpic` has already returned `null` before calling, so the branch cannot fire; and with `isEpic` unset the marker is not read at all. That is the whole ownership split; it is stated once in `ticket-system` and this file does not restate it.
 
-## Where the file lives
+## Entry fields
 
-`$REPO_ROOT/.claude/notion-dev/notion-dev-issues.md`
+The script below writes the file, its header and the entry layout; you supply the judgment —
+signature, `Kind`, `Where`, and the three descriptive fields plus `Context`.
 
-In the **primary checkout** of the target repo, never inside a feature worktree — worktrees get deleted. Same directory and same `$REPO_ROOT` resolution as the run markers under `runs/`.
+**`Kind` is not the signature's class.** They are two different closed vocabularies, and conflating them is the mistake this warning exists to stop: `Kind` is one of exactly `failed` / `degraded` / `unexpected` and answers *did the run continue?*, while the class is the part of the signature before the colon and answers *what kind of condition is this?* Writing `--kind mcp-unavailable` on an `mcp-unavailable:notion` entry restates the signature and throws away the only thing the field carries. Measured in a client: four live entries, and every one of the four had copied its own class into `Kind`.
 
-**Resolve `$REPO_ROOT` against the primary checkout**: use the caller's recorded `$REPO_ROOT` when provided, else the first path listed by `git worktree list` — never `git rev-parse --show-toplevel`, which returns the *worktree* root when run inside one. Two of this skill's four callers (`/notion-dev:create-task`, `/notion-dev:init`) never record or pass a `$REPO_ROOT`, so this skill resolves it itself rather than depending on the caller — the same self-sufficiency `skills/ticket-system/SKILL.md` documents for its own config-path resolution.
-
-On first write, create the directory with a self-ignoring gitignore, against the resolved `$REPO_ROOT`:
-
-```bash
-mkdir -p "$REPO_ROOT/.claude/notion-dev"
-[ -f "$REPO_ROOT/.claude/notion-dev/.gitignore" ] || printf '*\n' > "$REPO_ROOT/.claude/notion-dev/.gitignore"
-```
-
-The location is not a preference. A file anywhere visible to git — notably the repo root — trips the clean-tree gates in `commands/ticket.md` Phase 6.6 and `skills/review-and-merge/SKILL.md`, both of which require `git status --porcelain` to be empty, and could sweep the file into a client's PR.
-
-## File header
-
-Written once, when the file is created. Never rewritten, never re-checked on later appends.
-
-```markdown
-# notion-dev runtime issues
-
-Written automatically by the notion-dev plugin when a command or skill hits
-something unexpected. You do not need to run anything to produce it.
-
-**If you are seeing this, send the whole file to whoever maintains the plugin.**
-It contains identifiers only — no ticket titles, bodies, diffs, or user details.
-
-This records what the plugin noticed and had the opportunity to record. It is
-not a complete account of everything that went wrong: a run killed mid-flight
-leaves nothing behind to record its own death. A short file is not evidence of
-a healthy run.
-```
-
-## Entry format
-
-Every field is required. `Context` may be the literal `none` when no permitted pair applies.
-
-**`Kind` is not the signature's class.** They are two different closed vocabularies that sit two lines apart in the template, and conflating them is the mistake this warning exists to stop: `Kind` is one of exactly `failed` / `degraded` / `unexpected` and answers *did the run continue?* (see "`Kind`" below), while the class is the part of the signature before the colon and answers *what kind of condition is this?* Writing `**Kind**: mcp-unavailable` on an `mcp-unavailable:notion` entry is the shape this takes — it restates the signature and throws away the only thing the field carries. Measured in a client: four live entries, and every one of the four had copied its own class into `Kind`.
-
-```markdown
-## missing-property:parentTaskProperty
-**Kind**: degraded · **Occurrences**: 7
-**First seen**: 2026-08-02T14:32Z (notion-dev 0.9.0)
-**Last seen**: 2026-08-05T09:11Z (notion-dev 0.9.0)
-**Where**: /notion-dev:ticket → epic-update step 1
-**Expected**: `parentTaskProperty` "Parent task" present, self-referential relation
-**Observed**: property absent from live database
-**Effect**: epic linkage skipped; ticket resolved without a Resolution Log entry
-**Context**: idProperty=unique_id · db=…a41f9c · epicProperty=present
-```
-
-### `Kind`
-
-Exactly one of three values, answering one question only — **did the run continue?**
-
-| Value | Meaning |
+| `Kind` | Meaning |
 |---|---|
 | `failed` | The run aborted here. |
 | `degraded` | The run continued but did less than it should have. |
 | `unexpected` | Catch-all: something was wrong and you cannot confidently say which of the above applies. |
 
 There is deliberately no `drift` value. Drift and degradation are different axes — every `missing-property:*` entry is simultaneously both, so choosing between them is a coin flip and the label comes out inconsistent across runs. Drift is already legible in the signature name.
-
-### Timestamps and version
-
-`First seen` and `Last seen` are ISO 8601 UTC to the minute — `date -u +%FT%RZ` — each followed by the plugin version observed at that moment.
-
-**Read the version from `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` at write time.** Never hardcode it. A literal version string here would be a second copy of a fact that lives in the manifest, and it would go stale at the first release.
-
-An entry whose first-seen and last-seen versions differ is an issue that survived an upgrade.
-
-**No line inside an entry may begin with `## `.** The `##` heading is what separates one section from the next — for this file's own dedup search in "Write procedure" below, and for anything downstream that reads the log — so a body line starting with it forges a section boundary in the middle of an entry. The way this happens is not exotic: `Effect` and `Observed` are prose, they routinely name a Notion section (`## Implementation`, `## Tasks`), and a hard wrap can put such a name at the start of a line without anyone choosing to. Measured in a client, where exactly that split an entry in two. Keep every section name inline — reflow the sentence so it does not begin a line, and prefer the backticked form.
 
 ## Signature grammar
 
@@ -182,7 +121,7 @@ Values are `present`, `absent`, a Notion type name, a configured property name, 
 
 If nothing is left after stripping, fall back to the error's class name alone.
 
-**The signature identity, not only `Observed`, carries the error class.** `mcp-error:<tool>` alone cannot distinguish two different failure modes of the same tool — a repeat write with a materially different `Observed` is a different condition per "Write procedure" above, and this class needs a compliant name for it. The registered template is `mcp-error:<tool>-<error-class>`, with `<error-class>` sanitized the same way as `Observed` above and kebab-cased (`object_not_found` → `object-not-found`); when no identifiable class exists, use `unknown`. See `references/signatures.md` for the full contract.
+**The signature identity, not only `Observed`, carries the error class.** `mcp-error:<tool>` alone cannot distinguish two different failure modes of the same tool — a repeat write with a materially different `Observed` is a different condition per "Write procedure" below, and this class needs a compliant name for it. The registered template is `mcp-error:<tool>-<error-class>`, with `<error-class>` sanitized the same way as `Observed` above and kebab-cased (`object_not_found` → `object-not-found`); when no identifiable class exists, use `unknown`. See `references/signatures.md` for the full contract.
 
 ### Forbidden, without exception
 
@@ -196,26 +135,30 @@ The rationale, so a future editor does not relax this: clients forward this file
 
 ## Write procedure
 
-Signature is the identity.
+Signature is the identity. Write the evidence as JSON to a file outside the working tree
+(`$(mktemp)`), then make the one call (`python3` stands for `knowledge.python`):
 
-1. Read `$REPO_ROOT/.claude/notion-dev/notion-dev-issues.md` if it exists.
-2. Search for a line matching exactly `## <signature>`.
-3. **Present** — update that section's `**Last seen**` line to now plus the current version, and increment the integer on its `**Occurrences**` line. Leave every other byte of the section unchanged.
-3a. **More than one section matches** — the file already carries duplicate headings for this signature, which nothing here can undo (entries are never removed). Update **the last** of them and never add a third. A deterministic choice is the whole point: without one, successive runs update different copies and the occurrence count splits across headings that claim to be one condition. Measured in a client: two signatures, each with two sections, in a single log.
-4. **Absent** — append a blank line and the full entry at the end of the file.
-5. **File absent** — create the directory and gitignore, write the header, then the entry.
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/issue_log.py" record --project "$REPO_ROOT" --signature '<class>:<subject>' --kind <failed|degraded|unexpected> --where '<command → step>' --evidence-file <file>
+```
 
-**On a repeat, only `Last seen` and `Occurrences` change.** The five descriptive fields and `Kind` keep their first-seen values. Mutating them would make the entry lie about what was first observed and make the write non-deterministic. If `Observed` would differ materially from what is recorded, that is a different condition and belongs under a different signature. **Give it a different signature, not a second section under the same one** — extend the **subject** with a short kebab-case discriminator drawn from the `Observed` difference itself, so the two conditions have distinct identities: `mcp-unavailable:notion-never-registered` beside `mcp-unavailable:notion-registered-timed-out`. This is the same shape `option-missing`'s Kind A subject already uses (`<propertyName>-<logicalKey>`), and it is in-grammar by construction. **Never a bracketed or space-bearing suffix.** A signature has no spaces (see "Signature grammar" above), and everything that reads this file back keys on that: a heading like `## mcp-unavailable:notion [never registered]` is not recognisable as a signature, so a reader splitting the file into sections does not see a new section starting there and folds the entry into the one above it — where it can then be removed under **that** entry's disposition, losing a condition nobody triaged. The discriminator is subject to every redaction rule the signature is, since it lands in a `##` heading. Writing the new condition under the heading that already exists is the failure mode this replaces, and it is unrecoverable once written (see step 3a).
+The evidence file is `{"expected": …, "observed": …, "effect": …, "context": {"<permitted key>": "<value>"}}`,
+each value one line; omit `context` when no permitted pair applies. The script owns the rest: the
+file is the **primary checkout's** `.claude/notion-dev/notion-dev-issues.md` from any worktree,
+created with its header and a self-ignoring `.gitignore`; timestamps and the version come from the
+clock and the plugin manifest; a repeat of a signature changes only `Last seen` and `Occurrences`
+of its last `## <signature>` section and never adds another. Exit 2 is a refusal naming what it
+refused — a forbidden pattern (email, URL, absolute path, UUID, Notion or Slack id), a multi-line
+field, a key outside the vocabularies. Reduce the value to its shape and call again.
 
-**A recurrence worth more than a count may be appended to its section, and only to its section.** Step 3's *leave every other byte unchanged* is about the five descriptive fields, which must keep their first-seen values; it is not a ban on recording a later occurrence that carries a sharper finding — a second consumer of the same defect, a wider exposure window, a prediction the later run confirmed. Write it as a **bolded lead-in or a depth-three-or-deeper subsection below the fixed fields of the section whose signature it names**, never at depth two (see "No line inside an entry may begin with `## `" above), and **still increment `Occurrences`** — the note records what was learned, the counter records that it happened, and neither substitutes for the other. Measured in a client: one such note was appended under a neighbouring signature's section instead of its own, leaving its real entry reading `Occurrences: 2` for a condition that had by then occurred three times.
+**On a repeat, the descriptive fields keep their first-seen values.** If `Observed` would differ materially from what is recorded, that is a different condition and belongs under a different signature. **Give it a different signature, not a second section under the same one** — extend the **subject** with a short kebab-case discriminator drawn from the `Observed` difference itself, so the two conditions have distinct identities: `mcp-unavailable:notion-never-registered` beside `mcp-unavailable:notion-registered-timed-out`. This is the same shape `option-missing`'s Kind A subject already uses (`<propertyName>-<logicalKey>`), and it is in-grammar by construction. Never a bracketed or space-bearing suffix — the script refuses it, and a reader splitting the file into sections would fold it into the entry above. The discriminator is subject to every redaction rule the signature is, since it lands in a `##` heading.
 
-`Occurrences` counts **write events**, not underlying incidents. Most enumerated sites are specified as "log one warning per run", so for those it counts runs. The registry marks each site's frequency.
+**A recurrence worth more than a count** — a second consumer of the same defect, a wider exposure window, a prediction the later run confirmed — goes in `--note-file` on the same call, as a bolded lead-in or a `###` subsection. The script places it inside that signature's own section, still counts the occurrence, and refuses a note line that opens a depth-one or depth-two heading.
 
-Entries are never reordered and never removed. The file has no rotation and no size cap; dedup is what bounds it.
+`Occurrences` counts **write events**, not underlying incidents. Most enumerated sites are specified as "log one warning per run", so for those it counts runs. The registry marks each site's frequency. Entries are never reordered and never removed; dedup is what bounds the file.
 
 ## Best-effort
 
-- A failure to create, read, or write this log **never fails the run**.
+- A failure to create, read, or write this log — any non-zero exit other than a refusal you can fix — **never fails the run**.
 - A failure of this log is **never itself logged**. No recursion. This skill never invokes itself.
-- A malformed or hand-edited existing file is not repaired. If it cannot be parsed for the dedup search, append the new entry at the end and continue. Never rewrite or discard what is already there.
-- Concurrent runs in parallel worktrees can lose an occurrence increment, because dedup is read-modify-write rather than append-only. This is accepted: the log is diagnostics, not accounting, and the entry itself still exists.
+- Concurrent runs in parallel worktrees can lose an occurrence increment. This is accepted: the log is diagnostics, not accounting.

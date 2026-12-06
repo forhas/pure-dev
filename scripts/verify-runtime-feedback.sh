@@ -479,7 +479,11 @@ fi
 # neighbouring signature while its own entry undercounted, a hard-wrapped
 # `Effect` line beginning `## `, and four entries that copied their class into
 # the `Kind` field. None of these is repairable after the fact — the log is
-# append-only by design — so each has to be prevented at the write.
+# append-only by design — so each has to be prevented at the write. The
+# mechanical ones (one-line fields, the last of duplicate headings, a note in
+# its own section that still counts) are issue_log.py's, proven by
+# scripts/tests/test_issue_log.py through verify-prose-scripts.sh; the
+# judgment ones stay prose and are pinned here.
 IL=plugins/notion-dev/skills/issue-log/SKILL.md
 if [ -f "$IL" ]; then
   L=$(total_lines "$IL")
@@ -491,32 +495,11 @@ if [ -f "$IL" ]; then
   assert_present "issue-log: the two vocabularies are distinguished by the question each answers" \
     "$IL" 1 "$L" 'answers \*did the run continue\?\*'
 
-  assert_present "issue-log: no line inside an entry may begin with a depth-two heading" \
-    "$IL" 1 "$L" '\*\*No line inside an entry may begin with `## `\.\*\*'
-
-  assert_present "issue-log: a hard wrap can start a line with a section name without anyone choosing it" \
-    "$IL" 1 "$L" 'without anyone choosing to'
-
-  assert_present "issue-log: duplicate headings are resolved by updating the last of them" \
-    "$IL" 1 "$L" 'Update \*\*the last\*\* of them'
-
-  assert_present "issue-log: a third section is never added when duplicates already exist" \
-    "$IL" 1 "$L" 'never add a third'
-
   assert_present "issue-log: a materially different condition gets its own signature, not a second section under the same one" \
     "$IL" 1 "$L" '\*\*Give it a different signature, not a second section under the same one\*\*'
 
   assert_present "issue-log: the discriminator is subject to the same redaction rules as the signature" \
     "$IL" 1 "$L" 'subject to every redaction'
-
-  assert_present "issue-log: a recurrence note goes only in the section whose signature it names" \
-    "$IL" 1 "$L" 'and only to its section'
-
-  assert_present "issue-log: a recurrence note never sits at depth two" \
-    "$IL" 1 "$L" 'never at depth two'
-
-  assert_present "issue-log: a recurrence note still increments Occurrences" \
-    "$IL" 1 "$L" '\*\*still increment `Occurrences`\*\*'
 fi
 
 # ---------------------------------------------------------------------------
