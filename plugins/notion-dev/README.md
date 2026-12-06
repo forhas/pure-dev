@@ -16,7 +16,9 @@ as repo-local maintainer skills of this repository).
 - **Phases.** A ticket is built, reviewed and merged, then recorded, each in one fresh session
   ([phases](references/phases.md)); the build ends in a checked handoff (`workflow.py
   handoff-check`) the next phase starts from. `phases.splitReview: false` keeps review and merge
-  in the build session.
+  in the build session. In 2.0 the coordinator launches units of a confirmed epic only; a
+  backlog ticket runs inline via `/notion-dev:ticket <key>` (one session, on that session's
+  model), and per-role launch for epic-less tickets comes in 2.1 with the Carlos front door.
 - **Lanes.** A ticket is `product` or `internal` ([lanes](references/lanes.md)); `internal`
   takes a lighter path, and `lanes.highRiskPaths` upgrades it to `product` when its diff
   touches one.
