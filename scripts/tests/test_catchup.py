@@ -62,7 +62,7 @@ class UnrecordedTests(Repo):
         sha = self.commit("feat: thing STO-12 (#34)", {"src/a.py": "a"}, age=1)
         out = self.listed()
         self.assertEqual(out["unrecorded"], [{"sha": sha, "subject": "feat: thing STO-12 (#34)", "pr": 34, "ticket": "STO-12"}])
-        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 200, "truncated": False})
 
     def test_recorded_merge_excluded(self):
         sha = self.commit("feat: thing STO-12 (#34)", {"src/a.py": "a"}, age=2)
@@ -129,7 +129,7 @@ class UnrecordedTests(Repo):
         new = self.commit("new (#2)", {"src/b.py": "b"}, age=5)
         out = self.listed()
         self.assertEqual([m["sha"] for m in out["unrecorded"]], [new])
-        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 200, "truncated": False})
 
     def test_no_trailer_bounds_by_count(self):
         shas = [self.commit("c%d (#%d)" % (i, i), {"src/f%d.py" % i: "a"}, age=1) for i in range(5)]
@@ -137,12 +137,19 @@ class UnrecordedTests(Repo):
         self.assertEqual([m["sha"] for m in out["unrecorded"]], shas[2:])
         self.assertEqual(out["bound"]["commits"], 3)
 
+    def test_truncated_is_true_only_when_the_cap_cuts_inside_the_day_bound(self):
+        for i in range(4):
+            self.commit("c%d (#%d)" % (i, i), {"src/f%d.py" % i: "a"}, age=1)
+        self.assertTrue(self.listed(commits=3)["bound"]["truncated"])
+        self.assertFalse(self.listed(commits=50)["bound"]["truncated"])
+        self.assertFalse(self.listed(commits=5, days=0.5)["bound"]["truncated"])   # cap hit, but the days cut first
+
     def test_bound_is_configurable(self):
-        self.config(dict(CONFIG, catchup={"days": 3, "commits": 9}))
+        self.config(dict(CONFIG, catchup={"days": 3, "commits": 9, "truncated": False}))
         self.commit("older (#1)", {"src/a.py": "a"}, age=5)
         out = self.listed()
         self.assertEqual(out["unrecorded"], [])
-        self.assertEqual(out["bound"], {"kind": "window", "days": 3, "commits": 9})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 3, "commits": 9, "truncated": False})
 
     def test_a_trailer_does_not_widen_the_window(self):
         self.commit("ancient (#1)", {"src/a.py": "a"}, age=90)
@@ -174,11 +181,20 @@ class CliTests(Repo):
         self.commit("chore: bump (#40)", {"package.json": "{}"}, age=1)
         out = self.run_cli()
         self.assertEqual(len(out["unrecorded"]), 1)
-        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 50})
+        self.assertEqual(out["bound"], {"kind": "window", "days": 30, "commits": 200, "truncated": False})
         self.assertEqual(len(out["notes"]), 1)
         self.assertIn("#40", out["notes"][0])
         self.assertEqual(out["touched"], {})
         self.assertTrue(out["recheck"].startswith("skipped"))
+
+    def test_cli_reports_a_truncated_window_in_notes(self):
+        self.config(dict(CONFIG, catchup={"commits": 2}))
+        self.commit("a STO-1 (#1)", {"src/a.py": "a"}, age=1)
+        self.commit("b STO-2 (#2)", {"src/b.py": "b"}, age=1)
+        out = self.run_cli()
+        self.assertTrue(out["bound"]["truncated"])
+        self.assertEqual(len(out["notes"]), 1)
+        self.assertIn("truncated", out["notes"][0])
 
     def test_cli_with_nothing_unrecorded(self):
         out = self.run_cli()

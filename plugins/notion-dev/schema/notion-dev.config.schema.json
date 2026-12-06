@@ -238,7 +238,7 @@
       "description": "Hand-edited. The catch-up window: first-parent merges within `days` and at most the newest `commits`, whichever is fewer. A merge the window's `Notion-Dev-Recorded` trailers do not name by sha is unrecorded.",
       "properties": {
         "days": { "type": "integer", "minimum": 1, "default": 30 },
-        "commits": { "type": "integer", "minimum": 1, "default": 50 }
+        "commits": { "type": "integer", "minimum": 1, "default": 200 }
       }
     },
     "lanes": {

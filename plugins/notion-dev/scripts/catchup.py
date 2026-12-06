@@ -2,7 +2,7 @@
 
 Only the plugin's own record step re-checks a concept's `applies_to`, so work merged outside any
 lane never triggered it. `unrecorded` lists the first-parent commits of `origin/<base>` inside a
-bounded window (30 days / 50 commits by default) that no `Notion-Dev-Recorded:` trailer in the
+bounded window (30 days / 200 commits by default) that no `Notion-Dev-Recorded:` trailer in the
 window names by sha (the record step's knowledge commit carries it); `catch_up` adds the
 `knowledge.py touched` re-check and the ticketless report.
 Squash merges are the norm, so a "merge" is a first-parent commit, not a two-parent one.
@@ -20,7 +20,7 @@ from runtime import Invalid, require
 TRAILER = "Notion-Dev-Recorded"
 TRAILER_LINE = re.compile(r"^" + TRAILER + r":[ \t]*(\S+)[ \t]*$", re.M)
 DEFAULT_DAYS = 30
-DEFAULT_COMMITS = 50
+DEFAULT_COMMITS = 200
 ABBREVIATION = 12
 
 
@@ -91,7 +91,9 @@ def unrecorded(project, base, days=None, commits=None, config=None, now=None):
     days = int(setting.get("days", DEFAULT_DAYS)) if days is None else days
     count = int(setting.get("commits", DEFAULT_COMMITS)) if commits is None else commits
     cutoff = (time.time() if now is None else now) - days * 86400
-    window = [c for c in _log(project, "-n", str(count), ref) if c["time"] >= cutoff]
+    raw = _log(project, "-n", str(count), ref)
+    window = [c for c in raw if c["time"] >= cutoff]
+    truncated = len(raw) == count and raw[-1]["time"] >= cutoff
     named = set()
     for commit in window:
         named.update(v.lower() for v in TRAILER_LINE.findall(commit["body"]))
@@ -106,7 +108,7 @@ def unrecorded(project, base, days=None, commits=None, config=None, now=None):
             continue                          # the plugin's own knowledge/epic commits, or empty
         found.append(_parse(commit, config, key))
     return {"unrecorded": list(reversed(found)),
-            "bound": {"kind": "window", "days": days, "commits": count}}
+            "bound": {"kind": "window", "days": days, "commits": count, "truncated": truncated}}
 
 
 def _touched(project, bundle, sha):
@@ -127,6 +129,9 @@ def catch_up(project, base=None):
     require(base, "git.baseBranch missing from the config; pass --base")
     result = unrecorded(project, base, config=config)
     result.update({"touched": {}, "notes": []})
+    if result["bound"]["truncated"]:
+        result["notes"].append("catch-up window truncated at " + str(result["bound"]["commits"])
+                               + " commits inside " + str(result["bound"]["days"]) + " days; older bypassed merges are unseen")
     items = result["unrecorded"]
     bundle = Path(project) / ((config.get("knowledge") or {}).get("dir") or "knowledge")
     if not items:
