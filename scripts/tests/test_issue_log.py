@@ -193,9 +193,16 @@ class ValidationTests(Repo):
 
     def test_scheme_less_urls_are_refused(self):
         for value in ("page notion.so/abc123 not found", "see github.com/org/repo/pull/5",
-                      "fetched api.notion.com/v1/pages"):
+                      "fetched api.notion.com/v1/pages", "posted in myteam.slack.com/archives/x",
+                      "see docs.rs/serde"):
             with self.subTest(value=value):
                 self.assertIn("url", self.refused("observed", value))
+
+    def test_source_file_name_before_a_slash_is_not_a_host(self):
+        for value in ("node.js/npm mismatch", "README.md/notes", "config.json/key absent",
+                      "test_issue_log.py/case failed"):
+            with self.subTest(value=value):
+                self.record(evidence=dict(EVIDENCE, observed=value))
 
     def test_routine_text_passes(self):
         self.record(evidence=dict(EVIDENCE, observed="object_not_found: requested resource not found; see `## Tasks`, present/absent"))

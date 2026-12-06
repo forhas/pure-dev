@@ -61,8 +61,9 @@ never blind-retry a mutating API call.
 
 If there is a transport/auth/rate-limit failure or reviewer silence, load
 `${CLAUDE_PLUGIN_ROOT}/references/reviewer-recovery.md` for bounded recovery/fallback.
-Do not infer “not configured” from a status code or a failed read. Once switched to local
-review, do not retrigger that external seat during this run. If the user prohibited fallback,
+Do not infer “not configured” from a status code or a failed read. When switched to local
+review, do not retrigger that external seat during this run; record `fallback:local-code-review`
+once per run through `notion-dev:issue-log`. If the user prohibited fallback,
 stop rather than substituting a reviewer.
 
 For findings, read `${CLAUDE_PLUGIN_ROOT}/references/review-findings.md` before triage.

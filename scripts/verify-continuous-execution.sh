@@ -14,9 +14,9 @@
 #      *never hand back*, and names the `Next:` shape as the defect.
 #   2. (retired with quick-dev 2.0.0: develop's suppression of
 #      `superpowers:writing-plans`' `## Execution Handoff`.)
-#   3. The signature registry keeps `unexpected:run-ended-mid-phase`. (2.0.0
-#      removed the legacy notion-dev ticket/finalize/next-task flows this also
-#      pinned; the lean Stop hook is exercised by verify-stop-guard.sh.)
+#   3. (retired with notion-dev 2.0.0: the legacy ticket's resume recorded
+#      `unexpected:run-ended-mid-phase`; no lean path emits it, so the row and its
+#      README promise went. The lean Stop hook is exercised by verify-stop-guard.sh.)
 #
 # Standing invariant, not a change-scoped check: no baseline beyond the one
 # release that shipped it.
@@ -82,16 +82,11 @@ done
 
 
 # ---------------------------------------------------------------------------
-echo "== a mid-phase end is recorded on the next resume =="
+echo "== no registry row for a signature nothing emits =="
 # ---------------------------------------------------------------------------
-# 2.0.0 removed the legacy ticket's 1.2 resume prose this also pinned; the registry
-# row is what a lean resume records against.
-assert_has "signature registry: the condition lives in the protected re-read" \
-  "$SIG" 'in the protected re-read taken before the resume claim rewrote it'
-assert_has "signature registry carries the \`unexpected:run-ended-mid-phase\` row" \
+# 2.0.0: the legacy ticket's resume was the only emitter of this row.
+assert_lacks "signature registry has no \`unexpected:run-ended-mid-phase\` row" \
   "$SIG" '| `unexpected:run-ended-mid-phase` |'
-assert_has "signature registry: the one signature no run can record about itself" \
-  "$SIG" 'the one signature no run can record about itself'
 
 # ---------------------------------------------------------------------------
 echo "== the rule names the mechanism that enforces it =="
@@ -123,15 +118,10 @@ echo "== READMEs and release =="
 # ---------------------------------------------------------------------------
 assert_has "notion-dev README: \`--non-interactive\` means two things, not one" \
   "$NDREADME" '`--non-interactive` means two things, not one'
-assert_has "notion-dev README names \`unexpected:run-ended-mid-phase\`" \
+# 2.0.0: no lean path records `unexpected:run-ended-mid-phase`, so neither the registry
+# nor the README may promise the detection.
+assert_lacks "notion-dev README no longer promises \`unexpected:run-ended-mid-phase\`" \
   "$NDREADME" '`unexpected:run-ended-mid-phase`'
-# The detection is `/notion-dev:ticket`-only — it is the one command with a run
-# marker and a resume path. An unqualified promise here would claim it for
-# finalize, new-info, create-task and next-task, none of which can emit it.
-assert_has "notion-dev README scopes the detection to \`/notion-dev:ticket\` only" \
-  "$NDREADME" 'In `/notion-dev:ticket` only'
-assert_has "notion-dev README: the other commands get the rule and not the detection" \
-  "$NDREADME" 'The other commands get the rule and not the detection'
 # The guard's coverage claim is the part a user acts on. Left at "from Phase 2
 # on", the README would describe a rule that covers every phase and a mechanism
 # that covers most of them, with nothing saying which phases are which.

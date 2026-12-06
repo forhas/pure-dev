@@ -514,14 +514,6 @@ preflight marker first, which is what lets a documented hard abort — the epic 
 preconditions gate, the fetch, knowledge retrieval, the resume protocol and the clarification
 gate were all unguarded.
 
-**In `/notion-dev:ticket` only**, a run that ends mid-phase anyway — past the guard's bounds, or
-under it — is recorded as
-`unexpected:run-ended-mid-phase` in the [runtime issue log](#runtime-issue-log) by the next
-resume — the ending run cannot observe its own ending, so a resume is the only place that
-condition is visible, and `/notion-dev:ticket` is the one command with a run marker and a resume
-path to observe it from. The other commands get the rule and not the detection: a mid-phase end
-there is visible only on screen.
-
 Ticket titles are prefixed with their ticket ID — `[STO-67] Large-Wallet Stale-Index Incident`. The prefix is applied and stripped automatically; you never type it, and branch names are unaffected.
 
 ## Configuration

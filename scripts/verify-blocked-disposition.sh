@@ -127,7 +127,8 @@ echo "== notion-dev signature registry =="
 # 2.0.0 removed the legacy ticket/finalize/record call sites this section also pinned.
 assert_has "notion-dev/skills/issue-log registers review-report-not-persisted" \
   "$ND/skills/issue-log/references/signatures.md" '| `unexpected:review-report-not-persisted` |'
-assert_has "notion-dev/skills/issue-log registers followup-packet-missing" \
+# 2.0.0: followup-packet-missing's only emitters were the retired legacy ticket/finalize.
+assert_lacks "notion-dev/skills/issue-log no longer registers followup-packet-missing" \
   "$ND/skills/issue-log/references/signatures.md" '| `unexpected:followup-packet-missing` |'
 # signatures.md is the MANDATORY authority for each logging site, so a row that
 # still describes the superseded trigger lets an agent follow the registry and
@@ -137,8 +138,6 @@ assert_has "the registry judges the report write, not mere existence" \
   "$ND/skills/issue-log/references/signatures.md" '**Never by the file merely existing**'
 assert_has "the registry names the id-scoped report path" \
   "$ND/skills/issue-log/references/signatures.md" "**this invocation's** \`review-report-<KEY>-<id>.md\` write did not land"
-assert_has "the registry forbids the project-wide packet glob" \
-  "$ND/skills/issue-log/references/signatures.md" '**Never glob `followup-<KEY>-*.md`**'
 
 echo "== repo-local call site =="
 # The contract-invalid branch demands an issue-log entry, but this repo's own

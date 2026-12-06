@@ -205,6 +205,16 @@ assert_present "fact-routing: a Notion-state fact without a packet snapshot is h
   "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means .unsupported. with citation .notion evidence not in packet.,'
 assert_present "fact-routing: the checker never fetches Notion" \
   "$FR0" 1 "$(total_lines "$FR0")" 'never a Notion fetch'
+# The checker's brief is facts.py's RULES (its packet's fact_rules), not fact-routing.md: pin the
+# Notion-snapshot rule where the checker actually reads it.
+FPY=plugins/notion-dev/scripts/facts.py
+RMS0=plugins/notion-dev/skills/review-and-merge/SKILL.md
+assert_present "facts.py RULES: Notion state only from a captured snapshot the evidence names" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"read-only command re-run; Notion state only from a captured snapshot the evidence names, "$'
+assert_present "facts.py RULES: no snapshot is unsupported with citation 'notion evidence not in packet'" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"else unsupported with citation .notion evidence not in packet.\)\.'
+assert_present "review-and-merge: switching to local review records \`fallback:local-code-review\`" \
+  "$RMS0" 1 "$(total_lines "$RMS0")" 'do not retrigger that external seat during this run; record `fallback:local-code-review`$'
 
 echo "== agent dispatch sites =="
 RMS=plugins/notion-dev/skills/review-and-merge/SKILL.md; RML=$(total_lines "$RMS")

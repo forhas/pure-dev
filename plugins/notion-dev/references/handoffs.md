@@ -39,10 +39,8 @@ signed response, so no local helper can prove a request happened. A provider-sig
 response would unblock it; until then the receipt fails closed on missing or incomplete capture.
 
 Version boundaries are explicit: a pre-schema-5 runtime is refused before any write (removed in
-2.0.0; notion-dev 1.x finishes it), and already-prepared result contracts 1/2 keep their
-original obligations. New lean workers get
-contract 3; new invocations get schema 4. Version-2 recording payloads remain consumable. Do not
-reset state, edit published evidence, or create a new invocation to replenish review budgets.
+2.0.0; notion-dev 1.x finishes it). New invocations get schema 5 and new workers result
+contract 5; prepared workers keep their frozen contract. Do not reset state, edit published evidence, or create a new invocation to replenish review budgets.
 
 ## Verification and next live comparison
 
