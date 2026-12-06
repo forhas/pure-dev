@@ -72,8 +72,8 @@ assert_present "phases: a product build ends at an open PR with \`handoff-check\
 assert_present "phases: review ends at a confirmed merge: \`phase-done\`, \`phase: review\`, \`merge_sha\`" "$PHASES" 1 "$PL" \
   '^\| review \| review-and-merge confirmed the merge \| `phase-done`, `phase: review`, `merge_sha` \|$'
 assert_present "phases: record ends \`resolved\`, \`phase: record\`" "$PHASES" 1 "$PL" '^\| record \|.*`resolved`, `phase: record`'
-assert_present "phases: documents \`handoff-check\`" "$PHASES" 1 "$PL" \
-  'workflow\.py" handoff-check --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$'
+assert_present "ticket: documents the handoff check's \`{\"passed\", \"missing\"}\` output" "$TICKET" 1 "$TL" \
+  '^fixing context\.md until it passes\. It prints `\{"passed", "missing"\}`'
 assert_present "phases: a phase needing the owner stops with \`questions\` and \`approvals_needed\` in its result" "$PHASES" 1 "$PL" \
   '`questions: \[\{"to": "owner", "text": \.\.\.\}\]`, `approvals_needed: \[\{"phrase":'
 assert_present "phases: a finding disputing a decision is a \`questions\` entry \`to\` the build session" "$PHASES" 1 "$PL" \

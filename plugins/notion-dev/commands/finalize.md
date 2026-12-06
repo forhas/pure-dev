@@ -10,7 +10,8 @@ It does not change requirements, skip review, or authorize deployment.
 Invoke only at the user's request or as recovery within an authorized ticket/next-task/run-epic run.
 Read `${CLAUDE_PLUGIN_ROOT}/references/phases.md` first (adoption, phase ends, questions).
 `--phase review` runs steps 1–4 and stops after a confirmed merge: result `phase-done`, `merge_sha`.
-`--phase record` needs MERGED and takes the MERGED path (steps 1–3, 5–7; `resume-pr --merged`).
+`--phase record` needs MERGED and takes the MERGED path (steps 1–3, 5–7; `resume-pr --merged`);
+an OPEN PR stops before any write with `outcome: stopped`.
 `--phase all` (default) runs every step here. Reject unknown flags.
 
 1. Resolve the primary checkout (first `git worktree list --porcelain` entry), load its config,
@@ -40,7 +41,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/phases.md` first (adoption, phase ends, q
 6. (`--phase record|all`) Read `references/record.md` and run that exact shared routine
    inline, using the existing journal to reconcile or skip completed operations. No copied cleanup/status
    implementation and no replacement record agent. On the `internal` lane (runtime `lane`)
-   write no epic and capture knowledge only when the session learned something (phases.md).
+   write no epic and capture knowledge only when the session learned something.
 7. Run the workspace closeout pass, report actual outcomes and evidence paths, then mark the
    owned marker complete through `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`.
    On failure preserve work, mark stopped with cause, and report the

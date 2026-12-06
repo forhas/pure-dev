@@ -1,0 +1,18 @@
+# notion-dev changelog
+
+History moved out of the live instructions: a phase session loads what it runs, not how the
+plugin got there. Newest first.
+
+## 2.0.0 (unreleased)
+
+- Instruction slimming against per-phase load budgets (build ≤ 61,440 B, review ≤ 40,960 B,
+  record ≤ 30,720 B), measured over each phase's whole load chain by `scripts/load_chain.py`.
+- Schema 1–4 runtimes and pre-0.36 build flows are refused (finish them with 1.x), so their
+  compatibility text left the live files: record-facts evidence paths, version-2 plans,
+  `ticket-source` raw-fetch binding, `--file` review preparation for schema 3/4, the legacy
+  `runtime.py record-op`/`wait` callers, and hook checkpoints from legacy recovery.
+- Recording recovery (`record-reconcile`, `record-discrepancy`, `record-observed`) moved from
+  `record.md` and `boundaries.md` into `references/record-recovery.md`, read only when an
+  operation does not simply confirm.
+- The checked-handoff detail moved from `phases.md` into `ticket.md` (build only); the record
+  phase's rules live in `finalize.md` and `record.md`.

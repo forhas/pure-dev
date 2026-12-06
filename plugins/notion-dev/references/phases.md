@@ -54,22 +54,6 @@ In this order, before the turn ends:
 An `internal` build whose `lane-recheck` comes back `product` is a product build from then on:
 it ends when the PR is open.
 
-## The checked handoff
-
-The fresh review session knows the build only through `context.md`, which opens with
-`## Decisions` and `## Rejected alternatives` (lean-intake). The build cannot end until
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" handoff-check --state "$RUNTIME_STATE" --worktree "$WORKTREE"
-```
-
-exits 0. It prints `{"passed", "missing"}`: a missing heading, a section without a bullet, or a
-changed file outside `convergence.generatedPaths` (diffed against `origin/<git.prTargetBranch
-or git.baseBranch>`; `--base` overrides) that `context.md` never names. Fix `context.md`, not
-the diff, and run it again. A change with nothing non-obvious says so in a `## Decisions`
-bullet: `no non-obvious choices`. The script checks presence; what the listing says is the
-build session's job: every choice a reviewer could dispute, each with its reason.
-
 ## Review phase
 
 `finalize <pr> --phase review` runs finalize steps 1–4 and review-and-merge to a confirmed
@@ -88,15 +72,6 @@ result again (`phase-done`, its `phase` as before) with the answer, at most 500 
 it stopped: it drops the finding the answer settles, or keeps it, with the answer as context,
 when the answer does not hold up. At most 2 escalations per ticket; past that the coordinator
 takes the dispute to the owner.
-
-## Record phase
-
-`finalize <pr> --phase record` needs a MERGED PR: an OPEN one stops before any write with
-`outcome: stopped`. It binds through `resume-pr --merged` and takes finalize's MERGED path.
-On the `internal` lane the routine writes no epic: `epic-record` and `epic-brief` take the
-routine's missing-epic no-op (an internal ticket has no product epic), and `knowledge-delta`
-captures only when the session learned something about the system; otherwise it is stated
-empty.
 
 ## When a phase needs the owner
 

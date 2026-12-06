@@ -94,9 +94,14 @@ Through ticket-system, set the PR property. Save branch, tests, PR identity and 
 summary in context. Defer the Notion `Implementation` narrative to recording; preserve
 unrelated sections. Write no review history into the ticket while its source is frozen.
 
-**`--phase build`** ends here with a checked handoff (phases.md): run
+**`--phase build`** ends here with a checked handoff: the fresh review session knows the build
+only through `context.md` (`## Decisions`, `## Rejected alternatives`, lean-intake). Run
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" handoff-check --state "$RUNTIME_STATE" --worktree "$WORKTREE"`,
-fixing context.md until it passes. Product lane unless `phases.splitReview` is false:
+fixing context.md until it passes. It prints `{"passed", "missing"}`: a missing heading, a
+section without a bullet, or a changed file outside `convergence.generatedPaths` (diffed against
+`origin/<git.prTargetBranch or git.baseBranch>`; `--base` overrides) that `context.md` never
+names. Fix `context.md`, not the diff. The script checks presence; the listing is yours: every
+choice a reviewer could dispute, each with its reason. Product lane unless `phases.splitReview` is false:
 `workflow.py result-write` (`phase-done`, `phase: build`), marker stopped, stop. Else section 4.
 
 ## 4. Review and merge

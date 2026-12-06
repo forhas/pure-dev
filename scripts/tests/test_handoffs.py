@@ -495,7 +495,8 @@ class HandoffTests(unittest.TestCase):
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
             "skills/ticket-system/references/fetch-ticket.md": ["actual host tool-call ID", "complete original notion-fetch"],
             "skills/review-and-merge/SKILL.md": ["refresh-ticket", "--call-id", "Resolve baseline citations BEFORE"],
-            "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-reconcile", "--readback-verdict", "Begin before invoking Skill"],
+            "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "references/record-recovery.md", "Begin before invoking Skill"],
+            "references/record-recovery.md": ["record-reconcile", "--readback-verdict", "record-discrepancy", "record-observed"],
         }
         candidate = self.root / "instructions.md"
         command = 'fails=0; ok() { :; }; bad() { fails=$((fails + 1)); }; . "$1"; assert_has invariant "$2" "$3"; test "$fails" -eq 0'
