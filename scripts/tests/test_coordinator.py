@@ -440,6 +440,29 @@ class OutcomeTests(ProjectBase):
         self.assertLess(time.monotonic() - began, 10)
         self.assertEqual(result["outcome"], "blocked")
 
+    def test_a_reported_block_never_starves_the_others(self):
+        state, first = self.started(settle_after=1000)
+        second = coordinator.record_launch(state, "next-task", "/notion-dev:next-task STO-1", None, None)
+        sessions = [first["session"], second["session"]]
+
+        def entry(launch, **change):
+            world = self.world()
+            next(s for s in world["sessions"] if s.get("id") == launch["id"]).update(change)
+            self.world(world)
+        entry(first, state="blocked", waitingFor="permission prompt")
+        self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0)["outcome"], "blocked")
+        self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0)["outcome"], "working")
+        self.assertEqual(coordinator.wait(state, first["session"], seconds=0, interval=0)["outcome"], "working")
+        entry(second, status="idle")
+        settled = coordinator.wait(state, sessions, seconds=0, interval=0)
+        self.assertEqual((settled["session"], settled["outcome"]), (second["session"], "handback"))
+        entry(first, waitingFor="a dialog")                            # a different block is news
+        self.assertEqual(coordinator.wait(state, first["session"], seconds=0, interval=0)["outcome"], "blocked")
+        entry(first, state="working", status="busy", waitingFor=None)  # unblocked, then the same block again
+        coordinator.wait(state, first["session"], seconds=0, interval=0)
+        entry(first, state="blocked", waitingFor="a dialog")
+        self.assertEqual(coordinator.wait(state, first["session"], seconds=0, interval=0)["outcome"], "blocked")
+
     def test_an_exited_session_with_its_result_is_done(self):
         state, launched = self.started()
         world = self.world()

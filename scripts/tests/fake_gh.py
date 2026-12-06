@@ -1,9 +1,11 @@
-"""A stand-in for the `gh api` reads workflow.py await-review makes. Not a test module.
+"""A stand-in for the `gh` reads workflow.py's script waits make. Not a test module.
 
 Run as `sys.executable fake_gh.py ...` through $NOTION_DEV_GH_FAKE, the way fake_claude.py
 stands in for `claude`: never a `.cmd` on PATH, which cmd.exe would re-parse on Windows.
 Driven by a JSON world file named by $NOTION_DEV_FAKE_GH_WORLD:
-  reviews, issue_comments, review_comments   what each endpoint lists
+  reviews, issue_comments, review_comments   what each `gh api` endpoint lists
+  runs          what `gh run list` lists (newest first), as `--json` prints it
+  delay         seconds every call sleeps before answering (a slow network)
   staged        {"reviews": [...], ...} appended to the lists once `stage_after` calls were made
   stage_after   calls before `staged` appears (default 0: never staged)
   fail_next     the next that many calls fail like a network error (exit 1, stderr)
@@ -13,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 
 for stream in (sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8", newline="\n")
@@ -38,6 +41,10 @@ if world.get("stage_after") and len(world["calls"]) > world["stage_after"] and w
     for name, items in world.pop("staged").items():
         world.setdefault(name, []).extend(items)
 save()
+time.sleep(world.get("delay", 0))
+if argv[:2] == ["run", "list"]:
+    print(json.dumps(world.get("runs", [])))
+    sys.exit(0)
 endpoint = next((a for a in argv if a.startswith("repos/")), "")
 match = re.fullmatch(r"repos/\{owner\}/\{repo\}/(pulls|issues)/\d+/(reviews|comments)(?:\?.*)?", endpoint)
 if argv[:1] != ["api"] or "--paginate" not in argv or not match:

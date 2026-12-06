@@ -12,11 +12,15 @@ and `since`. It resolves the primary itself, so it runs the same from the PR wor
 | `merge-turn release` | `{"released", "owner"}`; a free turn is `released: false` (idempotent) | 0; 2 when another session holds it |
 | `merge-turn status` | `{"owner", "stale"}` | 0 |
 
-`take` is re-entrant for its session, and adopts a turn an earlier session of the same ticket
-left behind (phases of one ticket never run at once). A turn whose owner was written over 60
-minutes ago is stale and the next `take` breaks it — the rule of `knowledge.py lock`. A refused
-`release` means the turn was broken and is no longer yours: never retry it, and `take` again
-before any merge.
+A turn whose owner was written over 60 minutes ago is stale and the next `take` breaks it — the
+rule of `knowledge.py lock` — so a long recheck can lose it. A `take` by the holder renews it
+(`since` becomes now) and holds only while the turn is still that session's, which is why step 6
+takes it again with `--seconds 0` immediately before `gh pr merge`: anything but `held: true`
+for this session stops the merge, naming the holder (nothing of yours to release); never merge
+on an earlier take. A turn left by an earlier session of the same ticket is adopted only when that
+ticket's run marker names the caller (`claude_session`); otherwise it waits for the stale rule.
+Of two adopters of one turn exactly one holds. A refused `release` means the turn was broken
+and is no longer yours: never retry it, and `take` again before any merge.
 
 ## Every exit after a take releases
 

@@ -159,7 +159,7 @@ every ticket of the batch is judged, gather and batch again; a merge may have un
 | `working` | busy, including a deliberate yield on a worker | wait again |
 | `done` | settled with its saved result, run marker not `running` | read it and ask `next-phase` (steps 3.3–3.4) |
 | `handback` | settled, but no result or the marker still `running`: it stopped mid-run | resume the same session: "continue this run from its runtime to its final result" (§6) |
-| `blocked` | a permission prompt or dialog | interactive: tell the user `claude attach <id>`, keep waiting; non-interactive: end the run (§7) |
+| `blocked` | a permission prompt or dialog; reported once per block, then waited through like `working` | interactive: tell the user `claude attach <id>`, keep waiting; non-interactive: end the run (§7) |
 | `failed` / `stopped` | the process ended | resume the same session, as for `handback` |
 
 ## 5. The standard — evidence per ticket
@@ -169,9 +169,11 @@ Check each from its source, never from the result's own claims:
 1. The run marker is `complete`; the result has `outcome` `resolved`, and `result-view` lists
    no `problems` (each problem is an open item); `result-view` exit 2 is an open item too.
 2. `gh pr view <pr> --json state,mergeCommit` reads `MERGED`, and the merge commit's checks on
-   the base are green, or none are configured: `gh run list --commit <sha> --json status,conclusion`,
-   re-read every 60 s for at most 20 minutes. Red is §6's red-base row; still running at the bound
-   is an escalation.
+   the base are green, or none are configured. The script waits, not you (Bash timeout 600000 ms):
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-ci --project . --ref <sha> --seconds 540`
+   prints one line: `state` `success`, `none` (no CI) or `failure` (§6's red-base row); `pending`
+   (exit 1) means run it again, and still `pending` after 20 minutes is an escalation. Exit 2 is a
+   failed read: never green.
 3. The ticket's status, fetched through ticket-system, is the configured done status.
 4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
    GitHub) — check existence, never second-guess the destination it was filed to. Every

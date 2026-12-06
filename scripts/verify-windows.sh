@@ -209,8 +209,8 @@ assert_has "the coordinator fixtures resolve the temp root, so no path is a shor
   scripts/tests/test_coordinator.py 'self.dir = Path(self.temp.name).resolve()'
 assert_has "await-review runs the fake gh under this interpreter, never a .cmd cmd.exe would re-parse" \
   "$ND/scripts/workflow.py" '        return [sys.executable, fake]'
-assert_has "await-review decodes gh as UTF-8, not the Windows code page" \
-  "$ND/scripts/workflow.py" 'encoding="utf-8", errors="replace", timeout=60)'
+assert_has "the script waits decode gh as UTF-8, not the Windows code page" \
+  "$ND/scripts/workflow.py" 'encoding="utf-8", errors="replace", timeout=min(60, left))'
 assert_has "the fake gh writes UTF-8 and LF whatever the console code page" \
   scripts/tests/fake_gh.py 'stream.reconfigure(encoding="utf-8", newline="\n")'
 assert_has "merge_turn.py: a vanished turn directory has its own release handler, never the retry" \

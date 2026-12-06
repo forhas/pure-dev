@@ -9,10 +9,13 @@ is broken by rename-then-verify, never by read-then-delete. Waiting for a held t
 inside `take`, never as model polling.
 """
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import threading
 import time
 
 from runtime import Invalid, require
@@ -83,9 +86,55 @@ def break_stale(directory):
     return None
 
 
+def rewrite(directory, expect, session, ticket, claim=False):
+    """Rewrite the owner of a turn that is not stale, so no breaker moves it: replace `owner.json`
+    only while it still reads `expect`, then re-read it. With `claim` (adoption) the rewrite first
+    creates a claim file named for `expect` exclusively, so of two adopters of one turn exactly one
+    proceeds. The new owner, or None when anything changed meanwhile."""
+    marker = directory / ("adopt-" + hashlib.sha256(json.dumps(expect, sort_keys=True).encode("utf-8")).hexdigest()[:16])
+    fresh = directory / ("owner." + str(os.getpid()) + "." + str(threading.get_ident()) + ".tmp")
+    claimed = False
+    try:
+        if claim:
+            os.close(os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            claimed = True
+        if read_owner(directory) != expect:
+            return None
+        write_owner(directory, session, ticket, fresh.name)
+        os.replace(str(fresh), str(directory / "owner.json"))
+    except OSError:
+        return None
+    finally:
+        for leftover in ([marker] if claimed else []) + [fresh]:
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+    owner = read_owner(directory)
+    return owner if owner.get("session") == session else None
+
+
+def marker_names(project, ticket, session):
+    """Whether the ticket's run marker (`runs/<ticket>.json`) is owned by `session`."""
+    from workflow import local_dir, primary
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", ticket or ""):
+        return False
+    try:
+        marker = json.loads((local_dir(primary(project)) / "runs" / (ticket + ".json")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(marker, dict) and bool(session) and marker.get("claude_session") == session
+
+
 def take(project, session, ticket, seconds=0, poll=POLL_SECONDS):
-    """Hold the turn: `{"held": true, "owner"}` once it is this session's (re-entrant), else after
-    `seconds` of waiting `{"held": false, "owner"}` naming who holds it."""
+    """Hold the turn: `{"held": true, "owner"}` once it is this session's, else after `seconds` of
+    waiting `{"held": false, "owner"}` naming who holds it.
+
+    A take by the holder renews it (`since` is now): taking it again right before the merge both
+    confirms the turn is still this session's and keeps it from going stale. A turn left by an
+    earlier session of the same ticket is adopted only when the ticket's run marker names this
+    session; otherwise it waits for the stale rule like any other.
+    """
     require(session, "NOTION_DEV_SESSION_ID missing; the SessionStart hook publishes it")
     require(ticket, "the merge turn names the ticket it merges")
     directory = lock_dir(project)
@@ -103,27 +152,25 @@ def take(project, session, ticket, seconds=0, poll=POLL_SECONDS):
                 continue                    # removed under us by a racing breaker: try again
             return {"held": True, "owner": owner, "broke": broke}
         owner = read_owner(directory)
-        if owner.get("session") == session:
-            return {"held": True, "owner": owner, "broke": broke}
-        if owner.get("ticket") == ticket and age_seconds(owner, directory) <= STALE_SECONDS:
-            # An earlier session of this same ticket stopped inside its turn: phases of one ticket
-            # never run at once (run ownership), so its successor adopts the turn rather than
-            # waiting an hour for it to go stale. Replace, never rewrite in place.
-            fresh = directory / ("owner." + str(os.getpid()) + ".tmp")
-            try:
-                write_owner(fresh.parent, session, ticket, fresh.name)
-                os.replace(str(fresh), str(directory / "owner.json"))
-                return {"held": True, "owner": read_owner(directory), "broke": broke, "adopted": owner}
-            except OSError:
-                pass                        # moved away under us: wait, then take it from the top
-        if age_seconds(owner, directory) > STALE_SECONDS:
+        stale = age_seconds(owner, directory) > STALE_SECONDS
+        if stale:
+            # Ours or not, a stale turn is broken (rename-then-verify) and taken again with mkdir,
+            # where any other session may win it; never rewritten in place under a breaker.
             gone = break_stale(directory)
             if gone is not None:
-                broke = gone
+                broke = gone if gone.get("session") != session else broke
                 continue
+        elif owner.get("session") == session:
+            renewed = rewrite(directory, owner, session, ticket)
+            if renewed or read_owner(directory) == owner:      # renewed, or still ours unrenewed
+                return {"held": True, "owner": renewed or owner, "broke": broke}
+        elif owner.get("ticket") == ticket and marker_names(project, ticket, session):
+            adopted = rewrite(directory, owner, session, ticket, claim=True)
+            if adopted:
+                return {"held": True, "owner": adopted, "broke": broke, "adopted": owner}
         left = deadline - time.monotonic()
         if left <= 0:
-            return {"held": False, "owner": owner or None}
+            return {"held": False, "owner": read_owner(directory) or None}
         time.sleep(min(poll, left))
 
 

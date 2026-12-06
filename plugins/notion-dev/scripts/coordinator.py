@@ -640,7 +640,8 @@ def wait(state_path, sessions, seconds=540, interval=15):
     Waiting happens here, never as model polling (spec §5.5): while nothing settles the whole
     answer is one short line, `{"outcome": "working", "session": id}` (`"sessions"` for several),
     and the coordinator calls again. Given several sessions (`--parallel`) it returns the first
-    to settle, named by `session`. One bounded slice per call, so the coordinator stays in the
+    to settle, named by `session`; a session reported `blocked` is not reported again until its
+    block changes, its state changes or it is resumed, so it never starves the others. One bounded slice per call, so the coordinator stays in the
     foreground and never ends its turn while a ticket works (anti-goal). A settled session counts
     as `done` only with a result file written since its latest launch or resume, and a run
     marker that is not still `running` (§A4, Review Focus 4). The startup grace also counts from
@@ -653,19 +654,34 @@ def wait(state_path, sessions, seconds=540, interval=15):
     launches = {session: find_launch(state, session) for session in sessions}
     since = {session: launch.get("since") or launch["launched"] for session, launch in launches.items()}
     deadline = time.monotonic() + seconds
-    session = None
+    session, unblocked, signature = None, set(), {}
     while True:
         heartbeat(state, caller)
         listed = agents()
         for name in sessions:
-            word = agent_state(next((e for e in listed if e.get("sessionId") == name), None), since[name])
-            if word not in {"busy", "starting"}:
-                session = name
-                break
+            found = next((e for e in listed if e.get("sessionId") == name), None)
+            word = agent_state(found, since[name])
+            if word != "blocked" and launches[name].get("blocked_reported"):
+                unblocked.add(name)
+            if word in {"busy", "starting"}:
+                continue
+            if word == "blocked":
+                signature[name] = blocked_signature(found)
+                if reported_block(launches[name], since[name]) == signature[name] and name not in unblocked:
+                    continue                    # already reported, unchanged: never ahead of the others again
+            session = name
+            break
         left = deadline - time.monotonic()
         if session or left <= 0:
             break
         time.sleep(min(interval, left))
+    if session and word == "blocked" or unblocked:
+        def note(current):
+            for name in unblocked:
+                find_launch(current, name).pop("blocked_reported", None)
+            if session and word == "blocked":
+                find_launch(current, session)["blocked_reported"] = {"since": since[session], "signature": signature[session]}
+        update(state_path, note, caller)
     if session is None:
         return {"outcome": "working", "session": sessions[0]} if len(sessions) == 1 else \
             {"outcome": "working", "sessions": sessions}
@@ -697,6 +713,18 @@ def wait(state_path, sessions, seconds=540, interval=15):
     return {"session": session, "settled": True, "agent_state": word, "outcome": outcome,
             "result": str(saved) if fresh else None, "run_marker": marker,
             "recording": recording(marker)}
+
+
+def blocked_signature(found):
+    """What a blocked entry is blocked on; a change is a new block, reported again."""
+    found = found or {}
+    return json.dumps([found.get("state"), found.get("status"), found.get("waitingFor")], sort_keys=True)
+
+
+def reported_block(launch, since):
+    """The signature `wait` last reported this launch blocked on, since its latest launch or resume."""
+    reported = launch.get("blocked_reported") or {}
+    return reported.get("signature") if reported.get("since") == since else None
 
 
 def compatible(project, source):

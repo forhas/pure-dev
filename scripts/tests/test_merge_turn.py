@@ -60,8 +60,14 @@ class MergeTurnTests(RepoBase):
         self.assertTrue(merge_turn.release(self.project, "s-1")["released"])
         self.assertTrue(merge_turn.take(self.project, "s-2", "STO-2")["held"])
 
+    def run_marker(self, ticket, session):
+        runs = self.project / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True, exist_ok=True)
+        (runs / (ticket + ".json")).write_text(json.dumps({"run": ticket, "claude_session": session}), encoding="utf-8")
+
     def test_a_later_session_of_the_same_ticket_adopts_the_turn(self):
         merge_turn.take(self.project, "s-1", "STO-1")
+        self.run_marker("STO-1", "s-9")                                 # the run now belongs to s-9
         adopted = merge_turn.take(self.project, "s-9", "STO-1")
         self.assertTrue(adopted["held"])
         self.assertEqual((adopted["owner"]["session"], adopted["adopted"]["session"]), ("s-9", "s-1"))
@@ -69,6 +75,60 @@ class MergeTurnTests(RepoBase):
         with self.assertRaisesRegex(Invalid, "s-9"):
             merge_turn.release(self.project, "s-1")
         self.assertTrue(merge_turn.release(self.project, "s-9")["released"])
+
+    def test_adoption_needs_the_run_marker(self):
+        merge_turn.take(self.project, "s-1", "STO-1")
+        self.assertFalse(merge_turn.take(self.project, "s-9", "STO-1")["held"])   # no marker
+        self.run_marker("STO-1", "s-1")                                 # the live holder still owns the run
+        self.assertFalse(merge_turn.take(self.project, "s-9", "STO-1")["held"])
+        self.run_marker("STO-2", "s-9")                                 # a marker for another ticket proves nothing
+        self.assertFalse(merge_turn.take(self.project, "s-9", "STO-1")["held"])
+        self.assertEqual(merge_turn.status(self.project)["owner"]["session"], "s-1")
+
+    def test_two_concurrent_adopters_one_wins(self):
+        def race(target, args):
+            barrier, results = threading.Barrier(len(args)), {}
+
+            def run(session, *rest):
+                barrier.wait()
+                results[session] = target(session, *rest)
+            threads = [threading.Thread(target=run, args=a) for a in args]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            return results
+        for _ in range(15):
+            merge_turn.take(self.project, "s-1", "STO-1")
+            seen = merge_turn.read_owner(self.lock())                   # both adopters read this owner
+            won = race(lambda session: merge_turn.rewrite(self.lock(), seen, session, "STO-1", claim=True),
+                       [("s-8",), ("s-9",)])
+            self.assertEqual(len([v for v in won.values() if v]), 1, won)
+            holder = merge_turn.status(self.project)["owner"]["session"]
+            self.assertEqual([k for k, v in won.items() if v], [holder])
+            self.assertEqual(sorted(p.name for p in self.lock().iterdir()), ["owner.json"])
+            merge_turn.release(self.project, holder)
+        merge_turn.take(self.project, "s-1", "STO-1")
+        self.run_marker("STO-1", "s-9")
+        held = race(lambda session: merge_turn.take(self.project, session, "STO-1")["held"], [("s-8",), ("s-9",)])
+        self.assertEqual(held, {"s-8": False, "s-9": True})
+
+    def test_a_take_by_the_holder_renews_it(self):
+        self.write_owner(30)
+        renewed = merge_turn.take(self.project, "s-1", "STO-1")
+        self.assertTrue(renewed["held"])
+        self.assertLess(merge_turn.age_seconds(renewed["owner"], self.lock()), 60)
+        self.assertEqual(sorted(p.name for p in self.lock().parent.iterdir()), ["merge-turn"])
+
+    def test_a_broken_holder_does_not_hold_before_its_merge(self):
+        merge_turn.take(self.project, "s-1", "STO-1")
+        owner = merge_turn.read_owner(self.lock())
+        owner["since"] = (datetime.now(timezone.utc) - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (self.lock() / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+        self.assertTrue(merge_turn.take(self.project, "s-2", "STO-2")["held"])     # B breaks the stale turn
+        again = merge_turn.take(self.project, "s-1", "STO-1")                       # A's pre-merge re-check
+        self.assertFalse(again["held"])
+        self.assertEqual(again["owner"]["session"], "s-2")
 
     def test_take_from_a_worktree_shares_the_primary_turn(self):
         tree = self.dir / "tree"
@@ -201,6 +261,82 @@ class AwaitReviewTests(RepoBase):
             workflow.await_review(self.project, 41, iso(60), seconds=0)
         self.assertEqual(len(self.world()["calls"]), workflow.AWAIT_READ_ATTEMPTS)
 
+    def test_the_seen_snapshot_re_arms_the_wait(self):
+        since = iso(120)
+        self.world({"issue_comments": [{"id": 5, "created_at": iso(60), "body": "unrelated: rebase please"}],
+                    "reviews": [{"id": 1, "submitted_at": iso(3600)}]})
+        self.assertTrue(workflow.await_review(self.project, 41, since, seconds=0)["changed"])   # by time alone
+        seen = self.dir / "seen.json"
+        self.assertEqual(workflow.review_seen(self.project, 41, seen)["issue_comments"], 1)
+        self.assertEqual(json.loads(seen.read_text(encoding="utf-8"))["issue_comments"], [5])
+        began = time.monotonic()
+        waited = workflow.await_review(self.project, 41, since, seconds=0.3, seen_file=seen)
+        self.assertGreaterEqual(time.monotonic() - began, 0.3)              # it waited: nothing new
+        self.assertEqual(waited, {"changed": False, "reviews": 0, "comments": 0})
+        world = self.world()
+        world["review_comments"] = [{"id": 5, "created_at": iso(0)}]     # same number, another kind: new
+        self.world(world)
+        self.assertEqual(workflow.await_review(self.project, 41, None, seconds=0, seen_file=seen),
+                         {"changed": True, "reviews": 0, "comments": 1})
+        with self.assertRaises(Invalid):
+            workflow.await_review(self.project, 41, None, seconds=0)
+        (self.dir / "bad.json").write_text("[1, 2]", encoding="utf-8")
+        with self.assertRaises(Invalid):
+            workflow.await_review(self.project, 41, None, seconds=0, seen_file=self.dir / "bad.json")
+
+    def test_a_slow_gh_never_outlives_the_budget(self):
+        self.world({"delay": 5})
+        with patch.object(workflow, "AWAIT_MARGIN_SECONDS", 1):
+            began = time.monotonic()
+            with self.assertRaisesRegex(Invalid, "gh"):
+                workflow.await_review(self.project, 41, iso(60), seconds=0.5)
+            self.assertLess(time.monotonic() - began, 3.5)
+            began = time.monotonic()
+            with self.assertRaisesRegex(Invalid, "gh"):
+                workflow.await_ci(self.project, "a" * 40, seconds=0.5)
+            self.assertLess(time.monotonic() - began, 3.5)
+
+    def ci_run(self, name, status="completed", conclusion="success", sha="a" * 40):
+        return {"databaseId": len(name), "name": name, "status": status, "conclusion": conclusion, "headSha": sha}
+
+    def test_await_ci_waits_for_the_runs_to_settle(self):
+        self.world({"runs": [self.ci_run("verify", "in_progress", None), self.ci_run("lint")]})
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0),
+                         {"state": "pending", "runs": 2, "failed": [], "pending": ["verify"]})
+        self.world({"runs": [self.ci_run("verify"), self.ci_run("lint", conclusion="skipped")]})
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=5)["state"], "success")
+        self.world({"runs": [self.ci_run("verify", "in_progress", None), self.ci_run("lint", conclusion="failure")]})
+        result = workflow.await_ci(self.project, "a" * 40, seconds=5)
+        self.assertEqual((result["state"], result["failed"]), ("failure", ["lint"]))
+        call = self.world()["calls"][0]
+        self.assertEqual(call[:4], ["run", "list", "--commit", "a" * 40])
+
+    def test_await_ci_polls_until_green(self):
+        self.world({"runs": [self.ci_run("verify", "queued", None)]})
+        timer = threading.Timer(0.3, lambda: self.world({**self.world(), "runs": [self.ci_run("verify")]}))
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=10)["state"], "success")
+        self.assertGreater(len(self.world()["calls"]), 1)
+
+    def test_await_ci_branch_reads_its_newest_head_and_none_waits_for_the_grace(self):
+        self.world({"runs": [self.ci_run("verify", sha="b" * 40), self.ci_run("verify", conclusion="failure", sha="c" * 40)]})
+        self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "success")
+        self.assertEqual(self.world()["calls"][0][2:4], ["--branch", "main"])
+        self.world({"runs": []})
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")
+        with patch.object(workflow, "AWAIT_NONE_GRACE", 0.2):
+            began = time.monotonic()
+            self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=5)["state"], "none")
+            self.assertLess(time.monotonic() - began, 3)
+
+    def test_await_ci_failed_read_is_never_green(self):
+        self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})
+        with self.assertRaisesRegex(Invalid, "never 'no change' or green"):
+            workflow.await_ci(self.project, "a" * 40, seconds=0)
+        self.world({"fail_next": 1, "runs": [self.ci_run("verify")]})
+        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "success")
+
     def test_cli_prints_one_line_and_caps_the_slice(self):
         self.world({"reviews": [{"id": 3, "submitted_at": iso(0)}]})
         run = lambda *a: subprocess.run([sys.executable, str(WORKFLOW), "await-review", "--project", ".", "--pr", "41",
@@ -212,6 +348,12 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual(json.loads(done.stdout), {"changed": True, "reviews": 1, "comments": 0})
         self.assertEqual(run("--seconds", "541").returncode, 2)
         self.assertEqual(run("--seconds", "0", "--since", "yesterday").returncode, 2)
+        self.world({"runs": [{"name": "verify", "status": "in_progress", "conclusion": None, "headSha": "a" * 40}]})
+        ci = subprocess.run([sys.executable, str(WORKFLOW), "await-ci", "--project", ".", "--ref", "a" * 40, "--seconds", "0"],
+                            capture_output=True, encoding="utf-8", cwd=str(self.project))
+        self.assertEqual(ci.returncode, 1, ci.stderr)                    # pending: run it again
+        self.assertEqual(ci.stdout.count("\n"), 1)
+        self.assertEqual(json.loads(ci.stdout)["state"], "pending")
 
 
 if __name__ == "__main__":

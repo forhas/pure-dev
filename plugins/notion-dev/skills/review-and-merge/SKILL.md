@@ -39,10 +39,10 @@ Run configured verification through `workflow.py verify`; reuse valid passing re
 ## 2. Configured external review
 
 Record runtime stage `external-review` and update the owned marker.
-Before EVERY trigger, save validated JSON arrays of existing review IDs and Codex issue-comment
-IDs; for Copilot also snapshot matching review_requested timeline event IDs. Save pre-call UTC
-and current HEAD. Use pipefail for pipelines; unset/invalid JSON is a failed read, not `[]`.
-Correlate new responses by ID, never by timestamp (one-second precision). Inline comments
+Before EVERY trigger snapshot the known IDs: `workflow.py review-seen --pr <pr> --output "$SEEN"`;
+for Copilot also snapshot matching review_requested timeline event IDs. Save pre-call UTC
+and current HEAD. Unset/invalid JSON is a failed read, not `[]`.
+Correlate new responses by ID, never by timestamp. Inline comments
 belong to review IDs, not the issue-comment snapshot.
 
 Codex: comment `@codex review`. Copilot: request
@@ -51,8 +51,8 @@ Accept Codex connector responses; Copilot's review object and inline comments us
 logins—use the API reference to correlate them. Only a response attributable to this request
 and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed SHA.
 
-Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: no change yet, run again):
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr> --since <pre-call UTC>`.
+Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: nothing new, run again):
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr> --seen-file "$SEEN"`.
 On `changed`, read all pages of review summaries, inline comments and issue comments. For
 Copilot use the REST requested_reviewers endpoint, not `gh pr view reviewRequests`, to tell
 slow from absent. A trigger error has an unknown outcome: reread its effects before retrying;
@@ -152,13 +152,13 @@ git fetch origin <base> && git rebase origin/<base>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
 ```
 In the turn:
-1. Re-fetch the authoritative ticket and refresh its source file through the guarded
-   full-fetch receipt at step 5 below, after potentially slow checks. Changed
+1. Re-fetch the authoritative ticket and refresh its source file through step 5's
+   guarded full-fetch receipt. Changed
    requirement-bearing content invalidates inventory/review even when the
    criterion count is unchanged; never edit the ticket to pass the gate.
 2. Re-fetch live PR HEAD/base/body; require equality with reviewed inputs. Base movement gets
    the reference's rechecks, never silent retargeting.
-3. `gh pr checks <pr> --required`: all required checks pass, none pending (the reference's rules).
+3. `gh pr checks <pr> --required`: all required checks pass, none pending (see the reference).
 4. Re-query ALL GraphQL thread pages in a standalone command. Every thread resolved.
    Also fetch new review bodies and issue comments, including late external responses during
    fallback. Triage new substantive feedback. Empty/failed output is not proof. Every absorbed
@@ -172,8 +172,9 @@ In the turn:
    without repeating unchanged review. For typed packets run `workflow.py review-check` per
    boundaries first; changed PR facts need review. Then `runtime.py --state "$RUNTIME_STATE" merge-gate --worker <accepted-review-id> --worktree "$WORKTREE"`
    must pass.
-6. Respect explicit user merge approval conditions. Merge (configured strategy), release:
+6. Respect explicit user merge approval conditions. Re-take (not `held`: stop), merge, release:
    ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key> --seconds 0
    gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn release
    ```
