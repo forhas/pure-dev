@@ -308,7 +308,7 @@ echo "== phase closeout: the same rules, loaded by every phase session =="
 
 # A phase session (ticket, finalize, review-and-merge) reads this short reference instead of the
 # whole skill (scripts/verify-load-budget.sh measures why). It restates each rule of the SKILL
-# above without its rationale, so every rule the SKILL's assertions pin is pinned here too.
+# above with its rationale condensed, so every rule the SKILL's assertions pin is pinned here too.
 PC=$ND/skills/session-closeout/references/phase-closeout.md
 if [ ! -f "$PC" ]; then
   bad "$PC is missing"
@@ -323,6 +323,7 @@ else
   assert_present "$PC: tracked requires a ticket that exists now" "$PC" 1 "$n" 'ticket that exists right now'
   assert_present "$PC: blocked is external causes only" "$PC" 1 "$n" '^[*][*].blocked. is for external causes only[*][*]'
   assert_present "$PC: time is explicitly not a blocker" "$PC" 1 "$n" '[*][*]Time is not a blocker[.][*][*]'
+  assert_present "$PC: time to describe the work was time to start it" "$PC" 1 "$n" '^describe the work, there was time to start it[.]'
   assert_order "$PC: defines a completion pass before the merge and a workspace pass after" \
     "$PC" 1 "$n" \
     "completion pass"  '^- [*][*]Completion pass — before the merge[*][*]' \
@@ -355,6 +356,12 @@ else
       "$PC" "$enum" "$phrase" 'only PRs whose head is an .--owned. branch, never a bare open-PR'
     assert_present "$PC: FILED items are carried forward before the merge" \
       "$PC" "$enum" "$phrase" '^   Completion: every .FILED. item is carried forward'
+    assert_present "$PC: FILED URLs are required by the workspace pass, once filing ran" \
+      "$PC" "$enum" "$phrase" 'Workspace: each has .tracked:. with its URL once filing ran$'
+    assert_present "$PC: a URL demanded before filing would bypass the filing skill" \
+      "$PC" "$enum" "$phrase" '^   before filing would force ad-hoc ticket creation outside the filing skill'
+    assert_present "$PC: a no-upstream branch is not a tail where the flow does not push" \
+      "$PC" "$enum" "$phrase" 'a flow that deliberately does not push treats .no-upstream. the same[.]$'
     assert_present "$PC: a \`Deferred:\` trailer counts as the durable record" \
       "$PC" "$enum" "$phrase" '[(]a .Deferred:. trailer, the PR.s comment record[)]'
     assert_present "$PC: the \`BLOCKED\` list passes straight through, no URL demanded" \

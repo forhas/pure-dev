@@ -10,7 +10,7 @@ resolved, not reported. This skill runs **before** the final report is written, 
 discovered while writing the report is one that gets written down instead of fixed.
 
 The phase sessions (ticket, finalize, review-and-merge) apply these rules from
-`references/phase-closeout.md`, which states each without its rationale. Change a rule in both.
+`references/phase-closeout.md`, each with its rationale condensed. Change a rule in both.
 
 ## The rule
 

@@ -18,8 +18,8 @@ resolved, not reported. Run this **before** writing the final report.
 "Left for later", "nice to have", "worth flagging", "out of scope for now" are not states.
 **`blocked` is for external causes only**: a missing credential, a third-party outage, an
 unreachable service, a decision only the user can make, an approval only a human can give —
-never work that is long, tedious or unreviewed. **Time is not a blocker.** An internal-cause
-`blocked` is a tail wearing a label.
+never work that is long, tedious or unreviewed. **Time is not a blocker.** If there was time to
+describe the work, there was time to start it. An internal-cause `blocked` is a tail wearing a label.
 
 ## Two passes
 
@@ -67,7 +67,9 @@ this run created or pushed to; `--state` only with a runtime. Judge `stashes` an
    Completion: every `FILED` item is carried forward, with its criterion number, into the list
    the filing step consumes. Workspace: each has `tracked:` with its URL once filing ran
    (`epic-update` files follow-ups in the record phase), or the durable record its flow uses
-   (a `Deferred:` trailer, the PR's comment record) — never only a report line. The review
+   (a `Deferred:` trailer, the PR's comment record) — never only a report line. Demanding the URL
+   before filing would force ad-hoc ticket creation outside the filing skill, bypassing its epic
+   association and idempotency bookkeeping. The review
    report's `BLOCKED` list is not this source: those items pass straight through as `blocked:`
    lines, no URL demanded; re-judge one only if its cause has cleared (back to triage).
 6. *(completion)* `deferred` — every `Deferred:` and `Unmet:` trailer on this session's commits.
@@ -79,8 +81,8 @@ this run created or pushed to; `--state` only with a runtime. Judge `stashes` an
    never-run check is a tail; a receipt from different code is not a pass; a phase boundary
    alone is not invalidation.
 8. *(workspace)* **The finished draft report** — every caveat, limitation, "note that" and
-   unverified claim is a tail without a state. Compose the full draft (merge, record, cleanup
-   and workspace outcomes included), then run this source and step 2 over it, then send.
+   unverified claim is a tail without a state. Compose the full draft (merge, record, cleanup,
+   hook and workspace outcomes included), then run this source and step 2 over it, then send.
 
 ## 2. Phrase check — over the finished draft
 

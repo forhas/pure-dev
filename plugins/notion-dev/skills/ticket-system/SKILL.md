@@ -26,7 +26,8 @@ operations catalog. Additional return shape details for uncommon callers live in
 | listEpicChildren | `references/list-children.md` |
 | updateStatus / startEpic / setPullRequest / postComment | `references/write-ops.md`, `references/config-write.md` |
 | updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria | `references/write-ops.md`, `references/config-write.md`, `references/styling.md` |
-| createTicket / createEpic / resolveAssignee / setDependencies / setParent / refreshEpicTasks / getSelectOptions / addSelectOption | `references/create-ops.md`, `references/config-write.md`, `references/styling.md` |
+| createTicket / createEpic / resolveAssignee / setDependencies / setParent / getSelectOptions / addSelectOption | `references/create-ops.md`, `references/config-write.md`, `references/styling.md` |
+| refreshEpicTasks | `references/refresh-tasks.md`, `references/list-children.md`, `references/write-ops.md`, `references/config-write.md`, `references/styling.md` |
 
 When an operation queries a data source, read `references/query.md` before its first query;
 a direct page fetch does not need it. The write rows name the write-only property rules and,

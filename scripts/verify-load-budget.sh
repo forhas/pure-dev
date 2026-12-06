@@ -4,9 +4,9 @@
 # A cap on entry files alone rewarded moving text into references rather than cutting it.
 #
 # The caps below are a MEASURED RATCHET: raise one only with a stated reason in the PR. Each is the
-# total load_chain.py measured after the 2.0 slimming (Task 12b), rounded up to the next 1,024 B;
-# the owner chose this on 2026-12-06 over the spec's first 60/40/30 KB figures, which were
-# unmeasured estimates (spec 2026-12-05 §5.10). A red run is fixed by cutting history,
+# total load_chain.py measured after the 2.0 slimming (Task 12b and its fix round), rounded up to
+# the next 1,024 B; the owner chose this on 2026-12-06 over the spec's first 60/40/30 KB figures,
+# which were unmeasured estimates (spec 2026-12-05 §5.10). A red run is fixed by cutting history,
 # duplication, rare paths or stale text, never by raising a cap to fit; lower a cap when a change
 # makes its chain smaller. Each phase must still reach the files it needs (--require), so a cap
 # cannot be met by a phase gate that drops its routine, or an operation reference, from the chain.
@@ -43,14 +43,15 @@ echo "== per-phase budgets =="
 CLOSEOUT=skills/session-closeout/references/phase-closeout.md
 FETCH=skills/ticket-system/references/fetch-ticket.md
 WRITE=skills/ticket-system/references/write-ops.md
+REFRESH=skills/ticket-system/references/refresh-tasks.md
 # The one cap table. phase, cap in bytes, then the files the chain must reach.
 while read -r phase cap needs; do
   # shellcheck disable=SC2086  # $needs is a word list on purpose
   budget "$phase" "$cap" $needs
 done <<CAPS
-build   193536  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
-review  108544  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
-record  143360  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE
+build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
+review  109568  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
+record  148480  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE $REFRESH
 CAPS
 
 echo

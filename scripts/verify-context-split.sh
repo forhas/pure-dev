@@ -216,6 +216,13 @@ assert_present "router: content writes name \`write-ops.md\`, \`config-write.md\
 assert_present "router: creation names \`create-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
   '^\| createTicket / .* \| `references/create-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
 assert_present "router: \`fetchTicket\` names only \`fetch-ticket.md\`" "$TSK" 1 "$L" '^\| fetchTicket \| `references/fetch-ticket\.md` \|$'
+# refreshEpicTasks has its own reference, so the record routine does not load the creation manual.
+assert_present "router: \`refreshEpicTasks\` names \`refresh-tasks.md\`, \`list-children.md\` and exactly the content-write manuals" "$TSK" 1 "$L" \
+  '^\| refreshEpicTasks \| `references/refresh-tasks\.md`, `references/list-children\.md`, `references/write-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "\`refresh-tasks.md\` defines \`refreshEpicTasks\`" "$ND/skills/ticket-system/references/refresh-tasks.md" 1 \
+  "$(total_lines "$ND/skills/ticket-system/references/refresh-tasks.md")" '^## refreshEpicTasks\(epicId\)$'
+assert_absent "\`create-ops.md\` no longer defines \`refreshEpicTasks\`" "$ND/skills/ticket-system/references/create-ops.md" 1 \
+  "$(total_lines "$ND/skills/ticket-system/references/create-ops.md")" '^## refreshEpicTasks'
 assert_absent "SKILL.md no longer reads the write manuals before every operation" "$TSK" 1 "$L" \
   'Read `references/config-write\.md` and `references/styling\.md`'
 assert_present "SKILL.md reads \`query.md\` when an operation queries a data source" "$TSK" 1 "$L" \
@@ -227,6 +234,16 @@ assert_present "finalize fetches the ticket with ticket-system \`fetchTicket\`" 
   'fetch the full ticket with ticket-system `fetchTicket`'
 assert_present "ticket sets the PR property through ticket-system \`setPullRequest\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
   '^Through ticket-system `setPullRequest`, set the PR property'
+EU=$ND/skills/epic-update/SKILL.md
+assert_present "epic-update lists the children with ticket-system \`listEpicChildren\`" "$EU" 1 "$(total_lines "$EU")" \
+  '^3[.] List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section$'
+assert_present "epic-update re-renders the Tasks section through ticket-system \`refreshEpicTasks\`, never itself" "$EU" 1 "$(total_lines "$EU")" \
+  '^   through ticket-system `refreshEpicTasks`, which owns its format — never render it here'
+assert_present "epic-doc schedule lists the children with ticket-system \`listEpicChildren\`" \
+  "$ND/skills/epic-doc/references/schedule.md" 1 20 'list its children with ticket-system `listEpicChildren`$'
+assert_present "knowledge retrieve lists the children through ticket-system \`listEpicChildren\`" \
+  "$ND/skills/knowledge/references/retrieve.md" 1 "$(total_lines "$ND/skills/knowledge/references/retrieve.md")" \
+  'one call through ticket-system `listEpicChildren\(<epic-id>\)`'
 assert_present "epic-update appends its resolution entry through ticket-system \`appendToSection\`" \
   "$ND/skills/epic-update/SKILL.md" 1 "$(total_lines "$ND/skills/epic-update/SKILL.md")" '^   `appendToSection` \(`Resolution Log`\)'
 

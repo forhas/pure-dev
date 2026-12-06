@@ -37,7 +37,7 @@ assert_present "ticket-system routes \`startEpic\` to write-ops" "$TS/SKILL.md" 
 echo "== call sites =="
 L=$(total_lines "$INTAKE")
 assert_order "lean intake: ticket \`inProgress\`, then \`startEpic(id)\`" "$INTAKE" 1 "$L" \
-  ticket 'Through ticket-system set `inProgress`' epic 'run `startEpic\(id\)`'
+  ticket 'Through ticket-system `updateStatus` set `inProgress`' epic 'run `startEpic\(id\)`'
 assert_present "epic-update: an open epic is repaired with \`startEpic(<ticket id>)\`" "$EU" 1 "$(total_lines "$EU")" \
   '`startEpic\(<ticket id>\)`'
 L=$(total_lines "$WF")

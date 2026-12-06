@@ -132,7 +132,7 @@ discard or sweep it into a commit. Initialize dependencies and local config from
 examples as needed; missing ignored config/services are environment gaps, not code regressions.
 Do not copy secrets into logs or commit runtime artifacts.
 
-Through ticket-system set `inProgress` and the started/branch record; use configured mappings.
+Through ticket-system `updateStatus` set `inProgress` and the started/branch record; use configured mappings.
 Then run `startEpic(id)` so the epic leaves Backlog with its first started child; report a
 `resolved` or failed result rather than stopping.
 For an epic, refresh its start brief under the existing `knowledge.py lock` start section,

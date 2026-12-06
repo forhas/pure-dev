@@ -293,12 +293,13 @@ both CI tarball pins (CI fetches the recorded version).
   were unmeasured estimates: measured, the chains were 205,630 / 120,923 / 135,308 B. On
   2026-12-06 the owner chose one targeted slimming of the files every phase loads whole (a short
   phase-closeout reference, a config reference reduced to what `notion_config.py` cannot apply,
-  ticket-system reads scoped to the operation's router row), then a **measured ratchet**: caps
-  are the post-slimming totals rounded up to the next 1,024 B — build ≤ 193,536 B, review
-  ≤ 108,544 B, record ≤ 143,360 B (`scripts/verify-load-budget.sh`) — raised only with a stated
-  reason in the PR. The scoping made the chain count the operation references each phase reads
-  (`fetch-ticket.md`, `write-ops.md`), which it had missed, so the locked totals are honest rather
-  than lower than the estimates. Carlos ≤ 30 KB stays an estimate until Carlos ships (2.2).
+  ticket-system reads scoped to the operation's router row, `refreshEpicTasks` split out of the
+  creation manual), then a **measured ratchet**: caps are the post-slimming totals rounded up to
+  the next 1,024 B — build ≤ 195,584 B, review ≤ 109,568 B, record ≤ 148,480 B
+  (`scripts/verify-load-budget.sh`) — raised only with a stated reason in the PR. The scoping
+  made the chain count the operation references each phase reads (`fetch-ticket.md`,
+  `write-ops.md`, `list-children.md`, `refresh-tasks.md`), which it had missed, so the locked
+  totals are honest rather than lower than the estimates. Carlos ≤ 30 KB stays an estimate until Carlos ships (2.2).
 - Scripts replace: issue-log writing, Notion config resolution, brief start refresh, session-closeout
   enumeration (judgment stays), pre-merge gate and GitHub API steps, the lock/pull wrapper, init
   discovery, all polling.

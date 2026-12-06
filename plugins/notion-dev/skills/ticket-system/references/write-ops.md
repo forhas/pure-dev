@@ -24,7 +24,7 @@ Read before the first write. `updateTicket`, `updateStatus`, `setPullRequest`, `
 
 ## updateStatus(id, logicalStatus)
 
-1. Resolve the Notion option name from `statusMap[logicalStatus]` with the defaults above.
+1. Resolve the Notion option name from `statusMap[logicalStatus]` in the resolved map `notion_config.py resolve` prints.
 2. `fetchTicket(id)` to get the `pageId`.
 3. Call `mcp__notion__notion-update-page` setting the `statusProperty` select to the resolved option.
 

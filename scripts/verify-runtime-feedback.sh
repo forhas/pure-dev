@@ -287,14 +287,18 @@ if [ -f "$TS" ]; then
   assert_present "ticket-system: the consequence is a duplicated log entry, not lost work" \
     "$TSCREATE" 1 "$LCREATE" 'entry\*\*\. Per-follow-up `PROVENANCE` dedup still prevents duplicate'
 
-  assert_count "ticket-system: an unescaped write fails with No matches found (canonical rule + the Tasks-update site)" \
-    "$TSCREATE" 1 "$LCREATE" '`validation_error: No matches found`' 2
+  # The canonical rule stays in create-ops.md; the Tasks-update site moved with refreshEpicTasks.
+  TSREFRESH=plugins/notion-dev/skills/ticket-system/references/refresh-tasks.md
+  assert_present "ticket-system: an unescaped write fails with No matches found (the canonical rule)" \
+    "$TSCREATE" 1 "$LCREATE" '`validation_error: No matches found`'
+  assert_present "ticket-system: an unescaped write fails with No matches found (the Tasks-update site)" \
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" '`validation_error: No matches found`'
 
   assert_present "ticket-system: the Resolution Log parse tolerates the escaped bracket form" \
     "$TSREAD" 1 "$LREAD" '`## Resolution Log`.*\*\*Tolerate the backslash-escaped bracket form\*\*'
 
   assert_present "ticket-system: the Tasks line update matches the escaped bracket form too" \
-    "$TSCREATE" 1 "$LCREATE" '\*\*When updating an existing line rather than'
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" '\*\*When updating an existing line rather than'
 
   # ---------------------------------------------------------------------------
   # ticket-system — a 404 on the configured database is a workspace binding
@@ -433,18 +437,20 @@ if [ -f "$TS" ]; then
   # nothing on the page saying which governs. `refreshAcceptanceCriteria` already
   # declines for exactly this reason; the asymmetry was the defect.
   echo "== notion-dev ticket-system — refreshEpicTasks =="
+  # The operation has its own reference since 2.0 (record loads it without the creation manual).
+  TSREFRESH=plugins/notion-dev/skills/ticket-system/references/refresh-tasks.md
 
   assert_present "ticket-system: refreshEpicTasks returns without writing when there is no ## Tasks section" \
-    "$TSCREATE" 1 "$LCREATE" 'If the epic page has no `## Tasks` section, warn once and return without writing one'
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'If the epic page has no `## Tasks` section, warn once and return without writing one'
 
   assert_present "ticket-system: upsertSection creating an absent section is the mechanism being guarded" \
-    "$TSCREATE" 1 "$LCREATE" 'which \*creates\* a section that is absent'
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'which \*creates\* a section that is absent'
 
   assert_present "ticket-system: refreshAcceptanceCriteria is cited as the sibling that already declines" \
-    "$TSCREATE" 1 "$LCREATE" 'already declines for the same reason'
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'already declines for the same reason'
 
   assert_present "ticket-system: creating the section belongs to create-task, never to a refresh" \
-    "$TSCREATE" 1 "$LCREATE" 'never to a refresh'
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'never to a refresh'
 
   assert_present "ticket-system: the operations table records the no-op too" \
     "$TS" 1 "$L" '\*\*No-op when the epic has no `## Tasks` section\*\*'

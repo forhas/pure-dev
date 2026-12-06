@@ -31,8 +31,9 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    approved JSON packet as a legacy indexed Markdown packet or derive a new finding identity.
    An already-complete matching entry skips only the append: still refresh live children and
    reconsider closure below, then report already-recorded with its known outcomes.
-3. List live epic children. Render the Tasks table from that list with configured statuses and
-   actual links; update only that section, preserving other content and concurrent edits.
+3. List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section
+   through ticket-system `refreshEpicTasks`, which owns its format — never render it here. It
+   updates only that section, preserving other content and concurrent edits.
    No child-list query error may be treated as an empty, completed epic.
 4. **The goal decides closure, not the child count.** Run (configured `knowledge.python`)
    `knowledge.py epic-goal --brief <brief from origin/<epicBranch>> --state <live-state.json>
