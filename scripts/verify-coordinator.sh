@@ -29,6 +29,12 @@ else
   bad "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
 fi
 
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_roles.py'; then
+  ok "models by role: the defaults table, config overrides, the schema"
+else
+  bad "models by role: the defaults table, config overrides, the schema"
+fi
+
 echo "== run-epic.md =="
 L=$(total_lines "$RE")
 assert_present "run-epic is user-invoked only (\`disable-model-invocation: true\`)" "$RE" 1 5 '^disable-model-invocation: true'
@@ -45,6 +51,8 @@ assert_order "one ticket's phase chain: start, build launch, wait, result-view, 
   finish 'coordinator.py" finish --state'
 assert_present "the next phase launches with \`--kind phase\`, the helper's \`<phase>\`, \`<role>\` and \`<prompt>\` verbatim" "$RE" 1 "$L" \
   'coordinator\.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session> --prompt "<prompt>"$'
+assert_present "the meta epic (\`convergence.metaDestination\` is \`epic:<epic-id>\`) builds with \`--role build-internal\`" "$RE" 1 "$L" \
+  '^   when `convergence\.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`$'
 assert_present "the run-epic argument hint offers \`--ticket <key>\` (one unit)" "$RE" 1 5 '^argument-hint: .*\[--ticket <key>\]'
 assert_present "one unit builds \`/notion-dev:ticket <key> --non-interactive --phase build\`" "$RE" 1 "$L" \
   'prompt `/notion-dev:ticket <key> --non-interactive --phase build \[\| guidance\]`'

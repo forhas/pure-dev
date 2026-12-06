@@ -489,13 +489,19 @@ def judge(state_path, session, verdict, note, fact=None, run=None):
     return {"session": session, "verdict": verdict, "fact": fact}
 
 
+UNHELD = ("none-selected", "epic-complete")   # a build that selected no ticket built nothing
+
+
 def held_for_escalation(state, launch):
-    """A build session stays listed until its ticket's record phase is accepted.
+    """A build session of a ticket stays listed until that ticket's record phase is accepted.
 
     A later review finding may still dispute one of its choices, and the answer must come from
-    the session that made it, resumed under its own id (spec §5.5 escalation), not a copy.
+    the session that made it, resumed under its own id (spec §5.5 escalation), not a copy. A
+    build with no ticket, or whose result selected none, has nothing to answer for.
     """
     if launch.get("kind") != "phase" or launch.get("phase") != "build":
+        return False
+    if not launch.get("ticket") or launch.get("outcome") in UNHELD:
         return False
     return not any(l.get("kind") == "phase" and l.get("phase") == "record" and l.get("verdict") == "accepted"
                    and l.get("ticket") and l.get("ticket") == launch.get("ticket") for l in state["launches"])
@@ -520,23 +526,30 @@ def retire(state_path, session):
 
 
 def finish(state_path, status, cause):
-    """End the run: remove every retired session, write the terminal status to state and marker."""
+    """End the run: remove every retired session, write the terminal status to state and marker.
+
+    `complete` releases every escalation hold: no review will dispute anything again. A
+    `stopped` run may be resumed, so it keeps its held build sessions listed and names them
+    under `held`.
+    """
     require(status in {"complete", "stopped"}, "finish status is complete or stopped")
     state = read_json(state_path)
     own(state)
+    hold = (lambda launch: False) if status == "complete" else (lambda launch: held_for_escalation(state, launch))
     removed = []
     for launch in state["launches"]:
-        if launch.get("retired") and not held_for_escalation(state, launch) and short_entry(launch["id"]):
+        if launch.get("retired") and not hold(launch) and short_entry(launch["id"]):
             remove(launch["id"])
             removed.append(launch["id"])
-    kept = [l["id"] for l in state["launches"] if not l.get("retired") or held_for_escalation(state, l)]
+    held = [l["id"] for l in state["launches"] if l.get("retired") and hold(l)]
+    kept = [l["id"] for l in state["launches"] if not l.get("retired")] + held
     with state_lock(Path(state_path).with_suffix(".lock"), 5):
         state = read_json(state_path)
         own(state)
         state.update(status=status, cause=cause, finished=stamp())
         atomic_json(state_path, state)
     heartbeat(state, terminal=status)
-    return {"status": status, "cause": cause, "removed": removed, "kept": kept}
+    return {"status": status, "cause": cause, "removed": removed, "kept": kept, "held": held}
 
 
 # ---------------------------------------------------------------- waiting and outcomes
@@ -780,10 +793,12 @@ def phase_after(state_path, session):
         return resume_it(str(error))
     if view["problems"]:
         return resume_it("result problems: " + "; ".join(view["problems"]))
-    if view.get("ticket") and not launch.get("ticket"):
-        def change(current):
-            find_launch(current, session)["ticket"] = view["ticket"]
-        update(state_path, change)
+    def change(current):                # the ticket it built and how it ended, for held_for_escalation
+        found = find_launch(current, session)
+        found["outcome"] = view.get("outcome")
+        if view.get("ticket") and not found.get("ticket"):
+            found["ticket"] = view["ticket"]
+    update(state_path, change)
     return dict(next_phase(state, view), session=session, ticket=view.get("ticket") or launch.get("ticket"),
                 pr=view.get("pr"))
 
@@ -865,9 +880,13 @@ def escalate(state_path, review_session, build_session, seconds=540, interval=15
 
 # ---------------------------------------------------------------- approval relay
 
+NOT_TYPED = ("<command-", "<local-command-", "<task-notification")   # user rows the owner did not type as text
+
+
 def user_answer(transcript, session, expect, asked_at):
-    """The latest parent user row of `session`, typed after `asked_at`, reading exactly `expect`
-    (any non-empty text when `expect` is None: the owner's answer to a question).
+    """The latest parent user row of `session`, typed after `asked_at`, reading exactly `expect`;
+    with `expect` None, the FIRST such row with any text: the owner's answer to the question,
+    never a later message.
 
     The same row rules as host_capture.user_approval: never an assistant, sidechain, meta,
     compact-summary or tool-result row. An AskUserQuestion answer is a tool result, so the
@@ -894,6 +913,8 @@ def user_answer(transcript, session, expect, asked_at):
                 content = "\n".join(c.get("text", "") for c in content)
             if message.get("role") != "user" or not isinstance(content, str) or not content.strip():
                 continue
+            if content.lstrip().startswith(NOT_TYPED):      # a slash command's echo or a task notification
+                continue
             if expect is not None and content.strip() != expect.strip():
                 continue
             try:
@@ -902,6 +923,8 @@ def user_answer(transcript, session, expect, asked_at):
                 continue
             if when >= asked_at and isinstance(row.get("uuid"), str) and row["uuid"]:
                 found = {"uuid": row["uuid"], "text": content.strip(), "at": row["timestamp"]}
+                if expect is None:
+                    break
     return found
 
 

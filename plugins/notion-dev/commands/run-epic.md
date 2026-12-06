@@ -67,7 +67,10 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" launch --state "$STATE" --kind phase --phase build --role build-product --prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build [| guidance]"
    ```
    next-task selects the ticket; an internal ticket is never a product epic's child, so its
-   role is `build-product`. With `--ticket <key>` launch that ticket instead: add
+   role is `build-product`. The exception is the meta epic internal tickets are filed under:
+   when `convergence.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`
+   (a risky diff is still upgraded to product by `lane-recheck`, and `next-phase` follows the
+   result's lane). With `--ticket <key>` launch that ticket instead: add
    `--ticket <key>`, prompt `/notion-dev:ticket <key> --non-interactive --phase build [| guidance]`,
    and role `build-internal` only when `workflow.py lane --project . --type "<its type>"`
    prints `internal`. It records the session before returning. Tell the user its id and

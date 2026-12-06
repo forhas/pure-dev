@@ -787,6 +787,62 @@ class PhaseTests(ProjectBase):
         with self.assertRaisesRegex(Invalid, "no question for the build"):
             coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
 
+    def stamp_ns(self, session, ahead_ms):
+        """Give a result a distinct mtime: a coarse filesystem clock can repeat one within a test."""
+        ns = time.time_ns() + ahead_ms * 1000000
+        os.utime(result_path(self.project, session), ns=(ns, ns))
+
+    def escalation_round(self, review, build, number):
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "build", "text": "Question " + str(number) + "?"}])
+        self.stamp_ns(review["session"], 10 * number)
+        asked = coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
+        self.assertEqual(asked["stage"], "build")
+        self.result(build["session"], **dict(self.BUILD_DONE, notes="Answer " + str(number) + "."))
+        self.stamp_ns(build["session"], 10 * number + 5)
+        return coordinator.escalate(self.state, review["session"], build["session"], seconds=5, interval=0)
+
+    def chain(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+                            parent=build["session"])
+        return build, review
+
+    def test_escalation_is_bounded_per_ticket(self):
+        build, review = self.chain()
+        for number in (1, 2):
+            self.assertEqual(self.escalation_round(review, build, number)["stage"], "review")
+        asked_build = lambda: [c for c in self.resumes() if c[2] == build["session"]]
+        self.assertEqual(len(asked_build()), 2)
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "build", "text": "Question 3?"}])
+        self.stamp_ns(review["session"], 30)
+        with self.assertRaisesRegex(Invalid, "escalation bound"):
+            coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
+        self.assertEqual(len(asked_build()), 2)                       # no third question reached the build
+        self.assertEqual(self.doc()["escalations"], {"STO-7": 2})
+
+    def test_escalation_refuses_the_wrong_sessions_and_an_empty_answer(self):
+        build, review = self.chain()
+        other = self.phase("build", "build-product", ticket="STO-8",
+                           prompt="/notion-dev:ticket STO-8 --non-interactive --phase build")
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "build", "text": "Why?"}])
+        with self.assertRaisesRegex(Invalid, "same ticket"):
+            coordinator.escalate(self.state, review["session"], other["session"], seconds=0, interval=0)
+        with self.assertRaisesRegex(Invalid, "not a review-phase session"):
+            coordinator.escalate(self.state, build["session"], build["session"], seconds=0, interval=0)
+        with self.assertRaisesRegex(Invalid, "not a build-phase session"):
+            coordinator.escalate(self.state, review["session"], review["session"], seconds=0, interval=0)
+        self.assertEqual(self.resumes(), [])                          # refused before anything was resumed
+        coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
+        self.result(build["session"], **dict(self.BUILD_DONE, notes="   "))
+        self.stamp_ns(build["session"], 5)
+        with self.assertRaisesRegex(Invalid, "no answer in `notes`"):
+            coordinator.escalate(self.state, review["session"], build["session"], seconds=5, interval=0)
+        self.assertEqual([c[2] for c in self.resumes()], [build["session"]])   # the review was never told
+
     def test_build_session_kept_until_record_accepted(self):
         self.begin()
         build = self.phase("build", "build-product")
@@ -797,6 +853,7 @@ class PhaseTests(ProjectBase):
         finished = coordinator.finish(self.state, "stopped", "an escalation the owner did not resolve")
         self.assertEqual(finished["removed"], [review["id"]])
         self.assertIn(build["id"], finished["kept"])
+        self.assertEqual(finished["held"], [build["id"]])                # a stopped run names what it keeps
         self.assertNotIn(build["id"], [c[1] for c in self.calls() if c[0] == "rm"])
         self.assertTrue(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
         self.begin()                                                  # the stopped run resumes
@@ -805,8 +862,34 @@ class PhaseTests(ProjectBase):
         self.assertEqual(coordinator.finish(self.state, "stopped", "x")["removed"], [record["id"]])  # not yet accepted
         self.begin()
         coordinator.judge(self.state, record["session"], "accepted", "the §5 standard holds")
-        self.assertEqual(coordinator.finish(self.state, "complete", None)["removed"], [build["id"]])
+        finished = coordinator.finish(self.state, "stopped", "y")      # accepted record releases it, even stopped
+        self.assertEqual((finished["removed"], finished["held"]), ([build["id"]], []))
         self.assertFalse(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
+
+    def test_complete_releases_every_hold(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        coordinator.judge(self.state, build["session"], "accepted", "phase-done")
+        coordinator.retire(self.state, build["session"])
+        finished = coordinator.finish(self.state, "complete", None)
+        self.assertEqual((finished["removed"], finished["held"]), ([build["id"]], []))
+
+    def test_a_ticketless_build_that_selected_nothing_is_not_held(self):
+        self.begin()
+        build = coordinator.record_launch(self.state, "phase", "/notion-dev:next-task STO-1 --non-interactive --phase build",
+                                          None, None, phase="build", role="build-product")
+        self.result(build["session"], command="next-task", phase="none", outcome="none-selected", ticket=None, pr=None,
+                    merge_sha=None)
+        self.assertEqual(coordinator.phase_after(self.state, build["session"])["action"], "end")
+        coordinator.judge(self.state, build["session"], "accepted", "nothing left to select")
+        coordinator.retire(self.state, build["session"])
+        self.assertEqual(coordinator.finish(self.state, "stopped", "none selected")["removed"], [build["id"]])
+        self.begin()
+        named = self.phase("build", "build-product")                    # a ticket, but it ended none-selected
+        self.result(named["session"], command="next-task", phase="none", outcome="none-selected", pr=None, merge_sha=None)
+        coordinator.phase_after(self.state, named["session"])
+        coordinator.retire(self.state, named["session"])
+        self.assertEqual(coordinator.finish(self.state, "stopped", "none selected")["removed"], [named["id"]])
 
     def test_owner_question_relayed(self):
         self.begin()
@@ -846,6 +929,24 @@ class PhaseTests(ProjectBase):
         coordinator.finish(self.state, "stopped", after["cause"])
         self.assertEqual(self.doc()["cause"], after["cause"])
         self.assertEqual(len(self.resumes()), 1)
+
+    def test_the_owners_answer_is_the_first_typed_message_after_the_question(self):
+        self.begin()
+        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        question = "Ship the date as ISO 8601 or as the locale's format?"
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "owner", "text": question}])
+        asked = time.time() - 5
+        self.row("<command-name>/context</command-name>\n<command-message>context</command-message>")
+        self.row("<local-command-stdout>Context usage: 41%</local-command-stdout>")
+        self.row("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>")
+        with self.assertRaisesRegex(Invalid, "no matching user answer"):    # none of those is an answer
+            coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
+        first = self.row("ISO 8601, always.")
+        self.row("Also, what is the ETA?")                                    # a later message is not the answer
+        sent = coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
+        self.assertEqual((sent["user_message"], sent["relayed"]), (first, "ISO 8601, always."))
+        self.assertEqual(self.resumes()[-1][-1], "ISO 8601, always.")
 
     def test_a_blocked_result_goes_to_the_owner_and_none_selected_ends(self):
         state = {"root": str(self.project)}
