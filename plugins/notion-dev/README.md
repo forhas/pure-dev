@@ -23,7 +23,8 @@ as repo-local maintainer skills of this repository).
 - **Results.** Phase and reviewer output is strict JSON ([result](references/result.md)), not a
   parsed report.
 - **Models.** The coordinator picks a model and effort per role (`models.<role>`,
-  `scripts/roles.py`), escalates on failure, and relays the owner's questions and approvals.
+  `scripts/roles.py`), escalates on failure (a remediation resumes the session on the next
+  model tier, opus at most effort `high`), and relays the owner's questions and approvals.
   The plugin agents `reviewer`, `reviewer-light`, `scout` and `fact-checker` run on fixed
   models without the project's CLAUDE.md.
 - **Waits and parallel.** `await-review` and `await-ci` are script waits, not polling turns.

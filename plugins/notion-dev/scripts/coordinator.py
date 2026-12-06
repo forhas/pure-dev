@@ -473,20 +473,27 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
 
 
 def remediate(state_path, session, prompt):
-    """Send an instruction back to the ticket's own session (decision 12), within the bound."""
+    """Send an instruction back to the ticket's own session (decision 12), within the bound.
+
+    A remediation is a retry, so it resumes on the next tier (`roles.escalate`, spec §5.6),
+    recorded on the launch: later resumes of the session keep that tier.
+    """
     state = read_json(state_path)
     own(state)
     target = find_launch(state, session)
     spend(state, bound_key(state, target))           # refuse before resuming anything
     since = stamp()
-    resume(state["root"], session, prompt, target.get("model"), target.get("effort"))
+    model, effort = roles.escalate(target.get("model"), target.get("effort"))
+    resume(state["root"], session, prompt, model, effort)
 
     def change(current):
         launch = find_launch(current, session)
         spend(current, bound_key(current, launch))
-        launch["remediations"].append({"prompt": prompt, "at": since})
-        launch.update(verdict=None, retired=False, since=since)
-        return {"session": session, "remediations": current["remediations"][bound_key(current, launch)]}
+        launch["remediations"].append({"prompt": prompt, "at": since, "model": model, "effort": effort,
+                                       "from": {"model": launch.get("model"), "effort": launch.get("effort")}})
+        launch.update(verdict=None, retired=False, since=since, model=model, effort=effort)
+        return {"session": session, "remediations": current["remediations"][bound_key(current, launch)],
+                "model": model, "effort": effort}
     return update(state_path, change)
 
 
@@ -854,7 +861,10 @@ def phase_after(state_path, session):
     state = read_json(state_path)
     own(state)
     launch = find_launch(state, session)
-    base = {"session": session, "ticket": launch.get("ticket"), "pr": None}
+    tier = lambda model, effort: {"model": model, "effort": effort}
+    base = {"session": session, "ticket": launch.get("ticket"), "pr": None,
+            "session_tier": tier(launch.get("model"), launch.get("effort")),
+            "remediation_tier": tier(*roles.escalate(launch.get("model"), launch.get("effort")))}
     resume_it = lambda reason: dict(base, phase=None, prompt=None, role=None, action="resume", escalate=False,
                                     reason=reason)
     if fresh_result(state, launch) is None:
@@ -872,7 +882,7 @@ def phase_after(state_path, session):
             found["ticket"] = view["ticket"]
     update(state_path, change)
     return dict(next_phase(state, view), session=session, ticket=view.get("ticket") or launch.get("ticket"),
-                pr=view.get("pr"))
+                pr=view.get("pr"), session_tier=base["session_tier"], remediation_tier=base["remediation_tier"])
 
 
 def mtime_ns(path):

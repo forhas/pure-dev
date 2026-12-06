@@ -48,3 +48,20 @@ def resolve(config, role):
         require(override["effort"] in EFFORTS, where + ".effort must be one of " + ", ".join(EFFORTS))
         effort = override["effort"]
     return model, effort
+
+
+TIERS = ("haiku", "sonnet", "opus")
+
+
+def escalate(model, effort):
+    """The tier a retry runs on (spec §5.6: never retry on the same model): the next model up;
+    at the top (opus, or a project's fable) the same model with effort one step up, at most
+    `high`, never lowered. A role-less launch has no tier: (None, None) stays."""
+    if model is None:
+        return model, effort
+    if model in TIERS[:-1]:
+        return TIERS[TIERS.index(model) + 1], effort
+    if effort is None:
+        return model, "high"
+    step = EFFORTS.index(effort)
+    return model, EFFORTS[step + 1] if step < EFFORTS.index("high") else effort

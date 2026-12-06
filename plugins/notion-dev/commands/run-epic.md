@@ -202,7 +202,8 @@ ticket's session**, resumed under its own id so it still owns its run marker and
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" remediate --state "$STATE" --session <session> --prompt "<instruction>"
 ```
 
-then wait on it again (step 3.2) and judge it again by §5. At most **2** remediations per ticket,
+then wait on it again (step 3.2) and judge it again by §5. Each resumes on the next model tier
+(`next-phase` shows it as `remediation_tier`). At most **2** remediations per ticket,
 follow-up launches included; the helper refuses a third, and that is an escalation.
 
 | open item | action |

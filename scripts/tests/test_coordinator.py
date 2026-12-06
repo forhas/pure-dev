@@ -802,6 +802,25 @@ class PhaseTests(ProjectBase):
         self.config({"phases": {"splitReview": True}})
         self.assertEqual(coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))["phase"], "review")
 
+    def test_a_remediation_resumes_on_the_next_model_tier(self):
+        self.begin()
+        build = self.phase("build", "build-internal")
+        after = coordinator.phase_after(self.state, build["session"])
+        self.assertEqual((after["action"], after["session_tier"], after["remediation_tier"]),
+                         ("resume", {"model": "sonnet", "effort": "high"}, {"model": "opus", "effort": "high"}))
+        done = coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        self.assertEqual(self.resumes()[-1][:7], ["--bg", "--resume", build["session"], "--model", "opus", "--effort", "high"])
+        self.assertEqual((done["model"], done["effort"]), ("opus", "high"))
+        launch = self.doc()["launches"][0]
+        self.assertEqual((launch["model"], launch["effort"]), ("opus", "high"))     # later resumes keep the tier
+        self.assertEqual(launch["remediations"][0]["from"], {"model": "sonnet", "effort": "high"})
+        self.assertEqual(coordinator.phase_after(self.state, build["session"])["session_tier"],
+                         {"model": "opus", "effort": "high"})
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        self.assertEqual(self.resumes()[-1][3:7], ["--model", "opus", "--effort", "high"])
+        with self.assertRaisesRegex(Invalid, "remediation bound"):
+            coordinator.remediate(self.state, build["session"], "third")              # the bound stays 2
+
     def test_stopped_phase_is_resumed_not_advanced(self):
         self.begin()
         build = self.phase("build", "build-product")

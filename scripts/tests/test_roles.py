@@ -50,6 +50,24 @@ class OverrideTests(unittest.TestCase):
             roles.resolve({"models": {"carlos": {"model": "opus"}}}, "carlos")
 
 
+class EscalationTests(unittest.TestCase):
+    def test_escalation_never_retries_on_the_same_model_below_the_top(self):
+        self.assertEqual(roles.escalate("haiku", None), ("sonnet", None))
+        self.assertEqual(roles.escalate("sonnet", "high"), ("opus", "high"))
+        self.assertEqual(roles.escalate("sonnet", "medium"), ("opus", "medium"))
+
+    def test_at_the_top_effort_rises_one_step_to_at_most_high(self):
+        self.assertEqual(roles.escalate("opus", "low"), ("opus", "medium"))
+        self.assertEqual(roles.escalate("opus", "medium"), ("opus", "high"))
+        self.assertEqual(roles.escalate("opus", "high"), ("opus", "high"))
+        self.assertEqual(roles.escalate("opus", None), ("opus", "high"))
+        self.assertEqual(roles.escalate("fable", "medium"), ("fable", "high"))
+        self.assertEqual(roles.escalate("opus", "xhigh"), ("opus", "xhigh"))   # an override is never lowered
+
+    def test_a_role_less_launch_has_no_tier(self):
+        self.assertEqual(roles.escalate(None, None), (None, None))
+
+
 class SchemaTests(unittest.TestCase):
     def test_schema_declares_models_per_role_and_split_review(self):
         document = json.loads(SCHEMA.read_text(encoding="utf-8"))
