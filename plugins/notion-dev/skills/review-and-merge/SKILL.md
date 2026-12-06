@@ -11,7 +11,7 @@ Standalone use resolves the primary checkout/config and establishes source/readi
 A pre-schema-5 runtime or legacy build-flow run stops before any write, never reset:
 "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x".
 
-Use configured knowledge.python for all `python3` examples. Native Windows runs in Git Bash.
+`python3` is configured `knowledge.python` (`references/runtime.md`, Platform).
 Load `workflow.py guide --stage dispatch` before dispatch and `--stage review` for review
 preparation. No mandatory external build-framework skill.
 
@@ -86,8 +86,8 @@ the local fallback when the external seat is unavailable; do not run another ove
 agent first. Its obligations include code quality, not only AC checking.
 
 Before the first internal review, refresh the full ticket after this run's start/Implementation
-writes. On schema 5 use `capture-ticket --page <notion-page-uuid> --config <primary-config>`;
-schema 4 keeps `ticket-source` on the raw fetch. Reconcile the inventory; this puts
+writes with `capture-ticket --page <notion-page-uuid> --config <primary-config>`. Reconcile
+the inventory; this puts
 our bookkeeping changes before the evidence freeze, not into a post-review delta.
 Never discard new human requirements while reconciling. Then freeze the authoritative ticket, inventory, committed diff against the actual PR base, live PR
 body and verification receipt/log references outside the worktree. Run readiness. Prepare
@@ -132,7 +132,7 @@ start with input diffs/source hunks/prior judgments, retrieve affected sections,
 effects on EVERY requirement, and recheck stale/unknown evidence. Omitted inputs inherit;
 `--remove-input` is explicit. Honor `correction_reuse` for unchanged code/dependencies rather than
 retesting for a report field. Keep audits, corrected claims, release obligations and technical
-delta in the generated `recording` fields. Old packet contracts remain unchanged.
+delta in the generated `recording` fields.
 
 Empirical claims use stable IDs and actual revision-bound receipts. Required mutations run on
 real tests, never replicas/predictions. Cite evidence once; keep review histories out of PR strings.
@@ -162,10 +162,9 @@ In the turn:
    `passed: false` blocks. `reasons`: base movement gets the reference's rechecks; pending
    checks wait per the reference, then rerun. Triage new review bodies/PR comments, late
    external ones too; every absorbed finding has a real fix.
-3. Schema 4/5: `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`,
-   then a NEW full notion-fetch of its exact page. Schema 5 finishes with `capture-ticket
-   --worker <accepted-review-id> --request <token>` (from this session's transcript). Schema 4
-   keeps `refresh-ticket` with --request, --response and --call-id per references/runtime.md.
+3. `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`, then a
+   NEW full notion-fetch of its exact page, then `capture-ticket --worker <accepted-review-id>
+   --request <token>` from this session's transcript (`--call-id <id>` when the host exposes it).
    Status queries and old local copies do not qualify. Failed/changed/stale receipts block.
    Re-inventory/review changed requirements; if only the 5-minute receipt expired, fetch again
    without repeating unchanged review. For typed packets run `workflow.py review-check` per

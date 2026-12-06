@@ -1,8 +1,7 @@
 # Deterministic boundaries
 
-New lean runs use schema 5 / result contract 5. Existing schema 1–4 runs and prepared workers
-retain their protocols and budgets. No new agent, scheduler or provider-authentication stack.
-Use configured knowledge.python on native Windows Git Bash and Ubuntu/WSL2.
+Runs use schema 5 / result contract 5. No new agent, scheduler or provider-authentication
+stack. Platform caveats: `references/runtime.md`, Platform.
 
 Review consumption uses `references/review-accounting.md`: bounded index, lossless finding pages,
 hash-bound dispositions before acceptance, and actual user authorization for one extra correction
@@ -31,8 +30,7 @@ Final freshness: `refresh-ticket --worker <accepted-id>`, NEW full notion-fetch,
 `capture-ticket --worker <accepted-id> --request <token>` (page comes from the challenge). The actual call
 must follow this challenge, in the bound session, for the bound page. The 5-minute gate and
 all-body comparison remain: human constraints under Implementation/Merged are never stripped.
-Schema 4 retains its original raw-file refresh contract, not a relabeled stronger guarantee.
-On an authorized schema-5 takeover, claim/resume-pr first transfers session ownership and clears
+On an authorized takeover, claim/resume-pr first transfers session ownership and clears
 old freshness receipts. Refresh the source next, before implementation/review or any provider write.
 
 The local host/log is trusted, not cryptographic provider attestation. Forging that log can
@@ -51,7 +49,7 @@ pre-merge narrative edit cannot wait, include it before its source is independen
 Never ignore human changes under the same headings.
 
 PR facts use `requirement` (string) and `behavior`, `validation`, `risks`, `mandatory` (objects
-with stable semantic keys and fact-string values). Legacy lists remain readable; new corrections
+with stable semantic keys and fact-string values). Corrections
 replace a key, not a positional array element or an appended competing explanation. Duplicate
 named paragraphs fail rendering. Review status stays outside these facts.
 Use stable named facts, retaining all mandatory disclosures and distinguishing merge
@@ -103,14 +101,9 @@ The first helper reads the live PR with gh, verifies its HEAD, derives the actua
 and snapshots the authoritative ticket/inventory. Fetch missing base commits through the host,
 then retry; never guess a base. For a Notion specification use live fetch → record-capture, then
 `review-inputs --source spec=<capture-path>`; arbitrary coverage/log files cannot become a spec.
-Do not dispatch with instructions to ignore stale inputs. New full/delta dispatches use this path;
-already-issued legacy packets remain readable without invented provenance. Extra immutable
-benchmark archives may use `--file <name>=<path>` under accurate labels.
-For schema 3/4 resumptions without host-capture ownership, keep the existing `--file` preparation
-adapter until the run finishes: regenerate diff/PR body from current git/gh, identify source
-provenance as unknown where unavailable, and have the reviewer inspect the actual source.
-Never present that adapter as a typed capture or mutate its schema/budget to opt in. Schema 1/2
-continues through the legacy entrypoint. Once a run binds typed inputs it cannot downgrade.
+Do not dispatch with instructions to ignore stale inputs. Full/delta dispatches use this path.
+Extra immutable benchmark archives may use `--file <name>=<path>` under accurate labels.
+Once a run binds typed inputs it cannot downgrade.
 For delta add `--previous <accepted-worker>` and changed named inputs. Refresh typed sources or
 explicitly remove obsolete ones; no implicit stale inheritance. Prepare inputs BEFORE requesting
 an extra correction-review allowance so its exact scope is authorized. `review-prepare` rechecks
@@ -128,7 +121,7 @@ verdicts and references to audit/recording sections replace eager full-report lo
 full sections only for affected claims or a specific doubt. Full evidence remains available.
 Whole-file dependency checks remain conservative; no automatic "comment edits are safe" rule.
 
-A version-4-or-later delta can publish the following alternative to the full result:
+A delta can publish the following alternative to the full result:
 ```json
 {
  "report":"Concise changed-scope conclusion",
@@ -150,8 +143,8 @@ inherited; changed judgments still need resolved citations. Updated sections are
 replacements, retaining applicable release obligations and accepted corrections. Explicit reuse
 means the independent reviewer found that section still applicable. Runtime assembles the full
 result and applies the existing publication/merge gates; full publication remains supported.
-Version-4 reports render audit counts, not a second copy of their evidence; complete audit
-objects remain in the same result. Older result rendering is unchanged.
+Reports render audit counts, not a second copy of their evidence; complete audit objects
+remain in the same result.
 
 ## Canonical recording and execution
 
