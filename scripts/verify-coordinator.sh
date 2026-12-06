@@ -29,7 +29,8 @@ else
   bad "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
 fi
 
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_roles.py'; then
+# By module name, not a discover pattern: a pattern that matches no file runs nothing and passes.
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_roles; then
   ok "models by role: the defaults table, config overrides, the schema"
 else
   bad "models by role: the defaults table, config overrides, the schema"
