@@ -76,6 +76,20 @@ assert_count "the seven source keys are \`uncommitted\`, \`unpushed\`, \`worktre
 assert_present "a fork branch's configured push target is read from its git config" "$CO" 1 "$(total_lines "$CO")" 'git\(where, "config", "--get", "branch\." \+ branch \+ "\.remote"\)'
 assert_present "a stale branch is found by its PR state, \`--state all\`" "$CO" 1 "$(total_lines "$CO")" '"pr", "list", "--head", branch, "--state", "all"'
 
+echo "== notion_config.py =="
+NC=$ND/scripts/notion_config.py
+TCFG=$ND/skills/ticket-system/references/config.md
+TSK=$ND/skills/ticket-system/SKILL.md
+unit test_notion_config "primary config from a worktree, defaults, filled maps, resolved set, schema usability and signatures, CLI"
+assert_present "config.md makes the one \`notion_config.py\` \`resolve\` call with \`--schema\`" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/notion_config\.py" resolve --project "\$REPO_ROOT" --schema <file>$'
+assert_present "ticket-system resolves its config through \`notion_config.py\` \`resolve\`" "$TSK" 1 "$(total_lines "$TSK")" \
+  'Resolve the configuration with `notion_config\.py resolve`'
+assert_absent "config.md no longer spells out the statusMap defaults" "$TCFG" 1 "$(total_lines "$TCFG")" '^inProgress  → "In Progress"$'
+assert_present "the resolved set is \`implemented\`, \`done\`, \`cancelled\`" "$NC" 1 "$(total_lines "$NC")" '^RESOLVED = \("implemented", "done", "cancelled"\)$'
+assert_present "an unusable property carries its \`missing-property:\` or \`wrong-type:\` signature" "$NC" 1 "$(total_lines "$NC")" \
+  'entry\["signature"\] = \("missing-property:" if entry\["state"\] == "absent" else "wrong-type:"\) \+ key'
+
 echo
 if [ "$fails" -eq 0 ]; then
   echo "All checks passed."

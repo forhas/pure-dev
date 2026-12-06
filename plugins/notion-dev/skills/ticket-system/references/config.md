@@ -4,6 +4,18 @@ Read before the first Notion call of any kind. Resolution rules for the configur
 property names, how each Notion property type is written and read back, and how a
 Notion page heading is parsed. Referenced from `../SKILL.md`.
 
+## Resolution — one call
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notion_config.py" resolve --project "$REPO_ROOT" --schema <file>
+```
+
+(`python3` = `knowledge.python`; `--schema`: the live schema, saved outside the tree.) It prints
+each key below with its default applied, both maps filled, `resolvedSet`, `title`, and per key
+`state` (`present`/`absent`/`wrong-type`), `usable` and the `signature` an unusable one records;
+a parent relation with `self_referential: null` named no target, so check it. Recording stays
+with the operation that observes it (below).
+
 ## Configuration
 
 Config (from `.claude/notion-dev.config.json` → `ticketSystem`):
@@ -15,8 +27,8 @@ Config (from `.claude/notion-dev.config.json` → `ticketSystem`):
 - `prProperty` — property name (URL) that `/notion-dev:ticket` writes the PR link to (default `"PR"`). When the property doesn't exist on the live DB, skip the write with a warning rather than aborting. Record `missing-property:prProperty` per `notion-dev:issue-log`.
 - `assigneeProperty` — People property that `/notion-dev:create-task` assigns new tickets to (default `"Assignee"`). When the property doesn't exist on the live DB or isn't a People type, skip the write with a warning rather than aborting. Record `missing-property:assigneeProperty` when the property is absent, or `wrong-type:assigneeProperty` when it exists but is not a People property, per `notion-dev:issue-log`.
 - `defaultAssignee` — default assignee as a Notion user id, email, or display name, resolved via `resolveAssignee` at create time. Empty string or absent → `/notion-dev:create-task` prompts interactively. `/notion-dev:init` writes it explicitly (including `""`).
-- `statusMap` — logical → Notion option name; defaults below
-- `typeMap` — logical type key → Notion option label; defaults below
+- `statusMap` — logical → Notion option name (`inProgress`, `implemented`, `done`, `cancelled`); the call fills missing keys
+- `typeMap` — logical type key → Notion option label (`feature`, `bug`, `improvement`, `research`, `internal`); the call fills missing keys
 - `staticProperties` — optional dict of extra properties to set on every new ticket (e.g. `{ "Project": "BTC-Gateway" }`). Set once at creation; never modified by `updateTicket` or `upsertSection`.
 - `epicProperty` — Select property holding the Epic tag (default `"Epic"`). Used by mission-mode `createTicket`. Absence-tolerant.
 - `phaseProperty` — Select property holding the Phase tag (default `"Phase"`). Absence-tolerant.
@@ -25,38 +37,21 @@ Config (from `.claude/notion-dev.config.json` → `ticketSystem`):
 - `parentTaskProperty` — self-referential Relation linking a ticket to its Epic container page (default `"Parent task"`). **The only relation property this plugin configures.** Blocking order between siblings is not a relation at all — it lives in the `## Blocked by` body section for the reason stated once under `setDependencies` (a design judgment — **not** that self-relations are symmetric, **not** that subtype is undetectable, and **not** that no signal predicts write behavior); `Parent task` expresses containment and nothing else. Absence-tolerant, and **type-tolerant on the same terms**: a property of this name that exists but is **not a self-referential Relation** is treated exactly as if it were absent — `fetchTicket` returns `""` for it, containment degrades to Epic-select tagging, and no operation ever writes to or filters on it. Both unusable states are **recorded**, as `missing-property:parentTaskProperty` and `wrong-type:parentTaskProperty` respectively, per `notion-dev:issue-log`. They behave identically but are separate conditions with separate remedies, and absence was already logged, so leaving the wrong-typed case silent would have made the *more* actionable failure the quieter one. `/notion-dev:init` surfaces a retyped column at configuration time as well: its resolution step detects that the default name is held by the wrong type and its Epic-containers availability summary reports it — as the *reason* the slot is unavailable when nothing correctly-typed could be bound, or as a note when a differently-named relation was bound and the slot is therefore available.
 - `epicMarkerProperty` — Checkbox property marking a page as an Epic container (default `"Is Epic"`). This is the **sole** signal that identifies a page as an epic — carrying an `epicProperty` Select value is display metadata, not identity. Set to `true` by `createEpic` (through `createTicket`'s `isEpic` argument); read against the live schema by `fetchTicket`, `findEpics`, and `createEpic` (and by `createTicket` only on its `isEpic: true` write path), each applying the same usability check; read as an already-collapsed `metadata.epicMarkerProperty` value by `getEpicContext`, `epic-update`, and `/notion-dev:ticket`'s epic guard, which inherit that check through `fetchTicket` rather than repeating it. All apply the same predicate for what counts as an epic. Absence-tolerant with a twist, and the twist is why it gets its own rule: the property is **usable** only when it is both present **and** Checkbox-typed, and the two unusable states — absent, or present but not a Checkbox — degrade **identically**. When it is unusable, epics cannot be identified at all, so `findEpics` returns `null`, every guard/validation site treats the page as not an epic rather than falling back to a structural guess, and **no operation queries the property**. Unlike `parentTaskProperty` above, both unusable states are recorded (`missing-property:epicMarkerProperty` / `wrong-type:epicMarkerProperty`). **The full contract, including which operation records which cause, is stated once under "Epic containers" → "Marker usability rule" — every reader cites it rather than restating a partial guard.**
 
-Defaults for `statusMap` when keys are missing:
-```
-inProgress  → "In Progress"
-implemented → "Implemented"
-done        → "Done"
-cancelled   → "Cancelled"
-```
-
 The plugin actively **writes** only `inProgress` (set by `/notion-dev:ticket` at worktree creation, on the ticket and — through `startEpic` — on its epic; `epic-update` also calls `startEpic` at recording time to repair an open epic) and `implemented` (set by `/notion-dev:finalize` post-merge). `done` and `cancelled` are **read-only**: they exist so the epic-close check knows which of the DB's Status options mean resolved. No plugin command ever transitions a ticket into them — that is deliberately out of scope, and release/deployment semantics belong to the host project.
 
 ### Resolved set
 
-The **resolved set** is the collection of live Notion option names produced by `statusMap.implemented`, `statusMap.done`, and `statusMap.cancelled`. A ticket counts as resolved when its status matches any member, case-insensitively.
+The **resolved set** is the call's `resolvedSet`: the live option names of `statusMap.implemented`, `statusMap.done`, and `statusMap.cancelled`. A ticket counts as resolved when its status matches any member, case-insensitively.
 
 Used wherever a ticket's or epic's resolution is decided — among them the epic-close check (in `/notion-dev:ticket` Phase 8 and `/notion-dev:finalize` Phase 3 — the same check, run from both entry points), ticking the checkboxes in an epic's `## Tasks` section, and `startEpic`'s refusal to reopen a resolved epic.
 
 A missing `done` or `cancelled` key falls back to its default option name. If that option does not exist on the live DB it simply never matches — a status the plugin has not been told about is not resolved, so the epic does not auto-close. Wrong in the safe direction.
 
-Defaults for `typeMap` when keys are missing:
-```
-feature     → "Feature"
-bug         → "Bug"
-improvement → "Improvement"
-research    → "Research"
-internal    → "Internal"
-```
-
 ## Property type handling
 
 The adapter normalizes the following shape differences between the canonical schema and real-world databases:
 
-- **Title** — every Notion database has exactly one property whose type is `title` (the page title). The adapter discovers it dynamically by scanning the live schema for the `title`-typed property; its **name** is not fixed — common choices are `Name`, `Title`, `Task name`, etc. Callers pass the title value as a plain string; the adapter writes it to whichever property is the title type on this DB. Never hardcode a property name for the title. The value written is the caller's bare title with the ID prefix prepended, and the value read is stripped of it — see "Title prefix" above.
+- **Title** — every Notion database has exactly one `title`-typed property; the call's `title` names it (`Name`, `Title`, `Task name`, …). Callers pass the title value as a plain string; the adapter writes it to whichever property is the title type on this DB. Never hardcode a property name for the title. The value written is the caller's bare title with the ID prefix prepended, and the value read is stripped of it — see "Title prefix" above.
 - **ID** — read/write as `number` or `unique_id` depending on the live property type. `unique_id` is read-only to the MCP; creation does not set it (Notion auto-assigns). Queries filter by numeric id regardless of type.
 - **Type** — read: if the live property is `multi_select`, take the first value; if `select`, take the value. Write: if `multi_select`, send a single-item list; if `select`, send the scalar. Empty values round-trip as `null`.
 - **Assignee** (People) — write as a single-item list of `{ id }` user references to the `assigneeProperty` column. Read: `fetchTicket` returns the current value in `metadata.assigneeProperty` as the first person's user id when the property exists, is a `people` type, and has a value; `""` when absent, not People-typed, or unset. On a multi-assignee column only the first person is exposed — absence-tolerant, never an error. When the configured property is absent from the live DB or is not a `people` type, skip the write and log **one** warning per run (`"assigneeProperty '<name>' not found or not a People property on DB; skipping assignee write"`) — never abort. Record `missing-property:assigneeProperty` when the property is absent, or `wrong-type:assigneeProperty` when it exists but is not a People property, per `notion-dev:issue-log`. `assignee` is caller-supplied creation state, not a `staticProperty`: `updateTicket` and `upsertSection` never touch it.
