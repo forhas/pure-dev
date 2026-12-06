@@ -28,7 +28,7 @@ def _git(project, *args, check=True):
     proc = subprocess.run(["git", "-C", str(project), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and proc.returncode:
         raise Invalid("git " + " ".join(args[:2]) + " failed: " + proc.stderr.decode("utf-8", "replace").strip())
-    return proc.returncode, proc.stdout.decode("utf-8")
+    return proc.returncode, proc.stdout.decode("utf-8", "replace")
 
 
 def load_config(project):
@@ -116,7 +116,7 @@ def _touched(project, bundle, sha):
     proc = subprocess.run([sys.executable, str(script), "touched", sha, "--dir", str(bundle)], cwd=str(project),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
-    out = proc.stdout.decode("utf-8")
+    out = proc.stdout.decode("utf-8", "replace")
     err = proc.stderr.decode("utf-8", "replace").strip()
     return proc.returncode, [line.strip() for line in out.splitlines() if line.strip()], err
 

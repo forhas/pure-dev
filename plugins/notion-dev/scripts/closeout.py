@@ -46,7 +46,7 @@ def worktrees(root):
     found, current = [], None
     for line in out.splitlines() + [""]:
         if line.startswith("worktree "):
-            current = {"path": str(Path(line[len("worktree "):]).resolve()), "branch": None}
+            current = {"path": Path(line[len("worktree "):]).resolve().as_posix(), "branch": None}   # one spelling on Windows too
         elif line.startswith("branch refs/heads/") and current is not None:
             current["branch"] = line[len("branch refs/heads/"):]
         elif not line.strip() and current is not None:

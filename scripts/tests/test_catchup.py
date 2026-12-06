@@ -110,6 +110,18 @@ class UnrecordedTests(Repo):
         self.commit("hotfix direct", {"src/a.py": "a"}, age=1)
         self.assertIsNone(self.listed()["unrecorded"][0]["pr"])
 
+    def test_a_non_utf8_commit_message_is_listed_not_a_crash(self):
+        self.commit("feat: code (#2)", {"src/l.py": "l"})
+        # `git commit` re-encodes a latin-1 message; a commit object written raw keeps the bytes.
+        tree, head = self.git("rev-parse", "HEAD^{tree}"), self.git("rev-parse", "HEAD^")   # replaces it
+        when = str(int(time.time())) + " +0000"
+        raw = ("tree %s\nparent %s\nauthor t <t@t> %s\ncommitter t <t@t> %s\n\n" % (tree, head, when, when)).encode()
+        sha = subprocess.run(["git", "-C", str(self.project), "hash-object", "-t", "commit", "-w", "--stdin"],
+                             input=raw + b"fix: caf\xe9 latin-1 (#3)\n", stdout=subprocess.PIPE, check=True).stdout
+        self.git("update-ref", "refs/remotes/origin/main", sha.decode().strip())
+        listed = self.listed()["unrecorded"][-1]
+        self.assertEqual((listed["pr"], listed["subject"]), (3, "fix: caf� latin-1 (#3)"))
+
     def test_knowledge_only_commits_are_not_merges_to_catch_up(self):
         self.commit("docs(knowledge): x", {"knowledge/c.md": "c"}, age=1)
         self.commit("docs(epic): brief", {"knowledge/epics/e.md": "c"}, age=1)

@@ -70,6 +70,18 @@ class Repo(unittest.TestCase):
 
 
 class SourceTests(Repo):
+    def test_worktree_paths_display_with_forward_slashes(self):
+        # Git for Windows lists `C:\\...`; the report shows one spelling on both platforms.
+        from pathlib import PureWindowsPath
+
+        class WindowsPath(PureWindowsPath):
+            def resolve(self):
+                return self
+        listed = "worktree C:\\Users\\me\\repo\nbranch refs/heads/main\n\nworktree C:\\Users\\me\\wt\nbranch refs/heads/f\n"
+        with patch.object(closeout, "Path", WindowsPath), patch.object(closeout, "git", return_value=(0, listed, "")):
+            self.assertEqual([t["path"] for t in closeout.worktrees("C:/Users/me/repo")],
+                             ["C:/Users/me/repo", "C:/Users/me/wt"])
+
     def test_a_clean_session_has_nothing(self):
         result = self.sources()
         self.assertEqual(set(result), KEYS)
@@ -81,10 +93,11 @@ class SourceTests(Repo):
         (self.project / "new.txt").write_text("x\n", encoding="utf-8")
         result = self.sources(owned=["feature"])
         by_path = {entry["worktree"]: entry for entry in result["uncommitted"]}
-        self.assertEqual(by_path[str(tree)]["lines"], [" M f.txt"])
-        self.assertTrue(by_path[str(tree)]["owned"])
-        self.assertEqual((by_path[str(self.project)]["lines"], by_path[str(self.project)]["primary"]), (["?? new.txt"], True))
-        self.assertFalse(by_path[str(self.project)]["owned"])
+        tree, project = tree.resolve().as_posix(), self.project.resolve().as_posix()
+        self.assertEqual(by_path[tree]["lines"], [" M f.txt"])
+        self.assertTrue(by_path[tree]["owned"])
+        self.assertEqual((by_path[project]["lines"], by_path[project]["primary"]), (["?? new.txt"], True))
+        self.assertFalse(by_path[project]["owned"])
 
     def test_unpushed_ahead_and_never_pushed(self):
         tree = self.worktree("feature")
@@ -135,7 +148,7 @@ class SourceTests(Repo):
                              {"number": 2, "headRefName": "abandoned", "state": "CLOSED", "url": "u2"},
                              {"number": 3, "headRefName": "open-one", "state": "OPEN", "url": "u3"}]
         entries = self.sources()["worktrees"]
-        self.assertIn({"kind": "worktree", "path": str(tree), "branch": "feature"}, entries)
+        self.assertIn({"kind": "worktree", "path": tree.resolve().as_posix(), "branch": "feature"}, entries)
         self.assertIn({"kind": "branch", "branch": "landed", "pr": "MERGED"}, entries)
         self.assertIn({"kind": "branch", "branch": "abandoned", "pr": "CLOSED"}, entries)
         self.assertFalse(any(entry.get("branch") in ("main", "open-one") and entry["kind"] == "branch" for entry in entries))
