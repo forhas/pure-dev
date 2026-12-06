@@ -3,10 +3,13 @@
 # measured over the whole load chain the phase reads (scripts/load_chain.py), not over entry files.
 # A cap on entry files alone rewarded moving text into references rather than cutting it.
 #
-# Budgets (spec 2026-12-05 §5.10): build <= 61,440 B, review <= 40,960 B, record <= 30,720 B.
-# Raising one is the owner's decision, not a fix for a red run: cut history, duplication, rare
-# paths or stale text instead. Each phase must still reach its own routine (--require), so a
-# budget cannot be met by a phase gate that drops the routine from the chain.
+# The caps below are a MEASURED RATCHET: raise one only with a stated reason in the PR. Each is the
+# total load_chain.py measured after the 2.0 slimming (Task 12b), rounded up to the next 1,024 B;
+# the owner chose this on 2026-12-06 over the spec's first 60/40/30 KB figures, which were
+# unmeasured estimates (spec 2026-12-05 §5.10). A red run is fixed by cutting history,
+# duplication, rare paths or stale text, never by raising a cap to fit; lower a cap when a change
+# makes its chain smaller. Each phase must still reach the files it needs (--require), so a cap
+# cannot be met by a phase gate that drops its routine, or an operation reference, from the chain.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 fails=0
@@ -37,9 +40,18 @@ budget() {
 }
 
 echo "== per-phase budgets =="
-budget build 61440 commands/ticket.md references/lean-intake.md references/phases.md
-budget review 40960 commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md
-budget record 30720 commands/finalize.md references/phases.md references/record.md
+CLOSEOUT=skills/session-closeout/references/phase-closeout.md
+FETCH=skills/ticket-system/references/fetch-ticket.md
+WRITE=skills/ticket-system/references/write-ops.md
+# The one cap table. phase, cap in bytes, then the files the chain must reach.
+while read -r phase cap needs; do
+  # shellcheck disable=SC2086  # $needs is a word list on purpose
+  budget "$phase" "$cap" $needs
+done <<CAPS
+build   193536  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
+review  108544  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
+record  143360  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE
+CAPS
 
 echo
 if [ "$fails" -eq 0 ]; then

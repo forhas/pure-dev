@@ -289,7 +289,16 @@ both CI tarball pins (CI fetches the recorded version).
 ### 5.10 Slimming (D10)
 
 - Per-phase instruction budgets, enforced by a harness that measures the whole load chain a phase
-  reads (not entry files): build ≤ 60 KB, review ≤ 40 KB, record ≤ 30 KB, Carlos ≤ 30 KB.
+  reads (not entry files). The first figures here (build ≤ 60 KB, review ≤ 40 KB, record ≤ 30 KB)
+  were unmeasured estimates: measured, the chains were 205,630 / 120,923 / 135,308 B. On
+  2026-12-06 the owner chose one targeted slimming of the files every phase loads whole (a short
+  phase-closeout reference, a config reference reduced to what `notion_config.py` cannot apply,
+  ticket-system reads scoped to the operation's router row), then a **measured ratchet**: caps
+  are the post-slimming totals rounded up to the next 1,024 B — build ≤ 193,536 B, review
+  ≤ 108,544 B, record ≤ 143,360 B (`scripts/verify-load-budget.sh`) — raised only with a stated
+  reason in the PR. The scoping made the chain count the operation references each phase reads
+  (`fetch-ticket.md`, `write-ops.md`), which it had missed, so the locked totals are honest rather
+  than lower than the estimates. Carlos ≤ 30 KB stays an estimate until Carlos ships (2.2).
 - Scripts replace: issue-log writing, Notion config resolution, brief start refresh, session-closeout
   enumeration (judgment stays), pre-merge gate and GitHub API steps, the lock/pull wrapper, init
   discovery, all polling.

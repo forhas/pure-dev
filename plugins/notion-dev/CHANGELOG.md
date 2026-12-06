@@ -5,8 +5,12 @@ plugin got there. Newest first.
 
 ## 2.0.0 (unreleased)
 
-- Instruction slimming against per-phase load budgets (build ≤ 61,440 B, review ≤ 40,960 B,
-  record ≤ 30,720 B), measured over each phase's whole load chain by `scripts/load_chain.py`.
+- Instruction slimming, measured over each phase's whole load chain by `scripts/load_chain.py`
+  and locked as a ratchet (build ≤ 193,536 B, review ≤ 108,544 B, record ≤ 143,360 B; the first
+  60/40/30 KB budgets were unmeasured estimates). Phase sessions run the closeout from
+  `session-closeout/references/phase-closeout.md` instead of the whole skill; ticket-system's
+  `config.md` keeps only what `notion_config.py resolve` cannot apply; ticket-system loads only
+  the references the requested operation's router row names.
 - Schema 1–4 runtimes and pre-0.36 build flows are refused (finish them with 1.x), so their
   compatibility text left the live files: record-facts evidence paths, version-2 plans,
   `ticket-source` raw-fetch binding, `--file` review preparation for schema 3/4, the legacy
