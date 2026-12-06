@@ -46,7 +46,8 @@ Correlate new responses by ID, never by timestamp. Inline comments
 belong to review IDs, not the issue-comment snapshot.
 
 Codex: comment `@codex review`. Copilot: request
-`copilot-pull-request-reviewer[bot]` via the GitHub requested_reviewers endpoint.
+`copilot-pull-request-reviewer[bot]` via the GitHub requested_reviewers endpoint; when the
+reviewer is Copilot, read `references/copilot-pending.md` for its pending and landed checks.
 Accept Codex connector responses; Copilot's review object and inline comments use different
 logins—use the API reference to correlate them. Only a response attributable to this request
 and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed SHA.

@@ -3,7 +3,8 @@
 Keep the caller's HEAD, response-ID snapshots, attempt baseline and round budget. Never restart
 the review loop. The combined internal review (`notion-dev:reviewer` or `reviewer-light`, by lane) is the local
 fallback, not an extra agent.
-Read skills/review-and-merge/references/github-api.md for exact paginated APIs and bot identities.
+Read skills/review-and-merge/references/github-api.md for exact paginated APIs, and its
+`copilot-pending.md` for Copilot's pending and landed checks.
 
 ## Failed trigger: reconcile before retry
 

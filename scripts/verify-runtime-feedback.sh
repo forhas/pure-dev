@@ -232,29 +232,30 @@ done
   || bad "expected at least 1 review-and-merge skill, walked $rm_sites"
 
 # The pending-request reference carries the same empty-is-not-evidence rule, and
-# it is the file the skill points callers at for this check.
-for G in plugins/*/skills/review-and-merge/references/github-api.md .claude/skills/review-and-merge/references/github-api.md; do
+# it is the file the skill points callers at for this check. notion-dev keeps it in its own
+# copilot-pending.md, read only when the reviewer is Copilot; the repo-local copy in github-api.md.
+for G in plugins/*/skills/review-and-merge/references/copilot-pending.md .claude/skills/review-and-merge/references/github-api.md; do
   [ -f "$G" ] || continue
   # github-api.md sits one level deeper than SKILL.md, so name the plugin from the skill dir.
   n=$(plugin_of "$(dirname "$(dirname "$G")")/SKILL.md"); L=$(total_lines "$G")
-  echo "== $n github-api — the pending endpoint may never list Copilot =="
+  echo "== $n Copilot pending check — the pending endpoint may never list Copilot =="
 
-  assert_present "$n github-api: on some repos the endpoint never lists Copilot at all" \
+  assert_present "$n Copilot pending check: on some repos the endpoint never lists Copilot at all" \
     "$G" 1 "$L" '\*\*On some repos this endpoint never lists Copilot at all\*\*'
 
-  assert_present "$n github-api: a definite \`NOT_PENDING\` is not evidence the request failed" \
+  assert_present "$n Copilot pending check: a definite \`NOT_PENDING\` is not evidence the request failed" \
     "$G" 1 "$L" '`NOT_PENDING` is therefore \*\*not\*\* evidence the request failed'
 
-  assert_count "$n github-api: the timeline confirms the request landed (the before and after reads)" \
+  assert_count "$n Copilot pending check: the timeline confirms the request landed (the before and after reads)" \
     "$G" 1 "$L" 'select\(\.event == .{0,2}review_requested' 2
 
-  assert_present "$n github-api: the timeline read filters on the \`Copilot\` reviewer login" \
+  assert_present "$n Copilot pending check: the timeline read filters on the \`Copilot\` reviewer login" \
     "$G" 1 "$L" 'select\(\.requested_reviewer\.login == "Copilot"\) \| \.id\]'
 
-  assert_present "$n github-api: presence alone is not evidence the request landed" \
+  assert_present "$n Copilot pending check: presence alone is not evidence the request landed" \
     "$G" 1 "$L" 'presence alone is not$'
 
-  assert_present "$n github-api: the timeline login is \`Copilot\`, not the bot form" \
+  assert_present "$n Copilot pending check: the timeline login is \`Copilot\`, not the bot form" \
     "$G" 1 "$L" 'The login to match is `Copilot`, \*\*not\*\* `copilot-pull-request-reviewer'
 done
 
