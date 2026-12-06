@@ -52,6 +52,19 @@ class ConvergenceTests(unittest.TestCase):
         with patch.object(review_inputs, 'github', return_value=self.observed()):
             return workflow.review_prepare(self.state, self.repo, self.repo, files, inputs_file=inputs)
 
+    def test_review_inputs_freeze_the_live_body_when_no_build_rendered_one(self):
+        # finalize's existing-PR recovery has no build: the reviewed live body is the frozen one.
+        frozen = workflow.pr_body_path(self.state)
+        self.assertFalse(frozen.exists())
+        self.typed_inputs()
+        self.assertEqual(frozen.read_bytes(), b'Current reviewed facts')
+        import pr_gate
+        self.assertEqual(pr_gate.lf(frozen.read_text(encoding='utf-8')), pr_gate.lf(self.observed()['body']))
+        # A body the build rendered stays the build's: the gate compares it with the live PR.
+        frozen.write_text('rendered by the build', encoding='utf-8')
+        self.typed_inputs()
+        self.assertEqual(frozen.read_text(encoding='utf-8'), 'rendered by the build')
+
     def test_outputs_are_archived_and_live_regeneration_does_not_destroy_review(self):
         self.verified_project()
         prepared = self.review_prepare({})

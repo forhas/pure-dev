@@ -7,7 +7,8 @@ before `merge-turn confirm` -> `gh pr merge`. It passes only when every one of t
 - the PR is open and not a draft, and its live head is the reviewed head (`--head`, default the
   worktree's HEAD) and its live base the reviewed base (`--base`, when given; never retargeted);
 - its live body equals the frozen rendered body (`--body-file`, or with `--state` the run's
-  `pr-body.md` beside its runtime, which must exist; CRLF read as LF, no other normalisation);
+  `pr-body.md` beside its runtime, which must exist: the build renders it, or `review-inputs`
+  freezes the reviewed live body when no build did; CRLF read as LF, no other normalisation);
 - the base is current: `origin/<base>`, freshly fetched, is contained in the head;
 - `gh pr checks --required`: every required check passed or was skipped, none pending; and no
   check at all failed (a pending optional check alone does not block). "No checks reported" is
