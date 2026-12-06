@@ -14,10 +14,12 @@ ND=plugins/notion-dev
 
 # By module name, not a discover pattern: a pattern that matches no file runs nothing and passes.
 unit() {    # unit <test module> <label>
-  if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "$1" >/dev/null 2>&1; then
+  local out
+  if out=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "$1" 2>&1); then
     ok "$2"
   else
     bad "$2"
+    printf '%s\n' "$out" | tail -40    # a red unit test must say which test and why
   fi
 }
 

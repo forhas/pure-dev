@@ -219,7 +219,7 @@ def guide_text(root, stage):
                           capture_output=True)
     if done.returncode != 0:
         return None
-    return done.stdout
+    return done.stdout.replace(b"\r\n", b"\n")    # the agent reads LF; Windows stdout may add CR
 
 
 def measure(root, phase):
