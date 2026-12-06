@@ -205,7 +205,7 @@ Populate `ticketSystem` with the collected IDs:
 
 - Include `"dataSourceId": "<captured>"` only when a value was provided. Never serialize it as `null`.
 - **Omit** `idProperty` / `statusProperty` / `typeProperty` / `prProperty` / `epicProperty` / `phaseProperty` / `stepProperty` / `parentTaskProperty` / `creationDateProperty` / `epicMarkerProperty` from the written config when they equal their default. Only write them when the resolved live name differs.
-- Similarly, only write `typeMap` / `statusMap` when one or more entries differ from the defaults (see `skills/ticket-system/references/config.md`).
+- Similarly, only write `typeMap` / `statusMap` when one or more entries differ from the defaults (`STATUS_MAP` / `TYPE_MAP` in `scripts/notion_config.py`).
 - When the user chose **Skip** for the PR property, write the config without `prProperty` — the adapter's absence-tolerant path kicks in.
 
 If the user bound any `staticProperties` in step 3a-ii, include them:

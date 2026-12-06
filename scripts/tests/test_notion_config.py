@@ -1,8 +1,8 @@
 """notion_config.py: ticket-system's configuration resolution as one call (spec §5.10).
 
-Resolves the primary checkout's `ticketSystem` config against the defaults
-`ticket-system/references/config.md` defines (property names, statusMap, typeMap, the resolved
-set) and, given the live schema, each configured property's usability and the signature its
+Resolves the primary checkout's `ticketSystem` config against the script's defaults (property
+names, statusMap, typeMap, the resolved set), which `ticket-system/references/config.md` no longer
+restates, and, given the live schema, each configured property's usability and the signature its
 unusable state records.
 """
 import json
@@ -107,6 +107,18 @@ class ResolveTests(Repo):
         self.assertTrue(schema["creationDateProperty"]["usable"])
         self.assertTrue(schema["parentTaskProperty"]["usable"])
         self.assertTrue(schema["parentTaskProperty"]["self_referential"])
+
+    def test_creation_date_tolerates_two_types_and_absence_is_its_own_signature(self):
+        for kind, usable in (("date", True), ("created_time", True), ("rich_text", False)):
+            live = dict(SCHEMA, **{"Creation Date": {"type": kind}})
+            entry = notion_config.resolve(self.project, self.schema(live))["schema"]["creationDateProperty"]
+            self.assertEqual(entry["usable"], usable, kind)
+        self.assertEqual(entry["signature"], "wrong-type:creationDateProperty")
+        live = dict(SCHEMA)
+        del live["Parent task"]
+        parent = notion_config.resolve(self.project, self.schema(live))["schema"]["parentTaskProperty"]
+        self.assertEqual((parent["state"], parent["usable"], parent["signature"]),
+                         ("absent", False, "missing-property:parentTaskProperty"))
 
     def test_a_relation_to_another_database_is_not_a_parent(self):
         live = dict(SCHEMA, **{"Parent task": {"type": "relation", "relation": {"data_source_id": "elsewhere"}}})

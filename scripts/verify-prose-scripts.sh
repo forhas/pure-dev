@@ -92,6 +92,25 @@ assert_present "config.md makes the one \`notion_config.py\` \`resolve\` call wi
 assert_present "ticket-system resolves its config through \`notion_config.py\` \`resolve\`" "$TSK" 1 "$(total_lines "$TSK")" \
   'Resolve the configuration with `notion_config\.py resolve`'
 assert_absent "config.md no longer spells out the statusMap defaults" "$TCFG" 1 "$(total_lines "$TCFG")" '^inProgress  → "In Progress"$'
+# The call applies the property-name defaults and every usability check (test_notion_config); the
+# reference says to use its output and keeps only the rules the call cannot apply, each pinned here.
+assert_absent "config.md no longer spells out a property-name default" "$TCFG" 1 "$(total_lines "$TCFG")" '\(default `"'
+assert_present "config.md: use the call's values, never re-derive a default or usability by hand" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  'one records\. Use these values; never re-derive a default, a map entry or a property.s usability$'
+assert_present "config.md: \`usable: null\` on the parent relation is checked, not guessed" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  '^by hand\. `usable: null` on the parent relation means its target is not comparable: check it\.$'
+assert_present "config.md: an unusable parent relation is never written to or filtered on" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  'no operation ever writes to or filters on it'
+assert_present "config.md: an unusable epic marker is never queried" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  '[*][*]no operation queries the property[*][*]'
+assert_present "config.md: the plugin writes only \`inProgress\` and \`implemented\`" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  '^The plugin actively [*][*]writes[*][*] only `inProgress`.* and `implemented`'
+assert_present "config.md: resolved-set membership is case-insensitive" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  'matches any member, case-insensitively'
+assert_present "config.md: an option the live database lacks never matches, wrong in the safe direction" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  'simply never matches.*Wrong in the safe direction'
+assert_present "config.md: headings match ignoring trailing Notion attributes" "$TCFG" 1 "$(total_lines "$TCFG")" \
+  'ignoring trailing Notion attributes'
 assert_present "the resolved set is \`implemented\`, \`done\`, \`cancelled\`" "$NC" 1 "$(total_lines "$NC")" '^RESOLVED = \("implemented", "done", "cancelled"\)$'
 assert_present "an unknown parent relation target is usable null, never a guessed \`wrong-type\`" "$NC" 1 "$(total_lines "$NC")" \
   '^            usable = entry\["self_referential"\]          # None: unknown, never a guessed wrong-type$'

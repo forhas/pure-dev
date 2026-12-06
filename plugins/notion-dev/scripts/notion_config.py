@@ -2,13 +2,14 @@
 """ticket-system's configuration resolution (spec §5.10): one call, the resolved config as JSON.
 
 Reads `ticketSystem` from the PRIMARY checkout's `.claude/notion-dev.config.json` (from any
-worktree) and applies the defaults `ticket-system/references/config.md` defines: every configured
+worktree) and applies the defaults below (PROPERTIES, STATUS_MAP, TYPE_MAP): every configured
 property name, `statusMap` and `typeMap` with missing keys filled, and the resolved set
 (`implemented`, `done`, `cancelled`). With `--schema <file>` (the live data source's schema as
 fetched: `{"properties": {...}}`, `{"schema": {...}}` or the bare name -> property map, each value a
 type name or an object with `type`) it adds the title property and, per config key, whether the
 live property is present, its type, whether it is usable, and the issue-log signature an unusable
-one records. Which operation records it, and when, stays with ticket-system's references.
+one records. Which operation records it, and when, stays with ticket-system's references;
+`references/config.md` says how to read this output and keeps the rules this call cannot apply.
 """
 import argparse
 import json
