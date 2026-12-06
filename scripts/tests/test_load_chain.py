@@ -19,6 +19,7 @@ description: names `notion-dev:ghost` in frontmatter, which is never followed
 Read
 `${CLAUDE_PLUGIN_ROOT}/references/intake.md` and follow it.
 Read `${CLAUDE_PLUGIN_ROOT}/references/rare.md` only for the rare branch.
+(When it applies, read `references/rare.md` too.) Read `references/sub.md` always.
 Never read `${CLAUDE_PLUGIN_ROOT}/references/forbidden.md` here.
 Status values are read-only; see `references/readonly.md`.
 Run `/notion-dev:other` next; invoke `notion-dev:sk` to review.
@@ -91,8 +92,8 @@ class LoadChain(unittest.TestCase):
     def test_build_follows_wrapped_reads_skills_and_guides(self):
         result = load_chain.measure(self.root, "build")
         self.assertEqual(result["files"], [
-            "commands/ticket.md", "references/intake.md", "skills/sk/SKILL.md",
-            "workflow.py guide --stage alpha", "workflow.py guide --stage beta", "references/sub.md",
+            "commands/ticket.md", "references/intake.md", "references/sub.md", "skills/sk/SKILL.md",
+            "workflow.py guide --stage alpha", "workflow.py guide --stage beta",
             "skills/sk/references/own.md", "references/from-guide.md"])
         expected = sum(self.size(n) for n in result["files"] if not n.startswith("workflow.py"))
         guide = len("alpha guide: read `references/from-guide.md`.\n".encode("utf-8"))
@@ -104,6 +105,9 @@ class LoadChain(unittest.TestCase):
         result = load_chain.measure(self.root, "build")
         self.assertIn("references/rare.md", result["conditional"])
         self.assertNotIn("references/rare.md", result["sizes"])
+        # a parenthesised conditional sentence does not swallow the unconditional one after it
+        self.assertEqual(result["via"]["references/sub.md"],
+                         "commands/ticket.md: Read `references/sub.md` always.")
 
     def test_never_read_read_only_and_commands_are_not_reads(self):
         result = load_chain.measure(self.root, "build")

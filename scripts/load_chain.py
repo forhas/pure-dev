@@ -40,7 +40,8 @@ ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 HEADING = re.compile(r"^(#{1,6})\s")
 BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
 FENCE = re.compile(r"^\s*(```|~~~)")
-SENTENCE_END = re.compile(r"(?<=[^\d\s][.!?])\s+(?=[A-Z`*(\[])")  # not after a list number
+# A sentence ends at . ! ? (not after a list number), or at one of them closed by ) ] " ' .
+SENTENCE_END = re.compile(r"(?:(?<=[^\d\s][.!?])|(?<=[.!?][)\]\"']))\s+(?=[A-Z`*(\[])")
 CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
 READ = re.compile(r"(?<!never )(?<!not )\bread\b(?![-\w])(?! by\b)", re.I)
 MD_PATH = re.compile(r"`([^`\s]+\.md)`")
