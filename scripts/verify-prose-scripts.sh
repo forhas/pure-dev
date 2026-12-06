@@ -64,6 +64,18 @@ assert_present "the gate reads checks with \`--required\`" "$PG" 1 "$(total_line
 assert_present "the gate follows \`endCursor\` to the next page" "$PG" 1 "$(total_lines "$PG")" 'cursor = info\.get\("endCursor"\)'
 assert_present "the gate tells \`no checks reported\` from a failed read" "$PG" 1 "$(total_lines "$PG")" 'if "no checks reported" in err:'
 
+echo "== closeout.py =="
+CO=$ND/scripts/closeout.py
+SC=$ND/skills/session-closeout/SKILL.md
+unit test_closeout "one key per source, @{upstream} and fork push targets by direction, PR state not ancestry, owned PRs, stashes, runtime workers, deferred trailers, failed reads in errors"
+assert_present "session-closeout makes the one \`closeout.py\` \`sources\` call with \`--owned\`" "$SC" 1 "$(total_lines "$SC")" \
+  'scripts/closeout\.py" sources --project <worktree> --state "\$RUNTIME_STATE" --owned <branch>'
+assert_absent "session-closeout no longer carries the hand-run unpushed loop" "$SC" 1 "$(total_lines "$SC")" "rev-list --count '@\{upstream\}\.\.HEAD'"
+assert_count "the seven source keys are \`uncommitted\`, \`unpushed\`, \`worktrees\`, \`open_prs\`, \`stashes\`, \`runtime_open\`, \`deferred\`" "$CO" 1 "$(total_lines "$CO")" \
+  '^        "(uncommitted|unpushed|worktrees|open_prs|stashes|runtime_open|deferred)": ' 7
+assert_present "a fork branch's configured push target is read from its git config" "$CO" 1 "$(total_lines "$CO")" 'git\(where, "config", "--get", "branch\." \+ branch \+ "\.remote"\)'
+assert_present "a stale branch is found by its PR state, \`--state all\`" "$CO" 1 "$(total_lines "$CO")" '"pr", "list", "--head", branch, "--state", "all"'
+
 echo
 if [ "$fails" -eq 0 ]; then
   echo "All checks passed."

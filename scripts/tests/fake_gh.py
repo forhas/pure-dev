@@ -17,6 +17,8 @@ pr_gate.py's reads:
                 one is pending, 1 when one failed, as gh does), or {"exit", "stdout", "stderr"}
   thread_pages  `gh api graphql` reviewThreads pages, each a list of thread nodes; page i is
                 answered for cursor `c<i>` (no cursor: page 0), with hasNextPage while pages remain
+closeout.py's reads:
+  prs           what `gh pr list [--head <b>] [--state open|all] [--limit n]` filters and prints
 """
 import json
 import os
@@ -49,6 +51,13 @@ if world.get("stage_after") and len(world["calls"]) > world["stage_after"] and w
         world.setdefault(name, []).extend(items)
 save()
 time.sleep(world.get("delay", 0))
+if argv[:2] == ["pr", "list"]:
+    option = lambda name, default: argv[argv.index(name) + 1] if name in argv else default
+    listed = [pr for pr in world.get("prs", [])
+              if option("--head", pr.get("headRefName")) == pr.get("headRefName")
+              and option("--state", "open") in ("all", str(pr.get("state", "")).lower())]
+    print(json.dumps(listed[:int(option("--limit", 30))]))
+    sys.exit(0)
 if argv[:2] == ["pr", "view"]:
     print(json.dumps(world.get("pr", {})))
     sys.exit(0)

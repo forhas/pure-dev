@@ -181,65 +181,94 @@ for f in $CLOSEOUT_DOCS; do
       "$f" 1 "$n" 'spans both passes, because filing often happens after the merge'
     assert_present "$f: pre-existing dirty state is excluded, and reported" \
       "$f" "$enum" "$phrase" 'PREEXISTING_DIRTY'
-    # Cited twice on purpose — the prose states the scope, the snippet runs it.
-    # Declared rather than loosened: if either citation goes, this goes red.
-    assert_count "$f: the unpushed check spans every worktree" \
-      "$f" "$enum" "$phrase" 'git worktree list --porcelain' 2
     assert_present "$f: a Deferred: trailer counts as durable tracking where there is no backend" \
       "$f" "$enum" "$phrase" 'durable record its flow actually uses'
     assert_present "$f: open PRs are correlated to this run, not listed wholesale" \
       "$f" "$enum" "$phrase" 'A bare$'
     assert_present "$f: unpushed work is judged only for worktrees this run owns" \
       "$f" "$enum" "$phrase" '[*][*]judge[*][*] only'
-    # Anchored on the emitting line, not the phrase: the no-remote qualification
-    # below quotes the same string in prose, and an anchor matching both pins neither.
-    assert_present "$f: the unpushed check handles a branch with no upstream" \
-      "$f" "$enum" "$phrase" '^ *echo "[$]w [(][$]b[)]: no upstream — never pushed"'
     # ...and that a no-upstream branch is judged only where pushing is part of the
     # flow. Without this, local mode's pre-squash gate gets a tail it cannot clear.
     assert_present "$f: a no-upstream branch is a tail only where pushing is part of the flow" \
       "$f" "$enum" "$phrase" '^   [*][*]A branch with no upstream is a tail only where pushing'
     assert_present "$f: with no remote, nothing is judged under the unpushed source" \
       "$f" "$enum" "$phrase" 'no remote — nothing to push to'
-    # A gh-checked-out fork PR has no remote-tracking ref, so @{upstream} fails on a
-    # branch that IS pushed. The probe must ask the configured push target before
-    # concluding anything.
-    assert_present "$f: a failed @{upstream} is not taken as evidence of never pushed" \
-      "$f" "$enum" "$phrase" 'No remote-tracking ref is not the same as never pushed'
-    assert_order "$f: the unpushed check consults the configured push target" \
-      "$f" "$enum" "$phrase" \
-      "branch.<b>.remote" 'config --get "branch[.][$]b[.]remote"' \
-      "branch.<b>.merge"  'config --get "branch[.][$]b[.]merge"' \
-      "fetch the ref"     'fetch -q "[$]r" "[$]m"'
-    # Direction, not difference: a sha inequality is equally true of a branch that
-    # is merely BEHIND, and reporting that as a tail on a pre-merge gate demands a
-    # push that would clobber whoever pushed to the fork.
-    assert_present "$f: a behind branch is observed, not judged a tail" \
-      "$f" "$enum" "$phrase" 'behind [$]r [$]m — observed, NOT a tail'
-    assert_present "$f: a diverged branch is a tail a plain push must not resolve" \
-      "$f" "$enum" "$phrase" 'diverged from [$]r [$]m — a tail, and one a plain push must not resolve'
-    assert_order "$f: ahead and behind are told apart by ancestry, in that order" \
-      "$f" "$enum" "$phrase" \
-      "remote is ancestor of local" 'merge-base --is-ancestor "[$]remote_sha" "[$]local_sha"' \
-      "local is ancestor of remote" 'merge-base --is-ancestor "[$]local_sha" "[$]remote_sha"'
     assert_absent "$f: does not use git branch --merged (blind to squash merges)" \
       "$f" "$enum" "$phrase" '^[^#]*git branch --merged <base>'
-    assert_present "$f: detects a stale branch by its PR state, not by ancestry" \
-      "$f" "$enum" "$phrase" 'gh pr list --head'
     assert_present "$f: only MERGED means the work landed" \
       "$f" "$enum" "$phrase" 'Only .MERGED. is evidence the work landed'
-    assert_present "$f: a closed-unmerged branch is never deleted" \
-      "$f" "$enum" "$phrase" 'CLOSED WITHOUT MERGING'
-    assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
-      "$f" "$enum" "$phrase" \
-      "git status"      'git status --porcelain' \
-      "unpushed"        'rev-list --count .@[{]upstream[}][.][.]HEAD.' \
-      "worktrees"       '^   git worktree list$' \
-      "open PRs"        'gh pr list --state open --json' \
-      "filed issues"    'Query the set this run recorded' \
-      "deferred"        "git log --grep '\\^Deferred:'" \
-      "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
-      "own draft"       'own draft report'
+    if [ "$f" = "$ND/skills/session-closeout/SKILL.md" ]; then
+      # notion-dev's copy reads sources 1-4 and 6 from one closeout.py call; the queries and their
+      # traps (@{upstream}, the fork push target, direction not difference, PR state not ancestry)
+      # are closeout.py's, proven by test_closeout.py through verify-prose-scripts.sh. The
+      # judgment over each key stays here.
+      assert_present "$f: sources 1-4 and 6 come from one \`closeout.py\` \`sources\` call" \
+        "$f" "$enum" "$phrase" '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/closeout\.py" sources --project <worktree> --state "\$RUNTIME_STATE" --owned <branch>$'
+      assert_present "$f: a source named in \`errors\` was not read, never empty" \
+        "$f" "$enum" "$phrase" 'A source named in `errors` was \*\*not read\*\*'
+      assert_present "$f: a \`behind\` branch is observed, not judged a tail" \
+        "$f" "$enum" "$phrase" '`behind` is observed, NOT a tail'
+      assert_present "$f: a \`diverged\` branch is a tail a plain push must not resolve" \
+        "$f" "$enum" "$phrase" '`diverged` is a tail, and one a plain$'
+      assert_present "$f: a stale branch is read from its pull request, \`git branch --merged\` is blind" \
+        "$f" "$enum" "$phrase" 'from the pull request, because `git branch --merged` is blind to squash merges'
+      assert_present "$f: a closed-unmerged branch is never deleted" \
+        "$f" "$enum" "$phrase" 'A closed-unmerged branch is a tail of its$'
+      assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
+        "$f" "$enum" "$phrase" \
+        "uncommitted"     'key `uncommitted`' \
+        "unpushed"        'key `unpushed`' \
+        "worktrees"       'key `worktrees`' \
+        "open PRs"        'key `open_prs`' \
+        "filed issues"    'Query the set this run recorded' \
+        "deferred"        'key `deferred`' \
+        "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+        "own draft"       'own draft report'
+    else
+      # Cited twice on purpose — the prose states the scope, the snippet runs it.
+      # Declared rather than loosened: if either citation goes, this goes red.
+      assert_count "$f: the unpushed check spans every worktree" \
+        "$f" "$enum" "$phrase" 'git worktree list --porcelain' 2
+      # Anchored on the emitting line, not the phrase: the no-remote qualification
+      # below quotes the same string in prose, and an anchor matching both pins neither.
+      assert_present "$f: the unpushed check handles a branch with no upstream" \
+        "$f" "$enum" "$phrase" '^ *echo "[$]w [(][$]b[)]: no upstream — never pushed"'
+      # A gh-checked-out fork PR has no remote-tracking ref, so @{upstream} fails on a
+      # branch that IS pushed. The probe must ask the configured push target before
+      # concluding anything.
+      assert_present "$f: a failed @{upstream} is not taken as evidence of never pushed" \
+        "$f" "$enum" "$phrase" 'No remote-tracking ref is not the same as never pushed'
+      assert_order "$f: the unpushed check consults the configured push target" \
+        "$f" "$enum" "$phrase" \
+        "branch.<b>.remote" 'config --get "branch[.][$]b[.]remote"' \
+        "branch.<b>.merge"  'config --get "branch[.][$]b[.]merge"' \
+        "fetch the ref"     'fetch -q "[$]r" "[$]m"'
+      # Direction, not difference: a sha inequality is equally true of a branch that
+      # is merely BEHIND, and reporting that as a tail on a pre-merge gate demands a
+      # push that would clobber whoever pushed to the fork.
+      assert_present "$f: a behind branch is observed, not judged a tail" \
+        "$f" "$enum" "$phrase" 'behind [$]r [$]m — observed, NOT a tail'
+      assert_present "$f: a diverged branch is a tail a plain push must not resolve" \
+        "$f" "$enum" "$phrase" 'diverged from [$]r [$]m — a tail, and one a plain push must not resolve'
+      assert_order "$f: ahead and behind are told apart by ancestry, in that order" \
+        "$f" "$enum" "$phrase" \
+        "remote is ancestor of local" 'merge-base --is-ancestor "[$]remote_sha" "[$]local_sha"' \
+        "local is ancestor of remote" 'merge-base --is-ancestor "[$]local_sha" "[$]remote_sha"'
+      assert_present "$f: detects a stale branch by its PR state, not by ancestry" \
+        "$f" "$enum" "$phrase" 'gh pr list --head'
+      assert_present "$f: a closed-unmerged branch is never deleted" \
+        "$f" "$enum" "$phrase" 'CLOSED WITHOUT MERGING'
+      assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
+        "$f" "$enum" "$phrase" \
+        "git status"      'git status --porcelain' \
+        "unpushed"        'rev-list --count .@[{]upstream[}][.][.]HEAD.' \
+        "worktrees"       '^   git worktree list$' \
+        "open PRs"        'gh pr list --state open --json' \
+        "filed issues"    'Query the set this run recorded' \
+        "deferred"        "git log --grep '\\^Deferred:'" \
+        "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+        "own draft"       'own draft report'
+    fi
 
     # The user's own signal phrases are the check's payload — each must be listed.
     for p in 'one thing left' 'one honest note' 'worth flagging' 'remaining open' \

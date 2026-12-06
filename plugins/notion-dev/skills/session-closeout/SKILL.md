@@ -58,8 +58,21 @@ whole design exists to avoid, or it would be left sitting on the base branch.
 
 Do not recall what is outstanding; **query it**. Recall is what produces "one thing left".
 
-1. *(completion)* **Uncommitted work** — `git status --porcelain` in the primary checkout and in
-   every worktree (`git worktree list --porcelain`). Non-empty is a tail, with **two exclusions
+Sources 1–4 and 6 are git/gh queries, and one call answers all of them, one key per source
+(`python3` stands for `knowledge.python`; Bash timeout 600000 ms):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/closeout.py" sources --project <worktree> --state "$RUNTIME_STATE" --owned <branch>
+```
+
+`<worktree>` is the run's worktree, or `$REPO_ROOT` once it is removed; `--owned` once per branch
+this run created or pushed to; `--state` only with a runtime. It also
+reports `stashes` and `runtime_open` (workers neither accepted nor terminated) — judge those
+too. A source named in `errors` was **not read**: that is never an empty source; re-run, and
+report it unread rather than clean. The call judges nothing; the rules below decide what is a tail.
+
+1. *(completion)* **Uncommitted work** — key `uncommitted`: the primary checkout and every
+   worktree. Non-empty is a tail, with **two exclusions
    that are not exceptions to the rule but a correction of what "this session's tail" means**:
 
    - **Changes the run recorded as pre-existing** — a flow that was permitted to start against a
@@ -67,96 +80,34 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
      predate the session, are not the session's to resolve, and cannot safely be committed onto a
      feature branch. Subtract them and judge only what remains. Without this, every such run stops
      dead at the completion pass over changes it was explicitly allowed to proceed past.
-   - **Worktrees this session does not own.** Another checkout's uncommitted work belongs to
-     whoever is editing it.
+   - **Worktrees this session does not own** (`owned: false`). Another checkout's uncommitted
+     work belongs to whoever is editing it.
 
    Both exclusions are *reported*, never silently dropped: say which lines were set aside and why,
    so a genuine tail cannot hide behind the word "pre-existing".
-2. *(completion)* **Unpushed work** — in every worktree **this run owns**, not just the current
-   one, and a branch with *no* upstream is a tail too. `@{upstream}` **fails** rather than
-   reporting that case, so an unguarded `rev-list` reads as an error, not as zero — handle it
-   explicitly:
-
-   ```bash
-   git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r w; do
-     b=$(git -C "$w" symbolic-ref --quiet --short HEAD) || continue   # detached HEAD: skip
-     if git -C "$w" rev-parse --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
-       n=$(git -C "$w" rev-list --count '@{upstream}..HEAD')
-       [ "$n" -gt 0 ] && echo "$w ($b): $n unpushed commit(s)"
-       continue
-     fi
-     # No remote-tracking ref is not the same as never pushed. `gh pr checkout` on a
-     # FORK pull request sets branch.<b>.remote to the fork's URL and branch.<b>.merge
-     # to the ref, and creates no tracking ref at all — so `@{upstream}` fails on a
-     # branch that is pushed and in sync. Verified live: this branch reported "never
-     # pushed" while `git ls-remote` showed the fork's ref at exactly local HEAD.
-     # Ask the configured push target directly before concluding anything.
-     r=$(git -C "$w" config --get "branch.$b.remote") || r=""
-     m=$(git -C "$w" config --get "branch.$b.merge") || m=""
-     if [ -n "$r" ] && [ -n "$m" ]; then
-       # A sha INEQUALITY is not evidence of unpushed work — it is equally true of
-       # a local branch that is merely BEHIND, which happens whenever anyone else
-       # pushes to the fork. Reporting that as a tail on a pre-merge gate would
-       # demand a push that would clobber their commit. Fetch the ref and ask for
-       # direction, not difference.
-       if git -C "$w" fetch -q "$r" "$m" 2>/dev/null; then
-         local_sha=$(git -C "$w" rev-parse HEAD)
-         remote_sha=$(git -C "$w" rev-parse FETCH_HEAD)
-         if [ "$local_sha" = "$remote_sha" ]; then
-           :                                            # in sync — not a tail
-         elif git -C "$w" merge-base --is-ancestor "$remote_sha" "$local_sha"; then
-           n=$(git -C "$w" rev-list --count "$remote_sha..$local_sha")
-           echo "$w ($b): $n unpushed commit(s) ahead of $r $m"
-         elif git -C "$w" merge-base --is-ancestor "$local_sha" "$remote_sha"; then
-           echo "$w ($b): behind $r $m — observed, NOT a tail; nothing of this run is unpushed"
-         else
-           echo "$w ($b): diverged from $r $m — a tail, and one a plain push must not resolve"
-         fi
-       else
-         echo "$w ($b): pushes to $r but the ref could not be fetched — unpushed"
-       fi
-     else
-       echo "$w ($b): no upstream — never pushed"
-     fi
-   done
-   ```
+2. *(completion)* **Unpushed work** — key `unpushed`, one entry per branch-bearing worktree that
+   is not in sync, with its `state`. `ahead` (with the count) and `no-upstream` are tails;
+   `unfetchable` is unpushed until a fetch proves otherwise; `diverged` is a tail, and one a plain
+   push must not resolve; `behind` is observed, NOT a tail — nothing of this run is unpushed, and
+   pushing over it would clobber whoever pushed. A fork branch checked out by `gh pr checkout`
+   has no remote-tracking ref, so the call asks its configured push target by direction.
 
    **Ownership scopes this exactly as it scopes source 1, and for a sharper reason.** Another
    session's ahead-or-never-pushed branch is not this run's tail, and treating it as one is worse
    than noise: the callers' pre-merge gate blocks the merge until every tail is resolved, and the
    only way to "resolve" someone else's unpushed branch is to push it — this pass reaching into
-   another session's work to unblock its own merge. Enumerate every worktree, but **judge** only
+   another session's work to unblock its own merge. Every worktree is enumerated, but **judge** only
    the ones this run owns; report the rest as observed-and-not-judged, so they are visible without
    being actionable.
 
-   **A branch with no upstream is a tail only where pushing is part of the flow.** In a repository
-   with no `origin` remote — or on any run whose flow deliberately does not push — every branch reports `no upstream — never pushed`,
-   including the primary checkout's own base branch, and none of them is resolvable: pushing is
-   precisely the thing that mode does not do. Left unqualified this source hands local mode's
-   pre-squash gate (`develop` Phase 4 step 5) two tails it cannot clear on every run, and a gate
-   that can never be satisfied is one every caller learns to skip. Verified against a live
-   local-mode run, where it fired on both worktrees. So: probe the remote first
-   (`git remote get-url origin`); when there is none, report every branch as
-   observed-and-not-judged with `no remote — nothing to push to`, and judge nothing under this
-   source. When a remote does exist, a no-upstream branch this run owns is a tail as stated.
-3. *(workspace)* **Leftover worktrees and branches** — a worktree, or a local branch whose work has landed, is
-   a tail. **Do not reach for `git branch --merged`.** Where the project squash-merges, a
-   squashed branch's commits are not ancestors of the squash commit, so `--merged` lists nothing
-   and the check silently passes on exactly the branch it exists to catch. (`develop`'s own
-   cleanup uses `git branch -D`, not `-d`, for this reason.) Ask whether the branch's pull
-   request landed instead:
-
-   ```bash
-   git worktree list
-   git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
-     [ "$b" = "<base>" ] && continue
-     s=$(gh pr list --head "$b" --state all --limit 1 --json state --jq '.[0].state')
-     case "$s" in
-       MERGED) echo "$b: PR merged — stale branch" ;;
-       CLOSED) echo "$b: PR CLOSED WITHOUT MERGING — unfinished work, do not delete" ;;
-     esac
-   done
-   ```
+   **A branch with no upstream is a tail only where pushing is part of the flow.** With no
+   `origin` remote every entry is `no-remote`: report each as observed-and-not-judged with
+   `no remote — nothing to push to`, and judge nothing under this source. On a run whose flow
+   deliberately does not push, the same holds for `no-upstream`. A gate that can never be
+   satisfied is one every caller learns to skip.
+3. *(workspace)* **Leftover worktrees and branches** — key `worktrees`: every linked worktree,
+   and every local branch (the base excepted) whose pull request is `MERGED` or `CLOSED` — read
+   from the pull request, because `git branch --merged` is blind to squash merges.
 
    **Only `MERGED` is evidence the work landed.** A `CLOSED` pull request usually means abandoned,
    not merged, and this pass's resolution for a stale branch is deletion — so treating the two
@@ -165,24 +116,13 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    deletion. When this pass is unsure, it keeps the branch; nothing here is worth losing work over.
 
    **With no pull-request backend there is no reliable ancestry test for a squashed branch** —
-   say that rather than substituting one that looks like an answer. `git cherry` does not rescue
-   it either: a squash of N commits has one patch-id, which matches none of the N. What a *flow*
-   has instead is better than any inference: it knows the branch it created, so it checks that
-   branch by name. Only a session cleaning up after someone else is left guessing, and that case
-   needs a human, not a command.
-4. *(workspace)* **Open pull requests this run opened or pushed to** — correlate by head branch,
-   not by listing everything:
-
-   ```bash
-   gh pr list --state open --json number,headRefName,url \
-     --jq '.[] | select(.headRefName as $h | $OWNED | index($h)) | "\(.number) \(.url)"'
-   ```
-
-   where `$OWNED` is the set of branches this run created or pushed to. **A bare
-   `gh pr list --state open` is wrong here**, and wrong in the same way source 2 was before it
-   was scoped: in any repository with other contributors it returns their pull requests, and the
-   sentence below would make each one this session's tail — so the pass could demand that work it
-   neither created nor touched be tracked, closed, or otherwise resolved.
+   say that rather than substituting one that looks like an answer. A *flow* knows the branch it
+   created, so it checks that branch by name. Only a session cleaning up after someone else is
+   left guessing, and that case needs a human, not a command.
+4. *(workspace)* **Open pull requests this run opened or pushed to** — key `open_prs`,
+   correlated by head branch to `--owned`, never listed wholesale. **A bare
+   `gh pr list --state open` is wrong here**: in any repository with other contributors it
+   returns their pull requests, and each would become this session's tail.
 
    An owned PR is a tail **unless leaving it open for human review was the session's stated
    deliverable**, in which case it is `resolved` and the report says so. One nobody asked to be
@@ -223,8 +163,8 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    **workspace pass** requires the URL, once the filing has actually happened. Demanding the URL
    before the filing step runs would either deadlock the pre-merge gate or force ad-hoc ticket
    creation outside the filing skill, bypassing its epic association and idempotency bookkeeping.
-6. *(completion)* **Work already recorded as deferred** — `git log --grep '^Deferred:' --grep '^Unmet:'` across
-   this session's commits.
+6. *(completion)* **Work already recorded as deferred** — key `deferred`: every `Deferred:` and `Unmet:` trailer on
+   this session's commits (`origin/<base>..HEAD` of `<worktree>`).
 7. *(completion)* **Verification** — require passing evidence for the full configured suite on
    the current source, command and environment. With RUNTIME_STATE, use `workflow.py verify`
    (configured `knowledge.python`): it reuses applicable receipts and executes missing/stale
