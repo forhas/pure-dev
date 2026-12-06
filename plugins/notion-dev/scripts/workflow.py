@@ -1470,6 +1470,17 @@ def ref_commit(project, ref, budget_end):
     return None
 
 
+def branch_head(project, branch, budget_end):
+    """The sha origin's `branch` points at now (`git ls-remote`). A failed or empty read raises:
+    `gh run list --branch` is history, so an older green run must never stand in for the head."""
+    done = git_within(project, ["ls-remote", "origin", "refs/heads/" + branch], budget_end)
+    require(done.returncode == 0, "git ls-remote origin " + branch + " failed: " +
+            done.stderr.decode("utf-8", "replace").strip()[-200:])
+    words = done.stdout.decode("utf-8", "replace").split()
+    require(words and re.fullmatch(r"[0-9a-f]{40,64}", words[0]), "origin has no branch " + branch)
+    return words[0]
+
+
 def push_ci_configured(project, ref, budget_end=None):
     """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
 
@@ -1499,7 +1510,7 @@ def push_ci_configured(project, ref, budget_end=None):
 
 
 def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
-    """Block until the workflow runs of `ref` (a commit sha, or a branch's newest head) settle,
+    """Block until the workflow runs of `ref` (a commit sha, or the head origin reports for a branch) settle,
     polling gh every 30 s, at most `seconds`; one result either way.
 
     `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral/cancelled;
@@ -1514,17 +1525,17 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
     fields = "databaseId,name,status,conclusion,headSha"
 
     def read(budget_end):
-        values = gh_values(project, ["run", "list", "--commit" if by_commit else "--branch", ref, "--json", fields,
-                                     "--limit", "100"], budget_end)
+        if "head" not in known:                     # a branch: its head now, read once per call
+            known["head"] = ref if by_commit else branch_head(project, ref, budget_end)
+        head = known["head"]
+        values = gh_values(project, ["run", "list", "--commit", head, "--json", fields, "--limit", "100"], budget_end)
         require(len(values) == 1 and isinstance(values[0], list), "gh run list did not print a JSON list")
-        runs = [r for r in values[0] if isinstance(r, dict)]
-        if not by_commit and runs:
-            runs = [r for r in runs if r.get("headSha") == runs[0].get("headSha")]   # newest first
+        runs = [r for r in values[0] if isinstance(r, dict) and str(r.get("headSha", "")).startswith(head.lower())]
         failed = [r.get("name") for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CI_GREEN]
         pending = [r.get("name") for r in runs if r.get("status") != "completed"]
         if not runs:
             if "configured" not in known:           # read once per call, inside its budget
-                known["configured"] = push_ci_configured(project, ref, budget_end)
+                known["configured"] = push_ci_configured(project, head, budget_end)
             state = "pending" if known["configured"] else "none"
         else:
             # `cancelled` alone means a later push superseded the run (cancel-in-progress), not red.

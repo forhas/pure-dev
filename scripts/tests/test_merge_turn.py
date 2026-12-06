@@ -401,9 +401,22 @@ class AwaitReviewTests(RepoBase):
         (directory / name).write_text(text, encoding="utf-8")
 
     def test_await_ci_branch_reads_its_newest_head(self):
-        self.world({"runs": [self.ci_run("verify", sha="b" * 40), self.ci_run("verify", conclusion="failure", sha="c" * 40)]})
+        # `gh run list --branch` is history: the branch's head comes from origin, its runs by that sha.
+        origin = self.dir / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True, capture_output=True)
+        self.workflow_file("verify.yml", "name: verify\non: [push]\njobs: {}\n")
+        head = self.commit("push workflow")
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        older = "b" * 40
+        self.world({"runs": [self.ci_run("verify", sha=older)]})            # green, but not the head's
+        self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "pending")
+        self.assertEqual(self.world()["calls"][0][2:4], ["--commit", head])
+        self.world({"runs": [self.ci_run("verify", sha=head), self.ci_run("verify", conclusion="failure", sha=older)]})
         self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "success")
-        self.assertEqual(self.world()["calls"][0][2:4], ["--branch", "main"])
+        self.git("remote", "remove", "origin")                               # an unreadable head is never green
+        with self.assertRaises(Invalid):
+            workflow.await_ci(self.project, "main", seconds=0)
 
     def commit(self, message="ci"):
         self.git("add", "-A")
