@@ -65,6 +65,16 @@ class ConvergenceTests(unittest.TestCase):
         self.typed_inputs()
         self.assertEqual(frozen.read_text(encoding='utf-8'), 'rendered by the build')
 
+    def test_a_recovery_frozen_body_follows_a_reviewed_correction(self):
+        frozen = workflow.pr_body_path(self.state)
+        self.typed_inputs()
+        self.assertEqual(frozen.read_bytes(), b'Current reviewed facts')
+        corrected = dict(self.observed(), body='Corrected reviewed facts')
+        with patch.object(review_inputs, 'github', return_value=corrected), \
+                patch.object(review_inputs, 'Runtime', return_value=self.rt):
+            review_inputs.prepare(self.state, self.repo, 'example/project#7')
+        self.assertEqual(frozen.read_bytes(), b'Corrected reviewed facts')
+
     def test_outputs_are_archived_and_live_regeneration_does_not_destroy_review(self):
         self.verified_project()
         prepared = self.review_prepare({})
