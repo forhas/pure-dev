@@ -89,6 +89,12 @@ class UnrecordedTests(Repo):
         self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: STO-5", {"knowledge/c.md": "c"}, age=1)
         self.assertEqual(self.listed()["unrecorded"], [])
 
+    def test_a_ticket_the_newest_trailer_names_covers_its_later_merge(self):
+        self.commit("docs(knowledge): capture\n\nNotion-Dev-Recorded: STO-5", {"knowledge/c.md": "c"}, age=2)
+        self.commit("fix: STO-5 landed after its record (#3)", {"src/a.py": "a"}, age=1)
+        other = self.commit("fix: STO-6 (#4)", {"src/b.py": "b"}, age=1)
+        self.assertEqual([m["sha"] for m in self.listed()["unrecorded"]], [other])
+
     def test_ticketless_merge_has_null_ticket(self):
         self.commit("chore: bump deps (#40)", {"package.json": "{}"}, age=1)
         item = self.listed()["unrecorded"][0]
