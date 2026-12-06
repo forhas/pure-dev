@@ -2,10 +2,64 @@
 
 Claude Code plugin that installs a standardized development workflow: `create-task` → `ticket` → `finalize`, with Notion-backed tickets and pluggable input sources.
 
-**Status**: 1.0.1. The default ticket pipeline is now **lean**: one cohesive
+**Status**: 2.0.0. The ticket pipeline is **lean**: one cohesive
 implementation owner, one combined independent code/completeness review, configured external
-review, and one shared journaled recording routine. Windows-native Git Bash and Ubuntu/WSL2
+review, and one shared journaled recording routine, run as one fresh session per phase. Windows-native Git Bash and Ubuntu/WSL2
 remain supported; Python 3.8+ and configured `knowledge.python` remain the floor.
+
+## 2.0.0: phases, lanes, results, models, parallel
+
+Breaking: legacy flows and pre-schema-5 runs are retired, and so is the `quick-dev` plugin
+(its review-and-merge, session-closeout, local-code-review and receiving-code-review live on
+as repo-local maintainer skills of this repository).
+
+- **Phases.** A ticket is built, reviewed and merged, then recorded, each in one fresh session
+  ([phases](references/phases.md)); the build ends in a checked handoff (`workflow.py
+  handoff-check`) the next phase starts from. `phases.splitReview: false` keeps review and merge
+  in the build session.
+- **Lanes.** A ticket is `product` or `internal` ([lanes](references/lanes.md)); `internal`
+  takes a lighter path, and `lanes.highRiskPaths` upgrades it to `product` when its diff
+  touches one.
+- **Results.** Phase and reviewer output is strict JSON ([result](references/result.md)), not a
+  parsed report.
+- **Models.** The coordinator picks a model and effort per role (`models.<role>`,
+  `scripts/roles.py`), escalates on failure, and relays the owner's questions and approvals.
+  The plugin agents `reviewer`, `reviewer-light`, `scout` and `fact-checker` run on fixed
+  models without the project's CLAUDE.md.
+- **Waits and parallel.** `await-review` and `await-ci` are script waits, not polling turns.
+  `run-epic --parallel` runs up to `parallel.maxConcurrent` tickets, keeps tickets that share a
+  `parallel.hotFiles` surface apart, and serializes merges with the merge turn
+  (`workflow.py merge-turn take|confirm|release`).
+- **Catch-up.** The record step lists merges no record saw (`workflow.py catch-up`).
+- **Scripts instead of prose.** Issue log, closeout, config resolution, primary sync and the PR
+  gate are scripts.
+- **Instruction load** is capped per phase and locked as a ratchet by
+  `scripts/verify-load-budget.sh` (build 195,584 B, review 109,568 B, record 148,480 B, measured
+  over each phase's whole load chain).
+
+Savings are **unmeasured**. The baseline is the measured 1.0.0 run of two BTC tickets (STO-206
+and STO-208, 2026-11-08: 286M input tokens and 582 requests for STO-208, 99.5% Opus input). The
+design's expectations (fewer carried tokens from fresh sessions, cheaper review loops, model
+routing) are estimates until `scripts/analysis/release-metrics.py` measures a field test:
+
+```bash
+python3 scripts/analysis/release-metrics.py --transcripts '~/.claude/projects/<project>/*.jsonl' \
+  --project <repo> --since 2026-12-01
+```
+
+It prints input tokens, Opus share, requests, peak context, review rounds, later-round findings
+(a proxy for fix-induced ones) and PRs merged without a ticket.
+
+### Upgrading from 1.x
+
+1. In the client repo run `workflow.py legacy-runs --project <repo>`. If it lists anything,
+   finish those runs on notion-dev 1.x first; 2.0.0 refuses them.
+2. Add the hand-edited config keys you need: `lanes.highRiskPaths`, `parallel`, and `models`
+   only to override a default; reconsider `reviewsCap` (the lean path's default is 3).
+3. Add the `Internal` option to the ticket database's Type property (`ticketSystem.typeMap.internal`).
+4. Move any plugin version pins to 2.0.0 and re-run `/notion-dev:init`.
+5. Delete the client's copies of what the plugin now does (scope and decomposition prose,
+   local mirrors of the knowledge scripts).
 
 ## Epic retrieve never returns an empty context (1.0.1)
 

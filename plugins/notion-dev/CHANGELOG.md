@@ -3,7 +3,18 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
-## 2.0.0 (unreleased)
+## 2.0.0
+
+Breaking. Legacy flows, schema 1-4 runs (`workflow.py legacy-runs` lists the unfinished ones to
+finish on 1.x) and the `quick-dev` plugin are retired. Added: product/internal lanes
+(`lanes.highRiskPaths`); one fresh session per phase with a checked handoff
+(`handoff-check`, `phases.splitReview`); strict JSON results; per-role models and effort,
+escalation and owner relay in the coordinator (`models.<role>`); script waits (`await-review`,
+`await-ci`); parallel batches (`parallel.maxConcurrent`, `hotFiles`) with a merge turn;
+the `reviewer`, `reviewer-light`, `scout` and `fact-checker` agents; `catch-up` of merges that
+bypassed the workflow; scripts for issue log, closeout, config, primary sync and the PR gate;
+`scripts/analysis/release-metrics.py` to measure a release against the spec baseline. Savings
+are unmeasured estimates until that field test runs. Slimming:
 
 - Instruction slimming, measured over each phase's whole load chain by `scripts/load_chain.py`
   and locked as a ratchet (build ≤ 195,584 B, review ≤ 109,568 B, record ≤ 148,480 B; the first
