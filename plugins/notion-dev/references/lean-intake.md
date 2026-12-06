@@ -51,9 +51,9 @@ On schema 5, after `init`, run `capture-ticket --page <notion-page-uuid>
 The helper selects the actual call ID, extracts the complete host response and generates ticket.md. Never transcribe the
 response, invent a call ID, or patch/copy an old capture. If the completed exchange has not yet
 been flushed to the host log, wait for that existing delivery and retry capture, not the fetch.
-Unsupported/missing host evidence stops explicitly. Load only the intake protocol with
+Unsupported/missing host evidence stops explicitly. Load the intake protocol with
 `workflow.py guide --stage intake` (the Requirements and evidence / Actual host captures
-sections of runtime.md and boundaries.md), not their later review/record sections.
+sections of runtime.md and boundaries.md); their review/record sections wait for those stages.
 Existing schema-4 runs keep `ticket-source --response <capture.json> --config <primary-config>`.
 
 Use already-retrieved ticket-scoped context if available, otherwise knowledge

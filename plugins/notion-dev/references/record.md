@@ -277,7 +277,7 @@ one prompt run as one `/notion-dev:new-info` invocation, in order.
 
 Release the lock.
 
-**Route the facts.** With the lock released and `NEW-INFO:` non-empty, read
+**Route the facts.** When `NEW-INFO:` is non-empty, with the lock released, read
 `${CLAUDE_PLUGIN_ROOT}/references/fact-routing.md` once and run it before the closeout. It
 checks each fact independently, decides by `workflow.py fact-route`, routes what qualifies
 through `/notion-dev:new-info --route`, and fills in every `route:` line.

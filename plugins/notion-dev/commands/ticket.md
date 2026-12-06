@@ -108,7 +108,7 @@ whole-branch reviewer and then a completeness worker rediscovering its facts.
 Persist the returned structured result and review report; no re-summarization for another agent.
 Any other `--phase build` ends after the confirmed merge (`phase: review`, phases.md).
 
-## 5. Record and finish
+## 5. Record and finish (`--phase all`)
 
 After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and run its journaled
 routine **inline** (finalize's too); no generic record agent, no reloaded investigation history.

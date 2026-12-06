@@ -109,8 +109,8 @@ running again with `workflow.py marker` and continues where it stopped. An open-
 
 ## A large or paused run
 
-Non-interactive follows authorized work through completion. Worker waits/questions follow
-`workflow.py guide --stage dispatch`; safe yield is not abandonment. For a large paused run,
+Non-interactive follows authorized work through completion. When a worker waits or asks,
+follow `workflow.py guide --stage dispatch`; safe yield is not abandonment. For a large paused run,
 prefer a fresh conversation running the phase's own command with the existing runtime path
 (`/notion-dev:ticket <key> --phase build` for build, `/notion-dev:finalize <pr>` with its
 `--phase` for review, record or all); start from resume-view and referenced evidence, not the

@@ -7,9 +7,9 @@ One invocation per ticket, retained on resume. Never edit state JSON directly or
 ## Requirements and evidence
 
 For new schema-5 runs use `capture-ticket --page <notion-page-uuid> --config <primary-config>`
-after the real notion-fetch; SessionStart supplies the transcript path/session. Read the host
-capture section of `references/boundaries.md`. Missing/foreign evidence stops; no manual JSON
-assembly or schema downgrade.
+after the real notion-fetch; SessionStart supplies the transcript path/session. The host
+capture rules follow in this guide (boundaries.md, Actual host captures). Missing/foreign
+evidence stops; no manual JSON assembly or schema downgrade.
 
 For existing schema-4 runs, save the complete **raw notion-fetch response** (JSON, including page
 metadata, properties and content, or its MCP content envelope) to a real UTF-8 file. Do not
@@ -202,7 +202,7 @@ manifest hash, checked_requirement_ids, and disposition sufficient or full-revie
 Uncertainty expands scope or escalates; it is not a fabricated clean verdict.
 
 Version-4-and-later delta packets offer `delta_publication`: changed judgments plus explicit unchanged
-ID/section references. Read `references/boundaries.md` for its shape. Runtime assembles a full
+ID/section references; its shape is in this guide (boundaries.md, Compact delta publication). Runtime assembles a full
 result; do not regenerate the prior narrative. All-ID coverage and dependency checks remain.
 
 Default allowance: two full and two delta attempts per invocation, including failed attempts.
