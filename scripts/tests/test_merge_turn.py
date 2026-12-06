@@ -427,6 +427,15 @@ class AwaitReviewTests(RepoBase):
         self.assertFalse(workflow.push_ci_configured(self.project, bare))
         self.workflow_file("verify.yml", "on:\n  push:\n")                # the working tree alone proves nothing
         self.assertFalse(workflow.push_ci_configured(self.project, bare))
+        real = workflow.git_within
+
+        def failing(project, args, budget_end, cap=30):                   # a git read that fails is not "no CI"
+            if args[0] in ("ls-tree", "show"):
+                return subprocess.CompletedProcess(args, 128, b"", b"fatal")
+            return real(project, args, budget_end, cap)
+        with patch.object(workflow, "git_within", side_effect=failing):
+            self.assertTrue(workflow.push_ci_configured(self.project, bare))
+            self.assertTrue(workflow.push_ci_configured(self.project, adds))
 
     def test_push_triggers_are_read_conservatively(self):
         cases = {"on: push\n": True, "'on':\n  push:\n    branches: [main]\n": True,
