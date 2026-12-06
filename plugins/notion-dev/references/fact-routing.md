@@ -25,7 +25,8 @@ fact would be routed:
             "epics": ["STO-184"]}]}
 ```
 
-`epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects anything else: an
+For a fact resting on Notion state, `evidence` carries the absolute path of the captured
+snapshot (step 2). `epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects anything else: an
 id twice, an empty field, an epic that is not a logical key.
 
 ## 2. Check them independently
@@ -37,9 +38,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" prep
 Dispatch `notion-dev:fact-checker` for the returned packet under `references/runtime.md`'s
 **Dispatch contract**: the compact instruction, runtime path, plugin root, interpreter, the
 objective *check each fact's evidence and classify its source*, and its permissions —
-**read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run,
-Notion through `notion-dev:ticket-system` reads; never a write, a push, a broadcast or a
-mutating API. It gets nothing else from this run: not context.md, not the plan, not this
+**read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run;
+never a write, a push, a broadcast or a mutating API, and **never a Notion fetch**: it has no
+MCP access. A fact whose evidence is Notion state names a captured snapshot in its `evidence`
+(a `capture-ticket` or record-snapshot file under the runtime directory); the checker reads
+only that. No snapshot means `unsupported` with citation `notion evidence not in packet`,
+which `fact-route` hands off to the owner. It gets nothing else from this run: not context.md, not the plan, not this
 conversation. Its packet's `fact_rules` are its whole brief, and they are the anti-circularity
 rule as well: a document this ticket's own pull request committed proves only what it
 mechanically records from a reproducible artefact, never a human decision it reports.

@@ -189,16 +189,22 @@ done
 F=$AG/scout.md
 [ -f "$F" ] && agent_pin "$F" "agent scout: tools are read-only (no Edit, no Write)" '^tools: Read, Grep, Glob, Bash$'
 
-# The fact-checker may reach Notion, so its allow-list names the read tools explicitly: no Edit,
-# no wildcard MCP access, no Notion mutating tool.
+# The fact-checker gets no MCP access: Notion evidence arrives in the packet, never by fetch.
 F=$AG/fact-checker.md
 if [ -f "$F" ]; then
-  agent_pin "$F" "agent fact-checker: has an explicit tools allow-list with Write and the Notion read tools" \
-    '^tools: Read, Grep, Glob, Bash, Write, mcp__notion__notion-fetch, mcp__notion__notion-search, mcp__notion__notion-query-data-sources, mcp__notion__notion-get-users$'
-  assert_absent "agent fact-checker: no Edit and no wildcard or mutating Notion tool in tools" \
-    "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|\*|notion-(update|create))'
+  agent_pin "$F" "agent fact-checker: tools are exactly the read set plus Write" \
+    '^tools: Read, Grep, Glob, Bash, Write$'
+  assert_absent "agent fact-checker: no Edit and no mcp__ tool in tools" \
+    "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|mcp__)'
   agent_pin "$F" "agent fact-checker: the body limits writes to submission.json" 'The one file you write is .submission\.json.'
+  agent_pin "$F" "agent fact-checker: Notion evidence absent from the packet is unsupported" \
+    'notion evidence not in packet'
 fi
+FR0=plugins/notion-dev/references/fact-routing.md
+assert_present "fact-routing: a Notion-state fact without a packet snapshot is handed off as notion evidence not in packet" \
+  "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means .unsupported. with citation .notion evidence not in packet.,'
+assert_present "fact-routing: the checker never fetches Notion" \
+  "$FR0" 1 "$(total_lines "$FR0")" 'never a Notion fetch'
 
 echo "== agent dispatch sites =="
 RMS=plugins/notion-dev/skills/review-and-merge/SKILL.md; RML=$(total_lines "$RMS")
