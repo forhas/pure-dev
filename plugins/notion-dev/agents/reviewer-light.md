@@ -3,7 +3,7 @@ name: reviewer-light
 description: Independent internal-lane review worker for tooling, CI, docs and ops tickets. Same packet and result contract as the product reviewer, on a lighter model.
 model: sonnet
 effort: high
-tools: Read, Grep, Glob, Bash, Edit, Write
+tools: Read, Grep, Glob, Bash, Write
 omitClaudeMd: true
 color: cyan
 ---

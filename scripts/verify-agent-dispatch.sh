@@ -182,12 +182,23 @@ done
 for a in reviewer reviewer-light; do
   F=$AG/$a.md
   [ -f "$F" ] || continue
-  agent_pin "$F" "agent $a: tools are the read set plus Bash, Edit and Write for submission.json" \
-    '^tools: Read, Grep, Glob, Bash, Edit, Write$'
+  agent_pin "$F" "agent $a: tools are the read set plus Bash and Write, no Edit" \
+    '^tools: Read, Grep, Glob, Bash, Write$'
   agent_pin "$F" "agent $a: the body limits writes to submission.json" 'Write only .submission\.json.'
 done
 F=$AG/scout.md
 [ -f "$F" ] && agent_pin "$F" "agent scout: tools are read-only (no Edit, no Write)" '^tools: Read, Grep, Glob, Bash$'
+
+# The fact-checker may reach Notion, so its allow-list names the read tools explicitly: no Edit,
+# no wildcard MCP access, no Notion mutating tool.
+F=$AG/fact-checker.md
+if [ -f "$F" ]; then
+  agent_pin "$F" "agent fact-checker: has an explicit tools allow-list with Write and the Notion read tools" \
+    '^tools: Read, Grep, Glob, Bash, Write, mcp__notion__notion-fetch, mcp__notion__notion-search, mcp__notion__notion-query-data-sources, mcp__notion__notion-get-users$'
+  assert_absent "agent fact-checker: no Edit and no wildcard or mutating Notion tool in tools" \
+    "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|\*|notion-(update|create))'
+  agent_pin "$F" "agent fact-checker: the body limits writes to submission.json" 'The one file you write is .submission\.json.'
+fi
 
 echo "== agent dispatch sites =="
 RMS=plugins/notion-dev/skills/review-and-merge/SKILL.md; RML=$(total_lines "$RMS")
@@ -196,7 +207,7 @@ assert_present "review-and-merge: product lane dispatches notion-dev:reviewer" \
 assert_present "review-and-merge: internal lane dispatches notion-dev:reviewer-light" \
   "$RMS" 1 "$RML" 'notion-dev:reviewer-light`.*internal'
 assert_present "review-and-merge: a models.review-<lane> override is passed at the dispatch" \
-  "$RMS" 1 "$RML" 'models\.review-<lane>` override is the Agent$'
+  "$RMS" 1 "$RML" 'models\.review-<lane>` override'
 assert_present "review-and-merge: the session reads review-check counts only" \
   "$RMS" 1 "$RML" 'review-check. counts only'
 assert_lacks "review-and-merge: no general-purpose dispatch" "$RMS" 'general-purpose'

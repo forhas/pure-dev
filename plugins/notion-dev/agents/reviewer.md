@@ -3,7 +3,7 @@ name: reviewer
 description: Independent product-lane review worker. Audits a frozen ticket, diff and evidence packet against its result contract and publishes its findings to a file.
 model: opus
 effort: high
-tools: Read, Grep, Glob, Bash, Edit, Write
+tools: Read, Grep, Glob, Bash, Write
 omitClaudeMd: true
 color: blue
 ---

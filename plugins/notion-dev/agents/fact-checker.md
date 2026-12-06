@@ -2,7 +2,7 @@
 name: fact-checker
 description: Independent fact-check worker. Verifies each fact's evidence and classifies its source from a runtime fact-check packet, read-only.
 model: sonnet
-disallowedTools: Agent
+tools: Read, Grep, Glob, Bash, Write, mcp__notion__notion-fetch, mcp__notion__notion-search, mcp__notion__notion-query-data-sources, mcp__notion__notion-get-users
 omitClaudeMd: true
 color: yellow
 ---
