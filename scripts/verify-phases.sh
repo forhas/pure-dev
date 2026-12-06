@@ -40,12 +40,14 @@ else
   assert_order "ticket section 3: \`lane-recheck\`, then \`handoff-check\`, then \`result-write\`" "$TICKET" "$S3" "$S4" \
     recheck 'workflow\.py" lane-recheck --project' \
     handoff 'workflow\.py" handoff-check --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"' \
-    result '`workflow\.py result-write` \(`phase-done`,$'
+    result '^`workflow\.py result-write` \(`phase-done`, `phase: build`\)'
   assert_present "ticket section 3: the build result is \`phase: build\`, then the marker is stopped and the session stops" \
-    "$TICKET" "$S3" "$S4" '^`phase: build`\), marker stopped, stop\.'
+    "$TICKET" "$S3" "$S4" '`phase: build`\), marker stopped, stop\.'
+  assert_present "ticket section 3: a product build ends at the PR unless \`phases.splitReview\` is false" \
+    "$TICKET" "$S3" "$S4" 'Product lane unless `phases\.splitReview` is false:$'
 fi
-assert_present "ticket section 4: an internal \`--phase build\` ends after the confirmed merge as \`phase: review\`" \
-  "$TICKET" "${S4:-1}" "$TL" 'internal `--phase build` ends after the confirmed merge \(`phase: review`'
+assert_present "ticket section 4: any other \`--phase build\` (internal, or no split review) ends after the confirmed merge as \`phase: review\`" \
+  "$TICKET" "${S4:-1}" "$TL" '^Any other `--phase build` ends after the confirmed merge \(`phase: review`'
 
 echo "== finalize: the review and record phases =="
 assert_present "finalize: the hint offers \`--phase review|record|all\`" "$FIN" 1 5 '^argument-hint: .*--phase review[|]record[|]all'

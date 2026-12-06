@@ -1,6 +1,6 @@
 ---
 description: Select the next unblocked ticket from an epic and run the lean ticket workflow.
-argument-hint: "<epic-id> [--non-interactive] [| guidance]"
+argument-hint: "<epic-id> [--phase build] [--non-interactive] [| guidance]"
 disable-model-invocation: true
 ---
 
@@ -10,12 +10,12 @@ Resolves exactly one ticket. `--depth` given → stop before any write: "`--dept
 in 1.0.0; use `/notion-dev:run-epic <epic>`".
 `--flow` given → stop before any write:
 "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x".
-Pass non-interactive and user guidance to ticket.
+Pass `--phase build`, `--non-interactive` and guidance to ticket.
 
 Use the primary checkout's config and configured `knowledge.python` (`python3` in examples).
 Probe GitHub access and required local tools as in `references/lean-intake.md`; cache successful
-read-only probes for this invocation, not across plugin reloads. No external build-framework
-dependency on the lean path. Confirm the epic via ticket-system: empty parent relation AND
+read-only probes for this invocation, not across plugin reloads.
+Confirm the epic via ticket-system: empty parent relation AND
 the configured epic-marker checkbox true. A non-epic argument is a stop.
 
 ## Select

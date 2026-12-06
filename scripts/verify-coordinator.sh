@@ -33,16 +33,40 @@ echo "== run-epic.md =="
 L=$(total_lines "$RE")
 assert_present "run-epic is user-invoked only (\`disable-model-invocation: true\`)" "$RE" 1 5 '^disable-model-invocation: true'
 assert_present "run-epic argument hint offers \`--serial\` and \`--non-interactive\`" "$RE" 1 5 '^argument-hint: .*--serial.*--non-interactive'
-assert_order "one iteration: start, launch next-task, wait, result-view, judge, retire, finish" "$RE" 1 "$L" \
+assert_order "one ticket's phase chain: start, build launch, wait, result-view, next-phase, next launch, judge, retire, finish" "$RE" 1 "$L" \
   start 'coordinator.py" start --project' \
-  launch 'coordinator.py" launch --state "\$STATE" --kind next-task' \
+  build-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase build --role build-product --prompt' \
   wait 'coordinator.py" wait --state' \
   result-view 'coordinator.py" result-view --project' \
+  next-phase 'coordinator.py" next-phase --state "\$STATE" --session <session>' \
+  next-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session>' \
   judge 'coordinator.py" judge --state "\$STATE" --session <session> --verdict <verdict>' \
   retire 'coordinator.py" retire --state' \
   finish 'coordinator.py" finish --state'
+assert_present "the next phase launches with \`--kind phase\`, the helper's \`<phase>\`, \`<role>\` and \`<prompt>\` verbatim" "$RE" 1 "$L" \
+  'coordinator\.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session> --prompt "<prompt>"$'
+assert_present "the run-epic argument hint offers \`--ticket <key>\` (one unit)" "$RE" 1 5 '^argument-hint: .*\[--ticket <key>\]'
+assert_present "one unit builds \`/notion-dev:ticket <key> --non-interactive --phase build\`" "$RE" 1 "$L" \
+  'prompt `/notion-dev:ticket <key> --non-interactive --phase build \[\| guidance\]`'
+assert_present "a question for the build session goes through \`escalate\` from \`<review-session>\` to \`<build-session>\`" "$RE" 1 "$L" \
+  'coordinator\.py" escalate --state "\$STATE" --from <review-session> --to <build-session>$'
+assert_present "an owner question is relayed with \`--question\`, never composed" "$RE" 1 "$L" \
+  'coordinator\.py" relay --state "\$STATE" --session <session> --question "<question>" --asked-at <ASKED>$'
+assert_present "the relay's source is the result's \`approvals_needed\`" "$RE" 1 "$L" \
+  '^A session that needs the owner stops with it in its result: `approvals_needed` \(each with the$'
+assert_present "the relay's other source is the result's \`questions\` addressed \`to: owner\`" "$RE" 1 "$L" \
+  '^exact phrase it will accept\) and `questions` addressed `to: owner`'
+assert_present "\`result-view\` exit 2 is an open item, never accepted (§5.1)" "$RE" 1 "$L" \
+  '`result-view` exit 2 is an open item too\.$'
+assert_present "\`none-selected\` ends the run (§7)" "$RE" 1 "$L" '^\(`none-selected`: every remaining child is blocked, or none is left\)'
+PROBE=scripts/analysis/probe-background-sessions.sh
+assert_present "the live probe's check 9 launches with a role's \`--model\` and \`--effort\` from Python" "$PROBE" 1 "$(total_lines "$PROBE")" \
+  '^    bg\("--model", sys\.argv\[2\], "--effort", sys\.argv\[3\], sys\.argv\[4\]\)$'
 assert_has "\`--parallel\` is refused in Part A" "$RE" '`--parallel` stops with "`--parallel` is not'
-assert_has "each ticket session is a \`/notion-dev:next-task\` launched \`--non-interactive\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive'
+assert_has "the epic's build session is a \`/notion-dev:next-task\` launched \`--non-interactive --phase build\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build'
+assert_present "next-task passes \`--phase build\` on to ticket" "$NT" 1 "$(total_lines "$NT")" '^Pass `--phase build`, `--non-interactive` and guidance to ticket\.$'
+assert_present "result.md: \`blocked\` holds only external causes; a stopped turn's cause is in \`notes\`" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" \
+  '^`failed` with its cause in `notes`; `blocked` holds only external causes'
 assert_has "the wait runs in the foreground at the Bash tool's 600000 ms timeout" "$RE" "Bash tool's timeout at 600000 ms"
 assert_has "a remediation resumes the ticket's own session through \`remediate\`" "$RE" 'coordinator.py" remediate --state "$STATE" --session <session>'
 assert_has "an approval reaches the ticket only through \`relay\`" "$RE" 'coordinator.py" relay --state "$STATE" --session <session> --phrase'

@@ -245,6 +245,33 @@
         }
       }
     },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. The model and effort each run-epic session role starts with (`claude --bg --model --effort`); a key left out keeps the default of scripts/roles.py. Fixing review findings runs as the lane's build role.",
+      "properties": {
+        "build-product": { "$ref": "#/definitions/roleModel" },
+        "build-internal": { "$ref": "#/definitions/roleModel" },
+        "review-product": { "$ref": "#/definitions/roleModel" },
+        "review-internal": { "$ref": "#/definitions/roleModel" },
+        "record": { "$ref": "#/definitions/roleModel" },
+        "exploration": { "$ref": "#/definitions/roleModel" },
+        "scout": { "$ref": "#/definitions/roleModel" },
+        "fact-check": { "$ref": "#/definitions/roleModel" }
+      }
+    },
+    "phases": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. How run-epic splits a ticket into phase sessions.",
+      "properties": {
+        "splitReview": {
+          "type": "boolean",
+          "default": true,
+          "description": "true: a product-lane build ends at the open PR and a fresh session reviews and merges it. false: the build session reviews and merges too, like the internal lane, and record follows it."
+        }
+      }
+    },
     "convergence": {
       "type": "object",
       "additionalProperties": false,
@@ -353,6 +380,16 @@
             "default": 0.5,
             "description": "Share of knowledge.retrieveBudget the epic brief may use (estimated at 4 bytes per token). Over it, or over briefBudget lines, epic-goal reports brief.over_budget."
           }
+      }
+    }
+  },
+  "definitions": {
+    "roleModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": { "enum": ["opus", "sonnet", "haiku", "fable"] },
+        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"] }
       }
     }
   }

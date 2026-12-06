@@ -10,6 +10,11 @@ when it is given `--phase build`; `finalize` reads it every time.
 | `product` | `/notion-dev:ticket <key> --phase build` → `/notion-dev:finalize <pr> --phase review` → `/notion-dev:finalize <pr> --phase record` |
 | `internal` | `/notion-dev:ticket <key> --phase build` (build and review in one session) → `/notion-dev:finalize <pr> --phase record` |
 
+`phases.splitReview: false` in the config runs a `product` build like an `internal` one: the
+build session also reviews and merges, ends `phase: review` with `merge_sha`, and record
+follows it. `/notion-dev:run-epic` launches each phase as its own background session, the
+build through `/notion-dev:next-task <epic> --phase build` when next-task selects the ticket.
+
 `--phase all`, the default for both commands, is the single session for direct interactive
 use: `ticket` builds, reviews, merges and records; `finalize` resumes at the first incomplete
 stage. `--lane` is passed to `workflow.py lane --lane` at intake and can only move toward
@@ -42,7 +47,7 @@ In this order, before the turn ends:
 | phase | ends when | result |
 |---|---|---|
 | build, `product` lane | the PR is open and `handoff-check` passed | `phase-done`, `phase: build` |
-| build, `internal` lane | review-and-merge confirmed the merge | `phase-done`, `phase: review`, `merge_sha` |
+| build, `internal` lane or `splitReview: false` | review-and-merge confirmed the merge | `phase-done`, `phase: review`, `merge_sha` |
 | review | review-and-merge confirmed the merge | `phase-done`, `phase: review`, `merge_sha` |
 | record | recording and closeout are done | `resolved`, `phase: record`, then `workflow.py complete` |
 
@@ -73,6 +78,16 @@ result. Judge findings against `context.md`: a finding that disputes a listed de
 question for the build session, not a silent re-decision. Stop with `outcome: stopped` and
 `questions: [{"to": "build", "text": ...}]`; the coordinator resumes the build session by id
 for that question only.
+
+## Escalation
+
+The build session, resumed with a reviewer's question, answers that question and nothing
+else: no code, PR, Notion or runtime change, and its marker stays stopped. It writes its
+result again (`phase-done`, its `phase` as before) with the answer, at most 500 characters, as
+`notes`, and stops. The review session, resumed with that answer, continues the review where
+it stopped: it drops the finding the answer settles, or keeps it, with the answer as context,
+when the answer does not hold up. At most 2 escalations per ticket; past that the coordinator
+takes the dispute to the owner.
 
 ## Record phase
 

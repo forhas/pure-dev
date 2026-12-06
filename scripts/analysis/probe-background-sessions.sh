@@ -2,16 +2,18 @@
 # Live probe of the Claude Code background-session behaviour /notion-dev:run-epic rests on
 # (spec docs/superpowers/specs/2026-11-03-epic-coordinator-design.md, facts 3-11, gate G1).
 #
-#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir>
+#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9]
 #
 # <trusted-dir> is a folder Claude Code already trusts (a client checkout you work in);
 # `claude --bg` refuses any other. Prints one `PASS|FAIL <check>` line per check and exits
-# non-zero on any FAIL (8 checks). It starts real sessions, so it spends a little usage and needs a
-# logged-in CLI; that is why it is not part of scripts/run-verifications.sh. Every session
+# non-zero on any FAIL (9 checks; a second argument `9` runs only check 9). It starts real
+# sessions, so it spends a little usage and needs a logged-in CLI; that is why it is not part
+# of scripts/run-verifications.sh. Every session
 # it starts is stopped and removed on exit, also on failure. Runs unchanged from WSL and
 # from Git Bash on Windows (PYBIN defaults to python3, then python).
 set -u
 target=${1:-}
+only=${2:-}
 [ -n "$target" ] && [ -d "$target" ] || { echo "usage: $0 <trusted-dir>" >&2; exit 2; }
 cd "$target" || exit 2
 if [ -z "${PYBIN:-}" ]; then
@@ -98,6 +100,22 @@ def bg(*args):
 cmd = sys.argv[1]
 if cmd == "launch":           # launch <prompt>
     bg(sys.argv[2])
+elif cmd == "launch-model":   # launch-model <model> <effort> <prompt>: as coordinator.launch passes a role's model
+    bg("--model", sys.argv[2], "--effort", sys.argv[3], sys.argv[4])
+elif cmd == "model":          # model <short> <session>: the model as listed, else as the transcript's replies show
+    listed = (entry(sys.argv[2]) or {}).get("model")
+    if listed:
+        print("listed:" + str(listed))
+    else:
+        rows = [r for r in log("stop") if r.get("session_id") == sys.argv[3]]
+        path = rows[-1].get("transcript_path", "") if rows else ""
+        seen = []
+        if path and os.path.exists(path):
+            for line in open(path, encoding="utf-8"):
+                r = json.loads(line)
+                model = r.get("message", {}).get("model") if r.get("type") == "assistant" else None
+                if model and model not in seen: seen.append(model)
+        print("transcript:" + ",".join(seen) if seen else "none")
 elif cmd == "resume":         # resume <sessionId> <prompt>
     bg("--resume", sys.argv[2], sys.argv[3])
 elif cmd == "cmd":              # the resolved claude command, one argv element per line
@@ -190,6 +208,9 @@ while IFS= read -r part; do [ -n "$part" ] && CLAUDE+=("$part"); done < <(tool c
 echo "claude runs as: ${CLAUDE[*]}"
 launch() { tool launch "$1"; }
 
+total=0
+if [ "$only" != 9 ]; then
+total=8
 # 1. A gated plugin command starts in a background session and prints its short id.
 id=$(launch "/probe:gated $tok")
 if [ -n "$id" ]; then created="$created $id"; pass "1 claude --bg prints a short id ($id)"; else fail "1 claude --bg prints a short id"; exit 1; fi
@@ -244,6 +265,20 @@ bid=$(launch "/probe:ask $tok")
 [ -n "$bid" ] && created="$created $bid"
 seen=$(tool wait "${bid:-none}" 180); states=${seen%%|*}
 case " $states" in *" blocked/waiting") pass "8 a permission prompt reads blocked/waiting" ;; *) fail "8 permission prompt state/status '$states' (expected to end blocked/waiting)" ;; esac
+fi
 
-[ "$fails" -eq 0 ] && echo "all 8 checks passed" || echo "$fails check(s) failed"
+# 9. A role's model and effort: `claude --bg --model sonnet --effort medium` starts, and the
+#    session runs on that model (as `claude agents` lists it, else as its replies record it).
+total=$((total + 1))
+mid=$(tool launch-model sonnet medium "/probe:gated $tok-model")
+[ -n "$mid" ] && created="$created $mid"
+seen=$(tool wait "${mid:-none}" 180); msession=${seen##*|}
+sleep 3
+model=$(tool model "${mid:-none}" "$msession")
+case "$model" in
+  *sonnet*) pass "9 claude --bg --model sonnet --effort medium starts ($mid) and runs on it ($model)" ;;
+  *) fail "9 claude --bg --model sonnet --effort medium: id '${mid}', model '${model}' (expected sonnet)" ;;
+esac
+
+[ "$fails" -eq 0 ] && echo "all $total checks passed" || echo "$fails check(s) failed"
 [ "$fails" -eq 0 ]

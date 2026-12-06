@@ -480,8 +480,8 @@ class OutcomeTests(ProjectBase):
         started = coordinator.start(self.project, "STO-1", "a", False)
         real = coordinator.launch
 
-        def slow_launch(cwd, prompt):        # the session finishes before launch() returns
-            launched = real(cwd, prompt)
+        def slow_launch(cwd, prompt, *model):   # the session finishes before launch() returns
+            launched = real(cwd, prompt, *model)
             self.result(launched["session"])
             time.sleep(2.5)
             return launched
@@ -610,6 +610,248 @@ class RelayTests(ProjectBase):
             coordinator.relay(state, self.launched["session"], self.PHRASE, self.transcript, "a", self.asked)
 
 
+class PhaseTests(ProjectBase):
+    """One fresh session per phase (spec §5.5), its model by role (§5.6), escalation, owner questions."""
+    BUILD = "/notion-dev:ticket STO-7 --non-interactive --phase build"
+    BUILD_DONE = dict(command="ticket", phase="build", outcome="phase-done", merge_sha=None, ci="pending")
+
+    def setUp(self):
+        super().setUp()
+        self.transcript = self.dir / "coordinator.jsonl"
+        self.transcript.write_text("", encoding="utf-8")
+
+    def config(self, value):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude/notion-dev.config.json").write_text(json.dumps(value), encoding="utf-8")
+
+    def begin(self, non_interactive=False):
+        self.state = coordinator.start(self.project, "STO-1", "a", non_interactive)["state"]
+        return self.state
+
+    def phase(self, phase, role, ticket="STO-7", prompt=None, parent=None):
+        return coordinator.record_launch(self.state, "phase", prompt or self.BUILD, ticket, parent,
+                                         phase=phase, role=role)
+
+    def result(self, session, **change):
+        path = result_path(self.project, session)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sample_result(session, **change)), encoding="utf-8")
+
+    def doc(self):
+        return json.loads(Path(self.state).read_text(encoding="utf-8"))
+
+    def resumes(self):
+        return [c for c in self.calls() if c[:2] == ["--bg", "--resume"]]
+
+    def fresh_launches(self):
+        return [c for c in self.calls() if c[:1] == ["--bg"] and c[1:2] != ["--resume"]]
+
+    def row(self, text, session="a"):
+        value = {"type": "user", "sessionId": session, "uuid": "u-" + str(len(self.transcript.read_text().splitlines())),
+                 "timestamp": coordinator.stamp().replace("+00:00", "Z"),
+                 "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+        with self.transcript.open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(json.dumps(value) + "\n")
+        return value["uuid"]
+
+    def test_launch_passes_model_and_effort(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", "--model", "opus", "--effort", "high", self.BUILD])
+        launch = self.doc()["launches"][0]
+        self.assertEqual((launch["kind"], launch["phase"], launch["role"], launch["model"], launch["effort"]),
+                         ("phase", "build", "build-product", "opus", "high"))
+        listed = next(s for s in self.world()["sessions"] if s.get("id") == build["id"])
+        self.assertEqual((listed["model"], listed["effort"]), ("opus", "high"))
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", build["session"], "--model", "opus", "--effort",
+                                              "high", "continue this run from its runtime"])
+        self.config({"models": {"record": {"model": "haiku", "effort": "low"}}})
+        coordinator.record_launch(self.state, "phase", "/notion-dev:finalize 41 --non-interactive --phase record",
+                                  "STO-7", build["session"], phase="record", role="record")
+        self.assertEqual(self.fresh_launches()[-1][1:5], ["--model", "haiku", "--effort", "low"])
+        self.config({"models": {"scout": {"model": "haiku"}}})
+        coordinator.record_launch(self.state, "phase", "/notion-dev:ticket STO-8 --non-interactive --phase build",
+                                  "STO-8", None, phase="build", role="scout")
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", "--model", "haiku",
+                                                     "/notion-dev:ticket STO-8 --non-interactive --phase build"])
+        before = len(self.fresh_launches())
+        for phase, role, ticket in (("build", None, "STO-7"), ("build", "carlos", "STO-7"), ("deploy", "record", "STO-7"),
+                                    ("review", "review-product", None)):
+            with self.assertRaises(Invalid):
+                coordinator.record_launch(self.state, "phase", self.BUILD, ticket, None, phase=phase, role=role)
+        self.assertEqual(len(self.fresh_launches()), before)          # refused before anything starts
+        coordinator.record_launch(self.state, "next-task", "/notion-dev:next-task STO-1", None, None)
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", "/notion-dev:next-task STO-1"])
+
+    def test_next_phase_product_chain(self):
+        state = {"root": str(self.project)}
+        built = coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))
+        self.assertEqual((built["phase"], built["prompt"], built["role"], built["action"]),
+                         ("review", "/notion-dev:finalize 41 --non-interactive --phase review", "review-product", "launch"))
+        self.assertFalse(built["escalate"])
+        reviewed = coordinator.next_phase(state, sample_result("s", command="finalize", phase="review",
+                                                               outcome="phase-done"))
+        self.assertEqual((reviewed["phase"], reviewed["prompt"], reviewed["role"]),
+                         ("record", "/notion-dev:finalize 41 --non-interactive --phase record", "record"))
+        recorded = coordinator.next_phase(state, sample_result("s", command="finalize", phase="record"))
+        self.assertEqual((recorded["phase"], recorded["prompt"], recorded["action"]), (None, None, "judge"))
+        unmerged = coordinator.next_phase(state, sample_result("s", command="finalize", phase="review",
+                                                               outcome="phase-done", merge_sha=None))
+        self.assertEqual((unmerged["phase"], unmerged["action"]), (None, "resume"))
+        no_pr = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, pr=None)))
+        self.assertEqual((no_pr["phase"], no_pr["action"]), (None, "resume"))
+
+    def test_next_phase_internal_skips_review(self):
+        state = {"root": str(self.project)}
+        merged = coordinator.next_phase(state, sample_result("s", command="ticket", phase="review", lane="internal",
+                                                             outcome="phase-done"))
+        self.assertEqual((merged["phase"], merged["prompt"], merged["role"]),
+                         ("record", "/notion-dev:finalize 41 --non-interactive --phase record", "record"))
+        early = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, lane="internal")))
+        self.assertEqual((early["phase"], early["action"]), (None, "resume"))
+        upgraded = coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))   # recheck → product
+        self.assertEqual(upgraded["phase"], "review")
+
+    def test_split_review_false_skips_review_phase(self):
+        self.config({"phases": {"splitReview": False}})
+        state = {"root": str(self.project)}
+        merged = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, merge_sha="1a2b3c4")))
+        self.assertEqual((merged["phase"], merged["role"]), ("record", "record"))
+        as_review = coordinator.next_phase(state, sample_result("s", command="ticket", phase="review",
+                                                                outcome="phase-done"))
+        self.assertEqual(as_review["phase"], "record")
+        unmerged = coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))
+        self.assertEqual((unmerged["phase"], unmerged["action"]), (None, "resume"))
+        self.config({"phases": {"splitReview": True}})
+        self.assertEqual(coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))["phase"], "review")
+
+    def test_stopped_phase_is_resumed_not_advanced(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        waited = coordinator.wait(self.state, build["session"], seconds=5, interval=0)
+        self.assertEqual(waited["outcome"], "handback")              # settled with no result
+        after = coordinator.phase_after(self.state, build["session"])
+        self.assertEqual((after["phase"], after["action"]), (None, "resume"))
+        for outcome in ("stopped", "failed"):
+            self.result(build["session"], **dict(self.BUILD_DONE, outcome=outcome))
+            after = coordinator.phase_after(self.state, build["session"])
+            self.assertEqual((after["phase"], after["action"]), (None, "resume"), outcome)
+        self.result(build["session"], **dict(self.BUILD_DONE, closeout={"found": 1, "resolved": 0,
+                                                                         "tracked": 0, "blocked": 0}))
+        self.assertEqual(coordinator.phase_after(self.state, build["session"])["action"], "resume")  # garbled
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        self.result(build["session"], **self.BUILD_DONE)
+        old = time.time() - 600                                       # written before the resume
+        os.utime(result_path(self.project, build["session"]), (old, old))
+        self.assertEqual(coordinator.phase_after(self.state, build["session"])["action"], "resume")
+        coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
+        with self.assertRaisesRegex(Invalid, "remediation bound"):
+            coordinator.remediate(self.state, build["session"], "third")
+        self.assertEqual(len(self.fresh_launches()), 1)               # never the next phase
+        os.utime(result_path(self.project, build["session"]), None)
+        self.assertEqual(coordinator.phase_after(self.state, build["session"])["phase"], "review")
+
+    def test_escalation_resumes_build_then_review(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        self.result(build["session"], **self.BUILD_DONE)
+        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+                            parent=build["session"])
+        question = "Why does the cache key include the tenant? A shared key halves misses."
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "build", "text": question}])
+        after = coordinator.phase_after(self.state, review["session"])
+        self.assertEqual((after["phase"], after["escalate"], after["action"]), (None, True, "escalate"))
+        first = coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
+        self.assertEqual(first["stage"], "build")
+        asked = self.resumes()[-1]
+        self.assertEqual(asked[:7], ["--bg", "--resume", build["session"], "--model", "opus", "--effort", "high"])
+        self.assertIn(question, asked[7])
+        answer = "Tenants share no rows; a shared key would serve one tenant's data to another."
+        self.result(build["session"], **dict(self.BUILD_DONE, notes=answer))
+        again = coordinator.escalate(self.state, review["session"], build["session"], seconds=5, interval=0)
+        self.assertEqual((again["stage"], again["answer"]), ("review", answer))
+        told = self.resumes()[-1]
+        self.assertEqual(told[:7], ["--bg", "--resume", review["session"], "--model", "opus", "--effort", "high"])
+        self.assertIn(answer, told[7])
+        self.assertEqual(len(self.resumes()), 2)                      # build once, review once
+        calls = self.calls()
+        build_stop = max(i for i, c in enumerate(calls) if c[:2] == ["stop", build["id"]])
+        self.assertGreater(build_stop, calls.index(asked))            # stopped again after answering
+        self.assertFalse([c for c in calls[build_stop:] if c[:2] == ["rm", build["id"]]])   # and still listed
+        self.assertTrue(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
+        escalation = next(l for l in self.doc()["launches"] if l["session"] == review["session"])["escalations"][0]
+        self.assertEqual((escalation["build"], escalation["questions"], escalation["answer"]),
+                         (build["session"], [question], answer))
+        with self.assertRaisesRegex(Invalid, "no question for the build"):
+            coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
+
+    def test_build_session_kept_until_record_accepted(self):
+        self.begin()
+        build = self.phase("build", "build-product")
+        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        for launch in (build, review):
+            coordinator.judge(self.state, launch["session"], "accepted", "phase-done, no problems")
+            coordinator.retire(self.state, launch["session"])
+        finished = coordinator.finish(self.state, "stopped", "an escalation the owner did not resolve")
+        self.assertEqual(finished["removed"], [review["id"]])
+        self.assertIn(build["id"], finished["kept"])
+        self.assertNotIn(build["id"], [c[1] for c in self.calls() if c[0] == "rm"])
+        self.assertTrue(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
+        self.begin()                                                  # the stopped run resumes
+        record = self.phase("record", "record", prompt="/notion-dev:finalize 41 --non-interactive --phase record")
+        self.assertTrue(coordinator.retire(self.state, record["session"])["retired"])
+        self.assertEqual(coordinator.finish(self.state, "stopped", "x")["removed"], [record["id"]])  # not yet accepted
+        self.begin()
+        coordinator.judge(self.state, record["session"], "accepted", "the §5 standard holds")
+        self.assertEqual(coordinator.finish(self.state, "complete", None)["removed"], [build["id"]])
+        self.assertFalse(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
+
+    def test_owner_question_relayed(self):
+        self.begin()
+        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        question = "Ship the date as ISO 8601 or as the locale's format?"
+        self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+                    questions=[{"to": "owner", "text": question}],
+                    approvals_needed=[{"phrase": "approve STO-7 round 4", "reason": "review cap"}])
+        after = coordinator.phase_after(self.state, review["session"])
+        self.assertEqual((after["phase"], after["action"]), (None, "ask-owner"))
+        self.assertEqual(after["questions"], [question])
+        self.assertEqual(after["approvals"], [{"phrase": "approve STO-7 round 4", "reason": "review cap"}])
+        self.assertIn(question, after["cause"])
+        asked = time.time() - 5
+        with self.assertRaisesRegex(Invalid, "no matching user answer"):
+            coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
+        uuid = self.row("ISO 8601, always.")
+        sent = coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
+        self.assertEqual(sent["user_message"], uuid)
+        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", review["session"], "--model", "opus", "--effort", "high",
+                                              "ISO 8601, always."])
+        relays = next(l for l in self.doc()["launches"] if l["session"] == review["session"])["relays"]
+        self.assertEqual((relays[0]["question"], relays[0]["user_message"], relays[0]["user_text"]),
+                         (question, uuid, "ISO 8601, always."))
+        self.assertEqual(self.doc()["remediations"], {})
+        coordinator.finish(self.state, "stopped", "test")
+        self.begin(non_interactive=True)
+        self.row("ISO 8601, always.")
+        with self.assertRaisesRegex(Invalid, "never relays"):
+            coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
+        coordinator.finish(self.state, "stopped", after["cause"])
+        self.assertEqual(self.doc()["cause"], after["cause"])
+        self.assertEqual(len(self.resumes()), 1)
+
+    def test_a_blocked_result_goes_to_the_owner_and_none_selected_ends(self):
+        state = {"root": str(self.project)}
+        blocked = coordinator.next_phase(state, sample_result("s", outcome="blocked", blocked=[{"cause": "no AWS creds"}],
+                                                              closeout={"found": 1, "resolved": 0, "tracked": 0, "blocked": 1}))
+        self.assertEqual((blocked["phase"], blocked["action"]), (None, "blocked"))
+        self.assertIn("no AWS creds", blocked["cause"])
+        for outcome in ("none-selected", "epic-complete"):
+            ended = coordinator.next_phase(state, sample_result("s", phase="none", outcome=outcome))
+            self.assertEqual((ended["phase"], ended["action"]), (None, "end"))
+
+
 class CliTests(ProjectBase):
     SCRIPT = ROOT / "plugins/notion-dev/scripts/coordinator.py"
 
@@ -640,6 +882,29 @@ class CliTests(ProjectBase):
         self.assertIn("error", self.cli("judge", "--state", state, "--session", "x", "--verdict", "accepted",
                                         "--note", "", code=2))
         self.assertGreater(self.cli("now")["epoch"], 1.7e9)
+
+    def test_cli_chains_phases_and_escalates(self):
+        state = self.cli("start", "--project", ".", "--epic", "STO-1")["state"]
+        build = self.cli("launch", "--state", state, "--kind", "phase", "--phase", "build", "--ticket", "STO-7",
+                         "--role", "build-product", "--prompt", "/notion-dev:ticket STO-7 --non-interactive --phase build")
+        self.assertEqual((build["phase"], build["model"], build["effort"]), ("build", "opus", "high"))
+        saved = result_path(self.project, build["session"])
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(sample_result(build["session"], command="ticket", phase="build",
+                                                  outcome="phase-done", merge_sha=None)), encoding="utf-8")
+        nxt = self.cli("next-phase", "--state", state, "--session", build["session"])
+        self.assertEqual((nxt["phase"], nxt["role"]), ("review", "review-product"))
+        review = self.cli("launch", "--state", state, "--kind", "phase", "--phase", nxt["phase"], "--ticket", "STO-7",
+                          "--role", nxt["role"], "--parent", build["session"], "--prompt", nxt["prompt"])
+        result_path(self.project, review["session"]).write_text(json.dumps(sample_result(
+            review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
+            questions=[{"to": "build", "text": "Why a tenant key?"}])), encoding="utf-8")
+        self.assertTrue(self.cli("next-phase", "--state", state, "--session", review["session"])["escalate"])
+        asked = self.cli("escalate", "--state", state, "--from", review["session"], "--to", build["session"],
+                         "--seconds", "0", "--interval", "0")
+        self.assertEqual(asked["stage"], "build")
+        refused = self.cli("launch", "--state", state, "--kind", "phase", "--phase", "build", "--prompt", "x", code=2)
+        self.assertIn("--role", refused["error"])
 
     def test_cli_wait_exits_one_while_pending(self):
         world = self.world(); world["settle_after"] = 1000; self.world(world)

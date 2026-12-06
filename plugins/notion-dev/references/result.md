@@ -30,8 +30,10 @@ Schema 1: every key below is required and no other key is allowed.
 | `notes` | at most 500 characters |
 
 `resolved` is valid once recording and closeout are done and `workflow.py complete` is the only
-step left: the result is written just before `complete`. A stopped turn writes `stopped` (or
-`blocked` / `failed`) with its cause in `blocked` or `notes`. A phase session (`--phase build`
+step left: the result is written just before `complete`. A stopped turn writes `stopped` or
+`failed` with its cause in `notes`; `blocked` holds only external causes (an `outcome: blocked`
+turn, the closeout's `blocked:` items), so an internal cause (a round cap, a budget, a failed
+step) is never a `blocked` entry. A phase session (`--phase build`
 or `review`) writes `phase-done` with the `phase` it finished (an internal build finishes
 `review`); the record phase ends `resolved` (`references/phases.md`).
 

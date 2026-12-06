@@ -96,8 +96,8 @@ unrelated sections. Write no review history into the ticket while its source is 
 
 **`--phase build`** ends here with a checked handoff (phases.md): run
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" handoff-check --state "$RUNTIME_STATE" --worktree "$WORKTREE"`,
-fixing context.md until it passes. Product lane: `workflow.py result-write` (`phase-done`,
-`phase: build`), marker stopped, stop. Internal lane: go on to section 4.
+fixing context.md until it passes. Product lane unless `phases.splitReview` is false:
+`workflow.py result-write` (`phase-done`, `phase: build`), marker stopped, stop. Else section 4.
 
 ## 4. Review and merge
 
@@ -106,7 +106,7 @@ inventory and the verification receipts. It owns configured external review, a c
 independent code/completeness review, delta checks and merge gates. Do not dispatch a separate
 whole-branch reviewer and then a completeness worker rediscovering its facts.
 Persist the returned structured result and review report; no re-summarization for another agent.
-An internal `--phase build` ends after the confirmed merge (`phase: review`, phases.md).
+Any other `--phase build` ends after the confirmed merge (`phase: review`, phases.md).
 
 ## 5. Record and finish
 
