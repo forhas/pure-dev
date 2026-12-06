@@ -147,7 +147,8 @@ class WriteTests(Repo):
 
     def test_unparsable_section_falls_back_to_append(self):
         self.log.parent.mkdir(parents=True)
-        self.log.write_text(HEADER + "\n## " + SIG + "\nhand-edited, no fields\n", encoding="utf-8")
+        # Bytes, not write_text: on Windows text mode would write CRLF and the append follows it.
+        self.log.write_bytes((HEADER + "\n## " + SIG + "\nhand-edited, no fields\n").encode("utf-8"))
         result = self.record()
         self.assertEqual(result["recorded"], "appended")
         self.assertTrue(self.text().endswith("hand-edited, no fields\n\n" + ENTRY))
