@@ -11,8 +11,9 @@ for review and record) and follows, transitively:
 
 - every `read`/`Read` of a backticked `*.md` path (with or without `${CLAUDE_PLUGIN_ROOT}/`),
   except in a sentence that reads it through a guide (the guide's bytes stand for it),
-- every `workflow.py guide --stage X` (the guide's emitted bytes, run through the plugin's
-  own workflow.py, are counted once per stage and its text is followed in turn),
+- every `workflow.py guide --stage X`, and every further `--stage Y` in the same sentence (the
+  guide's emitted bytes, run through the plugin's own workflow.py, are counted once per stage
+  and its text is followed in turn),
 - every skill named as `notion-dev:<skill>` (its SKILL.md).
 
 The unit is a sentence, not a line: these files are hard-wrapped, so "read" and its path often
@@ -44,6 +45,7 @@ CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
 READ = re.compile(r"(?<!never )(?<!not )\bread\b(?![-\w])(?! by\b)", re.I)
 MD_PATH = re.compile(r"`([^`\s]+\.md)`")
 GUIDE = re.compile(r"workflow\.py\"? guide --stage ([a-z]+)")
+STAGE = re.compile(r"--stage ([a-z]+)")
 SKILL = re.compile(r"(?<![/\w])notion-dev:([a-z][a-z-]*)")
 PHASE = re.compile(r"--phase[ =]([a-z]+(?:\|[a-z]+)*)")
 
@@ -116,6 +118,8 @@ def blocks(text, phase):
 
 def targets(sentence):
     found = [("guide", m.group(1)) for m in GUIDE.finditer(sentence)]
+    if found:  # "guide --stage dispatch ... and `--stage review`": one sentence, two guides
+        found = [("guide", m.group(1)) for m in STAGE.finditer(sentence)]
     if READ.search(sentence) and not found:
         found += [("file", m.group(1)) for m in MD_PATH.finditer(sentence)]
     found += [("skill", m.group(1)) for m in SKILL.finditer(sentence)]

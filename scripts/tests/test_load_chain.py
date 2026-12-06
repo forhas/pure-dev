@@ -27,6 +27,9 @@ Run `/notion-dev:other` next; invoke `notion-dev:sk` to review.
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" guide --stage alpha
 ```
 
+Load `workflow.py guide --stage alpha` before dispatch and
+`--stage beta` for review.
+
 ## 5. Record (`--phase all`)
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/record.md`.
@@ -89,12 +92,13 @@ class LoadChain(unittest.TestCase):
         result = load_chain.measure(self.root, "build")
         self.assertEqual(result["files"], [
             "commands/ticket.md", "references/intake.md", "skills/sk/SKILL.md",
-            "workflow.py guide --stage alpha", "references/sub.md", "skills/sk/references/own.md",
-            "references/from-guide.md"])
+            "workflow.py guide --stage alpha", "workflow.py guide --stage beta", "references/sub.md",
+            "skills/sk/references/own.md", "references/from-guide.md"])
         expected = sum(self.size(n) for n in result["files"] if not n.startswith("workflow.py"))
         guide = len("alpha guide: read `references/from-guide.md`.\n".encode("utf-8"))
         self.assertEqual(result["sizes"]["workflow.py guide --stage alpha"], guide)
-        self.assertEqual(result["bytes"], expected + guide)
+        self.assertEqual(result["sizes"]["workflow.py guide --stage beta"], 51)
+        self.assertEqual(result["bytes"], expected + guide + 51)
 
     def test_conditional_reads_are_listed_not_counted(self):
         result = load_chain.measure(self.root, "build")
