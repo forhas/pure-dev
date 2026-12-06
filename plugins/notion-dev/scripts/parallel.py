@@ -3,8 +3,8 @@
 Deterministic and fail-closed. Two tickets share a batch only when neither is blocked by the
 other (`## Blocked by`) and their declared surfaces are disjoint. Two surface globs overlap when
 either matches the other's literal prefix (the part before its first wildcard) or one literal
-prefix starts with the other; two surfaces that both reach the same `parallel.hotFiles` glob
-(either matches the other's literal prefix) overlap too. A ticket with no declared surface
+prefix starts with the other; two surfaces that both overlap the same `parallel.hotFiles` glob,
+by that same test, overlap too. A ticket with no declared surface
 overlaps everything, so it always runs alone. Matching is `lanes.glob_regex`: forward slashes,
 case ignored, a directory covers everything under it.
 """
@@ -53,7 +53,7 @@ def compatible(one, other, hot_files=()):
         return False
     if any(overlap(a, b) for a in one["surface"] for b in other["surface"]):
         return False
-    touches = lambda ticket, hot: any(reaches(glob, hot) for glob in ticket["surface"])
+    touches = lambda ticket, hot: any(overlap(glob, hot) for glob in ticket["surface"])
     return not any(touches(one, hot) and touches(other, hot) for hot in hot_files)
 
 

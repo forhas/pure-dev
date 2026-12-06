@@ -42,6 +42,14 @@ class BatchTests(unittest.TestCase):
         # A hot file only one of them reaches splits nothing.
         self.assertEqual(parallel.batches(tickets, hot_files=["web/package.json"]), [["STO-1", "STO-2"]])
 
+    def test_wildcard_surfaces_split_on_a_wildcard_hot_file(self):
+        # Neither literal prefix ("web/", "api/") matches "**/package.json", yet both surfaces
+        # can touch one; the hot-file check over-approximates exactly as the surface check does.
+        tickets = [ticket("STO-1", ["web/**"]), ticket("STO-2", ["api/**"])]
+        self.assertEqual(parallel.batches(tickets), [["STO-1", "STO-2"]])
+        self.assertEqual(parallel.batches(tickets, hot_files=["**/package.json"]), [["STO-1"], ["STO-2"]])
+        self.assertEqual(parallel.batches(tickets, hot_files=["docs/**"]), [["STO-1", "STO-2"]])
+
     def test_overlapping_surfaces_split(self):
         self.assertTrue(parallel.overlap("src/**", "src/api/handler.py"))
         self.assertTrue(parallel.overlap("src/api/handler.py", "src/**"))

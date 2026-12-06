@@ -1134,7 +1134,8 @@ class CliTests(ProjectBase):
                                           input=text, capture_output=True, encoding="utf-8", cwd=str(self.project))
         done = run(json.dumps(tickets))
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(json.loads(done.stdout), {"batches": [["STO-1"], ["STO-2", "STO-3"], ["STO-4"]],
+        # `docs/**` can hold a package.json, so STO-3 and STO-2 both reach the hot file and split.
+        self.assertEqual(json.loads(done.stdout), {"batches": [["STO-1"], ["STO-2"], ["STO-3"], ["STO-4"]],
                                                    "max_concurrent": 2})
         self.assertEqual(run("[{]").returncode, 2)
 
