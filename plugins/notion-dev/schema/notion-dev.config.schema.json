@@ -232,6 +232,15 @@
       "default": 3,
       "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Internal-lane tickets need one external round; set 1 for them. Legacy workflows retain their documented 15-round default. Hand-edited: init and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
     },
+    "catchup": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. Bounds the first catch-up on a repo with no `Notion-Dev-Recorded` trailer yet: merges within `days` and at most `commits`, whichever is fewer. Once a trailer exists the scan starts from it and these are unused.",
+      "properties": {
+        "days": { "type": "integer", "minimum": 1, "default": 30 },
+        "commits": { "type": "integer", "minimum": 1, "default": 50 }
+      }
+    },
     "lanes": {
       "type": "object",
       "additionalProperties": false,

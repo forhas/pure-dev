@@ -1565,6 +1565,7 @@ def main():
     p = commands.add_parser("mutation-baseline"); p.add_argument("--worktree", required=True)
     p = commands.add_parser("knowledge-commit"); p.add_argument("--project", required=True)
     p.add_argument("--branch", required=True); p.add_argument("--run", required=True); p.add_argument("--message", required=True)
+    p.add_argument("--recorded", action="append", default=[], help="merge sha or ticket this commit records; repeatable")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
@@ -1646,6 +1647,8 @@ def main():
     p = commands.add_parser("await-ci", help="block until the workflow runs of a commit or branch settle; one JSON line")
     p.add_argument("--project", default="."); p.add_argument("--ref", required=True)
     p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
+    p = commands.add_parser("catch-up", help="merges on the base no record step saw, with their applies_to re-check")
+    p.add_argument("--project", default="."); p.add_argument("--base")
     p = commands.add_parser("merge-turn", help="one merge at a time per primary checkout")
     p.add_argument("op", choices=("take", "confirm", "release", "status")); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--ticket")
@@ -1690,7 +1693,7 @@ def main():
         result = mutation_baseline(args.worktree)
     elif args.command == "knowledge-commit":
         from execution import knowledge_commit
-        result = knowledge_commit(args.project, args.branch, args.run, args.message)
+        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded)
     elif args.command == "guide":
         from execution import guide
         print(guide(args.stage))
@@ -1746,6 +1749,9 @@ def main():
         result = {"result": str(results.write(args.project, args.session, results.parse(raw)))}
     elif args.command == "fact-route":
         result = fact_route(args.state, args.worker, args.own_epic, not args.non_interactive, args.output)
+    elif args.command == "catch-up":
+        import catchup
+        result = catchup.catch_up(args.project, args.base)
     elif args.command == "lane": result = lane(args.project, args.type, args.path, args.lane, args.state)
     elif args.command == "lane-recheck": result = lane_recheck(args.project, args.base, args.head, args.lane, args.state)
     elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)

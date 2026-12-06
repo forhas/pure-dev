@@ -58,7 +58,7 @@ def tree_digest(directory):
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def knowledge_commit(project, branch, run, message):
+def knowledge_commit(project, branch, run, message, recorded=()):
     """Check and commit in one process; filtering stdout cannot authorize a commit.
 
     Caller still owns the existing primary lock, initial clean-bundle assertion,
@@ -79,6 +79,10 @@ def knowledge_commit(project, branch, run, message):
     require(run and owner.is_file() and ("run: " + run) in owner.read_text(encoding="utf-8").splitlines(),
             "hold the existing primary writer lock under --run before check/commit")
     require(message.strip(), "commit message required")
+    # `catchup.py` reads these: a merge a trailer names is never listed as unrecorded again.
+    if recorded:
+        require(all(re.fullmatch(r"[A-Za-z0-9._-]+", r) for r in recorded), "--recorded takes a ticket key or a merge sha")
+        message = message.rstrip() + "\n\n" + "\n".join("Notion-Dev-Recorded: " + r for r in recorded)
     before_head, before = git(root, "rev-parse", "HEAD"), tree_digest(directory)
     # One immutable log per attempt: a retry must not rewrite evidence already receipted.
     log = local_dir(root) / ("knowledge-check-" + before + "-" + os.urandom(6).hex() + ".log")

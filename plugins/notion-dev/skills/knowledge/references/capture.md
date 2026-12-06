@@ -119,7 +119,7 @@ moved, or marked; `log.md` gets one dated entry for this capture, naming the tic
 
 With the existing primary lock held, run the combined gate (configured knowledge.python):
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>" --recorded <merge-sha> [--recorded <caught-up-sha> ...]
 ```
 For `--fact` use subject `docs(knowledge): note <KEY>-<n> — <short fact>` instead.
 It runs `knowledge.py check` using the project's config (including extraTypes/warnBytes),

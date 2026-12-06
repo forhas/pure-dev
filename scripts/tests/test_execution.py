@@ -99,6 +99,15 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn('A  unrelated.txt', runtime.git(self.repo, 'status', '--porcelain'))
         self.assertEqual(runtime.git(self.repo, 'show', '--format=', '--name-only', 'HEAD'), 'knowledge/concept.md')
 
+    def test_recorded_trailers_end_the_commit_message(self):
+        _, branch = self.knowledge_setup()
+        sha = 'a' * 40
+        with self.checker(0):
+            execution.knowledge_commit(self.repo, branch, 'fixture', 'docs(knowledge): capture', [sha, 'STO-9'])
+        body = runtime.git(self.repo, 'log', '-1', '--format=%B')
+        self.assertEqual(body.splitlines()[0], 'docs(knowledge): capture')
+        self.assertEqual(body.splitlines()[-2:], ['Notion-Dev-Recorded: ' + sha, 'Notion-Dev-Recorded: STO-9'])
+
     def test_knowledge_change_during_check_and_foreign_lock_block_commit(self):
         folder, branch = self.knowledge_setup(); before = runtime.git(self.repo, 'rev-parse', 'HEAD')
         with self.assertRaisesRegex(ValueError, 'lock'): execution.knowledge_commit(self.repo, branch, 'foreign', 'docs')

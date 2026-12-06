@@ -51,6 +51,15 @@ Fields describe observed facts, not fabricated placeholders.
 Acquire `knowledge.py lock take --run <invocation> --section record --wait 3600`.
 On failure stop with the actual lock owner/cause. Report stale-lock recovery.
 Pass `LOCK_HELD: true` to invoked skills; they must not take/release it again.
+
+**Catch up first, under that lock.** `git fetch origin <base>`, then
+`workflow.py catch-up --project "$REPO_ROOT"` (configured `knowledge.python`). It lists the
+first-parent commits of `origin/<base>` since the newest `Notion-Dev-Recorded:` trailer that no
+trailer names (none: a bounded window, reported as `bound`), runs `knowledge.py touched` on each
+(`touched`), and returns `notes` for merges with no ticket. Hand those merges and their touched
+concepts to the knowledge hook beside this ticket's own delta, and carry `notes` into the result
+`notes`; never open a ticket here. Pass every merge it listed and this ticket's merge SHA to
+`workflow.py knowledge-commit` as `--recorded <sha>`: that trailer is what stops a re-listing.
 Remain in the primary checkout for recording/cleanup. Always release after the routine unless
 an unconfirmed live writer could still perform side effects; then preserve the lock and report.
 
