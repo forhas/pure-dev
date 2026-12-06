@@ -18,7 +18,6 @@ TS=$ND/skills/ticket-system
 WO=$TS/references/write-ops.md
 OPS=$TS/references/operations.md
 INTAKE=$ND/references/lean-intake.md
-TICKET=$ND/references/legacy/ticket.md
 EU=$ND/skills/epic-update/SKILL.md
 WF=$ND/skills/epic-update/references/with-followups.md
 
@@ -33,16 +32,12 @@ assert_present "startEpic: a resolved epic is never moved out of the resolved se
 assert_present "startEpic: a failure never stops the run" "$WO" "$S" "$E" 'never stops the ticket run'
 assert_present "operations table lists \`startEpic\`" "$OPS" 1 "$(total_lines "$OPS")" '^\| `startEpic` \| `id`'
 assert_present "ticket-system routes \`startEpic\` to write-ops" "$TS/SKILL.md" 1 "$(total_lines "$TS/SKILL.md")" \
-  '^\|.* / startEpic / .*\| `references/write-ops\.md` \|$'
+  '^\| updateStatus / startEpic / .*\| `references/write-ops\.md`, '
 
 echo "== call sites =="
 L=$(total_lines "$INTAKE")
 assert_order "lean intake: ticket \`inProgress\`, then \`startEpic(id)\`" "$INTAKE" 1 "$L" \
-  ticket 'Through ticket-system set `inProgress`' epic 'run `startEpic\(id\)`'
-L=$(total_lines "$TICKET")
-P2=$(find_line "$TICKET" 1 "$L" '^## Phase 2 '); P3=$(find_line "$TICKET" 1 "$L" '^## Phase 3 ')
-assert_order "legacy ticket Phase 2: status, then \`startEpic(id)\`, then refresh start" "$TICKET" "$P2" "$P3" \
-  status 'updateStatus\(id, "inProgress"\)' epic '^- `startEpic\(id\)`' refresh 'operation `refresh\(<epic-id>, start <key>\)`'
+  ticket 'Through ticket-system `updateStatus` set `inProgress`' epic 'run `startEpic\(id\)`'
 assert_present "epic-update: an open epic is repaired with \`startEpic(<ticket id>)\`" "$EU" 1 "$(total_lines "$EU")" \
   '`startEpic\(<ticket id>\)`'
 L=$(total_lines "$WF")

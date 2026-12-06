@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
-# Every review seat in these plugins is filled by a separate agent — unless the
+# Every review seat in this repo's skills is filled by a separate agent — unless the
 # user forbade it.
 #
 # `plan-review`, the local review loop, and the completeness verifier all exist
@@ -36,83 +35,20 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 # (cd to the repo root already happened above, so this path is stable.)
 . ./scripts/lib/assert.sh
 
-plugin_of() { basename "$(dirname "$(dirname "$(dirname "$1")")")"; }
-
-# ---------------------------------------------------------------------------
-# plan-review — the pre-implementation seat
-# ---------------------------------------------------------------------------
-# Both plugins ship a fork of this skill. They are deliberate forks, not mirrors,
-# but this invariant is the same in both — so each set below is walked, never
-# listed, and a third plugin adding one of these skills is checked the day it
-# lands.
-plan_reviews=0
-for S in plugins/*/skills/plan-review/SKILL.md; do
-  [ -f "$S" ] || continue
-  plan_reviews=$((plan_reviews + 1))
-  n=$(plugin_of "$S")
-  L=$(total_lines "$S")
-
-  echo "== $n plan-review dispatch =="
-
-  if [ "$n" = notion-dev ]; then
-    assert_has "$n: dispatch uses the runtime protocol" "$S" 'references/runtime.md'
-    assert_has "$n: dispatch consumes a completed result" "$S" 'prepare/attach/wait/consume'
-  else
-    assert_present "$n: the dispatch is one \`general-purpose\` agent, synchronously" \
-      "$S" 1 "$L" 'Dispatch \*\*one\*\* `general-purpose` agent, \*\*synchronously\*\*'
-  fi
-
-  assert_present "$n: invoking the skill is itself the request for that agent" \
-    "$S" 1 "$L" '\*\*Invoking this skill \*is\* the request for that agent\.\*\*'
-
-  assert_present "$n: a standing no-subagents rule does not skip the dispatch" \
-    "$S" 1 "$L" 'do not dispatch subagents unless the user asks for one'
-
-  assert_present "$n: reviewing the plan yourself is never the fallback" \
-    "$S" 1 "$L" 'Reviewing it yourself is never the fallback'
-
-  assert_present "$n: the only carve-out is a prohibition the user stated explicitly" \
-    "$S" 1 "$L" '\*\*Unless the user explicitly disallowed it\.\*\*'
-
-  assert_present "$n: a forbidden dispatch neither retries nor substitutes itself" \
-    "$S" 1 "$L" 'Then do not retry, and do not substitute yourself'
-
-  assert_present "$n: a forbidden dispatch emits the degraded block" \
-    "$S" 1 "$L" '`PLAN-REVIEW: degraded` per \*\*Degradation\*\* below'
-
-  assert_present "$n: the prohibition is named on the unresolved line of the block" \
-    "$S" 1 "$L" 'name the prohibition on the `UNRESOLVED:` line'
-
-  assert_present "$n: the report says plainly that the plan went unreviewed" \
-    "$S" 1 "$L" 'say plainly in the report that the plan went unreviewed'
-
-  assert_present "$n: a forbidden dispatch still lets the build proceed" \
-    "$S" 1 "$L" 'The build still proceeds\.'
-
-  assert_present "$n: the status row for \`degraded\` names the disallowed dispatch" \
-    "$S" 1 "$L" '^\| `degraded` \| reviewer unavailable after one retry, or the dispatch explicitly disallowed by the user'
-
-  # Order is the mechanism, not decoration: the carve-out has to read as an
-  # exception to a mandate already stated, and it has to point at a degradation
-  # rule that follows it. A carve-out hoisted above the mandate inverts the
-  # default this whole file exists to hold.
-  assert_order "$n plan-review: the mandate precedes its rationale precedes the carve-out precedes degradation" \
-    "$S" 1 "$L" \
-    "dispatch mandate"   'Dispatch \*\*one\*\* `general-purpose` agent' \
-    "request rationale"  '\*\*Invoking this skill \*is\* the request' \
-    "explicit carve-out" '\*\*Unless the user explicitly disallowed it\.\*\*' \
-    "degradation rule"   '^\*\*Degradation\.\*\* If the agent fails'
-done
+# plan-review shipped only in the retired quick-dev plugin; its dispatch pins went
+# with it. notion-dev's lean flow has one combined review seat under its own contract
+# (verify-lean-workflow.sh).
 
 # ---------------------------------------------------------------------------
 # review-and-merge — the local reviewer and the completeness verifier
 # ---------------------------------------------------------------------------
 rms=0
-for S in plugins/*/skills/review-and-merge/SKILL.md; do
+# The repo-local copy under .claude/skills is the only review-and-merge with these
+# two seats; notion-dev's lean skill is pinned by verify-lean-workflow.sh.
+for S in .claude/skills/review-and-merge/SKILL.md; do
   [ -f "$S" ] || continue
+  n=repo-local
   rms=$((rms + 1))
-  n=$(plugin_of "$S")
-  [ "$n" != notion-dev ] || S=plugins/notion-dev/references/legacy/review-and-merge.md
   L=$(total_lines "$S")
 
   echo "== $n review-and-merge dispatch =="
@@ -177,78 +113,6 @@ done
 # ---------------------------------------------------------------------------
 echo "== callers =="
 
-DEV=plugins/quick-dev/skills/develop/SKILL.md
-L=$(total_lines "$DEV")
-assert_present "develop: local mode points at the dispatch rule instead of restating it" \
-  "$DEV" 1 "$L" '\*\*### Dispatching this skill.s agents\*\* governs'
-# The two seats take DIFFERENT no-agent paths, and a pointer that flattens them into one
-# contradicts the subsection it cites. Pin both halves, not the sentence.
-assert_present "develop: the reviewer seat stops the phase rather than self-reviewing" \
-  "$DEV" 1 "$L" 'the reviewer seat stops this phase rather than turning it into a self-review'
-assert_present "develop: the completeness checker takes the degraded path instead of stopping" \
-  "$DEV" 1 "$L" 'the completeness checker takes the degraded path step 4 already mirrors'
-assert_present "develop: the execution delegation is the one substitutable dispatch" \
-  "$DEV" 1 "$L" 'is the one place in this flow that may substitute'
-assert_present "develop: execution subagents buy throughput, not independence" \
-  "$DEV" 1 "$L" 'buy context hygiene and throughput, not independence'
-assert_present "develop: the review seats never substitute the same way" \
-  "$DEV" 1 "$L" 'The review seats never substitute this way'
-# The plan-review CALL SITE, not just the skill — the same gap #34 closed in notion-dev's
-# ticket.md 4.2(b). `../plan-review/SKILL.md` Step 2 states that invoking it *is* the request
-# for its agent, and only a run that invokes the skill can read that: a run that decides at
-# step 3 not to invoke never sees it. Pinned here, or deleting the mandate leaves every
-# harness green while a session carrying a standing no-subagents default skips the seat and
-# self-reviews.
-assert_present "develop: reaching step 3 is itself the request for plan-review's agent" \
-  "$DEV" 1 "$L" 'Reaching this step is itself the request for that agent'
-assert_present "develop: a standing no-subagents rule is satisfied by the user invoking the skill" \
-  "$DEV" 1 "$L" 'already satisfied by the user invoking'
-assert_present "develop: reviewing the plan yourself is never the substitute" \
-  "$DEV" 1 "$L" '\*\*Never review the plan yourself instead\.\*\*'
-assert_present "develop: a forbidden dispatch emits \`PLAN-REVIEW: degraded\` and reports the plan unreviewed" \
-  "$DEV" 1 "$L" 'emits `PLAN-REVIEW: degraded`, and the final report must say plainly that the plan went unreviewed'
-# Without the narrow reading, the step-5 exemption swallows the rule: a host- or session-level
-# default reads as "explicitly disallowed" and the whole flow self-executes.
-assert_present "develop: \"explicitly disallowed\" is an instruction aimed at this dispatch, not a general default" \
-  "$DEV" 1 "$L" '\*\*"Explicitly disallowed" means an instruction aimed at this dispatch'
-
-TK=plugins/notion-dev/references/legacy/ticket.md
-L=$(total_lines "$TK")
-# The call site, not just the skill. `plan-review/SKILL.md` Step 2 already states that
-# invoking it *is* the request for its agent — and only a run that invokes the skill can
-# read that. A run that decides at this step not to invoke never sees it, so the mandate
-# has to be pinned here too, or deleting it leaves every harness green.
-#
-# Cited twice on purpose (`assert_count`, not a region-scoped `assert_present`): Phase
-# 8's record-unit dispatch (Task 9) makes the identical mandate argument for its own,
-# unrelated agent — reaching that step is that dispatch's request too, for the same
-# reason (a standing no-subagents default must not silently skip it). Two genuine sites
-# for one mechanism, re-checked in both directions: this goes red if either drops the
-# sentence, or if a third copy appears unaccounted for.
-assert_count "ticket: 'reaching this step is itself the request for that agent' is cited for both mandatory dispatches (plan-review, the record-unit)" \
-  "$TK" 1 "$L" 'Reaching this step is itself the request for that agent' 2
-assert_present "ticket: a standing no-subagents rule is already satisfied by reaching the step" \
-  "$TK" 1 "$L" 'already satisfied by reaching here'
-assert_present "ticket: reviewing the plan yourself is never the substitute" \
-  "$TK" 1 "$L" '\*\*Never review the plan yourself instead\.\*\*'
-assert_present "ticket: a self-review is the absence of the check, reported as the check" \
-  "$TK" 1 "$L" 'the absence of the check, reported as the check'
-assert_present "ticket: a forbidden dispatch emits \`PLAN-REVIEW: degraded\` and reports the plan unreviewed" \
-  "$TK" 1 "$L" 'emits `PLAN-REVIEW: degraded`, and the final report must say plainly that the plan went unreviewed'
-
-# Was "is the one place in this command that may substitute" — Task 9's Phase 8
-# record-unit dispatch made that a false uniqueness claim (there are now two such
-# places), so 4.2's sentence was rewritten to name the class and cross-reference
-# Phase 8 instead of counting members. Retitled and repointed to match.
-assert_present "ticket: this delegation may substitute, naming the record-unit dispatch as the same class rather than counting members" \
-  "$TK" 1 "$L" 'this delegation may substitute — as may Phase 8.s record-unit dispatch, the same class for the same reason'
-assert_present "ticket: the substitution carve-out reaches only a prohibition aimed at this dispatch" \
-  "$TK" 1 "$L" 'means an instruction aimed at this dispatch'
-assert_present "ticket: execution subagents buy throughput, not independence" \
-  "$TK" 1 "$L" 'buy context hygiene and throughput, not independence'
-assert_present "ticket: the review seats never substitute the same way" \
-  "$TK" 1 "$L" 'The review seats never substitute this way'
-
 # A DISPATCHED FLOW UNIT DISPATCHES NOTHING IT MUST WAIT ON.
 # The proxy respondent exists to keep the agent that wrote a review finding out of the
 # interview seat. A dispatched record unit never wrote it — it got the packet second-hand —
@@ -256,15 +120,15 @@ assert_present "ticket: the review seats never substitute the same way" \
 # state, so it ends with no `RECORD:` block, the caller reads that as a dispatch failure and
 # recovers inline, and the grandchildren deliver after the run is over. Measured twice on
 # notion-dev 0.29.0 in a client (`unexpected:record-unit-not-dispatched`). The rule is one
-# flag threaded through four files, so each hop is pinned separately: a hop that goes quiet
-# silently restores the nested dispatch.
+# flag threaded through create-task and epic-update, so each hop is pinned separately: a hop
+# that goes quiet silently restores the nested dispatch. (2.0.0 removed the legacy record
+# unit, its only dispatched caller; the flag stays for any dispatched unit.)
 CT=plugins/notion-dev/commands/create-task.md; CTL=$(total_lines "$CT")
-RC=plugins/notion-dev/references/legacy/record.md;     RCL=$(total_lines "$RC")
 EU=plugins/notion-dev/skills/epic-update/references/with-followups.md; EUL=$(total_lines "$EU")
 assert_present "create-task: the \`--no-proxy\` flag answers Phase 2.1 from the \`--context-file\` packet instead of dispatching a proxy respondent" \
   "$CT" 1 "$CTL" '`--no-proxy` \| Answer Phase 2\.1.s interview from `--context-file`.s packet directly, in this agent, instead of dispatching a proxy-respondent subagent'
-assert_present "create-task: a dispatched agent has no waiting state, so a grandchild proxy leaves no \`RECORD:\` block" \
-  "$CT" 1 "$CTL" 'A dispatched agent has no way to be \*waiting\*.*emitted no `RECORD:` block at all'
+assert_present "create-task: a dispatched unit cannot wait on a grandchild proxy" \
+  "$CT" 1 "$CTL" 'cannot wait on a grandchild agent: a proxy spawned from inside it ends the unit'
 assert_present "create-task: only a dispatched flow unit passes \`--no-proxy\`; the inline paths keep the proxy respondent" \
   "$CT" 1 "$CTL" 'a dispatched flow unit passes `--no-proxy`.*inline paths.*do \*\*not\*\* pass it, and keep the proxy respondent'
 # A carve-out stated once, beside three operational instructions that still say "dispatch",
@@ -276,19 +140,12 @@ assert_present "create-task: the dispatch instruction itself is conditioned on \
   "$CT" 1 "$CTL" 'Unless `--no-proxy` was supplied.*dispatch the subagent with the context packet'
 assert_present "create-task: Phase 2.1's non-interactive routing names the \`--no-proxy\` exception" \
   "$CT" 1 "$CTL" "In \*\*non-interactive mode\*\*, the interviewer.s questions go to the proxy-respondent subagent.*unless \`--no-proxy\` was supplied"
-# The completeness gate caught the prose naming the wrong mechanism for the second inline path:
-# finalize never reads record.md at all. The behaviour was right and the sentence was not, which
-# is exactly the class that rots into a wrong fix later.
 assert_has "create-task: lean inline callers share record without the dispatched-unit exemption" \
-  "$CT" 'The lean ticket and finalize both run `references/record.md` inline.'
+  "$CT" 'lean ticket and finalize running `references/record.md` — do **not** pass it'
 # The hint is the user-visible flag list; a table counting eight beside a hint listing seven is
 # the kind of drift nobody reads until it is wrong in a client.
 assert_present "create-task: the \`argument-hint\` frontmatter lists \`--no-proxy\` with the other flags" \
   "$CT" 1 "$CTL" '^argument-hint:.*\[--provenance=<marker>\] \[--no-proxy\]' 
-assert_present "record: passes \`NO_PROXY: true\` exactly when the caller passed \`DISPATCHED: true\`" \
-  "$RC" 1 "$RCL" 'pass `NO_PROXY: true` whenever the caller passed `DISPATCHED: true`'
-assert_present "ticket: the record-unit dispatch carries \`DISPATCHED: true\` and the inline recovery omits it" \
-  "$TK" 1 "$L" '`DISPATCHED: true`.*inline recovery path below omits it and keeps the proxy'
 assert_present "epic-update: includes \`--no-proxy\` exactly when the caller passed \`NO_PROXY: true\`, never otherwise" \
   "$EU" 1 "$EUL" 'Include `--no-proxy` exactly when the caller passed `NO_PROXY: true`\*\*, and never otherwise'
 # Position is the whole of this one: create-task parses flags off the FRONT of the argument
@@ -297,16 +154,97 @@ assert_present "epic-update: includes \`--no-proxy\` exactly when the caller pas
 assert_present "epic-update: the template puts \`--no-proxy\` before the \`prompt:\` argument, where flags are parsed" \
   "$EU" 1 "$EUL" '\[--no-proxy\] prompt:<finding title>'
 
-echo "== dispatch set =="
-if [ "$plan_reviews" -gt 0 ]; then
-  ok "$plan_reviews plan-review skill(s) checked (discovered by glob, never listed)"
-else
-  bad "no plugins/*/skills/plan-review/SKILL.md found — the set cannot be empty"
+# ---------------------------------------------------------------------------
+# notion-dev plugin agents — fixed model/effort/context, addressed as notion-dev:<name>
+# ---------------------------------------------------------------------------
+# A dispatch that names no agent runs on the session's model with the project's whole
+# CLAUDE.md. Measured: 147 review subagents, none naming a model, each starting near 53k
+# tokens. The agent files fix the default model and drop the CLAUDE.md (the packet replaces it).
+echo "== notion-dev agents =="
+AG=plugins/notion-dev/agents
+agent_pin() { # <file> <label> <regex>
+  assert_present "$2" "$1" 1 "$(total_lines "$1")" "$3"
+}
+for pair in reviewer:opus:high reviewer-light:sonnet:high scout:haiku: fact-checker:sonnet:; do
+  a=${pair%%:*}; rest=${pair#*:}; m=${rest%%:*}; e=${rest#*:}
+  F=$AG/$a.md
+  if [ ! -f "$F" ]; then bad "agent $a: $F is missing"; continue; fi
+  agent_pin "$F" "agent $a: frontmatter name is $a" "^name: $a\$"
+  agent_pin "$F" "agent $a: model is $m" "^model: $m\$"
+  agent_pin "$F" "agent $a: omitClaudeMd is true" '^omitClaudeMd: true$'
+  if [ -n "$e" ]; then agent_pin "$F" "agent $a: effort is $e" "^effort: $e\$"
+  else assert_absent "agent $a: no effort pinned" "$F" 1 "$(total_lines "$F")" '^effort:'; fi
+  # hooks, mcpServers and permissionMode are ignored for plugin agents; shipping them misleads.
+  assert_absent "agent $a: no ignored frontmatter key (hooks, mcpServers, permissionMode)" \
+    "$F" 1 "$(total_lines "$F")" '^(hooks|mcpServers|permissionMode):'
+done
+# Reviewers read and run read-only commands; the only write is the publication kit's submission file.
+for a in reviewer reviewer-light; do
+  F=$AG/$a.md
+  [ -f "$F" ] || continue
+  agent_pin "$F" "agent $a: tools are the read set plus Bash and Write, no Edit" \
+    '^tools: Read, Grep, Glob, Bash, Write$'
+  agent_pin "$F" "agent $a: the body limits writes to submission.json" 'Write only .submission\.json.'
+done
+F=$AG/scout.md
+[ -f "$F" ] && agent_pin "$F" "agent scout: tools are read-only (no Edit, no Write)" '^tools: Read, Grep, Glob, Bash$'
+
+# The fact-checker gets no MCP access: Notion evidence arrives in the packet, never by fetch.
+F=$AG/fact-checker.md
+if [ -f "$F" ]; then
+  agent_pin "$F" "agent fact-checker: tools are exactly the read set plus Write" \
+    '^tools: Read, Grep, Glob, Bash, Write$'
+  assert_absent "agent fact-checker: no Edit and no mcp__ tool in tools" \
+    "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|mcp__)'
+  agent_pin "$F" "agent fact-checker: the body limits writes to submission.json" 'The one file you write is .submission\.json.'
+  agent_pin "$F" "agent fact-checker: Notion evidence absent from the packet is unsupported" \
+    'notion evidence not in packet'
 fi
+FR0=plugins/notion-dev/references/fact-routing.md
+assert_present "fact-routing: a Notion-state fact without a packet snapshot is handed off as notion evidence not in packet" \
+  "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means .unsupported. with citation .notion evidence not in packet.,'
+assert_present "fact-routing: the checker never fetches Notion" \
+  "$FR0" 1 "$(total_lines "$FR0")" 'never a Notion fetch'
+# The checker's brief is facts.py's RULES (its packet's fact_rules), not fact-routing.md: pin the
+# Notion-snapshot rule where the checker actually reads it.
+FPY=plugins/notion-dev/scripts/facts.py
+RMS0=plugins/notion-dev/skills/review-and-merge/SKILL.md
+assert_present "facts.py RULES: Notion state only from a captured snapshot the evidence names" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"read-only command re-run; Notion state only from a captured snapshot the evidence names, "$'
+assert_present "facts.py RULES: no snapshot is unsupported with citation 'notion evidence not in packet'" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"else unsupported with citation .notion evidence not in packet.\)\.'
+assert_present "review-and-merge: switching to local review records \`fallback:local-code-review\`" \
+  "$RMS0" 1 "$(total_lines "$RMS0")" 'do not retrigger that external seat during this run; record `fallback:local-code-review`$'
+
+echo "== agent dispatch sites =="
+RMS=plugins/notion-dev/skills/review-and-merge/SKILL.md; RML=$(total_lines "$RMS")
+assert_present "review-and-merge: product lane dispatches notion-dev:reviewer" \
+  "$RMS" 1 "$RML" 'notion-dev:reviewer`.*product'
+assert_present "review-and-merge: internal lane dispatches notion-dev:reviewer-light" \
+  "$RMS" 1 "$RML" 'notion-dev:reviewer-light`.*internal'
+assert_present "review-and-merge: a models.review-<lane> override is passed at the dispatch" \
+  "$RMS" 1 "$RML" 'models\.review-<lane>` override'
+assert_present "review-and-merge: the session reads review-check counts only" \
+  "$RMS" 1 "$RML" 'review-check. counts only'
+assert_lacks "review-and-merge: no general-purpose dispatch" "$RMS" 'general-purpose'
+TKT=plugins/notion-dev/commands/ticket.md; TKL=$(total_lines "$TKT")
+assert_present "ticket: the bug-investigation scout is notion-dev:scout" \
+  "$TKT" 1 "$TKL" 'notion-dev:scout'
+assert_lacks "ticket: no general-purpose dispatch" "$TKT" 'general-purpose'
+FR=plugins/notion-dev/references/fact-routing.md; FRL=$(total_lines "$FR")
+assert_present "fact-routing: the checker is notion-dev:fact-checker" \
+  "$FR" 1 "$FRL" 'notion-dev:fact-checker'
+assert_lacks "fact-routing: no general-purpose dispatch" "$FR" 'general-purpose'
+assert_lacks "reviewer-recovery: no local-code-review skill reference" \
+  plugins/notion-dev/references/reviewer-recovery.md 'local-code-review'
+assert_lacks "signatures: the fallback row names no stale call site" \
+  plugins/notion-dev/skills/issue-log/references/signatures.md '`ticket.md`, `finalize.md` | the configured reviewer was unavailable'
+
+echo "== dispatch set =="
 if [ "$rms" -gt 0 ]; then
   ok "$rms review-and-merge skill(s) checked (discovered by glob, never listed)"
 else
-  bad "no plugins/*/skills/review-and-merge/SKILL.md found — the set cannot be empty"
+  bad "no .claude/skills/review-and-merge/SKILL.md found — the set cannot be empty"
 fi
 
 if [ "$fails" -eq 0 ]; then

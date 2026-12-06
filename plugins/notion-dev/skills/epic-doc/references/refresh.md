@@ -9,7 +9,7 @@ under `## Open threads`.
 
 | reason | caller | effect beyond `## Next` |
 |---|---|---|
-| `start <KEY>-<n>` | `/notion-dev:ticket` Phase 2, after `updateStatus(id, "inProgress")` | removes that key's stop bullet when one exists |
+| `start <KEY>-<n>` | ticket intake's claim (`references/lean-intake.md`), after `updateStatus(id, "inProgress")` | removes that key's stop bullet when one exists |
 | `stop <KEY>-<n> <phase> <cause> <worktree-path>` | `/notion-dev:ticket`'s failure-and-stop path | adds (or replaces) that key's stop bullet |
 | `create <KEY>-<n>` | `/notion-dev:create-task` after a ticket gets an epic parent | none |
 | `drift` | `/notion-dev:next-task` step 1 on `DRIFT: true` | none |

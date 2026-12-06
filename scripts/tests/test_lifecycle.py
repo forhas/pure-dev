@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import test_boundaries as support
+import test_runtime
 import test_review_repair as repair
 from test_lean_workflow import runtime, workflow, ROOT
 import knowledge
@@ -104,7 +105,6 @@ class LifecycleTests(unittest.TestCase):
     setUp = support.BoundaryTests.setUp
     config = support.BoundaryTests.config
     fetch = support.BoundaryTests.fetch
-    new_schema = support.BoundaryTests.new_schema
     capture = support.BoundaryTests.capture
     log = support.BoundaryTests.log
     run_git = support.BoundaryTests.run_git
@@ -209,9 +209,10 @@ class LifecycleTests(unittest.TestCase):
 
     def test_merge_gate_rejects_preexisting_untyped_schema_five_worker(self):
         # A worker issued before this repair remains readable, not merge-authorizing.
-        key = self.reviewed(); self.resolve(key)  # Explicit schema-3 compatibility fixture.
+        key = self.reviewed(); self.resolve(key); test_runtime.RuntimeTests.fresh(self, key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
-        self.new_schema()
+        # The same worker as a pre-repair 1.x release issued it: no typed review inputs.
+        with self.rt.transaction() as state: del state['workers'][key]['files']['review_inputs']
         gate = self.rt.merge_gate(key, self.repo)
         self.assertFalse(gate['passed'])
         self.assertIn('schema 5 review lacks typed inputs', ' '.join(gate['reasons']))
@@ -310,7 +311,7 @@ class LifecycleTests(unittest.TestCase):
                 LifecycleTests(test).run(outcome)
                 self.assertTrue(outcome.failures, 'guard mutation was not caught by an assertion: ' + str(outcome.errors))
         source = textwrap.dedent(inspect.getsource(runtime.Runtime.merge_gate))
-        guard = 'if state["schema"] >= 5 and "review_inputs" not in worker["files"]:'
+        guard = 'if "review_inputs" not in worker["files"]:'
         self.assertIn(guard, source)
         mutated = {}
         exec(compile(source.replace(guard, 'if False:'), '<merge-gate mutation>', 'exec'), vars(runtime), mutated)
@@ -386,7 +387,8 @@ class LifecycleTests(unittest.TestCase):
         self.rt.budget_extend(first['request'], old, 'fixture-session', None, self.repo)
         with self.rt.transaction() as state: state['host_session'] = 'new-owner'
         with self.assertRaises(ValueError): self.rt.prepare('completeness', {}, self.repo, previous=key)
-        support.typed_fixture(self, {'ticket': self.source})  # Recapture under the new owner before approval.
+        test_runtime.RuntimeTests.recapture(self, 'new-owner')  # Recapture under the new owner before approval.
+        support.typed_fixture(self, {'ticket': self.source})
         second = self.rt.budget_request(key, self.repo, 'same allowance, new owner', 'scope')
         with self.assertRaises(ValueError): self.rt.budget_extend(first['request'], old, 'fixture-session', None, self.repo)
         fresh = self.approval(second, sessionId='new-owner')

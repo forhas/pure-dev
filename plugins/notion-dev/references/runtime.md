@@ -1,28 +1,26 @@
 # Runtime protocol — small, explicit handoffs
 
-Use configured `knowledge.python` for `python3` below, on Windows Git Bash and Ubuntu/WSL2.
 State lives outside disposable worktrees: primary `.claude/notion-dev/runtime/<invocation>/state.json`.
 One invocation per ticket, retained on resume. Never edit state JSON directly or reset budgets.
 
+## Platform
+
+The one home of these caveats; other files point here. Use configured `knowledge.python` for `python3`
+in every plugin command (`python` or `py -3` on Windows; `/notion-dev:init` records it). Commands
+run unchanged from Ubuntu/WSL2 and from Windows Git Bash (the shell Claude Code's Bash tool uses
+there), never PowerShell. Write UTF-8 without BOM and LF; pass JSON as real files or stdin, never
+/dev/fd process substitution. The primary checkout's writers serialize on `knowledge.py lock`
+(sections `preflight`, `start`, `record`): pass `LOCK_HELD: true` to a skill invoked under it,
+never take it twice, and never release it while a record writer could still run.
+
 ## Requirements and evidence
 
-For new schema-5 runs use `capture-ticket --page <notion-page-uuid> --config <primary-config>`
-after the real notion-fetch; SessionStart supplies the transcript path/session. Read the host
-capture section of `references/boundaries.md`. Missing/foreign evidence stops; no manual JSON
-assembly or schema downgrade.
-
-For existing schema-4 runs, save the complete **raw notion-fetch response** (JSON, including page
-metadata, properties and content, or its MCP content envelope) to a real UTF-8 file. Do not
-construct a response from a status query, summarize it, or reuse a previous local capture.
-Initialize the runtime, then bind the provider source:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" ticket-source --response <fetch.json> --config "$REPO_ROOT/.claude/notion-dev.config.json"
-```
-
-This returns canonical `ticket.md` and its hash. All body sections and unknown properties are
-retained; only the configured status/PR properties and transport metadata are excluded.
-Never strip a body section merely because it is called Implementation or Merged: it can hold
+Use `capture-ticket --page <notion-page-uuid> --config <primary-config>` after the real
+notion-fetch; SessionStart supplies the transcript path/session. The host capture rules follow
+in this guide (boundaries.md, Actual host captures). Missing/foreign evidence stops; no manual
+JSON assembly or schema downgrade. It returns canonical `ticket.md` and its hash: every body
+section and unknown property is kept (only configured status/PR properties and transport
+metadata are excluded), including sections called Implementation or Merged, which can hold
 human requirements. Create the inventory against this generated source:
 ```json
 {"source_sha256":"<ticket hash>","reviewed_whole_ticket":true,"items":[
@@ -59,10 +57,9 @@ branch-review, local-review, completeness, record, probe. Default lean work is i
 its one internal review uses **completeness**, which covers both code quality and requirements.
 For schema 5, completeness requires bound typed inputs even through raw `runtime.py prepare`.
 Use `workflow.py review-inputs` then `review-prepare --inputs <manifest>`; arbitrary file-only
-dispatch is refused. An older untyped schema-5 worker remains readable but cannot authorize
+dispatch is refused. An older untyped worker remains readable but cannot authorize
 merge: review current typed evidence using the existing invocation and remaining budget (or
 the explicit correction-approval path). Never reset attempts or downgrade state to bypass this.
-Schema-1–4 resumptions retain their existing file-input compatibility path.
 
 Pass the worker only this compact instruction:
 > Read project instructions and the supplied context.json. Its result_contract is authoritative.
@@ -79,7 +76,7 @@ New packets also contain `publication`: an editable `submission.json` skeleton, 
 command using the active configured interpreter, and the canonical result path. Use those;
 do not read global state.json to discover worker metadata. The skeleton intentionally lacks
 passing verdicts/evidence. A lean plan worker reports its required findings, evidence and risk
-invariants in the current contract; it does not load the legacy plan-review formatting rubric.
+invariants in the current contract.
 
 After real host dispatch: `attach --worker <id> --agent <actual-host-id>`.
 A dispatch acknowledgement is not a result. Do not invent an ID or launch a replacement while
@@ -94,7 +91,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-worker --state "$RUNTI
 This wraps the same bounded runtime wait and immediately consumes a published result into
 the complete finding index, without accepting it or waiting for a chat notification. Follow
 `judge-result` through review-accounting. Exit 1 is pending, not a failed worker.
-The low-level `runtime.py wait --worker <id> --seconds 60` remains available for legacy callers.
 Use a foreground blocking host call. If the host backgrounds that call, await that existing
 task through the host's task-output/continuation tool; do not launch another sleeper, status
 loop, file poll or waiter. Never wrap this command in a shell loop or `until grep`: waiting
@@ -115,7 +111,7 @@ the worker execution deadline. Answers are immutable and identify the exact ques
 
 ## Publication, acceptance and cancellation
 
-Use the generated submission file/command when supplied. Older packets keep this form:
+Use the generated submission file/command; a packet without one publishes with:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" publish --worker <id> --result <result.json>
 ```
@@ -154,29 +150,25 @@ The standard-library runtime cannot independently prove a host process terminate
 A full completeness worker receives authoritative source/inventory, current diff/PR claims,
 test receipts and relevant source references—not the author's plan or conclusions.
 It checks code quality, contracts, regression/edge cases, full-source coverage, every requirement,
-unsupported claims and untriaged caveats. Generated output requires code_review, all requirement
-verdicts/citations, requirements_complete and blocking_findings. Contract version 2 and later require
-`claims`, `caveats` and `triage`, each with `status` (checked/unverified), nonempty `evidence`
-and `findings`. An explicitly checked empty list means NONE; missing is invalid, not NONE.
-Each finding carries finding/disposition/rationale/blocking. Unverified audits or a blocking
-finding prevent merge even if the report says clean or its disposition is file/drop.
-Publication may accept an honest nonpassing result; acceptance does not make it mergeable.
-The runtime renders these three report headings from structured data, not separate prose.
-Never mark a filed/dropped
-mandatory requirement met. Release obligations remain explicit.
-
-Version 5 adds explicit code/correction findings and obligation/resolved fields to each
-finding. Independent reviewers distinguish mandatory/advisory/unknown, with evidence.
-Unknown and unresolved mandatory findings must be blocking; filing/dropping cannot waive them.
-An enumerated advisory-only `findings` verdict can pass after parent accounting; older ambiguous
-verdicts cannot. Keep affirmative observations in audit evidence, not the findings list.
+unsupported claims and untriaged caveats. The contract (version 5) requires code_review, all
+requirement verdicts/citations, requirements_complete, blocking_findings, and `claims`,
+`caveats` and `triage`, each with `status` (checked/unverified), nonempty `evidence` and
+`findings`. An explicitly checked empty list means NONE; missing is invalid, not NONE.
+Each finding carries finding/disposition/rationale/blocking plus obligation/resolved;
+reviewers classify mandatory/advisory/unknown, with evidence. Unknown and unresolved mandatory
+findings must be blocking; filing/dropping cannot waive them. Unverified audits or a blocking
+finding prevent merge even if the report says clean or its disposition is file/drop. An
+enumerated advisory-only `findings` verdict can pass after parent accounting. Keep affirmative
+observations in audit evidence, not the findings list. Publication may accept an honest
+nonpassing result; acceptance does not make it mergeable. The runtime renders the report
+headings from structured data. Never mark a filed/dropped mandatory requirement met.
 The contract's `scope_rules` also charge the reviewer with its own sibling sweep of a fixed
 defect class and with auditing PR-body figures for artifact references, not their prose.
 
-Version 3 additionally requires `recording`: `release_obligations` and `claim_corrections`
-(lists of strings), plus `technical_delta` (fact/evidence objects). Use explicit [] for none.
-Carry accepted fact corrections and release obligations here, not only in narrative or late
-chat. Recording consumes these canonical facts; it does not synthesize them again.
+`recording` holds `release_obligations` and `claim_corrections` (lists of strings) and
+`technical_delta` (fact/evidence objects); explicit [] for none. Carry accepted fact
+corrections and release obligations here, not only in narrative or late chat. Recording
+consumes these canonical facts; it does not synthesize them again.
 
 Resolve citations with `resolve-citations --worker <id> --citations <citations.json>`:
 each item has `id`, an existing `artifact`, a verbatim `quote`, and optional
@@ -201,8 +193,8 @@ The result still covers EVERY ID and declares `delta_review` with the exact prev
 manifest hash, checked_requirement_ids, and disposition sufficient or full-review-required.
 Uncertainty expands scope or escalates; it is not a fabricated clean verdict.
 
-Version-4-and-later delta packets offer `delta_publication`: changed judgments plus explicit unchanged
-ID/section references. Read `references/boundaries.md` for its shape. Runtime assembles a full
+Delta packets offer `delta_publication`: changed judgments plus explicit unchanged
+ID/section references; its shape is in this guide (boundaries.md, Compact delta publication). Runtime assembles a full
 result; do not regenerate the prior narrative. All-ID coverage and dependency checks remain.
 
 Default allowance: two full and two delta attempts per invocation, including failed attempts.
@@ -212,20 +204,18 @@ Only `references/review-accounting.md`'s actual user authorization grants one bo
 
 Before post-round corrective source edits use `correction-needed --worktree <path> --reason <why>`.
 The next combined reviewer also checks the exact correction manifest and supplies its generated
-correction_review fields. Versions 3/4 require clean; version 5 also permits independently
-classified advisory-only/resolved findings after parent accounting. Unknown/mandatory work blocks.
-Version 3's structured correction verdict is authoritative; runtime renders its header.
+correction_review fields: clean, or independently classified advisory-only/resolved findings
+after parent accounting. Unknown/mandatory work blocks. Its structured correction verdict is
+authoritative; runtime renders its header.
 Declare `depends_on` paths for all external correction evidence (explicit [] only for code-only
 review); code revision and requirement inventory are already bound. When code, obligation and
 these dependencies are unchanged, the packet's `correction_reuse` carries the original verdict
 and exact manifest. Do not manufacture a replacement verdict or rerun the correction tests.
-Changed dependencies/source invalidate reuse. Version-1/2 packets retain their original rules.
+Changed dependencies/source invalidate reuse.
 `merge-gate --worker <id> --worktree <path>` must pass immediately before merge, after refreshing
 live PR claims, HEAD, required checks and review threads. Changed source/inputs require recheck.
 
 ## Recording and measurement
-
-Before recording, schema-4 merge requires the fresh-ticket procedure below.
 
 `workflow.py record-plan` snapshots named evidence into immutable versioned payloads.
 `workflow.py record-input --state <state> --operation <id> --begin` verifies and returns frozen
@@ -237,32 +227,25 @@ Read `references/record.md` only at recording time.
 
 `summary` reports stages, attempts, outstanding workers, verification reuse and record outcomes.
 Import raw parent/child JSONL with telemetry.py for token counts. Unknown telemetry is not zero.
-Schema 1/2 resumes retain original contracts; do not rewrite them to obtain new attempt budgets.
-Already-prepared version-1/2 workers also retain their packet/validation contract.
-New schema-5 workers use version 5; schema-3/4 workers keep version 3. Prepared workers retain
-their frozen contract, including version 4. No budget or invocation reset.
-New lean invocations use schema 5 and require the host-captured full-source refresh receipt. Never use
-`init --legacy` on this path; it belongs only to an explicitly selected legacy build flow.
-Never downgrade state
-to bypass it. Old frozen version-2 recording payloads remain readable without rebinding.
+Runs are schema 5 and require the host-captured full-source refresh receipt; a pre-schema-5
+runtime is refused before any write (removed in 2.0.0). Never rewrite or downgrade state to
+obtain new attempt budgets. Prepared workers keep their frozen contract. No budget or
+invocation reset.
 
 ## Fresh authoritative ticket at the merge boundary
 
 After the final accepted review and other live merge checks, begin:
 `refresh-ticket --worker <id>`. It returns a request token bound to this run, reviewed source,
 worker and provider page. NOW call notion-fetch for that exact page and retain its actual ID.
-On schema 5 finish with `capture-ticket --worker <id> --request <token>`;
-it extracts the real host exchange. Do not assemble a response JSON yourself.
-Only on schema 4 save the full raw response to a NEW real JSON file and finish with
-`refresh-ticket --worker <id> --request <token> --response <new-fetch.json> --call-id <actual-id>`.
-Do not use the provider's `as of` text as fetch time: it may describe last page editing.
+Finish with `capture-ticket --worker <id> --request <token>`; it extracts the real host
+exchange. Do not assemble a response JSON yourself. Do not use the provider's `as of` text as fetch time: it may describe last page editing.
 
 Only an unchanged full source permits merge-gate. Changed content means bind this new response,
 refresh the whole inventory/readiness and obtain independent review. This includes constraints
 outside AC, regardless of whether the criterion count changed. A status-only projection, wrong
 page, old capture, failed fetch, changed receipt, foreign worker/run or >5-minute-old refresh
 blocks. Begin again if the boundary expires; do not rerun unchanged reviews. A new begin
-invalidates any older successful receipt. Schema 1–3 resumes retain their existing rules.
+invalidates any older successful receipt.
 
 This is a host/provider integration receipt, not cryptographic provider attestation. The helper
 cannot establish network truth or prevent a host forging a new call ID and copying old bytes.

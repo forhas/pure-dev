@@ -1,12 +1,13 @@
 # Reviewer configuration
 
-quick-dev's GitHub-mode review loop drives a configurable reviewer: `codex` (default) or
+This repo's GitHub-mode review loop drives a configurable reviewer: `codex` (default) or
 `copilot`. The choice is stored per-clone in a gitignored config file and resolved by the
 procedure below.
 
 ## Config file
 
-- **Path:** `<primary-checkout>/.claude/quick-dev/config.json`
+- **Path:** `<primary-checkout>/.claude/quick-dev/config.json` (the `quick-dev` directory name is
+  legacy and kept deliberately: renaming it would orphan existing local reviewer config and `reviewsCap`)
 - **Shape:** an object with a `reviewer` key (`"codex"` or `"copilot"`) and an optional
   hand-edited `reviewsCap` key (integer ≥ 1, default 15 — see the review loop's round cap):
   `{ "reviewer": "codex", "reviewsCap": 15 }`. Other keys may exist; treat the file as

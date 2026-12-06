@@ -5,9 +5,11 @@ Notion source snapshots come from the existing actual-host capture boundary.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 from runtime import Runtime, atomic_json, digest, git, read_json, require, revision
 
@@ -48,6 +50,20 @@ def prepare(state, worktree, pr, sources=None):
     directory = Path(state).resolve().parent / "review-inputs"
     files = {"diff": save(directory, {"kind": "git-diff", "base": base, "head": current["head"], "diff": diff}),
              "pr_body": save(directory, {"kind": "github-pr", "pr": pr, **observed})}
+    from workflow import pr_body_path
+    frozen = pr_body_path(state)
+    marker = frozen.with_name(frozen.name + ".recovered")    # sha of the body this step froze
+    ours = frozen.exists() and marker.exists() and \
+        marker.read_text(encoding="utf-8").strip() == hashlib.sha256(frozen.read_bytes()).hexdigest()
+    if not frozen.exists() or ours:
+        # No build rendered one (finalize's existing-PR recovery): the reviewed live body is the
+        # frozen body pr_gate --state compares with, refreshed when a reviewed correction changes
+        # it. A body anything else wrote (the build's render) no longer matches the marker: kept.
+        data = observed["body"].encode("utf-8")
+        fd, temporary = tempfile.mkstemp(dir=str(frozen.parent), prefix=".pr-body-")
+        with os.fdopen(fd, "wb") as stream: stream.write(data)
+        os.replace(temporary, str(frozen))
+        marker.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
     provenance, captures = {}, {}
     for label, source in (sources or {}).items():
         require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", label) and label not in {"diff", "pr_body", "review_inputs", "verification_receipts", "ticket", "inventory"}, "reserved/invalid source label")

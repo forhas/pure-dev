@@ -1,6 +1,6 @@
 ---
 description: Select the next unblocked ticket from an epic and run the lean ticket workflow.
-argument-hint: "<epic-id> [--non-interactive] [--flow=lean|superpowers|feature-dev] [| guidance]"
+argument-hint: "<epic-id> [--phase build] [--non-interactive] [| guidance]"
 disable-model-invocation: true
 ---
 
@@ -8,13 +8,14 @@ disable-model-invocation: true
 
 Resolves exactly one ticket. `--depth` given → stop before any write: "`--depth` was removed
 in 1.0.0; use `/notion-dev:run-epic <epic>`".
-Pass non-interactive, explicit flow and user guidance to ticket.
-Default flow is lean. Never load the build frameworks merely to choose a ticket.
+`--flow` given → stop before any write:
+"removed in notion-dev 2.0.0; finish this run with notion-dev 1.x".
+Pass `--phase build`, `--non-interactive` and guidance to ticket.
 
 Use the primary checkout's config and configured `knowledge.python` (`python3` in examples).
 Probe GitHub access and required local tools as in `references/lean-intake.md`; cache successful
-read-only probes for this invocation, not across plugin reloads. No external build-framework
-dependency on the lean path. Confirm the epic via ticket-system: empty parent relation AND
+read-only probes for this invocation, not across plugin reloads.
+Confirm the epic via ticket-system: empty parent relation AND
 the configured epic-marker checkbox true. A non-epic argument is a stop.
 
 ## Select
@@ -52,5 +53,5 @@ runtime-authorized wait/yield is unfinished work, not an end.
 
 Report ticket/PR, runtime path, skipped ownership/dependency reasons, and the ticket's
 `OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line, not its long report. Last step of
-every outcome (resolved, stopped, none selected, epic complete): save it with
-`workflow.py save-report --project . --from -` (report on stdin).
+every outcome (resolved, stopped, none selected, epic complete): write the `references/result.md` result with
+`workflow.py result-write --project . --from -` (JSON on stdin), copying every field of the ticket run's result except `command`.

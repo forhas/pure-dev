@@ -2,7 +2,7 @@
 
 Read before the first create. Title prefixing, `resolveAssignee`, `createTicket`,
 `setDependencies`, `getSelectOptions`, `addSelectOption`, epic containers, `createEpic`,
-`setParent`, `refreshEpicTasks`. Referenced from `../SKILL.md`.
+`setParent`. `refreshEpicTasks` is `refresh-tasks.md`. Referenced from `../SKILL.md`.
 
 **Two operations here query the data source, and the call contract for that lives in
 `query.md` under "Calling `mcp__notion__notion-query-data-sources`" — read it before the
@@ -155,7 +155,7 @@ None of that is a claim it *cannot* be done. If the partial-support tradeoff is 
 
    Each line is `[{key}] {title} · {url}`.
 
-   **Plain bullets, not to-do blocks, and no status** — a deliberate divergence from `## Tasks`, which renders both. `refreshEpicTasks` can afford live statuses because it is re-run on every resolution (`/notion-dev:ticket` Phase 8, `/notion-dev:finalize` Phase 3) and points readers at a live column for truth. This section is written **once**, at Pass-2 of mission creation, and nothing ever refreshes it: a checkbox left unticked after its blocker ships asserts something false, where no checkbox asserts nothing. The `url` carries the navigability the relation column used to provide, so a reader can still click through for live status.
+   **Plain bullets, not to-do blocks, and no status** — a deliberate divergence from `## Tasks`, which renders both. `refreshEpicTasks` can afford live statuses because it is re-run on every resolution (the record routine) and points readers at a live column for truth. This section is written **once**, at Pass-2 of mission creation, and nothing ever refreshes it: a checkbox left unticked after its blocker ships asserts something false, where no checkbox asserts nothing. The `url` carries the navigability the relation column used to provide, so a reader can still click through for live status.
 3. `upsertSection(id, "Blocked by", <rendered bullets>)` — replacement semantics, so re-running a mission re-renders the section instead of stacking a duplicate.
 
 Safe to call repeatedly. Never raises over the live schema — the only raise paths are the two title-resolution failures in step 1.
@@ -246,24 +246,3 @@ Both marker signatures are already in the registry — no operation needs a new 
 2. Resolve `id` and `epicId` to page IDs via `fetchTicket`.
 3. If they are the same page, raise: *"`setParent`: a ticket cannot be its own parent"*.
 4. Call `mcp__notion__notion-update-page` setting `parentTaskProperty` to a single-element Relation list containing the epic's page id. Replacement semantics are correct here — a ticket has exactly one parent.
-
-## refreshEpicTasks(epicId)
-
-Re-renders an epic's `## Tasks` section from its live children. **The single owner of that section's format** — callers never render it themselves, so `/notion-dev:create-task` and the epic-update flow cannot drift apart.
-
-1. **If the epic page has no `## Tasks` section, warn once and return without writing one.** Step 6 renders through `upsertSection`, which *creates* a section that is absent — correct for an epic this plugin created, wrong for one it was merely pointed at. Measured in a client: an epic organised its children under a hand-authored, curated heading, and creating `## Tasks` beside it would have appended a second ~50-item list that disagrees with the curated one from the first subsequent status change, with nothing on the page saying which governs — the precise opposite of the coherent-document purpose this section exists for. `refreshAcceptanceCriteria` already declines for the same reason (its step 1: *"inventing the section here would fabricate a definition of done"*), so the asymmetry between the two was the defect, not the rule. Creating the section belongs to `/notion-dev:create-task`, which is authoring the epic; never to a refresh.
-2. If `parentTaskProperty` is **unusable** on the live DB — absent, **or present but not a self-referential Relation** — warn once and return without re-rendering. Both states degrade identically (see this property under "Property type handling"): with no usable containment relation there is no way to enumerate the epic's children, so any `## Tasks` section this rendered would be empty-by-accident rather than empty-in-fact — worse than leaving the existing one untouched. Record `missing-property:parentTaskProperty` when the property is **absent**, or `wrong-type:parentTaskProperty` when it is present but not a self-referential Relation, per `notion-dev:issue-log`. **Record here, do not defer to `listEpicChildren`**: this step returns before step 3 runs, so `listEpicChildren` never observes the condition on this path and could not record it. (The two are not a double-log risk in any case — both signatures are capped once/run.) This step exists only to return early, before step 4 renders an accidentally-empty section over a good one.
-3. `listEpicChildren(epicId)` — applies the same usability check for callers that reach it directly; unreachable-as-unusable from here, since step 2 has already returned in that case.
-4. Render one Notion to-do block per child, ordered by id:
-
-```
-- [x] [STO-67] Fix stale index — Implemented
-- [ ] [STO-68] Add cache metrics — In Progress
-- [ ] [STO-69] Backfill historic wallets — Backlog
-```
-
-   The box is ticked when the child's `status` is in the **resolved set**. Each line is `[{key}] {title} — {status}` from the `listEpicChildren` entry. **When updating an existing line rather than re-rendering the section, match the backslash-escaped bracket form too** — a read-back line arrives as `- [ ] \[<KEY>-<n>\] <title> — <status>`, and an `old_str` written against the unescaped form fails with `validation_error: No matches found`. See "Title prefix" for the canonical rule.
-5. Prepend this note as the section's first paragraph: *"Snapshot as of the last resolution — see the Parent task column for live status."*
-6. `upsertSection(epicId, "Tasks", <rendered blocks>)`.
-
-Safe to call repeatedly. `upsertSection` replaces only up to the next top-level heading, so a `## Resolution Log` below it is never touched.

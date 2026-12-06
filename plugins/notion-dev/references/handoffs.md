@@ -17,12 +17,12 @@ brief + live children → select + check full candidate → ticket-title-seeded 
 
 | Boundary | Mechanism | Safety retained |
 |---|---|---|
-| Correction publication/gate | Result contract 3 uses one structured verdict; header is rendered | Exact manifest/obligation, independent author, nonclean/blocking findings still gate |
+| Correction publication/gate | The result contract uses one structured verdict; header is rendered | Exact manifest/obligation, independent author, nonclean/blocking findings still gate |
 | Delta handoff | resolve-citations before prepare; named inputs inherited unless explicitly removed | Missing/stale evidence stays unknown; full inventory and two-full/two-delta budgets remain |
 | Correction reuse | Same revision, obligation, inventory and declared external evidence | Changed dependencies invalidate; never author a substitute verdict |
 | Intake | Operation routers, schedule before retrieve, title-seeded bounded knowledge | Full selected ticket, epic constraints/history, live status/ownership and dependency checks |
-| Merge freshness | Schema-4 refresh challenge, captured full response, page/run/review identity, 5-minute boundary | New requirements outside AC stop merge; unknown/failed/status-only evidence fails closed |
-| Recording | Payload 3 deduplicates archives and exposes canonical complete provider views | Full evidence stays local; unknown fields remain; no recursive file collection or truncation |
+| Merge freshness | refresh-ticket challenge, captured full response, page/run/review identity, 5-minute boundary | New requirements outside AC stop merge; unknown/failed/status-only evidence fails closed |
+| Recording | The frozen payload deduplicates archives and exposes canonical complete provider views | Full evidence stays local; unknown fields remain; no recursive file collection or truncation |
 | Recovery | record-children and record-outcome use the existing journal | Unknown needs readback; confirmed children never replay; actual targets and frozen digests |
 | Completion | complete validates journal/workers/ownership/owned lock and sets phase + state | Stop protection stays on until this boundary; explicit resume preserves budgets |
 
@@ -38,11 +38,9 @@ bookkeeping is captured before freezing the first internal review.
 signed response, so no local helper can prove a request happened. A provider-signed fetch
 response would unblock it; until then the receipt fails closed on missing or incomplete capture.
 
-Version boundaries are explicit: schema 1/2 legacy workflows (new explicit legacy flows use
-`init --legacy`, never on a lean invocation), schema 3 existing lean invocations,
-and already-prepared result contracts 1/2 keep their original obligations. New lean workers get
-contract 3; new invocations get schema 4. Version-2 recording payloads remain consumable. Do not
-reset state, edit published evidence, or create a new invocation to replenish review budgets.
+Version boundaries are explicit: a pre-schema-5 runtime is refused before any write (removed in
+2.0.0; notion-dev 1.x finishes it). New invocations get schema 5 and new workers result
+contract 5; prepared workers keep their frozen contract. Do not reset state, edit published evidence, or create a new invocation to replenish review budgets.
 
 ## Verification and next live comparison
 

@@ -19,13 +19,14 @@ class ConvergenceTests(unittest.TestCase):
     prepare = fixtures.RuntimeTests.prepare
     result = fixtures.RuntimeTests.result
     resolve = fixtures.RuntimeTests.resolve
+    fresh = fixtures.RuntimeTests.fresh
 
     def baseline(self):
         key = self.prepare()
         self.rt.publish(key, self.result())
         self.rt.consume(key)
-        self.resolve(key)
         self.rt.accept(key)
+        self.resolve(key)
         return key
 
     def change(self):
@@ -33,7 +34,7 @@ class ConvergenceTests(unittest.TestCase):
         self.run_git("commit", "-qam", "clarify")
 
     def delta(self, previous):
-        receipt = self.rt.prepare("completeness", {"ticket": self.source}, self.repo,
+        receipt = self.rt.prepare("completeness", fixtures.typed_fixture(self, {"ticket": self.source}), self.repo,
                                   previous=previous)
         key = receipt["worker"]
         self.rt.attach(key, "agent-" + key)
@@ -49,8 +50,10 @@ class ConvergenceTests(unittest.TestCase):
     def finish(self, key, result):
         self.rt.publish(key, result)
         self.rt.consume(key)
-        self.resolve(key)
+        fixtures.account_findings(self.rt, key)
         self.rt.accept(key)
+        self.resolve(key)
+        self.fresh(key)
         return self.rt.merge_gate(key, self.repo)
 
     def test_prepare_returns_references_not_repeated_inventory(self):
@@ -112,12 +115,12 @@ class ConvergenceTests(unittest.TestCase):
     def test_pr_body_correction_preserves_old_claim_and_checks_new_claim(self):
         pr = self.root / "PR body.txt"
         pr.write_text("Old factual claim", encoding="utf-8")
-        receipt = self.rt.prepare("completeness", {"ticket": self.source, "pr": pr}, self.repo)
+        receipt = self.rt.prepare("completeness", fixtures.typed_fixture(self, {"ticket": self.source, "pr": pr}), self.repo)
         previous = receipt["worker"]
         self.rt.attach(previous, "agent-baseline")
         self.finish(previous, self.result())
         pr.write_text("Corrected factual claim", encoding="utf-8")
-        receipt = self.rt.prepare("completeness", {"ticket": self.source, "pr": pr}, self.repo,
+        receipt = self.rt.prepare("completeness", fixtures.typed_fixture(self, {"ticket": self.source, "pr": pr}), self.repo,
                                   previous=previous)
         packet = runtime.read_json(receipt["packet"])
         manifest = runtime.read_json(packet["delta"]["path"])
@@ -188,6 +191,7 @@ class ConvergenceTests(unittest.TestCase):
         self.rt.publish(previous, self.result())
         self.rt.consume(previous)
         self.rt.accept(previous)
+        self.resolve(previous)
         self.code.write_text("dirty", encoding="utf-8")
         with self.assertRaisesRegex(runtime.Invalid, "clean"):
             self.rt.prepare("completeness", {"ticket": self.source}, self.repo, previous=previous)
@@ -238,6 +242,7 @@ class ConvergenceTests(unittest.TestCase):
 
     def test_whole_branch_reviewer_blocks_merge_until_accounted_for(self):
         baseline = self.baseline()
+        self.fresh(baseline)
         reviewer = self.prepare("branch-review")
         self.assertFalse(self.rt.merge_gate(baseline, self.repo)["passed"])
         self.rt.publish(reviewer, {"report": "No findings"})
@@ -289,38 +294,6 @@ class ConvergenceTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 with self.assertRaises(runtime.Invalid):
                     self.rt.publish(key, result)
-
-    def test_prompt_contracts_fail_under_in_memory_mutation(self):
-        review = (fixtures.ROOT / "plugins/notion-dev/references/legacy/review-and-merge.md").read_text(encoding="utf-8")
-        candidate = self.root / "review.md"
-        # Python runs natively on Windows; Git Bash needs forward-slash arguments.
-        library = (fixtures.ROOT / "scripts/lib/assert.sh").as_posix()
-        prefix = 'fails=0; ok() { :; }; bad() { fails=$((fails + 1)); }; . "$1"; '
-        for fragment in ("The full verifier runs at most twice.",
-                         "require an explicit independent code verdict",
-                         "correction-needed",
-                         "**no previous completeness receipt**",
-                         "hash-bound code verdict is enforced by the runtime merge gate",
-                         "bounded fixes/reverts but no second sweep or reviewer round",
-                         "delta attempts per invocation",
-                         "exhausted budget or an unmet mandatory",
-                         "changed behavior needs independent review"):
-            command = prefix + 'assert_has contract "$2" "$3"; test "$fails" -eq 0'
-            for text, expected in ((review, 0), (review.replace(fragment, "REMOVED"), 1)):
-                candidate.write_text(text, encoding="utf-8")
-                actual = subprocess.run([runtime.bash_exe(), "-c", command, "--", library,
-                                         candidate.as_posix(), fragment], capture_output=True)
-                self.assertEqual(actual.returncode, expected, actual.stderr.decode("utf-8"))
-        order = ["**Rebase at the gate.**", "**Caller's pre-merge check**",
-                 "4. **Completeness gate**", "gh pr merge <pr>"]
-        command = prefix + r'''assert_order order "$2" 1 2000 rebase '^\*\*Rebase at the gate' premerge '^\*\*Caller' completeness '^4\. \*\*Completeness gate' merge '^gh pr merge <pr>'; test "$fails" -eq 0'''
-        swapped = review.replace(order[0], "TEMP").replace(order[2], order[0]).replace("TEMP", order[2])
-        for text, expected in ((review, 0), (swapped, 1)):
-            candidate.write_text(text, encoding="utf-8")
-            actual = subprocess.run([runtime.bash_exe(), "-c", command, "--", library,
-                                     candidate.as_posix()], capture_output=True)
-            self.assertEqual(actual.returncode, expected, actual.stderr.decode("utf-8"))
-
 
 if __name__ == "__main__":
     unittest.main()

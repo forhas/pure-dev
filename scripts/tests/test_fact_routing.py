@@ -99,12 +99,14 @@ class FactRoutingTests(unittest.TestCase):
             self.rt.prepare("fact-check", {"facts": str(self.facts_file(duplicate, "dup.json"))})
 
     def test_an_older_schema_run_cannot_dispatch_a_fact_check(self):
-        # Schemas 3 and 4 still carry a result contract, so the contract is not the gate.
+        # Since 2.0.0 the runtime refuses to load a pre-schema-5 state at all, before any write.
         for schema in (2, 3, 4):
             with self.rt.transaction() as state:
                 state["schema"] = schema
-            with self.assertRaisesRegex(ValueError, "schema-5"):
+            with self.assertRaisesRegex(ValueError, "removed in notion-dev 2.0.0"):
                 self.rt.prepare("fact-check", {"facts": str(self.facts_file())})
+            current = runtime.read_json(self.state); current["schema"] = runtime.SCHEMA
+            runtime.atomic_json(self.state, current)
         # A refused attempt writes nothing: no unregistered worker directory, no copied facts.
         self.assertEqual(list(self.state.parent.glob("worker-*")), [])
 

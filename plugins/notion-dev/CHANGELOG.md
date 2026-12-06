@@ -1,0 +1,40 @@
+# notion-dev changelog
+
+History moved out of the live instructions: a phase session loads what it runs, not how the
+plugin got there. Newest first.
+
+## 2.0.0
+
+Breaking. Legacy flows, schema 1-4 runs (`workflow.py legacy-runs` lists the unfinished ones to
+finish on 1.x) and the `quick-dev` plugin are retired. Added: product/internal lanes
+(`lanes.highRiskPaths`); one fresh session per phase with a checked handoff
+(`handoff-check`, `phases.splitReview`); strict JSON results; per-role models and effort,
+escalation and owner relay in the coordinator (`models.<role>`); script waits (`await-review`,
+`await-ci`); parallel batches (`parallel.maxConcurrent`, `hotFiles`) with a merge turn;
+the `reviewer`, `reviewer-light`, `scout` and `fact-checker` agents; `catch-up` of merges that
+bypassed the workflow; scripts for issue log, closeout, config, primary sync and the PR gate;
+`scripts/analysis/release-metrics.py` to measure a release against the spec baseline. Savings
+are unmeasured estimates until that field test runs. Slimming:
+
+- Instruction slimming, measured over each phase's whole load chain by `scripts/load_chain.py`
+  and locked as a ratchet (build ≤ 195,584 B, review ≤ 109,568 B, record ≤ 148,480 B; the first
+  60/40/30 KB budgets were unmeasured estimates). Phase sessions run the closeout from
+  `session-closeout/references/phase-closeout.md` instead of the whole skill; ticket-system's
+  `config.md` keeps only what `notion_config.py resolve` cannot apply; ticket-system loads only
+  the references the requested operation's router row names, and `refreshEpicTasks` moved
+  from `create-ops.md` to its own `refresh-tasks.md`.
+- Schema 1–4 runtimes and pre-0.36 build flows are refused (finish them with 1.x), so their
+  compatibility text left the live files: record-facts evidence paths, version-2 plans,
+  `ticket-source` raw-fetch binding, `--file` review preparation for schema 3/4, the legacy
+  `runtime.py record-op`/`wait` callers, and hook checkpoints from legacy recovery.
+- Recording recovery (`record-reconcile`, `record-discrepancy`, `record-observed`) moved from
+  `record.md` and `boundaries.md` into `references/record-recovery.md`, read only when an
+  operation does not simply confirm.
+- The checked-handoff detail moved from `phases.md` into `ticket.md` (build only); the record
+  phase's rules live in `finalize.md` and `record.md`.
+- The build-flow dependency probe (`references/dependencies.md`, `scripts/dependencies.py`) is
+  retired with the flows that needed it; init no longer offers the optional legacy-flow install
+  branch or writes `dependencies`, and `new-info --pr` no longer requires
+  `superpowers:receiving-code-review` (review-and-merge never used it).
+- Pointers to the old numbered `ticket`/`finalize` phases ("Phase 8", "Phase 3.1", …) name the
+  lean files instead: `lean-intake.md`, `record.md` and its steps.

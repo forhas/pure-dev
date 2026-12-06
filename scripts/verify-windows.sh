@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Windows CLI support — notion-dev works from a Windows-native Claude Code session (Git Bash)
 # exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:init` writes and
 # every command reads, LF-forced knowledge.py output, a repo-wide .gitattributes, a
@@ -102,10 +101,10 @@ rm -f "$GUARDCODE"
 
 # Runtime/telemetry use the same interpreter contract; behavioral fixtures are
 # discovered by the existing Windows job through verify-runtime.sh.
-for helper in runtime telemetry dependencies workflow; do
+for helper in runtime telemetry workflow issue_log primary_sync pr_gate closeout notion_config; do
   assert_has "$helper forces UTF-8 and LF output" "$ND/scripts/$helper.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 done
-assert_has "runtime protocol uses the configured interpreter" "$ND/references/legacy/runtime.md" '`knowledge.python` interpreter'
+assert_has "runtime protocol uses the configured interpreter" "$ND/references/runtime.md" 'Use configured `knowledge.python` for `python3`'
 assert_has "runtime harness supports Windows interpreter selection" scripts/verify-runtime.sh 'PYBIN=${KNOWLEDGE_PY:-python3}'
 
 # A bare `bash` is not the Git for Windows bash. Windows `CreateProcess` — what
@@ -147,8 +146,6 @@ assert_has  "verify-evidence.sh supports Windows interpreter selection" \
 # The probe compares BYTES, so the expectation file it is given must be LF. Python's
 # default text mode writes CRLF on Windows, which would make a correctly delivered
 # payload read as `mangled` on that leg alone -- it did, on this change's first CI run.
-assert_has  "the protocol requires an LF expectation file for the probe" \
-  "$ND/references/legacy/runtime.md" '**Write the expectation file as UTF-8 with LF**'
 assert_has  "the probe regression writes its expectation without newline translation" \
   scripts/tests/test_runtime_evidence.py 'with path.open("w", encoding="utf-8", newline="") as stream'
 # `tempfile` hands back Windows' 8.3 short path (`C:\Users\RUNNER~1\...`) while
@@ -210,6 +207,20 @@ assert_has "the live probe launches from Python, so Git Bash cannot rewrite a /p
   scripts/analysis/probe-background-sessions.sh 'launch() { tool launch "$1"; }'
 assert_has "the coordinator fixtures resolve the temp root, so no path is a short name" \
   scripts/tests/test_coordinator.py 'self.dir = Path(self.temp.name).resolve()'
+assert_has "await-review runs the fake gh under this interpreter, never a .cmd cmd.exe would re-parse" \
+  "$ND/scripts/workflow.py" '        return [sys.executable, fake]'
+assert_has "the script waits decode gh as UTF-8, not the Windows code page" \
+  "$ND/scripts/workflow.py" 'encoding="utf-8", errors="replace", timeout=min(60, left))'
+assert_has "the fake gh writes UTF-8 and LF whatever the console code page" \
+  scripts/tests/fake_gh.py 'stream.reconfigure(encoding="utf-8", newline="\n")'
+assert_has "merge_turn.py: a vanished turn directory has its own release handler, never the retry" \
+  "$ND/scripts/merge_turn.py" 'except FileNotFoundError:'
+assert_has "merge_turn.py: only a \`PermissionError\` (a Windows handle) retries the release rename" \
+  "$ND/scripts/merge_turn.py" 'except PermissionError:'
+assert_has "merge_turn.py: \`since\` is parsed with \`strptime\` and \`TIME_FORMAT\`, never with 3.8's fromisoformat" \
+  "$ND/scripts/merge_turn.py" 'datetime.strptime(str(owner.get("since", "")), TIME_FORMAT)'
+assert_has "the merge-turn fixtures resolve the temp root, so no path is a short name" \
+  scripts/tests/test_merge_turn.py 'self.dir = Path(self.temp.name).resolve()'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

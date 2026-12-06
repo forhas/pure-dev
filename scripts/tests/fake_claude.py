@@ -12,6 +12,9 @@ Driven by a JSON world file named by $NOTION_DEV_FAKE_WORLD:
   agents_garbage true: `agents --json` prints non-JSON (an older CLI)
   resume_starting_polls  a resumed entry lists no status for that many `agents` calls
   unlisted      true: `--bg` prints an id that never appears in the list
+
+`--model`/`--effort` on a `--bg` call are accepted as the real CLI accepts them and recorded on
+the session's entry (`model`, `effort`); an effort outside the CLI's levels is an error.
 """
 import json
 import os
@@ -48,9 +51,28 @@ def backgrounded(short):
     print("  claude logs " + short + "      show recent output")
 
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def options():
+    """The `--model`/`--effort` values of this call; every other argument is positional."""
+    found, index = {}, 0
+    while index < len(argv):
+        if argv[index] in ("--model", "--effort") and index + 1 < len(argv):
+            found[argv[index][2:]] = argv[index + 1]
+            index += 2
+        else:
+            index += 1
+    if found.get("effort") not in (None,) + EFFORTS:
+        save()
+        print("error: --effort must be one of " + ", ".join(EFFORTS), file=sys.stderr)
+        sys.exit(1)
+    return found
+
+
 def new_session(full):
     entry = {"id": full[:8], "sessionId": full, "kind": "background", "state": "working",
-             "status": "busy", "_polls": 0}
+             "status": "busy", "_polls": 0, **options()}
     sessions.append(entry)
     return entry
 

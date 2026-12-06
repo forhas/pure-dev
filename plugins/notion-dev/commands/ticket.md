@@ -1,20 +1,21 @@
 ---
 description: Resolve one Notion ticket with a cohesive implementation owner, independent review, and journaled recording.
-argument-hint: "[<ticket>] [--non-interactive] [--flow=lean|superpowers|feature-dev] [| guidance]"
+argument-hint: "[<ticket>] [--phase build|all] [--lane product|internal] [--non-interactive] [| guidance]"
 ---
 
 # /notion-dev:ticket
 
-Default flow: **lean**. This command's owner investigates and implements the whole cohesive
-change. Do not invoke flow-triage, writing-plans or subagent-driven-development by default.
+Default flow: **lean**. This command's owner investigates and implements the whole cohesive change. Do not invoke
+writing-plans or subagent-driven-development.
 A ticket's risk controls investigation/review depth, not the number of tiny implementation tasks.
-Invoke only at the user's request or through an authorized next-task or run-epic run; never autonomously
-select a ticket merely because this command is available.
+Invoke only at the user's request or through an authorized next-task or run-epic run; never
+self-select a ticket.
 
-Explicit `--flow=superpowers` or `--flow=feature-dev`: read
-`${CLAUDE_PLUGIN_ROOT}/references/legacy/ticket.md` and execute that opt-in flow.
-A pre-0.36 marker/runtime resumes through that reference too; preserve its invocation and budgets.
-Do not read legacy workflows on a new lean run. Reject unknown flags/flows.
+`--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
+before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
+pre-0.36 marker or pre-schema-5 runtime is refused with the same message. `--phase build`:
+read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. `--lane`: see
+`references/lanes.md` (intake records it). Reject unknown flags.
 
 ## 1. Intake and ownership
 
@@ -25,7 +26,7 @@ source/context paths; validate identity/freshness before reuse.
 
 Keep `REPO_ROOT`, `RUNTIME_STATE`, `RUN_MARKER`, `WORKTREE`, branch and ticket identity.
 All script examples use `python3` as the configured `knowledge.python` executable
-(`python` or `py -3` on Windows), not an assumed command.
+(`python` or `py -3` on Windows).
 
 ## 2. Understand and implement
 
@@ -48,7 +49,7 @@ Apply `references/scope.md` to the plan: sibling sweep, failure-mode classes, fi
 migration/data-loss risk, or a public contract change merits a bounded independent `plan`
 worker via `workflow.py guide --stage dispatch`. Give it the short decision record and authoritative
 requirements, not implementation code written in advance. Resolve its required findings before
-coding. For a bug, reproduce the failure and inspect root cause; delegate a separate scout
+coding. For a bug, reproduce the failure and inspect root cause; delegate `notion-dev:scout`
 only for a concrete unanswered question that benefits from independent investigation.
 
 Implement and test in the worktree. Preserve unrelated changes. Use existing helpers. Validate
@@ -71,11 +72,11 @@ Run the shared verifier, capturing full logs (including named tests), not piped 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT" --state "$RUNTIME_STATE" --worktree "$WORKTREE"
 ```
-It reuses applicable passing receipts (no `--reuse` flag); failed/stale checks execute. Declare ignored/generated
+It reuses applicable passing receipts (no `--reuse` flag); failed/stale checks run. Declare ignored/generated
 verification inputs with repeated `--depends`; environment-sensitive checks without a complete
 dependency declaration must run through `runtime.py verify` without `--reuse`.
 On a failing check investigate/fix, respecting each configured step's `retries` limit (default 3);
-do not rerun merely to discover the output shape. Report `exit_code`, `duration_seconds` and
+no rerun just to see the output shape. Report `exit_code`, `duration_seconds` and
 the log path returned by the helper. No configured checks: establish appropriate commands with
 the user (or from documented project commands when unambiguous), never report untested success.
 
@@ -83,47 +84,57 @@ Declare generated evidence in `verify.steps[].outputs` or `--output STEP=PATH`; 
 archives, not mutable reports.
 Full/delta dispatch uses `workflow.py review-prepare` per review-and-merge.
 
-Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.baseBranch`.
-Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --output <pr-body.md> --config <config>`.
-Use stable named facts per `references/boundaries.md`, retaining all mandatory disclosures and
-distinguishing merge prerequisites from release obligations. Never invent sign-off. Use the file
-for the PR; rendering is not verification. Correct facts in place to a new output file while
-preserving human edits. Review history stays in runtime, not the PR body.
+Re-check the lane (`references/lanes.md`):
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane-recheck --project "$REPO_ROOT" --base <base> --head <branch> --state "$RUNTIME_STATE"`.
 
-Through ticket-system, set the PR property. Save branch, tests, PR identity and the implementation
-summary in context. Defer the final Notion `Implementation` narrative to recording; preserve
-unrelated sections. Do not write review history into the ticket while its source is frozen.
+Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.baseBranch`.
+Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --state "$RUNTIME_STATE" --config <config>`.
+Write the facts and use the file per the PR facts rules in `references/boundaries.md`.
+
+Through ticket-system `setPullRequest`, set the PR property. Save branch, tests, PR identity and the implementation
+summary in context. Defer the Notion `Implementation` narrative to recording; preserve
+unrelated sections. Write no review history into the ticket while its source is frozen.
+
+**`--phase build`** ends here with a checked handoff: the fresh review session knows the build
+only through `context.md` (`## Decisions`, `## Rejected alternatives`, lean-intake). Run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" handoff-check --state "$RUNTIME_STATE" --worktree "$WORKTREE"`,
+fixing context.md until it passes. It prints `{"passed", "missing"}`: a missing heading, a
+section without a bullet, or a changed file outside `convergence.generatedPaths` (diffed against
+`origin/<git.prTargetBranch or git.baseBranch>`; `--base` overrides) that `context.md` never
+names. Fix `context.md`, not the diff. The script checks presence; the listing is yours: every
+choice a reviewer could dispute, each with its reason. Product lane unless `phases.splitReview` is false:
+`workflow.py result-write` (`phase-done`, `phase: build`), marker stopped, stop. Else section 4.
 
 ## 4. Review and merge
 
 Invoke `notion-dev:review-and-merge` with PR number, runtime path, marker, authoritative ticket,
 inventory and the verification receipts. It owns configured external review, a combined
-independent code/completeness review, delta checks and merge gates. Do not separately dispatch
-a whole-branch reviewer and then rediscover the same facts in a completeness worker.
+independent code/completeness review, delta checks and merge gates. Do not dispatch a separate
+whole-branch reviewer and then a completeness worker rediscovering its facts.
 Persist the returned structured result and review report; no re-summarization for another agent.
+Any other `--phase build` ends after the confirmed merge (`phase: review`, phases.md).
 
-## 5. Record and finish
+## 5. Record and finish (`--phase all`)
 
-After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and execute its shared
-journaled routine **inline**. It is also finalize's routine; do not dispatch a generic record
-agent or reload investigation history. Carry the technical knowledge delta already learned.
+After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and run its journaled
+routine **inline** (finalize's too); no generic record agent, no reloaded investigation history.
+Carry the technical knowledge delta already learned.
 
-Run the workspace pass of `notion-dev:session-closeout` over owned artifacts and the finished
+Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md` and run its workspace pass over owned artifacts and the
 draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
-keep evidence outside disposable worktrees. `OUTCOME: resolved` is valid only then.
-Before `complete`, and before ending a stopped turn, save the report with
-`workflow.py save-report --project "$REPO_ROOT" --from -` (report on stdin).
+keep evidence outside disposable worktrees. `OUTCOME: resolved` only then.
+Before `complete`, and before ending a stopped turn, write the `references/result.md` result with
+`workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 
 ## Failure and waiting
 
-Non-interactive continues authorized work without suppressing missing authority. Follow
-`workflow.py guide --stage dispatch` for worker waits, delivery and cancellation; pending is unfinished,
-not failed. No duplicate waiters.
+Waiting and non-interactive continuation follow lean-intake's Boundaries and stop.
 
 On failure preserve the branch/worktree/PR and runtime; `ExitWorktree` keep. Update the owned
 marker to `stopped` with the actual cause before ending the turn. Name only artifacts whose existence was checked.
 Use `/notion-dev:finalize <pr>` for a PR already opened; otherwise resume this invocation.
-Record unexpected failures through issue-log once with evidence, not a new investigation loop.
+When a failure is unexpected, record it through issue-log once with evidence, not a new
+investigation loop.
 Never release a primary lock over a record writer that has not been confirmed stopped.

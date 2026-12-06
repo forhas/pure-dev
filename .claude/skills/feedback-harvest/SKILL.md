@@ -17,7 +17,7 @@ rejection and an entry nobody ever opened are indistinguishable, and both get re
 
 ## Scope
 
-Runs in `pure-dev`, by the plugin author. It never ships to anyone who installs `quick-dev` or
+Runs in `pure-dev`, by the plugin author. It never ships to anyone who installs
 `notion-dev`, and it does not change the write side — `notion-dev:issue-log` is unaffected.
 
 One harvest is **one pull request**, per this repo's convergence rule. Splitting requires a
@@ -175,13 +175,14 @@ Every `apply` item becomes a change under `plugins/`.
 - **Do not file what you are about to fix.** `track` is for what genuinely cannot land here,
   never for what would be tidier in its own pull request. A filed item that the same session
   then works costs a whole extra review-and-merge cycle.
-- **Shared behaviour changes in both plugins.** `plugins/notion-dev` vendors adapted forks of
-  several `quick-dev` skills.
-  When a fix touches shared behaviour, change both copies and check the wording that differs —
-  plugin names, config paths, reviewer defaults.
-- **Re-sync any mirrored skill you edit**, then run `scripts/verify-mirror.sh`.
-- **Bump each touched plugin's manifest version exactly once**, per the policy in
-  `plugins/quick-dev/skills/develop/SKILL.md`: breaking → major, new capability → minor,
+- **Shared behaviour is checked in both copies.** `plugins/notion-dev` carries its own adapted
+  `review-and-merge` and `session-closeout`, independent of this repo's repo-local ones under
+  `.claude/skills/`. When a fix touches shared behaviour,
+  change both copies and check the wording that differs — plugin names, config paths,
+  reviewer defaults. Repo-local skills are edited in place; run `scripts/verify-mirror.sh`
+  after adding or removing one.
+- **Bump each touched plugin's manifest version exactly once**, per the Versions policy in
+  the repository `CLAUDE.md`: breaking → major, new capability → minor,
   fix/docs/refactor/internal-only → patch. A harvest that changes no plugin file bumps nothing.
 - **Every applied fix is covered by an assertion in some `scripts/verify-*.sh`** — extend an
   existing standing-invariant harness where one fits,
@@ -282,12 +283,9 @@ are, at this point, sitting as uncommitted or unpushed changes on the local bran
    it is a caller-supplied argument, not a hook that fires on its own, and passing nothing means
    `session-closeout`'s completion pass never runs. Its **final sweep** is where anything the
    harvest was tempted to file as `track` gets taken back into this pull request instead.
-   Copy the form `plugins/quick-dev/skills/develop/SKILL.md`'s own `--pre-merge-check` call
-   uses, rather than reinventing the wording at the call site:
 
    A harvest changes plugins by definition and bumps versions in Phase 4, so the base can move
-   under it the same way `plugins/quick-dev/skills/develop/SKILL.md`'s own **stale-bump guard**
-   describes: git merges identical version-line bumps without conflict, so a plugin PR can land
+   under it: git merges identical version-line bumps without conflict, so a plugin PR can land
    a release whose version equals the base's. Fold that guard into this same check, one clause
    per plugin manifest Phase 4 bumped:
 

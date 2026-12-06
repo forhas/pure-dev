@@ -57,16 +57,14 @@ if [ -f "$NI" ]; then
 
   if [ -n "$S0" ] && [ -n "$P0" ] && [ -n "$PR" ] && [ -n "$RP" ]; then
     # preconditions
-    assert_has "new-info does not require \`dependencies.superpowers\`" \
-      "$NI" '`dependencies.superpowers` and `dependencies.featureDev` are **not** required'
-    # The schema makes `dependencies` optional, so a gate on its boolean can block a build
-    # whose skill is live and pass one whose skill is gone. Pin the live probe, not prose.
-    assert_has "new-info: the dependency is probed via \`references/dependencies.md\` in \`review\` mode" \
-      "$NI" 'references/dependencies.md` in `review` mode'
-    assert_has "new-info: \`dependencies.superpowers\` is a cached hint only" \
-      "$NI" '`dependencies.superpowers` is a cached hint only'
-    assert_present "apply: fast-forwards the epic branch after the lock, not in preconditions (\`pull --ff-only\`)" \
-      "$NI" "$P0" "$PR" 'pull --ff-only origin <epicBranch>'
+    # 2.0.0: review-and-merge needs no external skill, so --pr no longer probes one, and a
+    # `dependencies` block in the config is ignored rather than gating anything.
+    assert_has "new-info ignores a \`dependencies\` block and requires no build-flow plugin" \
+      "$NI" 'and a `dependencies` block in the config is ignored'
+    assert_lacks "new-info no longer requires \`superpowers:receiving-code-review\`" \
+      "$NI" 'superpowers:receiving-code-review'
+    assert_present "apply: fast-forwards the epic branch after the lock, not in preconditions (\`primary_sync.py\` \`take\`)" \
+      "$NI" "$P0" "$PR" 'primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section apply'
     assert_present "preconditions: a non-epic id stops the run (\`is not an epic container\`)" \
       "$NI" 1 "$S0" 'is not an epic container'
     assert_present "new-info: a ticket run routes only through \`references/fact-routing.md\`" \
@@ -260,14 +258,8 @@ if [ -n "$CF" ] && [ -n "$CE" ]; then
     release '^Release the lock\.$' route '^\*\*Route the facts\.\*\* With the lock released'
   assert_present "record.md: several \`run:\` lines pasted into one prompt run as one \`/notion-dev:new-info\` invocation" "$REC" "$CF" "$CE" '^one prompt run as one `/notion-dev:new-info` invocation'
 else
-  bad "record.md: could not locate the \`**Cross-epic facts.**\` section that new-info.md and the legacy reports cite"
+  bad "record.md: could not locate the \`**Cross-epic facts.**\` section that new-info.md cites"
 fi
-for f in ticket finalize; do
-  assert_has "legacy $f.md reports the \`NEW-INFO:\` block from \`references/record.md\`" "$ND/references/legacy/$f.md" \
-    '- **New info** — the `NEW-INFO:` block, exactly as `${CLAUDE_PLUGIN_ROOT}/references/record.md`'
-  assert_has "legacy $f.md hands every fact off (\`the legacy flow does not route facts\`): fact-check needs a schema-5 runtime" \
-    "$ND/references/legacy/$f.md" '`handed off — the legacy flow does not route facts`'
-done
 
 # ---------------------------------------------------------------------------
 echo "== fact-routing.md: a routed fact is checked, decided by script, and bounded =="

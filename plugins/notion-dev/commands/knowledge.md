@@ -33,7 +33,7 @@ failure to write the log never fails the run.
   GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL), or `brew install iwe` /
   `npm i -g @iwe-org/iwe` where the prebuilt binary runs. Record `missing-dependency:iwe`.
 - `<knowledge.python> --version` succeeds (the interpreter `/notion-dev:init` recorded; `python3` by default) — the shipped script is Python 3.8+, standard library only.
-- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded).
+- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded), and in every `primary_sync.py` line.
 - `<epicBranch>` = `git.prTargetBranch`, falling back to `git.baseBranch` — the branch the bundle
   lives on. The tree is clean: `/notion-dev:new-info`'s precondition block's clean-tree rule
   applied verbatim — exactly two exempt dirt kinds, the offending paths reported from
@@ -47,7 +47,7 @@ failure to write the log never fails the run.
   the remedy is to push or reset them, never to skip the check.
 - `<run id>` = `knowledge-$(date -u +%Y%m%dT%H%M%SZ)-<4 hex>` (e.g. `knowledge-20260915T101500Z-a3f9`;
   the hex from `head -c2 /dev/urandom | od -An -tx1 | tr -dc '0-9a-f'`), generated once at the start of
-  this command and carried through every `lock take` and `lock release` of this run — so a second
+  this command and carried through every `primary_sync.py` take and release of this run — so a second
   concurrent invocation is a different holder, while this run's own re-takes stay re-entrant.
 
 ## `capture <ticket-id> <merge-sha>`
@@ -56,11 +56,9 @@ The post-merge write, run by hand: use it when a ticket run reported that hooks 
 when the hook returned `KNOWLEDGE: failed` and the cause has since been fixed. It is the same
 operation the hook runs, with the same four preconditions and the same write-nothing rule.
 
-First: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock take --run <run id> --section capture --wait 600` (`<run id>` from the preconditions; exit 1 → stop with
-`CAUSE: primary lock held by <run> (<section>) since <time>`).
-
-Then `git -C $REPO_ROOT checkout <epicBranch> && git -C $REPO_ROOT pull --ff-only origin <epicBranch>`
-(a `--ff-only` failure → release the lock and stop with the diverged-base report).
+First: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section capture --wait 600`
+— the lock, then the primary on a fast-forwarded `<epicBranch>` (`<run id>` from the preconditions);
+exit 1 → stop with its `cause` as `CAUSE:` (a held lock or a diverged base; it released what it took).
 
 Invoke the skill `notion-dev:knowledge`, operation `capture(<ticket-id>, <merge-sha>)`, passing
 `REPO_ROOT`, `<epicBranch>`, and `LOCK_HELD`. There is no session to draw on here, so the
@@ -73,15 +71,13 @@ Re-running a capture that already landed is safe: every candidate collides with 
 first run wrote and resolves as **untouched**, so the result is `KNOWLEDGE: empty` with
 `COMMIT: none`. Report the block as it comes back.
 
-Last: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock release --run <run id>`.
+Last, on every exit path: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`.
 
 ## `migrate`
 
-First: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock take --run <run id> --section migrate --wait 600` (`<run id>` from the preconditions; exit 1 → stop with
-`CAUSE: primary lock held by <run> (<section>) since <time>`).
-
-Then `git -C $REPO_ROOT checkout <epicBranch> && git -C $REPO_ROOT pull --ff-only origin <epicBranch>`
-(a `--ff-only` failure → release the lock and stop with the diverged-base report).
+First: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section migrate --wait 600`
+— the lock, then the primary on a fast-forwarded `<epicBranch>` (`<run id>` from the preconditions);
+exit 1 → stop with its `cause` as `CAUSE:` (a held lock or a diverged base; it released what it took).
 
 Invoke the `notion-dev:knowledge` skill, operation `migrate` — `migrate --apply` when the user
 passed `--apply` — passing `REPO_ROOT`, `<epicBranch>`, the config path, and `LOCK_HELD`.
@@ -102,7 +98,7 @@ own migration PR, which is where each line gets ticked and where every retired c
 to the `check` rule that covers it now. Say so in the report, so nobody reads the checklist as
 something that already happened.
 
-Last: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock release --run <run id>`.
+Last, on every exit path: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`.
 
 ## `curate`
 
@@ -122,11 +118,9 @@ command never picks a survivor on the user's behalf, because which of two simila
 durable one is exactly the judgment a person is here for. A cluster the user skips is left
 untouched and named in the report.
 
-Only once every answer is in: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock take --run <run id> --section curate --wait 600` (`<run id>` from the preconditions; exit 1 → stop with
-`CAUSE: primary lock held by <run> (<section>) since <time>`).
-
-Then `git -C $REPO_ROOT checkout <epicBranch> && git -C $REPO_ROOT pull --ff-only origin <epicBranch>`
-(a `--ff-only` failure → release the lock and stop with the diverged-base report).
+Only once every answer is in: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section curate --wait 600`
+— the lock, then the primary on a fast-forwarded `<epicBranch>` (`<run id>` from the preconditions);
+exit 1 → stop with its `cause` as `CAUSE:` (a held lock or a diverged base; it released what it took).
 
 Hand the answers back to the operation with `LOCK_HELD` so it supersedes the losers, commits and
 pushes. **Re-read the bundle under the lock before applying**: the pull may have landed another
@@ -134,7 +128,7 @@ writer's curate, so a cluster whose two concepts are no longer both live, or who
 changed since they were shown, is skipped and named in the report rather than applied to a file
 the user never saw.
 
-Last: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" lock release --run <run id>`.
+Last, on every exit path: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`.
 
 ## Report
 

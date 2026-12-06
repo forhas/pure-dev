@@ -52,23 +52,24 @@ fi
 assert_has "review has code quality and requirements in one seat" plugins/notion-dev/skills/review-and-merge/SKILL.md 'One combined independent internal review'
 assert_has "record uses operation planning" plugins/notion-dev/references/record.md 'workflow.py" record-plan'
 # The frozen ticket and the merge gate agree with each other whatever upstream now says, so
-# without this re-fetch a requirement added during review is merged past in silence. The
-# legacy flow carried the rule; the lean rewrite dropped it.
+# without this re-fetch a requirement added during review is merged past in silence.
 assert_has "merge re-fetches the authoritative ticket, not only PR state" \
   plugins/notion-dev/skills/review-and-merge/SKILL.md 'Re-fetch the authoritative ticket and refresh its source file'
-# The legacy copies were moved wholesale and kept their internal links, so every one
-# loaded the LEAN contract. That is not a broken link: `prepare` omits `result_contract`
-# for schema 1/2 (contract_version is None) while the lean
-# protocol tells the worker its `result_contract` is authoritative, so a supported
-# resumption dispatched workers against a contract their packet does not contain.
-for f in plugins/notion-dev/references/legacy/*.md; do
-  assert_lacks "$f loads the legacy runtime contract, never the lean one" "$f" '${CLAUDE_PLUGIN_ROOT}/references/runtime.md'
-done
-assert_has "the lean contract is schema-gated, so legacy packets carry none" \
-  plugins/notion-dev/scripts/runtime.py '(3 if state["schema"] >= 3 else None)'
+assert_has "every new worker carries the current \`RESULT_CONTRACT_VERSION\`" \
+  plugins/notion-dev/scripts/runtime.py '"contract_version": RESULT_CONTRACT_VERSION,'
 assert_has "review audits have an explicit contract version" plugins/notion-dev/scripts/runtime.py 'RESULT_CONTRACT_VERSION = 5'
 assert_has "recording consumes frozen input" plugins/notion-dev/references/record.md 'record-input'
 assert_has "child identity is a published contract" plugins/notion-dev/references/record.md ':child:'
+# record_next(begin=True) already begins the operation it returns (workflow.py record_next calls
+# record_input with begin), so a second `record-input --begin` on it sees `attempted` and answers
+# `reconcile`: every normal write would detour through recovery.
+RMD=plugins/notion-dev/references/record.md
+assert_present "record: record-next with begin returns the operation already begun" "$RMD" 1 "$(total_lines "$RMD")" \
+  '^Take one operation at a time with `record-next --state "\$RUNTIME_STATE" --begin`: it returns$'
+assert_present "record: a begun record-input only for an operation not from record-next, never both" "$RMD" 1 "$(total_lines "$RMD")" \
+  '^operation not obtained through record-next — never both on one operation'
+assert_present "record_next begins through record_input, the reason for the rule" plugins/notion-dev/scripts/workflow.py 1 "$(total_lines plugins/notion-dev/scripts/workflow.py)" \
+  '^        return record_input\(state, parent\["operation"\], begin=begin\)$'
 
 # Session placement (0.51.0): a session enters its worktree after the claim's primary writes
 # and leaves it before anything writes the primary again; removal happens only from outside.

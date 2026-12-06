@@ -6,7 +6,7 @@ The bundle's only writer. Invoked by the hook, by `/notion-dev:new-info` on two 
 hand — one procedure behind all of them:
 
 - **As the post-merge hook.** A client's `git.postMergeHooks` names `notion-dev:knowledge`; the
-  hook contract in `/notion-dev:ticket` Phase 9 and `/notion-dev:finalize` runs this operation
+  hook contract in the record routine (`references/record.md` step 6) runs this operation
   with `<ticket-id>` and `<merge-sha>`. A hook the flow skipped — a precondition it could not
   assert — or one that failed is re-run by hand, unchanged, as
   `/notion-dev:knowledge capture <ticket-id> <merge-sha>`.
@@ -24,7 +24,7 @@ hand — one procedure behind all of them:
   a re-run of the same fact before the branch merges sees the earlier capture and reports
   `untouched` rather than writing a duplicate concept.
 
-**Preconditions** — exactly the three assertions `/notion-dev:ticket` Phase 9 makes before
+**Preconditions** — exactly the three assertions the record routine's step 6 makes before
 invoking any hook, in its form, plus a fourth that guards the bundle:
 
 ```bash
@@ -64,7 +64,7 @@ an empty accepted delta does not waive that check. Missing evidence uses the com
 below. This is targeted validation, not permission to trust unsupported author claims.
 
 **Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
-review report and `PLAN_REVIEW` when present, `gh pr view <n> --json body,comments` plus the
+review report, `gh pr view <n> --json body,comments` plus the
 review threads, and `git show <merge-sha>`. For `--fact`, the inputs are the fact text and that
 epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception, and only because
 there is no session to read: it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull
@@ -119,7 +119,7 @@ moved, or marked; `log.md` gets one dated entry for this capture, naming the tic
 
 With the existing primary lock held, run the combined gate (configured knowledge.python):
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>" --recorded <merge-sha> [--recorded <caught-up-sha> ...]
 ```
 For `--fact` use subject `docs(knowledge): note <KEY>-<n> — <short fact>` instead.
 It runs `knowledge.py check` using the project's config (including extraTypes/warnBytes),

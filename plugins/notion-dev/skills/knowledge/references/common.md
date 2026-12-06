@@ -61,8 +61,8 @@ Every operation is best-effort against the ticket flow, and the two directions a
 written. A read that fails serves the brief alone and lets the run continue — the ticket body,
 not the bundle, is what the work is built from.
 
-Signatures, recorded through `notion-dev:issue-log` at the moment they happen; failing to write
-the log never fails the run:
+When one of these happens, record its signature through `notion-dev:issue-log` at that moment;
+failing to write the log never fails the run:
 
 - `partial:knowledge-retrieve` — `iwe` missing or `retrieve` failed; the brief was served alone.
 - `partial:knowledge-retrieve-truncated` — `retrieve` kept its text but the budget dropped reachable concepts.

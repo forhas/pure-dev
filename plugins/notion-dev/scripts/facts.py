@@ -18,7 +18,8 @@ EPIC_KEY = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+$")
 RULES = (
     "Check every fact yourself, read-only: resolve each evidence pointer against primary state "
     "(git objects and files at a named commit on origin, gh pull-request and merge state, a "
-    "read-only command re-run, Notion pages through ticket-system reads). Never write, push, "
+    "read-only command re-run; Notion state only from a captured snapshot the evidence names, "
+    "else unsupported with citation 'notion evidence not in packet'). Never write, push, "
     "broadcast or call a mutating API. verdict: supported only when the evidence shows the fact "
     "exactly as worded; narrowed when it shows only a weaker claim, given in narrowed as a "
     "statement the evidence does show; unsupported otherwise. source: reproducible only when "

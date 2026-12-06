@@ -23,20 +23,64 @@ else
   bad "background sessions, state, outcomes, reports and relays"
 fi
 
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_result.py'; then
+  ok "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
+else
+  bad "the schema-1 JSON result: validation, atomic LF writes, tolerant reads"
+fi
+
+# By module name, not a discover pattern: a pattern that matches no file runs nothing and passes.
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_roles; then
+  ok "models by role: the defaults table, config overrides, the schema"
+else
+  bad "models by role: the defaults table, config overrides, the schema"
+fi
+
 echo "== run-epic.md =="
 L=$(total_lines "$RE")
 assert_present "run-epic is user-invoked only (\`disable-model-invocation: true\`)" "$RE" 1 5 '^disable-model-invocation: true'
 assert_present "run-epic argument hint offers \`--serial\` and \`--non-interactive\`" "$RE" 1 5 '^argument-hint: .*--serial.*--non-interactive'
-assert_order "one iteration: start, launch next-task, wait, report-view, judge, retire, finish" "$RE" 1 "$L" \
+assert_order "one ticket's phase chain: start, build launch, wait, result-view, next-phase, next launch, judge, retire, finish" "$RE" 1 "$L" \
   start 'coordinator.py" start --project' \
-  launch 'coordinator.py" launch --state "\$STATE" --kind next-task' \
-  wait 'coordinator.py" wait --state' \
-  report-view 'coordinator.py" report-view --report' \
+  build-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase build --role build-product --prompt' \
+  wait 'coordinator.py" wait --state "\$STATE" --session <session> --seconds 540$' \
+  result-view 'coordinator.py" result-view --project' \
+  next-phase 'coordinator.py" next-phase --state "\$STATE" --session <session>' \
+  next-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session>' \
   judge 'coordinator.py" judge --state "\$STATE" --session <session> --verdict <verdict>' \
   retire 'coordinator.py" retire --state' \
   finish 'coordinator.py" finish --state'
-assert_has "\`--parallel\` is refused in Part A" "$RE" '`--parallel` stops with "`--parallel` is not'
-assert_has "each ticket session is a \`/notion-dev:next-task\` launched \`--non-interactive\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive'
+assert_present "the next phase launches with \`--kind phase\`, the helper's \`<phase>\`, \`<role>\` and \`<prompt>\` verbatim" "$RE" 1 "$L" \
+  'coordinator\.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session> --prompt "<prompt>"$'
+assert_present "the meta epic (\`convergence.metaDestination\` is \`epic:<epic-id>\`) builds with \`--role build-internal\`" "$RE" 1 "$L" \
+  '^   when `convergence\.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`$'
+assert_present "the run-epic argument hint offers \`--ticket <key>\` (one unit)" "$RE" 1 5 '^argument-hint: .*\[--ticket <key>\]'
+assert_present "one unit builds \`/notion-dev:ticket <key> --non-interactive --phase build\`" "$RE" 1 "$L" \
+  'prompt `/notion-dev:ticket <key> --non-interactive --phase build \[\| guidance\]`'
+assert_present "a question for the build session goes through \`escalate\` from \`<review-session>\` to \`<build-session>\`" "$RE" 1 "$L" \
+  'coordinator\.py" escalate --state "\$STATE" --from <review-session> --to <build-session>$'
+assert_present "a remediation resumes on the next tier, \`next-phase\`'s \`remediation_tier\`; \`--relay\` keeps it (spec §5.6)" "$RE" 1 "$L" \
+  '^\(`next-phase` shows it as `remediation_tier`\); `--relay` \(rows marked so\) keeps the tier, and a$'
+assert_present "run-epic: a \"no higher tier\" refusal is an escalation" "$RE" 1 "$L" '^refusal "no higher tier" is an escalation\.'
+assert_count "run-epic: the four non-failure remediations are \`--relay\`" "$RE" 1 "$L" '(remediate|a) `--relay`' 4
+assert_present "the \`remediate\` CLI passes \`--relay\` through" "$ND/scripts/coordinator.py" 1 "$(total_lines "$ND/scripts/coordinator.py")" \
+  'emit\(remediate\(args\.state, args\.session, args\.prompt, args\.relay\)\)'
+assert_present "an owner question is relayed with \`--question\`, never composed" "$RE" 1 "$L" \
+  'coordinator\.py" relay --state "\$STATE" --session <session> --question "<question>" --asked-at <ASKED>$'
+assert_present "the relay's source is the result's \`approvals_needed\`" "$RE" 1 "$L" \
+  '^A session that needs the owner stops with it in its result: `approvals_needed` \(each with the$'
+assert_present "the relay's other source is the result's \`questions\` addressed \`to: owner\`" "$RE" 1 "$L" \
+  '^exact phrase it will accept\) and `questions` addressed `to: owner`'
+assert_present "\`result-view\` exit 2 is an open item, never accepted (§5.1)" "$RE" 1 "$L" \
+  '`result-view` exit 2 is an open item too\.$'
+assert_present "\`none-selected\` ends the run (§7)" "$RE" 1 "$L" '^\(`none-selected`: every remaining child is blocked, or none is left\)'
+PROBE=scripts/analysis/probe-background-sessions.sh
+assert_present "the live probe's check 9 launches with a role's \`--model\` and \`--effort\` from Python" "$PROBE" 1 "$(total_lines "$PROBE")" \
+  '^    bg\("--model", sys\.argv\[2\], "--effort", sys\.argv\[3\], sys\.argv\[4\]\)$'
+assert_has "the epic's build session is a \`/notion-dev:next-task\` launched \`--non-interactive --phase build\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build'
+assert_present "next-task passes \`--phase build\` on to ticket" "$NT" 1 "$(total_lines "$NT")" '^Pass `--phase build`, `--non-interactive` and guidance to ticket\.$'
+assert_present "result.md: \`blocked\` holds only external causes; a stopped turn's cause is in \`notes\`" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" \
+  '^`failed` with its cause in `notes`; `blocked` holds only external causes'
 assert_has "the wait runs in the foreground at the Bash tool's 600000 ms timeout" "$RE" "Bash tool's timeout at 600000 ms"
 assert_has "a remediation resumes the ticket's own session through \`remediate\`" "$RE" 'coordinator.py" remediate --state "$STATE" --session <session>'
 assert_has "an approval reaches the ticket only through \`relay\`" "$RE" 'coordinator.py" relay --state "$STATE" --session <session> --phrase'
@@ -67,13 +111,20 @@ echo "== next-task, ticket, finalize =="
 assert_lacks "next-task no longer takes \`--depth=N\`" "$NT" '--depth=N'
 assert_has "next-task stops a \`--depth\` caller before any write" "$NT" '`--depth` given → stop before any write'
 assert_has "next-task names the replacement \`/notion-dev:run-epic\`" "$NT" 'use `/notion-dev:run-epic <epic>`'
-assert_has "next-task saves its report with \`save-report\`" "$NT" 'workflow.py save-report --project . --from -'
 assert_has "next-task carries the ticket's \`OUTCOME:\` line and \`NEW-INFO:\` and CLOSEOUT blocks, every line" "$NT" '`OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line'
+assert_has "next-task copies every field of the ticket's result except \`command\`" "$NT" 'every field of the ticket run'"'"'s result except `command`'
+assert_present "next-task writes its result with \`result-write\`" "$NT" 1 "$(total_lines "$NT")" 'workflow.py result-write --project \. --from -'
 for f in ticket finalize; do
-  assert_has "$f saves its report with \`save-report\`" "$ND/commands/$f.md" 'workflow.py save-report --project "$REPO_ROOT" --from -'
+  assert_present "$f writes its result with \`result-write\`" "$ND/commands/$f.md" 1 "$(total_lines "$ND/commands/$f.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
 done
-assert_has "new-info saves its report with \`save-report\`" "$ND/commands/new-info.md" 'save the finished report with `workflow.py save-report --project "$REPO_ROOT" --from -`'
-assert_has "new-info under \`--route\` leaves the ticket's report alone" "$ND/commands/new-info.md" 'Under `--route` the calling ticket run saves its own report'
+assert_present "new-info writes its result with \`result-write\`" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
+assert_present "new-info under \`--route\` leaves the ticket's result alone" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'Under `--route` the calling ticket run writes its own result'
+assert_present "result.md: every tracked closeout item is a \`followups\` entry" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" '^Every `tracked:` item of the closeout is a `followups` entry'
+assert_has "run-epic omits \`--epic\` when a fact's epic is \`unknown\`" "$RE" 'Omit `--epic` when `epic` is `unknown`'
+assert_present "run-epic writes its own result with \`result-write\`" "$RE" 1 "$L" 'workflow.py result-write --project \. --from -'
+for f in ticket finalize next-task new-info run-epic; do
+  assert_lacks "$f no longer saves a markdown report (\`save-report\`)" "$ND/commands/$f.md" 'save-report'
+done
 assert_has "new-info states one \`OUTCOME:\` line for the run" "$ND/commands/new-info.md" "- \`OUTCOME: resolved\` when every epic of every fact reads"
 assert_has "run-epic judges a new-info session by its own contract, not §5" "$RE" 'It is not a ticket, so §5 does not apply'
 assert_has "ticket may run inside a \`run-epic\` run" "$ND/commands/ticket.md" 'authorized next-task or run-epic run'

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Post-merge cleanup ordering — the contract PRs #20 and #23 shipped.
 #
 # A ticket run merges a PR, then cleans up: remove the worktree, delete the
@@ -31,35 +30,21 @@ fails=0
 ok()  { printf '  PASS  %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-# The two flows that own a worktree and clean it up.
-TICKET=plugins/notion-dev/references/legacy/ticket.md
-RECORD=plugins/notion-dev/references/legacy/record.md
-FINALIZE=plugins/notion-dev/references/legacy/finalize.md
-DEVELOP=plugins/quick-dev/skills/develop/SKILL.md
-
-# Every copy of the merge-and-delete sequence. The .claude/ mirror is included
-# deliberately: verify-mirror.sh proves it matches the plugin, this proves the
-# thing it matches is still correct, and the mirror is the copy this repo drives
-# its own PRs with.
+# Every copy of the merge-and-delete sequence. The repo-local .claude/ copy is
+# included deliberately: it is the copy this repo drives its own PRs with.
 MERGE_DOCS=(
-  plugins/notion-dev/references/legacy/review-and-merge.md
   plugins/notion-dev/skills/review-and-merge/references/github-api.md
-  plugins/quick-dev/skills/review-and-merge/SKILL.md
-  plugins/quick-dev/skills/review-and-merge/references/github-api.md
   .claude/skills/review-and-merge/SKILL.md
   .claude/skills/review-and-merge/references/github-api.md
 )
 
-# Head-repository resolution and ref encoding, from PR #23 (quick-dev), #25
+# Head-repository resolution and ref encoding, from PR #23 (quick-dev, since retired), #25
 # (notion-dev) and #26 (the %25 literal the reference copies were missing).
 # Every copy of the merge sequence now carries the resolution, the prose rule and
 # the mapping table, so this is one list rather than the two it needed while they
 # diverged.
 HEADREPO_DOCS=(
-  plugins/notion-dev/references/legacy/review-and-merge.md
   plugins/notion-dev/skills/review-and-merge/references/github-api.md
-  plugins/quick-dev/skills/review-and-merge/SKILL.md
-  plugins/quick-dev/skills/review-and-merge/references/github-api.md
   .claude/skills/review-and-merge/SKILL.md
   .claude/skills/review-and-merge/references/github-api.md
 )
@@ -89,127 +74,11 @@ HEADREPO_DOCS=(
 . ./scripts/lib/assert.sh
 
 # ------------------------------------------------- 1-2. cleanup step ordering
-
-# Asserts, for one flow's cleanup section: the worktree goes first, the local
-# branch next, the primary's checkout second-to-last, the rmdir last — and that
-# the pull is --ff-only. Returns the section bounds via CLEAN_START/CLEAN_END so
-# the hook checks below can reuse them.
-check_cleanup() {
-  local label=$1 file=$2 start_re=$3 end_re=$4 base=$5 wt=$6 branch=$7 rmdir_re=$8
-  CLEAN_START=""; CLEAN_END=""
-
-  if [ ! -f "$file" ]; then bad "$label cleanup section (missing: $file)"; return; fi
-
-  local start end
-  start=$(find_line "$file" 1 "$(total_lines "$file")" "$start_re")
-  if [ -z "$start" ]; then bad "$label — no cleanup section heading in $file"; return; fi
-  end=$(find_line "$file" $((start + 1)) "$(total_lines "$file")" "$end_re")
-  [ -n "$end" ] || end=$(total_lines "$file")
-  CLEAN_START=$start; CLEAN_END=$end
-
-  assert_order "$label cleanup order: worktree -> branch -> checkout -> rmdir" \
-    "$file" "$start" "$end" \
-    "git worktree remove <wt>"      "git worktree remove $wt" \
-    "git branch -D <branch>"        "git branch -D $branch" \
-    "git checkout <base> && git pull" "git checkout $base && git pull" \
-    "rmdir <parent of the worktree>" "$rmdir_re"
-
-  # Separate from the ordering check on purpose: dropping --ff-only is its own
-  # regression (a diverged primary would manufacture a merge commit, which is
-  # the original STO-97 damage) and deserves its own named failure.
-  #
-  # Both anchors carry the base-branch operand. Without it, retargeting the
-  # cleanup to `git checkout <headRefName> && git pull --ff-only origin
-  # <headRefName>` satisfied every check while the primary ended up on the wrong
-  # branch — which is the entire invariant, not a detail of it.
-  assert_present "$label pull is --ff-only onto the base branch" \
-    "$file" "$start" "$end" "git pull --ff-only origin $base"
-}
-
-echo "== cleanup step ordering =="
-# Phase 9 moved into references/record.md with the rest of the dispatched record unit
-# (Task 8); ticket.md itself no longer carries a cleanup section.
-check_cleanup "record.md Phase 9" "$RECORD" '^## Phase 9 .*[Cc]lean' '^### ' '<baseRefName>' '<worktree-path>' '<branch>' 'rmdir .*dirname <worktree-path>'
-RECORD_CLEAN_END=$CLEAN_END
-check_cleanup "finalize.md Phase 4" "$FINALIZE" '^## Phase 4 .*[Cc]lean' '^### ' '<baseRefName>' '<worktree-path>' '<headRefName>' 'rmdir .*dirname <worktree-path>'
-FINALIZE_CLEAN_END=$CLEAN_END
-check_cleanup "develop Phase 5" "$DEVELOP" '^## Phase 5 .*[Cc]lean' '^## Phase 6' '"[$]MAIN"' '"[$]WORKTREE"' '"[$]BRANCH"' 'rmdir .*dirname "[$]WORKTREE"'
-
-# ------------------------------------------- 3-4. hooks run after the cleanup
-
-# Only notion-dev has post-merge hooks (git.postMergeHooks); quick-dev's develop
-# flow has no hook step, so it is not checked here.
 #
-# Anchored on the hook INVOCATION line, not on the section heading. An earlier
-# draft keyed on `### Post-merge hooks` and failed the moment that heading was
-# reworded with nothing else changed — which is the failure this harness is
-# supposed to avoid, not cause.
-# The affirmative directive, not just the hook name: `Never run
-# `git.postMergeHooks` skills in order` contains the name fragment too, so a
-# name-only match would report a flow that invokes no hooks at all as compliant.
-HOOK_RUN='^Run .git[.]postMergeHooks. skills in order'
-
-check_hooks() {
-  local label=$1 file=$2 clean_end=$3
-  local total; total=$(total_lines "$file")
-
-  # Exactly one place invokes the hooks. A reinstated pre-cleanup hook step (the
-  # `8.4` this ordering removed) brings its own invocation line, so it shows up
-  # here as a second one — no need to hardcode the section number it carried.
-  local n; n=$(count_lines "$file" 1 "$total" "$HOOK_RUN")
-  if [ "$n" -eq 1 ]; then
-    ok "$label invokes postMergeHooks in exactly one place"
-  else
-    bad "$label invokes postMergeHooks in $n places (expected 1)"
-  fi
-
-  local hooks; hooks=$(find_line "$file" 1 "$total" "$HOOK_RUN")
-  if [ -z "$hooks" ]; then
-    bad "$label — nothing invokes git.postMergeHooks"; return
-  fi
-  if [ "$hooks" -gt "$clean_end" ]; then
-    ok "$label hooks run after cleanup (invocation line $hooks)"
-  else
-    bad "$label hooks run BEFORE cleanup ends (invocation line $hooks <= $clean_end)"
-  fi
-
-  # The three preconditions a hook must clear before it is invoked. Each catches
-  # something the others do not — name-only, contains-the-merge, and only-the-merge
-  # — so all three are asserted individually rather than as one block.
-  # Each anchor carries the CONDITION, not just the command name. Matching the
-  # name alone let `# must equal <baseRefName>` be deleted outright, and let the
-  # ancestor test be reversed to `--is-ancestor HEAD <merge-commit>` — which
-  # inverts the check into one that passes while the merge is absent from HEAD.
-  assert_present "$label hook assertion 1/3: HEAD is on <baseRefName>" \
-    "$file" "$hooks" "$total" 'rev-parse --abbrev-ref HEAD.*<baseRefName>'
-  assert_present "$label hook assertion 2/3: <merge-commit> is an ancestor of HEAD" \
-    "$file" "$hooks" "$total" 'merge-base --is-ancestor <merge-commit> HEAD'
-  # Both halves as ONE assertion, bound by adjacency. The test spans two lines,
-  # and searching for them independently anywhere in the section let the equality
-  # compare HEAD to any ref at all while a stray `rev-parse origin/<baseRefName>`
-  # in the prose below satisfied the operand half. Requiring `" = ` rather than a
-  # bare `=` also rejects an inverted `" != `.
-  local eq_ln; eq_ln=$(find_line "$file" "$hooks" "$total" '^test .*rev-parse HEAD.*" = ')
-  if [ -z "$eq_ln" ]; then
-    bad "$label hook assertion 3/3: no HEAD equality test"
-  else
-    assert_present "$label hook assertion 3/3: HEAD == origin/<base>, both halves" \
-      "$file" $((eq_ln + 1)) $((eq_ln + 1)) 'rev-parse origin/<baseRefName>'
-  fi
-
-  # Requiring the three preconditions says nothing about what happens when one
-  # fails. With the skip instruction deleted from both documents the harness
-  # stayed green, and a hook is then free to commit and push from a HEAD that is
-  # dirty, diverged, or behind the merge — the exact state the preconditions are
-  # there to detect. Detection without a consequence is not a gate.
-  assert_present "$label skips hooks when a precondition fails" \
-    "$file" "$hooks" "$total" 'skip the hook step entirely'
-}
-
-echo
-echo "== post-merge hooks run after cleanup =="
-if [ -n "$RECORD_CLEAN_END" ]; then check_hooks "record.md" "$RECORD" "$RECORD_CLEAN_END"; fi
-if [ -n "$FINALIZE_CLEAN_END" ]; then check_hooks "finalize.md" "$FINALIZE" "$FINALIZE_CLEAN_END"; fi
+# The only flow whose cleanup this section pinned was quick-dev's develop Phase 5,
+# retired in 2.0.0. notion-dev's lean flow cleans up through
+# `workflow.py remove-worktree`, whose ordering and refusals are unit-tested
+# (verify-lean-workflow.sh).
 
 # ----------------------------------------------------- 5. no --delete-branch
 
@@ -310,29 +179,6 @@ done
 # ------------------------- 7. deletion targets the head repo, ref encoded
 
 echo
-echo "== finalize recreates a fork PR's worktree from the head repo, not origin =="
-
-# `origin/<headRefName>` does not exist for a fork PR — the head branch lives in the
-# fork — so the old recreation command died with "Not a valid object name" on exactly
-# the case step 3's deletion path exists for. Verified against a live fork PR.
-# Use, not mention: the paragraph below the fix names the broken command in order to
-# forbid it, so a bare string search matches the prohibition itself. Anchor on the
-# COMMAND form — a line that is only the command, indented or not — the same
-# use-vs-mention distinction the `--delete-branch` check had to be rewritten for.
-assert_absent "finalize does not recreate a worktree from origin/<headRefName>" \
-  "$FINALIZE" 1 "$(total_lines "$FINALIZE")" \
-  '^ *git worktree add <worktree-path> -b <headRefName> origin/'
-assert_order "finalize creates the worktree detached, then lets gh resolve the head" \
-  "$FINALIZE" 1 "$(total_lines "$FINALIZE")" \
-  "detached worktree" '^   git worktree add --detach <worktree-path>$' \
-  "gh pr checkout"    '^   gh pr checkout <pr>$'
-# The reason the fetch is delegated to gh rather than hand-rolled: it is what points
-# fix commits at the fork.
-assert_present "finalize states that gh pr checkout points pushes at the head repository" \
-  "$FINALIZE" 1 "$(total_lines "$FINALIZE")" \
-  'sets .branch[.]<headRefName>[.]remote. to the [*][*]head repository'
-
-echo
 echo "== head-repository resolution and ref encoding =="
 for f in "${HEADREPO_DOCS[@]}"; do
   if [ ! -f "$f" ]; then bad "$f (missing)"; continue; fi
@@ -368,9 +214,6 @@ else
   echo "This harness pins the post-merge cleanup contract from PRs #20 and #23."
   echo "If a failure above is a deliberate change to that contract, change the"
   echo "assertion with it — in the same commit, with the reasoning. If it is not,"
-  echo "the ordering has regressed; see:"
-  echo "  $RECORD (Phase 9)"
-  echo "  $FINALIZE (Phase 4)"
-  echo "  $DEVELOP (Phase 5)"
+  echo "the ordering has regressed."
 fi
 exit $(( fails > 0 ? 1 : 0 ))

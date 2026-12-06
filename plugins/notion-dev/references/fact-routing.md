@@ -3,7 +3,7 @@
 Read by `references/record.md`'s **Route the facts** step, once, when the run's `NEW-INFO:`
 block is non-empty and the primary lock is released. This is the **only** path by which a
 model routes a fact through `/notion-dev:new-info` on its own; the other is a `run-epic` launch
-on the user's explicit yes, which starts the command as a fresh session's prompt. The slash command keeps
+on the user's explicit yes (a fresh session's prompt). `/notion-dev:new-info` keeps
 `disable-model-invocation: true`, so the Skill tool refuses it in every session; never try
 it, and never read `commands/new-info.md` to route a fact from anywhere but step 4 below.
 
@@ -25,8 +25,9 @@ fact would be routed:
             "epics": ["STO-184"]}]}
 ```
 
-`epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects anything else: an
-id twice, an empty field, an epic that is not a logical key.
+For a fact resting on Notion state, `evidence` carries the absolute path of the captured
+snapshot (step 2). `epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects
+anything else: an id twice, an empty field, an epic that is not a logical key.
 
 ## 2. Check them independently
 
@@ -34,12 +35,16 @@ id twice, an empty field, an epic that is not a logical key.
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" prepare --role fact-check --file facts=<facts.json>
 ```
 
-Dispatch one fresh worker for the returned packet under `references/runtime.md`'s
+Dispatch `notion-dev:fact-checker` for the returned packet under `references/runtime.md`'s
 **Dispatch contract**: the compact instruction, runtime path, plugin root, interpreter, the
 objective *check each fact's evidence and classify its source*, and its permissions —
-**read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run,
-Notion through `notion-dev:ticket-system` reads; never a write, a push, a broadcast or a
-mutating API. It gets nothing else from this run: not context.md, not the plan, not this
+**read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run;
+never a write, a push, a broadcast or a mutating API, and **never a Notion fetch**: it has no
+MCP access. A fact whose evidence is Notion state names a captured snapshot in its `evidence`
+(a `capture-ticket` or record-snapshot file under the runtime directory); the checker reads
+only that. No snapshot means `unsupported` with citation `notion evidence not in packet`,
+which `fact-route` hands off to the owner.
+It gets nothing else from this run: not context.md, not the plan, not this
 conversation. Its packet's `fact_rules` are its whole brief, and they are the anti-circularity
 rule as well: a document this ticket's own pull request committed proves only what it
 mechanically records from a reproducible artefact, never a human decision it reports.

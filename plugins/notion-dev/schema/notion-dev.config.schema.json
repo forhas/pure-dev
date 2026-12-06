@@ -59,7 +59,7 @@
         "typeMap": {
           "type": "object",
           "additionalProperties": { "type": "string" },
-          "description": "Maps logical type keys (feature, bug, improvement, research) to Notion option labels. Defaults: feature→Feature, bug→Bug, improvement→Improvement, research→Research."
+          "description": "Maps logical type keys (feature, bug, improvement, research, internal) to Notion option labels. Defaults: feature→Feature, bug→Bug, improvement→Improvement, research→Research, internal→Internal. Internal tickets (tooling, CI, docs, ops) take the light lane and are filed to convergence.metaDestination."
         },
         "staticProperties": {
           "type": "object",
@@ -139,7 +139,7 @@
     "dependencies": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional setup-time hints. Current host skills, not these cached booleans, determine build-flow availability.",
+      "description": "Optional and ignored since 2.0.0: no command needs a build-flow plugin. Kept so older configs still validate.",
       "properties": {
         "superpowers": {
           "type": "boolean",
@@ -230,7 +230,77 @@
       "type": "integer",
       "minimum": 1,
       "default": 3,
-      "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Legacy workflows retain their documented 15-round default. Hand-edited: init and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
+      "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Internal-lane tickets need one external round; set 1 for them. Legacy workflows retain their documented 15-round default. Hand-edited: init and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
+    },
+    "catchup": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. The catch-up window: first-parent merges within `days` and at most the newest `commits`, whichever is fewer. A merge the window's `Notion-Dev-Recorded` trailers do not name by sha is unrecorded.",
+      "properties": {
+        "days": { "type": "integer", "minimum": 1, "default": 30 },
+        "commits": { "type": "integer", "minimum": 1, "default": 200 }
+      }
+    },
+    "lanes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. Process weight follows what a change touches: a ticket typed internal runs the light lane unless its diff touches a high-risk path.",
+      "properties": {
+        "highRiskPaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Forward-slash globs (`**` crosses directories, `*` stays in one). An internal ticket whose changed paths match any is upgraded to the product lane at the build end."
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. The model and effort each run-epic session role starts with (`claude --bg --model --effort`); a key left out keeps the default of scripts/roles.py. Fixing review findings runs as the lane's build role.",
+      "properties": {
+        "build-product": { "$ref": "#/definitions/roleModel" },
+        "build-internal": { "$ref": "#/definitions/roleModel" },
+        "review-product": { "$ref": "#/definitions/roleModel" },
+        "review-internal": { "$ref": "#/definitions/roleModel" },
+        "record": { "$ref": "#/definitions/roleModel" },
+        "exploration": { "$ref": "#/definitions/roleModel" },
+        "scout": { "$ref": "#/definitions/roleModel" },
+        "fact-check": { "$ref": "#/definitions/roleModel" }
+      }
+    },
+    "phases": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. How run-epic splits a ticket into phase sessions.",
+      "properties": {
+        "splitReview": {
+          "type": "boolean",
+          "default": true,
+          "description": "true: a product-lane build ends at the open PR and a fresh session reviews and merges it. false: the build session reviews and merges too, like the internal lane, and record follows it."
+        }
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. run-epic --parallel: which tickets run together (coordinator.py compatible) and how many at once. Merges stay serialized by the merge turn.",
+      "properties": {
+        "maxConcurrent": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "At most this many phase sessions of one coordinator are live (launched, neither judged nor retired); coordinator.py launch refuses another."
+        },
+        "hotFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Forward-slash globs of files many tickets touch (lockfiles, manifests). Two tickets whose declared surfaces both reach one never run together."
+        }
+      }
     },
     "convergence": {
       "type": "object",
@@ -340,6 +410,16 @@
             "default": 0.5,
             "description": "Share of knowledge.retrieveBudget the epic brief may use (estimated at 4 bytes per token). Over it, or over briefBudget lines, epic-goal reports brief.over_budget."
           }
+      }
+    }
+  },
+  "definitions": {
+    "roleModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": { "enum": ["opus", "sonnet", "haiku", "fable"] },
+        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"] }
       }
     }
   }

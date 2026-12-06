@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Context split — progressive disclosure and the delegated record unit.
 #
 # Spec: docs/superpowers/specs/2026-09-16-notion-dev-context-reduction-design.md
@@ -27,8 +26,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 ND=plugins/notion-dev
 IL=$ND/skills/issue-log/SKILL.md
 TS=$(instruction_view ticket-system)
-TICKET=$ND/references/legacy/ticket.md
-RECORD=$ND/references/legacy/record.md
 
 # ---------------------------------------------------------------------------
 echo "== issue-log: the signature catalogue is read on first record =="
@@ -204,225 +201,50 @@ assert_present "SKILL.md gates every operation behind reading its \`Reference\` 
   "$TS" 1 "$(total_lines "$TS")" 'may not perform an operation whose `Reference` file you have not read in this run'
 
 # ---------------------------------------------------------------------------
-echo "== ticket.md: the record unit (Phases 8-10) is present and pinned in references/record.md =="
+echo "== ticket-system: each operation loads only the references its router row names =="
 
-assert_present "\`references/record.md\` opens by stating the caller already took the lock and resolved the filing gate" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" 'already resolved the interactive filing gate'
-assert_present "\`references/record.md\` tells the reader not to take the lock, ask the user, or release the lock" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" 'Do not take the lock again, do not ask the user anything, and do not release the'
-# The move dropped this heading while four cross-references inside the same
-# file kept citing "8.2" as a locatable unit.
-assert_present "\`references/record.md\` carries the \`### 8.2 Update the epic\` heading its own cross-references locate" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" '^### 8\.2 Update the epic$'
-
-assert_present "\`references/record.md\` defines the \`RECORD:\` output block" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" '^RECORD:$'
-assert_present "\`references/record.md\`'s \`RECORD:\` block carries \`EPIC-DOC-RECORD\`" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" '^EPIC-DOC-RECORD: '
-
-# The brief's `PATH:` / outcome / `NEXT:` line — and, on `failed`, the `CAUSE:`
-# and the unpushed local commit — are the run's only user-visible epic-doc
-# output. `EPIC_DOC_REPORT` itself never crosses the dispatch boundary, so the
-# block needs a field to carry them or they are simply lost.
-assert_present "\`references/record.md\`'s output block carries \`EPIC-DOC-NEXT\`" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" '^EPIC-DOC-NEXT: '
-
-# ---------------------------------------------------------------------------
-echo "== ticket: the record unit is dispatched, and recoverable when it is not =="
-
-assert_order "Phase 8 asks, locks, leaves the worktree, then dispatches" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  "filing gate"  'Resolve the interactive filing gate before the lock is taken' \
-  "lock take"    'knowledge\.py. lock take .*--section record' \
-  "cd REPO_ROOT" 'Leave the worktree: .cd \$REPO_ROOT' \
-  "dispatch"     'Dispatch one .general-purpose. agent using the runtime protocol'
-
-assert_present "the dispatch names \`\${CLAUDE_PLUGIN_ROOT}/references/legacy/record.md\` as the agent's instructions" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  'instruction to read .\${CLAUDE_PLUGIN_ROOT}/references/legacy/record\.md. and follow it exactly'
-
-assert_present "the wait is bounded at ~15 minutes" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  'Bound the wait at ~15 minutes'
-
-assert_present "a lost dispatch records \`unexpected:record-unit-not-dispatched\` and runs inline" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  'Record .unexpected:record-unit-not-dispatched. per .notion-dev:issue-log.'
-
-assert_present "the fallback runs \`\${CLAUDE_PLUGIN_ROOT}/references/legacy/record.md\` inline rather than stopping" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  '\*\*read .\${CLAUDE_PLUGIN_ROOT}/references/legacy/record\.md. and run it inline yourself\*\*'
-
-assert_present "\`references/record.md\` is told the lock is already held" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" 'taken the primary lock.*LOCK_HELD: true'
-
-# Region bounds for the checks below that must be anchored on Phase 8/10 —
-# computed once into variables rather than inlined as $(find_line ...) in an
-# argument list: if the heading is ever renamed, find_line returns empty, an
-# inlined empty string silently collapses the argument list, and the
-# assertion misbehaves instead of failing. Computed once, checked, and
-# reported loudly with `bad` if either anchor is gone.
-PHASE8_START=$(find_line "$TICKET" 1 "$(total_lines "$TICKET")" '^## Phase 8')
-PHASE10_START=$(find_line "$TICKET" 1 "$(total_lines "$TICKET")" '^## Phase 10')
-if [ -z "$PHASE8_START" ]; then
-  bad "ticket.md: found the \`## Phase 8\` heading, to bound the record-section checks"
-fi
-if [ -z "$PHASE10_START" ]; then
-  bad "ticket.md: found the \`## Phase 10\` heading, to bound the record-section checks"
-fi
-
-# The saving is the point: the orchestrator's own record phase must not name the
-# skills the unit was created to carry. This is what goes red if the delegation
-# is quietly unwound by a later edit.
-if [ -n "$PHASE8_START" ]; then
-  assert_absent "the orchestrator's record phase no longer invokes \`notion-dev:epic-update\`" \
-    "$TICKET" "$PHASE8_START" "$(total_lines "$TICKET")" 'notion-dev:epic-update'
-fi
-
-# ---------------------------------------------------------------------------
-echo "== ticket.md: the dispatch's return value is what Phase 10 actually consumes =="
-
-# (A) "wait for it" wording alone is satisfiable by accident; a demonstrated
-# data dependency on the dispatch's return value is the strongest proxy prose
-# can express for "the call already returned". assert_order proves the
-# dispatch instruction (runtime protocol asserted above) precedes the line
-# that reads a named field out of the `RECORD:` block the dispatch returns.
-assert_order "ticket.md: the runtime dispatch precedes the epic-doc line's read of RECORD_REPORT's \`EPIC-DOC-RECORD\` field" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  "dispatch"           'Dispatch one .general-purpose. agent using the runtime protocol' \
-  "epic-doc field read" 'RECORD_REPORT.*EPIC-DOC-RECORD.*field verbatim'
-
-# ---------------------------------------------------------------------------
-echo "== ticket.md: the dispatch prompt supplies everything references/record.md consumes =="
-
-# (D) The gap that let two defects ship: nothing compared the dispatch prompt's
-# payload list against what the dispatched unit actually reads. `record.md` was
-# given a `DRAFT_REPORT` that could not exist, and never given
-# `PLAN_REVIEW_REPORT` — whose absence makes the unit write `null` into four
-# ledger metrics that reserve `null` for "no review signal", i.e. a silent
-# falsehood rather than a visible failure.
-#
-# Mechanical and fail-closed: every backticked ALL-CAPS name `record.md` cites
-# must appear in the dispatch prompt's list, unless it is declared below as a
-# name the unit produces or reads out of another block rather than receiving.
-# A new payload name added to `record.md` is caught by default.
-DISPATCH_LINE=$(find_line "$TICKET" 1 "$(total_lines "$TICKET")" 'Dispatch one .general-purpose. agent using the runtime protocol')
-if [ -z "$DISPATCH_LINE" ]; then
-  bad "ticket.md: found the dispatch sentence, to check its payload list against \`references/record.md\`"
-else
-  # Declared non-payload names. Each is either produced inside the unit or a
-  # field name of a block the unit is given, NOT something the caller passes.
-  # This is not an allowlist that only grants permission: every entry is
-  # re-checked below to still occur in record.md, so a stale one goes red.
-  NOT_PAYLOAD="ABSORBED ALREADY_FILED BLOCKED CAVEATS CLAIMS DROPPED EPIC_DOC_REPORT EPIC_REPORT FAILED FILED MERGED NONE PROVENANCE TRIAGE VERDICTS"
-
-  for name in $NOT_PAYLOAD; do
-    if ! grep -q "\`\$\?${name}\`" "$RECORD"; then
-      bad "the declared non-payload name \`$name\` is still cited in \`references/record.md\` (stale declaration — re-check whether it is now a payload name)"
-    fi
-  done
-
-  missing=""
-  checked=0
-  for name in $(grep -o '`\$\?[A-Z][A-Z0-9_]\{3,\}`' "$RECORD" | tr -d '`$' | sort -u); do
-    case " $NOT_PAYLOAD " in *" $name "*) continue ;; esac
-    checked=$((checked + 1))
-    sed -n "${DISPATCH_LINE}p" "$TICKET" | grep -qE "(^|[^A-Z0-9_])${name}([^A-Z0-9_]|\$)" || missing="$missing $name"
-  done
-
-  if [ -n "$missing" ]; then
-    bad "every name \`references/record.md\` consumes is carried by the dispatch prompt (missing:$missing)"
-  else
-    ok "all $checked payload names \`references/record.md\` consumes are carried by the dispatch prompt"
-  fi
-
-  # Two inputs the sweep above cannot see: `<merge-commit>` is placeholder-shaped,
-  # and the ticket body has no name at all. Both are hard requirements of the
-  # unit — the merge SHA gates Phase 9's `merge-base --is-ancestor` assertion and
-  # fills 8.3's `Merge commit` field; the body is half the post-merge hook contract.
-  assert_present "the dispatch prompt carries \`<merge-commit>\`, which the unit hard-gates on" \
-    "$TICKET" "$DISPATCH_LINE" "$DISPATCH_LINE" \
-    '`<merge-commit>` \(the SHA `notion-dev:review-and-merge` returned\)'
-
-  assert_present "the dispatch prompt carries the ticket body, half the post-merge hook contract" \
-    "$TICKET" "$DISPATCH_LINE" "$DISPATCH_LINE" \
-    'the ticket id, the ticket body, PR number and URL'
-
-  # The `DRAFT_REPORT` the unit is handed is the caller's *pre-dispatch* draft.
-  # A "full draft report" here would be unbuildable: its own lines read the
-  # dispatch's return value. This is the sentence that makes it buildable.
-  assert_present "Phase 8 composes the pre-dispatch draft as every Phase 10 line that does not read \`RECORD_REPORT\`" \
-    "$TICKET" "$PHASE8_START" "$(total_lines "$TICKET")" \
-    'Phase 10.s summary list below, minus every line that reads `RECORD_REPORT`'
-
-  assert_present "\`references/record.md\` states that it composes nothing and that \`DRAFT_REPORT\` is the caller's pre-dispatch draft" \
-    "$RECORD" 1 "$(total_lines "$RECORD")" \
-    '`DRAFT_REPORT` is the \*\*caller.s pre-dispatch draft, not its final report\*\*'
-fi
-
-# ---------------------------------------------------------------------------
-echo "== ticket.md: every key the RECORD: block defines is consumed by Phase 10 =="
-
-# (E) A key nobody reads is a tail. `TICKET-RECORD` was defined and never
-# rendered, so a partial Completeness or `## Merged` write surfaced nowhere at
-# all — in the branch that added the zero-tails phase. Pin both consumers.
-if [ -n "$PHASE10_START" ]; then
-  assert_present "Phase 10 renders \`RECORD_REPORT\`'s \`EPIC-DOC-RECORD\` and then its \`EPIC-DOC-NEXT\` field verbatim, the one place the run says what to do next" \
-    "$TICKET" "$PHASE10_START" "$(total_lines "$TICKET")" \
-    '`RECORD_REPORT`.s `EPIC-DOC-RECORD` field verbatim.*its `EPIC-DOC-NEXT` field verbatim'
-
-  assert_present "Phase 10 renders \`RECORD_REPORT\`'s \`TICKET-RECORD\` field whenever it is not \`ok\`" \
-    "$TICKET" "$PHASE10_START" "$(total_lines "$TICKET")" \
-    '`RECORD_REPORT`.s `TICKET-RECORD` field whenever it is not `ok`'
-else
-  bad "ticket.md: skipped the RECORD: key-consumption checks (Phase 10 heading missing)"
-fi
-
-# The producing side: 8.3 must actually set the key from its three separate
-# Notion writes, or Phase 10 renders a value nothing ever varies.
-assert_present "\`references/record.md\` 8.3 sets \`TICKET-RECORD:\` from what it wrote and records \`partial:ticket-record\`" \
-  "$RECORD" 1 "$(total_lines "$RECORD")" \
-  'Set `TICKET-RECORD:` from what this subsection actually wrote.*as `partial:ticket-record`'
-
-# ---------------------------------------------------------------------------
-echo "== ticket.md: the record-section lock's failure semantics =="
-
-# (B) Never guarded before this plan: the Exit-1 stop path, the stale-lock
-# recording, and the sentence bounding what runs under the lock. All three
-# were silently dropped once by this plan's own draft prose and recovered
-# only by a line-by-line accounting.
-if [ -n "$PHASE8_START" ] && [ -n "$PHASE10_START" ]; then
-  PHASE8_END=$((PHASE10_START - 1))
-
-  assert_present "the record-section lock's Exit-1 path stops naming \`CAUSE: primary lock held by\`" \
-    "$TICKET" "$PHASE8_START" "$PHASE8_END" \
-    'Exit 1.*stop per "Failure and stop conditions" with `CAUSE: primary lock held by'
-
-  assert_present "a \`stale:\` line on the record-section lock records \`lock-stale:primary\` and names the old owner" \
-    "$TICKET" "$PHASE8_START" "$PHASE8_END" \
-    'A `stale:` line.*record `lock-stale:primary` and name the old owner in the report'
-
-  assert_present "the record section states what runs under the lock, ending at Phase 10's epic-doc step" \
-    "$TICKET" "$PHASE8_START" "$PHASE8_END" \
-    'Everything from here to the end of Phase 10.s epic-doc step.*runs with the lock held'
-else
-  bad "ticket.md: skipped the record-section lock checks (Phase 8/10 heading missing)"
-fi
-
-# ---------------------------------------------------------------------------
-echo "== ticket.md: an explicit subagent prohibition is not a dispatch failure =="
-
-# (C) The prohibition path takes the same inline route as a failed dispatch,
-# but is not a degradation and must not be logged as one. An assertion that
-# only proves the signature appears somewhere would still pass if a later
-# edit wired it to fire on the prohibition path too — the actual error worth
-# catching — so this pins the "do not record" sentence itself.
-assert_present "an explicit user prohibition on the dispatch takes the same inline path as a failed one" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  'An explicit user prohibition on this dispatch takes the same inline path as a failed one'
-
-assert_present "the prohibition path states it does not record \`unexpected:record-unit-not-dispatched\`, unlike the failure path" \
-  "$TICKET" 1 "$(total_lines "$TICKET")" \
-  'do \*\*not\*\* record `unexpected:record-unit-not-dispatched`'
+# A phase that only fetches (review) must not load the write manuals, and a phase that writes must
+# reach them through the operation it performs (scripts/load_chain.py follows the row of the
+# operation a call site names). So the write-only property rules and the styling conventions are
+# routed per row, never read by every operation.
+TSK=$ND/skills/ticket-system/SKILL.md
+L=$(total_lines "$TSK")
+assert_present "router: property writes name exactly \`write-ops.md\` and \`config-write.md\`" "$TSK" 1 "$L" \
+  '^\| updateStatus / startEpic / setPullRequest / postComment \| `references/write-ops\.md`, `references/config-write\.md` \|$'
+assert_present "router: content writes name \`write-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
+  '^\| updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria \| `references/write-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "router: creation names \`create-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
+  '^\| createTicket / .* \| `references/create-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "router: \`fetchTicket\` names only \`fetch-ticket.md\`" "$TSK" 1 "$L" '^\| fetchTicket \| `references/fetch-ticket\.md` \|$'
+# refreshEpicTasks has its own reference, so the record routine does not load the creation manual.
+assert_present "router: \`refreshEpicTasks\` names \`refresh-tasks.md\`, \`list-children.md\` and exactly the content-write manuals" "$TSK" 1 "$L" \
+  '^\| refreshEpicTasks \| `references/refresh-tasks\.md`, `references/list-children\.md`, `references/write-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
+assert_present "\`refresh-tasks.md\` defines \`refreshEpicTasks\`" "$ND/skills/ticket-system/references/refresh-tasks.md" 1 \
+  "$(total_lines "$ND/skills/ticket-system/references/refresh-tasks.md")" '^## refreshEpicTasks\(epicId\)$'
+assert_absent "\`create-ops.md\` no longer defines \`refreshEpicTasks\`" "$ND/skills/ticket-system/references/create-ops.md" 1 \
+  "$(total_lines "$ND/skills/ticket-system/references/create-ops.md")" '^## refreshEpicTasks'
+assert_absent "SKILL.md no longer reads the write manuals before every operation" "$TSK" 1 "$L" \
+  'Read `references/config-write\.md` and `references/styling\.md`'
+assert_present "SKILL.md reads \`query.md\` when an operation queries a data source" "$TSK" 1 "$L" \
+  '^When an operation queries a data source, read `references/query\.md` before its first query;$'
+assert_present "SKILL.md reads every reference the operation's row names, never the whole catalog" "$TSK" 1 "$L" \
+  '^Before an operation, read every reference its row names and nothing else'
+# The phase call sites name the operation, so the chain loads that row and no other.
+assert_present "finalize fetches the ticket with ticket-system \`fetchTicket\`" "$ND/commands/finalize.md" 1 "$(total_lines "$ND/commands/finalize.md")" \
+  'fetch the full ticket with ticket-system `fetchTicket`'
+assert_present "ticket sets the PR property through ticket-system \`setPullRequest\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+  '^Through ticket-system `setPullRequest`, set the PR property'
+EU=$ND/skills/epic-update/SKILL.md
+assert_present "epic-update lists the children with ticket-system \`listEpicChildren\`" "$EU" 1 "$(total_lines "$EU")" \
+  '^3[.] List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section$'
+assert_present "epic-update re-renders the Tasks section through ticket-system \`refreshEpicTasks\`, never itself" "$EU" 1 "$(total_lines "$EU")" \
+  '^   through ticket-system `refreshEpicTasks`, which owns its format — never render it here'
+assert_present "epic-doc schedule lists the children with ticket-system \`listEpicChildren\`" \
+  "$ND/skills/epic-doc/references/schedule.md" 1 20 'list its children with ticket-system `listEpicChildren`$'
+assert_present "knowledge retrieve lists the children through ticket-system \`listEpicChildren\`" \
+  "$ND/skills/knowledge/references/retrieve.md" 1 "$(total_lines "$ND/skills/knowledge/references/retrieve.md")" \
+  'one call through ticket-system `listEpicChildren\(<epic-id>\)`'
+assert_present "epic-update appends its resolution entry through ticket-system \`appendToSection\`" \
+  "$ND/skills/epic-update/SKILL.md" 1 "$(total_lines "$ND/skills/epic-update/SKILL.md")" '^   `appendToSection` \(`Resolution Log`\)'
 
 exit $(( fails > 0 ))

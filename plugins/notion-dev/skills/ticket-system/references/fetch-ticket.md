@@ -2,11 +2,11 @@ Use the shared guards in `../SKILL.md` and `config.md`. Before any data-source q
 
 ## fetchTicket(id)
 
-**Runtime capture (schema 4).** Preserve the complete original notion-fetch JSON/envelope in
-a new UTF-8 file and retain the actual host tool-call ID. Pass that raw capture to runtime
-ticket-source / refresh-ticket; do not reconstruct it from this operation's normalized return.
-Before a merge-boundary read, begin refresh-ticket, then fetch the exact bound page. Capture
-only after the call returns. A query selecting status, a cache hit on an old local artifact,
+**Runtime capture.** The runtime's `capture-ticket` takes the complete original notion-fetch
+exchange from the host transcript, by page (or the actual host tool-call ID when the host
+exposes it); never reconstruct it from this operation's normalized return. Before a
+merge-boundary read, begin refresh-ticket, then fetch the exact bound page. Capture only after
+the call returns. A query selecting status, a cache hit on an old local artifact,
 an incomplete response or a failed read cannot serve as the full-source refresh receipt.
 
 `id` may arrive as a **Notion page id / URL** (e.g. `383fdf83c4178177beebd41a69bf47bc`, a dashed UUID, or a full `notion.so` / `notion.com` page URL) or as a **logical key** (`STO-285`, `STO285`, `285`). Resolve the page accordingly:
@@ -50,7 +50,7 @@ an incomplete response or a failed read cannot serve as the full-source refresh 
    project's ticket and operated on it silently. The DB-scoped fallback in step 1 is bounded for
    this reason, and step 2's guardrail is the backstop; neither is a licence to search wider.
 3. Convert blocks to markdown, preserving **Requirements**, **Acceptance Criteria**, **Context**, **Open Questions** sections.
-4. Read `typeProperty` (if present): normalize to a logical key via reverse lookup through `typeMap` (defaults above). For `multi_select`, the first option wins.
+4. Read `typeProperty` (if present): normalize to a logical key via reverse lookup through the resolved `typeMap` `notion_config.py resolve` prints. For `multi_select`, the first option wins.
 4a. Read the mission/epic-adjacent raw values, each absence-tolerant (missing or unset → that type's empty default, never a warning — these are routine, not exceptional):
    - `parentTaskProperty` (if **usable** on the live DB — present **and** a self-referential Relation): the related page id from that Relation, or `""` when unset, the property is absent, or it is present but not a self-referential Relation. All three collapse to `""` (see this property under "Property type handling") — `epic-update` step 1 and every containment guard rely on this collapse. `fetchTicket` itself records nothing for this property: the two schema-level signatures are owned by the operations that act on the column — `createTicket`'s parent resolution and write, `createEpic` step 1, `findEpics` step 1, `setParent`, `listEpicChildren`, `refreshEpicTasks`, and `epic-update` step 1 — each for its own path, so a plain ticket read stays silent about it. `epic-update` is on that list precisely because it can conclude "no epic" from this collapsed `""` and return before any of the others runs; without it, a resolved ticket on a DB with a mistyped `Parent task` would lose its epic bookkeeping with nothing recorded anywhere.
    - `epicProperty` (if present): the Select's option value, or `""` when unset or the property is absent.

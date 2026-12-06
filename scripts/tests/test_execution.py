@@ -27,7 +27,6 @@ class ExecutionTests(unittest.TestCase):
     resolve = convergence.ConvergenceTests.resolve
     run_git = convergence.ConvergenceTests.run_git
     facts = convergence.ConvergenceTests.facts
-    new_schema = convergence.ConvergenceTests.new_schema
     record = convergence.ConvergenceTests.record
     child = convergence.ConvergenceTests.child
     log = convergence.ConvergenceTests.log
@@ -100,6 +99,40 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn('A  unrelated.txt', runtime.git(self.repo, 'status', '--porcelain'))
         self.assertEqual(runtime.git(self.repo, 'show', '--format=', '--name-only', 'HEAD'), 'knowledge/concept.md')
 
+    def test_recorded_trailers_end_the_commit_message(self):
+        _, branch = self.knowledge_setup()
+        sha = 'a' * 40
+        with self.checker(0):
+            execution.knowledge_commit(self.repo, branch, 'fixture', 'docs(knowledge): capture', [sha, 'STO-9'])
+        body = runtime.git(self.repo, 'log', '-1', '--format=%B')
+        self.assertEqual(body.splitlines()[0], 'docs(knowledge): capture')
+        self.assertEqual(body.splitlines()[-2:], ['Notion-Dev-Recorded: ' + sha, 'Notion-Dev-Recorded: STO-9'])
+
+    def test_unchanged_bundle_with_recorded_lands_a_trailer_only_commit(self):
+        import catchup
+        folder, branch = self.knowledge_setup()
+        self.run_git('checkout', '--', 'knowledge/concept.md')
+        (self.repo / 'merged.txt').write_text('merged work', encoding='utf-8')
+        self.run_git('add', 'merged.txt'); self.run_git('commit', '-qm', 'feat: internal (#5)')
+        merge = runtime.git(self.repo, 'rev-parse', 'HEAD')
+        self.run_git('update-ref', 'refs/remotes/origin/main', merge)
+        self.assertIn(merge, [m['sha'] for m in catchup.unrecorded(self.repo, 'main')['unrecorded']])
+        other = self.repo / 'unrelated.txt'; other.write_text('user work', encoding='utf-8')
+        self.run_git('add', 'unrelated.txt')
+        with self.checker(0): bare = execution.knowledge_commit(self.repo, branch, 'fixture', 'docs: none')
+        self.assertIsNone(bare['commit'])  # Nothing to record and no trailer: no commit at all.
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD'), merge)
+        with self.checker(0):
+            result = execution.knowledge_commit(self.repo, branch, 'fixture', 'docs(knowledge): record', [merge])
+        self.assertEqual(result['commit'], runtime.git(self.repo, 'rev-parse', 'HEAD'))
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD^'), merge)
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD^{tree}'), runtime.git(self.repo, 'rev-parse', merge + '^{tree}'))
+        self.assertEqual(runtime.git(self.repo, 'log', '-1', '--format=%B').splitlines()[-1], 'Notion-Dev-Recorded: ' + merge)
+        self.assertIn('A  unrelated.txt', runtime.git(self.repo, 'status', '--porcelain'))
+        self.run_git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        listed = [m['sha'] for m in catchup.unrecorded(self.repo, 'main')['unrecorded']]
+        self.assertNotIn(merge, listed); self.assertNotIn(result['commit'], listed)
+
     def test_knowledge_change_during_check_and_foreign_lock_block_commit(self):
         folder, branch = self.knowledge_setup(); before = runtime.git(self.repo, 'rev-parse', 'HEAD')
         with self.assertRaisesRegex(ValueError, 'lock'): execution.knowledge_commit(self.repo, branch, 'foreign', 'docs')
@@ -133,7 +166,7 @@ class ExecutionTests(unittest.TestCase):
         for stage in execution.GUIDES: self.assertTrue(execution.guide(stage))
 
     def correction_setup(self):
-        self.new_schema(); self.config()
+        self.config()
         self.code.write_text('original\nretired claim\n', encoding='utf-8')
         self.run_git('add', '.'); self.run_git('commit', '-qm', 'baseline claim')
         key = self.prepare(); value = self.result()

@@ -22,8 +22,8 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
 ## Resolution-only path
 
 1. Fetch the ticket's live parent relation. Empty and usable means EPIC-UPDATE: none.
-   Missing/wrong-type parent property is reported via issue-log, not silently interpreted as
-   a known absent epic. Validate the candidate epic: empty parent AND true epic-marker checkbox.
+   When the parent property is missing or wrong-typed, report it via issue-log, never as a
+   known absent epic. Validate the candidate epic: empty parent AND true epic-marker checkbox.
    Invalid parent: write nothing, return the cause. Do not mutate an arbitrary parent ticket.
 2. Fetch the epic body and parse any matching Resolution Log entry for this ticket and PR.
    Unknown/failed approved packets use approved-followup's journal reconciliation; missing
@@ -31,8 +31,9 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    approved JSON packet as a legacy indexed Markdown packet or derive a new finding identity.
    An already-complete matching entry skips only the append: still refresh live children and
    reconsider closure below, then report already-recorded with its known outcomes.
-3. List live epic children. Render the Tasks table from that list with configured statuses and
-   actual links; update only that section, preserving other content and concurrent edits.
+3. List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section
+   through ticket-system `refreshEpicTasks`, which owns its format — never render it here. It
+   updates only that section, preserving other content and concurrent edits.
    No child-list query error may be treated as an empty, completed epic.
 4. **The goal decides closure, not the child count.** Run (configured `knowledge.python`)
    `knowledge.py epic-goal --brief <brief from origin/<epicBranch>> --state <live-state.json>
@@ -64,7 +65,8 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    the user revises the goal or authorizes a suitable gating destination. Present one batch
    with reasons, only after the user confirms apply it. Never delete, merge or drop a ticket
    without that confirmation.
-5. Append one dated resolution entry only after those operations are checked. Include ticket,
+5. Once those operations are checked, append one dated resolution entry through ticket-system
+   `appendToSection` (`Resolution Log`). Include ticket,
    PR, absorbed/dropped/blocked outcomes, child counts and
    next blocker or epic complete. Use the established `### [<key>] resolved — <UTC>` shape;
    preserve old entries. Omit empty follow-up lines (never serialize `none` as a follow-up item);

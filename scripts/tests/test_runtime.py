@@ -39,8 +39,50 @@ class Clock:
                 "utc": datetime.fromtimestamp(wall, timezone.utc).isoformat()}
 
 
+def account_findings(rt, key):
+    index = rt.result_view(key)
+    entries = {}
+    for page in range(1, index["findings"]["pages"] + 1):
+        for fragment in rt.result_view(key, page=page)["fragments"]:
+            entries.setdefault(fragment["id"], []).append(fragment["json_fragment"])
+    decoded = [json.loads("".join(parts)) for parts in entries.values()]
+    rt.judge_findings(key, {"result_sha256": index["result_sha256"], "dispositions": [
+        {"id": entry["id"], "action": "record", "rationale": "fixture retained without waiver",
+         "evidence": "read complete evidence for " + entry["id"]} for entry in decoded]})
+    return decoded
+
+
+def typed_fixture(case, files):
+    """Offline typed evidence for runtime unit tests, not a host-capture substitute.
+
+    LifecycleTests exercises the real producer with captured provider exchanges.
+    These fixtures keep schema 5, real snapshots and hashes, and real gate checks.
+    """
+    import review_inputs  # runtime.py put its directory on sys.path
+    state = runtime.read_json(case.state)
+    current = runtime.revision(case.repo)
+    directory = case.root / 'typed-fixture'
+    observed = {'number': 1, 'url': 'https://github.com/example/fixture/pull/1', 'state': 'OPEN',
+                'headRefOid': current['head'], 'baseRefOid': current['head'], 'body': 'Fixture claims'}
+    files = {'diff': review_inputs.save(directory, {'kind': 'git-diff', 'diff': '', 'head': current['head']}),
+             'pr_body': review_inputs.save(directory, {'kind': 'github-pr', 'pr': 'example/fixture#1', **observed}),
+             'inventory': review_inputs.save(directory, state['requirements']), **files}
+    manifest = {'version': 1, 'pr': 'example/fixture#1', 'revision': current, 'base': current['head'],
+                'sources': {}, 'files': {k: {'path': str(Path(v).resolve()), 'sha256': runtime.digest(v)}
+                                       for k, v in files.items() if k in {'ticket', 'inventory', 'diff', 'pr_body'}}}
+    path = review_inputs.save(directory, manifest)
+    with case.rt.transaction() as data:
+        data['review_inputs'] = {'path': path, 'sha256': runtime.digest(path), 'revision': current,
+                                 'session': data.get('host_session'), 'captures': {}}
+        data.pop('review_input_check', None)
+    return {**files, 'review_inputs': path}
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
+        RuntimeTests.build(self, "STO-153")
+
+    def build(self, ticket):
         self.temp = tempfile.TemporaryDirectory(prefix="notion-runtime-")
         self.addCleanup(self.temp.cleanup)
         # RESOLVED once, here, so every path derived from it is the long form. Windows
@@ -65,16 +107,21 @@ class RuntimeTests(unittest.TestCase):
         self.clock = Clock()
         self.state = self.root / "runtime" / "state.json"
         self.rt = runtime.Runtime(self.state, self.clock)
-        self.rt.init("invocation-1", "STO-153")
-        # Preserve regression coverage for in-flight 0.35 runs. Strict new-run
-        # publication/repair and rendering are exercised by test_lean_workflow.
+        self.rt.init("invocation-1", ticket)
+        # Schema-5 intake: the ticket is bound from an actual host fetch in this session,
+        # so the merge gate's final full-ticket refresh (`fresh`) runs as it does in production.
         with self.rt.transaction() as state:
-            state["schema"] = 2
+            state["host_session"] = "fixture-session"
         self.source = self.root / "ticket.md"
         with self.source.open("w", encoding="utf-8", newline="\n") as stream:
             stream.write(FIXTURE["ticket"])
+        self.intake = runtime.read_json(RuntimeTests.fetch(self, "intake.json"))
+        intake_config = self.root / "intake-config.json"
+        runtime.atomic_json(intake_config, {"ticketSystem": {"databaseId": "fixture-db"}})
+        bound = self.rt.capture_ticket(RuntimeTests.log(self, self.intake, "intake"), "fixture-session", "intake", intake_config)
+        self.source = Path(bound["source"])
         lines = FIXTURE["ticket"].splitlines()
-        self.inventory = {"source_sha256": runtime.digest(self.source), "reviewed_whole_ticket": True,
+        self.inventory = {"source_sha256": bound["source_sha256"], "reviewed_whole_ticket": True,
                           "items": [{"id": "P1", "kind": "prerequisite", "text": lines[1],
                                      "readiness": "ready", "evidence": "fixture customer decision"}] +
                           [{"id": f"AC{i}", "kind": "acceptance", "text": text, "readiness": "ready"}
@@ -84,28 +131,94 @@ class RuntimeTests(unittest.TestCase):
     def run_git(self, *args):
         return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
 
+    def fetch(self, name="fetch.json", body=None, status="Backlog", page="a" * 32):
+        """A raw notion-fetch page response; the body defaults to the ticket as authored."""
+        content = (self.root / "ticket.md").read_text(encoding="utf-8") if body is None else body
+        url = "https://app.notion.com/p/" + page
+        ticket = runtime.read_json(self.state)["ticket"]
+        raw = {"metadata": {"type": "page"}, "title": "Generic requirement", "url": url,
+               "text": '<page url="' + url + '">\n<properties>\n' + json.dumps({"Status": status, "Project": "Example", "userDefined:ID": ticket})
+                       + '\n</properties>\n<content>\n' + content + '</content>\n</page>'}
+        path = self.root / name; runtime.atomic_json(path, raw)
+        return path
+
+    def log(self, response, call_id="actual-1", session="fixture-session", name="mcp__notion__notion-fetch",
+            args=None, offset=-1, error=False, tail=b""):
+        stamp = datetime.fromtimestamp(self.clock.stamp()["wall"] + offset, timezone.utc).isoformat()
+        rows = [dict(type="assistant", sessionId=session, timestamp=stamp,
+                     message=dict(role="assistant", content=[dict(type="tool_use", id=call_id, name=name,
+                         input=args or {"id": "a" * 32})])),
+                dict(type="user", sessionId=session, timestamp=stamp,
+                     message=dict(role="user", content=[dict(type="tool_result", tool_use_id=call_id,
+                         is_error=error, content=[dict(type="text", text=json.dumps(response, ensure_ascii=False))])]))]
+        path = self.root / (call_id + ".jsonl")
+        path.write_bytes(b"".join((json.dumps(r, ensure_ascii=False) + "\n").encode("utf-8") for r in rows) + tail)
+        return path
+
     def prepare(self, role="completeness"):
-        result = self.rt.prepare(role, {"ticket": self.source}, self.repo)
+        files = {"ticket": self.source}
+        if role == "completeness":
+            files = typed_fixture(self, files)
+        result = self.rt.prepare(role, files, self.repo)
         self.rt.attach(result["worker"], "agent-" + result["worker"])
         return result["worker"]
 
     def result(self):
+        audit = {"status": "checked", "evidence": "fixture audit: source, diff and PR body", "findings": []}
         return {"report": "COMPLETENESS: clean\nCRITERIA-TOTAL: 4\nCRITERIA-MET: 4\nCRITERIA-NOT-MET: 0\nCRITERIA-UNVERIFIED: 0\n",
-                "code_review": {"verdict": "clean", "citation": "fixture code and tests"},
+                "code_review": {"verdict": "clean", "citation": "fixture code and tests", "findings": []},
                 "requirements": [{"id": item["id"], "verdict": "met", "citation": "fixture evidence"}
                                  for item in self.inventory["items"]], "blocking_findings": [],
-                "requirements_complete": True}
+                "requirements_complete": True, **{name: dict(audit) for name in runtime.AUDIT_FIELDS},
+                "recording": {"release_obligations": [], "claim_corrections": [], "technical_delta": []}}
+
+    @staticmethod
+    def record_result(report="RECORD: fixture"):
+        """A schema-valid record result: the parent may still judge it invalid."""
+        return {"report": report, "record": {field: "fixture outcome" for field in runtime.RECORD_FIELDS}}
 
     def complete(self):
         key = self.prepare()
         self.rt.publish(key, self.result())
         self.rt.consume(key)
+        self.rt.accept(key)
         self.resolve(key)
         return key
 
     def resolve(self, key):
+        """Resolve the review's citations, then run the live PR check its typed inputs require."""
         self.rt.resolve_citations(key, [{"id": item["id"], "artifact": str(self.code), "quote": "original"}
                                        for item in self.inventory["items"]])
+        RuntimeTests.review_check(self, key)
+
+    def review_check(self, key):
+        """`workflow review-check` against the fixture PR the typed inputs observed."""
+        import review_inputs
+        source = runtime.read_json(self.state)["workers"][key]["files"].get("review_inputs")
+        if source:
+            manifest = runtime.read_json(source["path"])
+            if manifest["pr"] == "example/fixture#1":
+                observed = runtime.read_json(manifest["files"]["pr_body"]["path"])
+                observed = {k: v for k, v in observed.items() if k not in {"kind", "pr"}}
+                with patch.object(review_inputs, "github", return_value=observed), \
+                        patch.object(review_inputs, "Runtime", return_value=self.rt):
+                    review_inputs.check(self.state, self.repo, key)
+
+    def recapture(self, session):
+        """A new owner re-captures the ticket from its own host fetch, as a takeover must before review."""
+        call = "intake-" + session
+        return self.rt.capture_ticket(RuntimeTests.log(self, self.intake, call, session=session), session, call,
+                                      self.root / "intake-config.json")
+
+    def fresh(self, key):
+        """The final full-ticket refresh the schema-5 merge gate requires, from an actual host fetch."""
+        pending = self.rt.refresh_ticket(key)
+        self.clock.seconds += 2
+        call = "refresh-" + pending["request"]
+        refreshed = self.rt.capture_ticket(RuntimeTests.log(self, self.intake, call), "fixture-session", call,
+                                           worker=key, request=pending["request"])
+        self.assertTrue(refreshed["passed"])
+        return refreshed
 
     def test_active_plan_not_cancelled_after_three_minutes(self):
         key = self.prepare("plan")
@@ -129,7 +242,9 @@ class RuntimeTests(unittest.TestCase):
         # Real result beats both a delayed notification and elapsed timeout.
         self.assertEqual(self.rt.inspect(key)["status"], "result_ready")
         self.rt.consume(key)
+        self.rt.accept(key)
         self.resolve(key)
+        self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
         lag = self.rt.summary()["delivery_lags"][0]["delivery_lag_seconds"]
         self.assertAlmostEqual(lag, 829.502, places=3)
@@ -160,7 +275,9 @@ class RuntimeTests(unittest.TestCase):
         self.rt.inspect(key)
         self.rt.publish(key, self.result())
         self.rt.consume(key)
+        self.rt.accept(key)
         self.resolve(key)
+        self.fresh(key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_clock_change_does_not_kill_work(self):
@@ -198,18 +315,28 @@ class RuntimeTests(unittest.TestCase):
         key = self.prepare()
         result = self.result()
         result["requirements"] = result["requirements"][1:]
-        self.rt.publish(key, result)
-        self.rt.consume(key)
+        with self.assertRaisesRegex(runtime.Invalid, "every inventory ID exactly once"):
+            self.rt.publish(key, result)
+        self.assertFalse(self.rt.inspect(key)["result_available"])
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_unverified_and_filed_are_not_met(self):
-        for verdict in ("unverified", "file", "drop", "blocked", "not-met"):
-            key = self.prepare()
+        key = self.prepare()
+        for verdict in ("file", "drop", "blocked"):
+            # A disposition is not a requirement verdict; publication refuses it in the same worker.
+            result = self.result()
+            result["requirements"][0]["verdict"] = verdict
+            with self.assertRaisesRegex(runtime.Invalid, "valid verdict", msg=verdict):
+                self.rt.publish(key, result)
+        for verdict in ("unverified", "not-met"):
+            if verdict == "not-met":
+                key = self.prepare()
             result = self.result()
             result["requirements"][0]["verdict"] = verdict
             self.rt.publish(key, result)
             self.rt.consume(key)
-            self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"], verdict)
+            self.assertIn("mandatory requirement unmet, unverified, or missing citation",
+                          self.rt.merge_gate(key, self.repo)["reasons"], verdict)
             # Rejected, so the retry goes through the documented invalid-result exit.
             self.rt.end_worker(key, "verdict " + verdict, confirmed=True, invalid_result=True)
 
@@ -218,26 +345,20 @@ class RuntimeTests(unittest.TestCase):
         result = self.result()
         result["report"] = result["report"].replace("clean", "degraded")
         del result["blocking_findings"]
-        self.rt.publish(key, result)
-        self.rt.consume(key)
+        with self.assertRaisesRegex(runtime.Invalid, "blocking_findings"):
+            self.rt.publish(key, result)
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_duplicate_verdict_or_null_citation_blocks(self):
         key = self.prepare()
         result = self.result()
         result["requirements"][1] = result["requirements"][0]
-        result["requirements"][0]["citation"] = None
-        self.rt.publish(key, result)
-        self.rt.consume(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-
-    def test_contradictory_duplicate_report_headers_block(self):
-        key = self.prepare()
+        with self.assertRaisesRegex(runtime.Invalid, "exactly once"):
+            self.rt.publish(key, result)
         result = self.result()
-        result["report"] += "CRITERIA-UNVERIFIED: 4\n"
-        self.rt.publish(key, result)
-        self.rt.consume(key)
-        self.resolve(key)
+        result["requirements"][0]["citation"] = None
+        with self.assertRaisesRegex(runtime.Invalid, "nonempty citation"):
+            self.rt.publish(key, result)
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_dirty_and_untracked_changes_invalidate_review(self):
@@ -267,8 +388,8 @@ class RuntimeTests(unittest.TestCase):
         self.run_git("add", "code.txt")
         self.run_git("commit", "-qm", "repair")
         self.assertFalse(self.rt.merge_gate(old, self.repo)["passed"])
-        self.rt.accept(old)   # the first result was valid when produced; it went stale, it was not rejected
         current = self.complete()
+        self.fresh(current)
         self.assertTrue(self.rt.merge_gate(current, self.repo)["passed"])
 
     def test_results_are_immutable_and_consumption_idempotent(self):
@@ -282,7 +403,7 @@ class RuntimeTests(unittest.TestCase):
     def test_consumed_but_unjudged_worker_cannot_be_replaced(self):
         """Consuming is not accepting: the rejected worker may still be running."""
         key = self.prepare("record")
-        self.rt.publish(key, {"report": "RECORD: missing mandatory keys"})
+        self.rt.publish(key, self.record_result("RECORD: outcomes the parent judges wrong"))
         self.rt.consume(key)
         self.assertFalse(self.rt.inspect(key)["accepted"])
         with self.assertRaisesRegex(runtime.Invalid, "accepted or confirmed terminated"):
@@ -303,7 +424,7 @@ class RuntimeTests(unittest.TestCase):
         key = self.prepare("record")
         with self.assertRaisesRegex(runtime.Invalid, "consume the result before accepting"):
             self.rt.accept(key)
-        self.rt.publish(key, {"report": "RECORD: ok"})
+        self.rt.publish(key, self.record_result())
         self.rt.consume(key)
         self.rt.end_worker(key, "host confirmed stop", confirmed=True, invalid_result=True)
         with self.assertRaisesRegex(runtime.Invalid, "not acceptable"):
@@ -311,18 +432,19 @@ class RuntimeTests(unittest.TestCase):
 
     def test_merge_gate_counts_a_consumed_but_unjudged_worker_as_outstanding(self):
         other = self.prepare("record")
-        self.rt.publish(other, {"report": "RECORD: ok"})
+        self.rt.publish(other, self.record_result())
         self.rt.consume(other)
         key = self.complete()
+        self.fresh(key)
         gate = self.rt.merge_gate(key, self.repo)
         self.assertFalse(gate["passed"])
-        self.assertIn("other worker results or termination outcomes remain outstanding", gate["reasons"])
+        self.assertEqual(["other worker results or termination outcomes remain outstanding"], gate["reasons"])
         self.rt.accept(other)
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
 
     def test_invalid_consumed_record_still_requires_confirmed_termination(self):
         key = self.prepare("record")
-        self.rt.publish(key, {"report": "RECORD: missing mandatory keys"})
+        self.rt.publish(key, self.record_result("RECORD: outcomes the parent judges wrong"))
         self.rt.consume(key)
         self.assertFalse(self.rt.end_worker(key, "contract invalid", invalid_result=True)["safe_to_replace"])
         self.assertTrue(self.rt.end_worker(key, "host confirmed stop", confirmed=True, invalid_result=True)["safe_to_replace"])
@@ -341,7 +463,9 @@ class RuntimeTests(unittest.TestCase):
         restored = runtime.Runtime(self.state, self.clock)
         restored.init("invocation-1", "STO-153")
         restored.consume(key)
+        restored.accept(key)
         self.resolve(key)
+        self.fresh(key)
         self.assertTrue(restored.merge_gate(key, self.repo)["passed"])
         with self.assertRaises(runtime.Invalid):
             restored.init("different-invocation", "STO-153")
@@ -409,7 +533,9 @@ class RuntimeTests(unittest.TestCase):
         result["blocking_findings"] = ["HMAC-first prerequisite omitted from inventory"]
         self.rt.publish(key, result)
         self.rt.consume(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+        gate = self.rt.merge_gate(key, self.repo)
+        self.assertFalse(gate["passed"])
+        self.assertIn("independent full-source requirement coverage was not confirmed", gate["reasons"])
 
 
 class TelemetryTests(unittest.TestCase):
@@ -565,7 +691,7 @@ class MutationProofTests(unittest.TestCase):
         self.assertEqual(len(result.errors), 0)
 
     def test_false_pass_gate_is_detected(self):
-        test = RuntimeTests("test_omitted_prerequisite_verdict_blocks_even_with_all_acs_met")
+        test = RuntimeTests("test_omitted_requirement_detected_by_independent_source_check_blocks")
         with patch.object(runtime.Runtime, "merge_gate", return_value={"passed": True}):
             result = unittest.TextTestRunner(stream=io.StringIO()).run(test)
         self.assertEqual(len(result.failures), 1)

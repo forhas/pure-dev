@@ -1,7 +1,7 @@
 # schedule(<epic-id>) — selection before knowledge expansion
 
 Read-only. Reuse the caller's verified epic identity/marker from this selection boundary (else
-resolve it with ticket-system) and read `listEpicChildren`
+resolve it with ticket-system) and list its children with ticket-system `listEpicChildren`
 once at this selection boundary. These are live statuses; do not infer ownership from a brief.
 Fetch origin and locate only `<knowledge.dir>/epic/<KEY>-<n>-*.md` on
 `origin/<epicBranch>` (`git.prTargetBranch` or `git.baseBranch`). Read that brief with `git show`.

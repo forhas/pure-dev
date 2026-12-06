@@ -208,6 +208,10 @@ project's declared `highRiskPaths`.
 Criteria in order: script if deterministic → strongest model on the last gate before product code
 merges → Opus for open-ended, Sonnet for bounded, Haiku for mechanical → escalate once on a signal
 (low confidence, failed check), never retry on the same model → effort explicit per role.
+In 2.0 a failure's remediation resumes on the next tier (`roles.escalate`: haiku → sonnet → opus,
+then effort one step up to at most `high`; Fable is never escalated into), with no higher tier the
+coordinator refuses and the owner decides, and a non-failure resume (`remediate --relay`: a
+transient stop, a user decision, a declined approval, recording recovery) keeps the tier.
 
 | Role | Model / effort |
 |---|---|
@@ -289,14 +293,26 @@ both CI tarball pins (CI fetches the recorded version).
 ### 5.10 Slimming (D10)
 
 - Per-phase instruction budgets, enforced by a harness that measures the whole load chain a phase
-  reads (not entry files): build ≤ 60 KB, review ≤ 40 KB, record ≤ 30 KB, Carlos ≤ 30 KB.
+  reads (not entry files). The first figures here (build ≤ 60 KB, review ≤ 40 KB, record ≤ 30 KB)
+  were unmeasured estimates: measured, the chains were 205,630 / 120,923 / 135,308 B. On
+  2026-12-06 the owner chose one targeted slimming of the files every phase loads whole (a short
+  phase-closeout reference, a config reference reduced to what `notion_config.py` cannot apply,
+  ticket-system reads scoped to the operation's router row, `refreshEpicTasks` split out of the
+  creation manual), then a **measured ratchet**: caps are the post-slimming totals rounded up to
+  the next 1,024 B — build ≤ 195,584 B, review ≤ 109,568 B, record ≤ 148,480 B
+  (`scripts/verify-load-budget.sh`) — raised only with a stated reason in the PR. The scoping
+  made the chain count the operation references each phase reads (`fetch-ticket.md`,
+  `write-ops.md`, `list-children.md`, `refresh-tasks.md`), which it had missed, so the locked
+  totals are honest rather than lower than the estimates. Carlos ≤ 30 KB stays an estimate until Carlos ships (2.2).
 - Scripts replace: issue-log writing, Notion config resolution, brief start refresh, session-closeout
   enumeration (judgment stays), pre-merge gate and GitHub API steps, the lock/pull wrapper, init
   discovery, all polling.
-- Rare paths to references: init existing-database branch, create-task mission path, new-info
-  `--pr`/`--route`.
-- History prose (~27 KB) to `CHANGELOG.md`; repeated caveats stated once in one runtime reference;
-  stale claims fixed (new-info preconditions, ~33 "Phase N" pointers).
+- Rare paths to references (init existing-database branch, create-task mission path, new-info
+  `--pr`/`--route`) and README history prose (~27 KB) to `CHANGELOG.md`: **dropped from 2.0**
+  (2026-12-06). Those files are in no phase session's load chain, so moving text out of them saves
+  no measured byte; the per-phase caps above are the measured ratchet the owner chose instead.
+- Repeated caveats stated once in one runtime reference; stale claims fixed (new-info
+  preconditions, ~33 "Phase N" pointers).
 - Retired: `references/legacy/`, `flow-triage`, `plan-review`, `local-code-review`,
   `--flow=superpowers|feature-dev`, pre-schema-5 resume paths, `next-task`'s legacy copy, the
   `run-epic` command (folded into Carlos in 2.2; see §5.11), and the **quick-dev plugin** (its `review-and-merge`
@@ -307,8 +323,10 @@ both CI tarball pins (CI fetches the recorded version).
 
 The dispatch layer is built once, in 2.0, inside `scripts/coordinator.py`; 2.2 hands it to Carlos.
 Until then `run-epic` stays (retired in 2.2, not 2.0) and is extended to chain the three phase
-sessions per ticket and read the JSON result; `/notion-dev:ticket <id>` becomes a one-unit launch
-through the same coordinator. In 2.0 the lane is computed at intake from the ticket type and the
+sessions per ticket and read the JSON result. In 2.0 the coordinator launches units of a confirmed
+epic only; a backlog ticket runs inline via `/notion-dev:ticket <key>` (one session, on the
+session's model). Per-role launch for epic-less tickets moves to 2.1, with the Carlos front door
+(amended 2026-12-06 at the final 2.0 review). In 2.0 the lane is computed at intake from the ticket type and the
 project's `highRiskPaths` (product if any predicted path matches), with an explicit `--lane` override.
 Approvals keep `run-epic`'s relay. Nothing built for 2.0 is thrown away in 2.2.
 
@@ -343,11 +361,16 @@ under one "notion-dev 2 dry run" epic so the team can tell them apart:
 | Release | Ticket | Exercises |
 |---|---|---|
 | 2.0 | Repoint `scripts/knowledge/check.sh:16` and `.github/workflows/knowledge-check.yml:37` off the stale `notion-dev-v0.26.0` pin | internal lane, one session, scripted record |
-| 2.0 | Exploration: why worktree builds hang (`lib/` submodules uninitialised, issue-log `unexpected:worktree-submodules-uninitialized`) → promoted to a fix | exploration lane, promotion, lane choice by what changes |
 | 2.0 | A NatSpec correction on one `src/` contract function | product lane (high-risk path), three phase sessions, `security-gate` on the extension contract, escalation path |
 | 2.0 | Run the first two concurrently | parallel compatibility check, merge-turn lock, rebase and re-verify |
 | 2.1 | Retroactive lifecycle migration of LAST's bundle (tombstones, Updates, `log.md`) | migration PR, archive tier, budget check |
+| 2.2 | Exploration: why worktree builds hang (`lib/` submodules uninitialised, issue-log `unexpected:worktree-submodules-uninitialized`) → promoted to a fix | exploration lane, promotion, lane choice by what changes |
 | 2.2 | Carlos onboarding on LAST (Saar, Slack, non-technical presentation) and one status report | discovery and draft, Slack connector and allowlist, stakeholder profile |
+
+The exploration ticket moved to the 2.2 gate (2026-12-06): the exploration lane ships with 2.2,
+so the 2.0 LAST dry-run uses the three remaining 2.0 rows. Part C of the plan sets LAST's
+`convergence.metaDestination` to `epic:<dry-run epic>`, so internal tickets the run files land
+inside the dry-run epic.
 
 The new LAST project's onboarding may read the old repo's active knowledge as a discovery source
 (a path to a predecessor bundle; no new mechanism beyond reading another `knowledge/` dir).

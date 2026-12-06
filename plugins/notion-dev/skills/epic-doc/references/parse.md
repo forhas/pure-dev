@@ -11,5 +11,5 @@ away. Requirements still come from the selected full ticket, never this backgrou
 
 Set DRIFT true for a known mismatch between live child membership/status and the Next partition.
 Do not claim a full dependency/order audit happened: otherwise DRIFT is `unknown`, not false.
-Legacy callers requiring that audit load `read.md`; writers derive against live data with
-`refresh.md`. Missing or failed reads remain unavailable, never an empty or completed epic.
+Only a legacy caller requiring that audit loads `read.md`; writers derive against live data
+with `refresh.md`. Missing or failed reads remain unavailable, never an empty or completed epic.

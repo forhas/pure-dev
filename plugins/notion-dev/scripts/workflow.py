@@ -10,38 +10,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import uuid
 
-from runtime import Runtime, Invalid, atomic_json, git, read_json, require, state_lock
+from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock, supported
 
 
 RECORD_PAYLOAD_VERSION = 3
-MAX_EVIDENCE_BYTES = 4 * 1024 * 1024
 CHILD_SEPARATOR = ":child:"
-
-
-def snapshot_evidence(value, field, facts_dir):
-    """Embed the named evidence, not a reference a later write would dereference.
-
-    No recursive file crawling: nested references in a receipt are provenance, not
-    instructions to copy project files/secrets. Large material stays out of plan stdout.
-    """
-    if isinstance(value, (dict, list)):
-        return value
-    require(isinstance(value, str) and value.strip(), field + " requires evidence or an existing file")
-    if field == "requirements" and value == "unknown":
-        return {"status": "unknown"}
-    source = Path(value)
-    if not source.is_absolute():
-        source = facts_dir / source
-    require(source.is_file(), field + " evidence path is missing: " + str(source))
-    with source.open("rb") as stream:
-        data = stream.read(MAX_EVIDENCE_BYTES + 1)
-    require(len(data) <= MAX_EVIDENCE_BYTES, field + " evidence exceeds 4 MiB; supply scoped evidence, never truncate")
-    return {"format": "utf-8", "content": data.decode("utf-8"), "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def record_kind(operation, kinds):
@@ -53,7 +33,7 @@ def record_kind(operation, kinds):
     return None  # Unknown/legacy ids remain required; never guess ancestry.
 
 
-def save_record_payload(path, kind, data, version=2):
+def save_record_payload(path, kind, data, version=RECORD_PAYLOAD_VERSION):
     payload = {"record_payload_version": version, "kind": kind, "data": data}
     if path.exists():
         require(read_json(path) == payload,
@@ -77,8 +57,8 @@ def json_input(path):
 def evidence_view(snapshot, directory, canonical_review=None):
     """One content-addressed full archive and one complete provider-facing value.
 
-    Only a version-3 structured review has canonical recording facts that replace
-    narrative. Unknown fields/formats are retained, never silently summarized/cut.
+    Only a structured review has canonical recording facts that replace narrative.
+    Unknown fields are retained, never silently summarized/cut.
     """
     raw = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode("utf-8")
     identity = hashlib.sha256(raw).hexdigest()
@@ -86,9 +66,6 @@ def evidence_view(snapshot, directory, canonical_review=None):
     if not path.exists(): atomic_json(path, snapshot)
     require(read_json(path) == snapshot, "frozen evidence archive changed")
     data = snapshot
-    if isinstance(snapshot, dict) and snapshot.get("format") == "utf-8":
-        try: data = json.loads(snapshot["content"])
-        except ValueError: pass
     if canonical_review is not None and data == canonical_review:
         data = {k: v for k, v in data.items() if k != "report"}
     return identity, {"archive": str(path), "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "data": data}
@@ -172,6 +149,37 @@ def preflight(project, session, non_interactive=False):
         raise
 
 
+def legacy_runs(project):
+    """Run markers 2.0.0 cannot resume: a non-lean flow, or a runtime older than schema 5.
+
+    Read-only, for the client move-over: only unfinished (running or stopped) runs are
+    listed, since each still needs notion-dev 1.x to finish. Unreadable files are skipped.
+    Only ticket run markers (`<KEY>-<id>.json`) are judged: a `preflight-*` marker and
+    run-epic's `coordinator-*` marker share the directory, carry no `flow`, and are not
+    ticket runs, so a missing `flow` means a pre-0.36 run only on a ticket marker.
+    """
+    runs = primary(project) / ".claude/notion-dev/runs"
+    found = []
+    for path in sorted(runs.glob("*.json")) if runs.is_dir() else []:
+        if path.stem.startswith(("preflight-", "coordinator-")) or not re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", path.stem):
+            continue
+        try:
+            marker = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(marker, dict) or marker.get("state") not in {"running", "stopped"}:
+            continue
+        legacy = marker.get("flow") != "lean"
+        if not legacy and marker.get("runtime_state"):
+            try:
+                legacy = read_json(marker["runtime_state"]).get("schema") in RETIRED_SCHEMAS
+            except (OSError, ValueError, AttributeError):
+                pass
+        if legacy:
+            found.append(str(path))
+    return {"runs": found}
+
+
 def marker_update(path, session, phase, state="running", cause=None):
     path = Path(path).resolve()
     require(state in {"running", "stopped", "complete"}, "invalid marker state")
@@ -210,7 +218,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         old = read_json(marker) if marker.exists() else None
         if old:
             require(resume, "existing run; use explicit resume, never replace its runtime")
-            require(old.get("flow") == "lean", "legacy run: resume with references/legacy/ticket.md")
+            require(old.get("flow") == "lean", "the " + str(old.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
             require(old.get("state") != "running" or old.get("session") == pending["session"],
                     "run is owned by a live or unconfirmed session; obtain explicit takeover and stop its workers first")
             runtime_path = old["runtime_state"]
@@ -218,11 +226,13 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                     "resolve outstanding workers before taking over the run")
             require_same_platform(old["worktree"], ticket)
             worktree, branch = Path(old["worktree"]), old["branch"]
+        # A retired runtime is refused by `summary` above (resume) or `ready` below (new claim).
         identity = read_json(runtime_path)
         require(identity["ticket"] == ticket, "runtime belongs to another ticket")
-        require(not old or identity["schema"] < 5 or pending.get("claude_session"),
+        require(not old or pending.get("claude_session"),
                 "schema-5 takeover needs the actual host session in preflight --session")
-        require(Runtime(runtime_path).ready()["passed"], "requirements/readiness must pass before claiming")
+        # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
+        require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
         if not old:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
             # The branch the PR will actually target, which is what the implementation
@@ -240,11 +250,10 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}
         with Runtime(runtime_path).transaction() as state:
-            if state["schema"] >= 5:
-                state["host_session"] = pending.get("claude_session") or state.get("host_session")
-                state.pop("ticket_refresh", None)
-                state.pop("ticket_refresh_request", None)
-                state.pop("record_recovery", None)
+            state["host_session"] = pending.get("claude_session") or state.get("host_session")
+            state.pop("ticket_refresh", None)
+            state.pop("ticket_refresh_request", None)
+            state.pop("record_recovery", None)
         atomic_json(marker, body)
         preflight_marker.unlink()
     return {"marker": str(marker), "worktree": str(worktree), "branch": branch,
@@ -312,10 +321,9 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     pending = read_json(pending_path)
     require(pending.get("state") == "running", "preflight has already stopped")
     runtime_path = Path(runtime_path).resolve()
-    identity = read_json(runtime_path)
-    require(identity["ticket"] == ticket and identity["schema"] >= 3, "runtime ticket/schema mismatch")
-    require(identity["schema"] < 5 or pending.get("claude_session"),
-            "schema-5 recovery needs the actual host session in preflight --session")
+    identity = supported(read_json(runtime_path))
+    require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
+    require(pending.get("claude_session"), "schema-5 recovery needs the actual host session in preflight --session")
     with state_lock(marker.with_suffix(".claim.lock"), 5):
         old = read_json(marker) if marker.exists() else None
         if old:
@@ -332,16 +340,16 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
         if not merged:
             require(worktree != root and worktree.is_dir(), "OPEN PR requires its own worktree")
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
-            require(Runtime(runtime_path).ready()["passed"], "requirements/readiness must pass before review")
+            # Each phase is a new host session; an earlier owner's capture is expected here.
+            require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:
             state.pop("completed", None)  # Explicit verified PR recovery; budgets/journal unchanged.
-            if state["schema"] >= 5:
-                state["host_session"] = pending.get("claude_session") or None
-                state.pop("ticket_refresh", None)
-                state.pop("ticket_refresh_request", None)
-                state["record_recovery"] = merged
+            state["host_session"] = pending.get("claude_session") or None
+            state.pop("ticket_refresh", None)
+            state.pop("ticket_refresh_request", None)
+            state["record_recovery"] = merged
         atomic_json(marker, body)
         pending_path.unlink()
     return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch}
@@ -389,7 +397,7 @@ def resume_view(state, worktree=None):
     directory = Path(state).resolve().parent
     return {"runtime": str(Path(state).resolve()), "runtime_sha256": digest(state),
             "run": identity["run"], "ticket": identity["ticket"], "schema": identity["schema"],
-            "stage": identity.get("stage"), "completed": identity.get("completed", False),
+            "stage": identity.get("stage"), "lane": identity.get("lane"), "completed": identity.get("completed", False),
             "revision": revision(worktree) if worktree else None,
             "requirements": {"count": len(inventory.get("items", [])), "source": inventory.get("source"),
                              "provider_response": source.get("response"),
@@ -429,10 +437,10 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
     else:
         identity = read_json(state)
         require(not identity.get("review_inputs"), "bound review inputs require --inputs; do not fall back to stale files")
-        # Caller-supplied diff/PR files skip the merge gate's live-PR freshness check.
-        require(identity["schema"] < 5, "schema 5 reviews require typed --inputs from review-inputs")
+        # Caller-supplied diff/PR files would skip the merge gate's live-PR freshness check.
+        raise Invalid("schema 5 reviews require typed --inputs from review-inputs")
     correction_preflight = None
-    if previous and inputs_file and read_json(state)["schema"] >= 5:
+    if previous:
         from corrections import batch
         checked = batch(state, previous, worktree, inputs_file, corrections)
         if not checked["passed"]: return {**checked, "action": "complete-correction-batch"}
@@ -470,53 +478,47 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
 def record_plan(state, facts_file, review_worker=None):
     """Prepare immutable payloads; execute with provider tools, then journal readback."""
     facts = json_input(facts_file)
-    identity = read_json(state)
+    identity = supported(read_json(state))
     source = identity.get("ticket_source")
-    if identity["schema"] >= 5 and source:
+    if source:
         # A takeover clears refresh receipts but not this binding; never write from it.
         capture = identity.get("host_captures", {}).get(source["response"])
         require(capture and capture["session"] == identity.get("host_session"),
                 "ticket source predates this host session; capture-ticket again before recording")
-    if identity["schema"] >= 5 or review_worker:
-        reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
-        require(not any(k in facts for k in ("requirements", "review", "verification")),
-                "worker-bound recording derives requirements/review/verification; do not copy them into facts")
-        if not reviews and not review_worker and identity.get("record_recovery"):
-            # Verified MERGED recovery may have no runtime history. Do not invent
-            # an accepted verdict, or require a pre-merge worker after the merge.
-            facts.update(requirements=identity.get("requirements") or {"status": "unknown"},
-                         review={"status": "unknown", "evidence": "No accepted runtime review survives; merge does not establish coverage."},
-                         release_obligations=["Unknown: independent review evidence unavailable; verify release readiness explicitly."])
-        else:
-            require(reviews and reviews[-1]["id"] == review_worker and reviews[-1].get("accepted"),
-                    "record-plan requires the final accepted --review-worker, not a consume envelope")
-            accepted = reviews[-1]
-            require(accepted.get("contract_version", 0) >= 3, "canonical recording facts unavailable on this legacy worker")
-            facts.update(requirements=accepted["requirements"], review=accepted["result"])
-        facts["verification"] = {"receipts": identity.get("verifications", []),
-                                 "status": "recorded" if identity.get("verifications") else "unknown"}
+    reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
+    require(not any(k in facts for k in ("requirements", "review", "verification")),
+            "worker-bound recording derives requirements/review/verification; do not copy them into facts")
+    if not reviews and not review_worker and identity.get("record_recovery"):
+        # Verified MERGED recovery may have no runtime history. Do not invent
+        # an accepted verdict, or require a pre-merge worker after the merge.
+        facts.update(requirements=identity.get("requirements") or {"status": "unknown"},
+                     review={"status": "unknown", "evidence": "No accepted runtime review survives; merge does not establish coverage."},
+                     release_obligations=["Unknown: independent review evidence unavailable; verify release readiness explicitly."])
+    else:
+        require(reviews and reviews[-1]["id"] == review_worker and reviews[-1].get("accepted"),
+                "record-plan requires the final accepted --review-worker, not a consume envelope")
+        accepted = reviews[-1]
+        facts.update(requirements=accepted["requirements"], review=accepted["result"])
+    facts["verification"] = {"receipts": identity.get("verifications", []),
+                             "status": "recorded" if identity.get("verifications") else "unknown"}
     required = ("ticket", "ticket_url", "pr_url", "merge_sha", "base", "merged_at", "strategy", "requirements", "verification", "review")
     require(all(facts.get(k) for k in required), "record facts are incomplete")
     require(re.fullmatch(r"[0-9a-f]{40}", facts["merge_sha"]), "full verified merge SHA required")
-    facts = {**facts, **{name: snapshot_evidence(facts[name], name, Path(facts_file).resolve().parent)
-                         for name in ("requirements", "verification", "review")}}
     output = Path(state).resolve().parent / "record"
     output.mkdir(exist_ok=True)
-    version = RECORD_PAYLOAD_VERSION if identity["schema"] >= 4 else 2
     pool = {}
-    if version >= 3:
-        reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and w.get("accepted") and not w["terminated"]]
-        canonical = reviews[-1]["result"] if reviews and (reviews[-1].get("contract_version") or 0) >= 3 else None
-        for name in ("requirements", "verification", "review"):
-            key, view = evidence_view(facts[name], output, canonical)
-            pool[key] = view
-            facts[name] = {"evidence_id": key}
-        if reviews:
-            accepted = reviews[-1]["result"].get("recording")
-            require(accepted is not None, "accepted review lacks canonical recording facts; preserve legacy recovery explicitly")
-            facts["knowledge_delta"] = accepted["technical_delta"]
-            facts["accepted_claim_corrections"] = accepted["claim_corrections"]
-            facts["release_obligations"] = accepted["release_obligations"]
+    reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and w.get("accepted") and not w["terminated"]]
+    canonical = reviews[-1]["result"] if reviews else None
+    for name in ("requirements", "verification", "review"):
+        key, view = evidence_view(facts[name], output, canonical)
+        pool[key] = view
+        facts[name] = {"evidence_id": key}
+    if reviews:
+        accepted = reviews[-1]["result"].get("recording")
+        require(accepted is not None, "accepted review lacks canonical recording facts; preserve legacy recovery explicitly")
+        facts["knowledge_delta"] = accepted["technical_delta"]
+        facts["accepted_claim_corrections"] = accepted["claim_corrections"]
+        facts["release_obligations"] = accepted["release_obligations"]
     payloads = {
         "ticket-status": {"status": "implemented"},
         "ticket-resolution": {k: facts[k] for k in required if k != "ticket"},
@@ -526,11 +528,10 @@ def record_plan(state, facts_file, review_worker=None):
         "post-merge-hooks": {"merge_sha": facts["merge_sha"], "hooks": facts.get("hooks", [])},
         "epic-brief": {"epic": facts.get("epic"), "ticket": facts["ticket"], "pr_url": facts["pr_url"], "merge_sha": facts["merge_sha"]},
     }
-    if version >= 3:
-        payloads["ticket-resolution"].update(evidence=pool, release_obligations=facts.get("release_obligations", []),
-                                              accepted_claim_corrections=facts.get("accepted_claim_corrections", []))
-        payloads["knowledge-delta"].update(accepted_claim_corrections=facts.get("accepted_claim_corrections", []),
-                                             release_obligations=facts.get("release_obligations", []))
+    payloads["ticket-resolution"].update(evidence=pool, release_obligations=facts.get("release_obligations", []),
+                                          accepted_claim_corrections=facts.get("accepted_claim_corrections", []))
+    payloads["knowledge-delta"].update(accepted_claim_corrections=facts.get("accepted_claim_corrections", []),
+                                         release_obligations=facts.get("release_obligations", []))
     targets = {"epic-record": facts.get("epic_url") or facts.get("epic") or "none:epic",
                "epic-brief": facts.get("brief_path") or facts.get("epic_url") or facts.get("epic") or "none:epic",
                "cleanup": facts.get("worktree") or "none:worktree",
@@ -540,13 +541,13 @@ def record_plan(state, facts_file, review_worker=None):
     operations = []
     for name, payload in payloads.items():
         path = output / (name + ".json")
-        save_record_payload(path, name, payload, version)
+        save_record_payload(path, name, payload)
         operation = facts["ticket"] + ":" + facts["merge_sha"] + ":" + name
-        check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]) if version >= 3 else facts["ticket_url"], path)
+        check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
-                           "requires_children": (identity["schema"] >= 5 and (name == "ticket-status" or
-                                (name == "epic-record" and bool(facts.get("epic") or facts.get("followups"))))) or version >= 3 and (name == "ticket-resolution" or
-                                (name == "post-merge-hooks" and bool(facts.get("hooks"))))})
+                           "requires_children": name in {"ticket-status", "ticket-resolution"}
+                           or (name == "epic-record" and bool(facts.get("epic") or facts.get("followups")))
+                           or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}
 
@@ -701,14 +702,25 @@ def changed_lines(worktree, base, config=None):
 PR_BODY_BUDGET = 3000
 
 
-def render_pr_body(facts_file, output, config=None):
+def pr_body_path(state):
+    """The run's frozen PR body, beside its runtime: the build renders it, review's gate reads it."""
+    return Path(state).resolve().parent / "pr-body.md"
+
+
+def render_pr_body(facts_file, output=None, config=None, state=None):
     from recording import pr_body
+    require((output is None) != (state is None), "pr-body takes exactly one of --output and --state")
     convergence = read_json(config).get("convergence", {}) if config else {}
     body = pr_body(json_input(facts_file), convergence.get("figureUnits", ()))
     budget = convergence.get("prBodyBudget", PR_BODY_BUDGET)
-    target = Path(output)
+    target = Path(output) if state is None else pr_body_path(state)
+    if state is not None:                 # script-owned: a correction replaces it, the gate compares live
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=str(target.parent), prefix=".pr-body-")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream: stream.write(body)
+        os.replace(temporary, str(target))
     # Never overwrite a hand-edited body by accident; corrections use a new file.
-    if target.exists(): require(target.read_text(encoding="utf-8") == body, "PR output exists with different content; use a new output path")
+    elif target.exists(): require(target.read_text(encoding="utf-8") == body, "PR output exists with different content; use a new output path")
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("x", encoding="utf-8", newline="\n") as stream: stream.write(body)
@@ -913,21 +925,21 @@ def record_children(state, parent, manifest_file):
                 and isinstance(w["target"], str) and w["target"].strip() and isinstance(w["data"], dict)
                 for w in writes), "each write requires a valid child name, actual target and self-contained data")
     require(len({w["name"] for w in writes}) == len(writes), "duplicate child name")
-    if read_json(state)["schema"] >= 5:
-        for write in writes:
-            body = write["data"]
-            require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
-            if "host_call" in body:
-                call = body["host_call"]
-                require(isinstance(call, dict) and set(call) == {"name", "input"}
-                        and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
-                        "host_call needs exact tool name and input object")
-            else:
-                command = body["local_command"]
-                require(isinstance(command, dict) and isinstance(command.get("argv"), list) and command["argv"]
-                        and all(isinstance(v, str) and v for v in command["argv"])
-                        and isinstance(command.get("cwd"), str) and Path(command["cwd"]).is_dir(),
-                        "local_command needs argv strings and an existing cwd before freezing its write set")
+    supported(read_json(state))
+    for write in writes:
+        body = write["data"]
+        require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
+        if "host_call" in body:
+            call = body["host_call"]
+            require(isinstance(call, dict) and set(call) == {"name", "input"}
+                    and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
+                    "host_call needs exact tool name and input object")
+        else:
+            command = body["local_command"]
+            require(isinstance(command, dict) and isinstance(command.get("argv"), list) and command["argv"]
+                    and all(isinstance(v, str) and v for v in command["argv"])
+                    and isinstance(command.get("cwd"), str) and Path(command["cwd"]).is_dir(),
+                    "local_command needs argv strings and an existing cwd before freezing its write set")
     directory = Path(state).resolve().parent / "record"
     plan = read_json(directory / "plan.json")
     require(any(p["operation"] == parent for p in plan), "unknown parent operation")
@@ -968,7 +980,7 @@ def record_input(state, operation, begin=False, field=None):
     raw = path.read_bytes()
     payload_hash = hashlib.sha256(raw).hexdigest()
     payload = json.loads(raw.decode("utf-8"))
-    require(isinstance(payload, dict) and payload.get("record_payload_version") in {2, RECORD_PAYLOAD_VERSION} and payload.get("kind") == kind
+    require(isinstance(payload, dict) and payload.get("record_payload_version") == RECORD_PAYLOAD_VERSION and payload.get("kind") == kind
             and isinstance(payload.get("data"), dict), "legacy/invalid payload; reconcile before recording")
     if operation in parents:
         require(parents[operation]["data_sha256"] == payload_hash, "planned payload changed")
@@ -981,10 +993,9 @@ def record_input(state, operation, begin=False, field=None):
         if operation in parents:
             require(latest["target"] == parents[operation]["target"], "planned target changed")
     content = payload["data"]
-    # `evidence` is an ordinary provider field in arbitrary child/legacy payloads.
-    # Only our version-3 parent ticket-resolution owns the archive-pool shape.
-    pool = content.get("evidence", {}) if (operation in parents and kind == "ticket-resolution"
-            and payload["record_payload_version"] >= 3) else {}
+    # `evidence` is an ordinary provider field in arbitrary child payloads.
+    # Only our parent ticket-resolution owns the archive-pool shape.
+    pool = content.get("evidence", {}) if (operation in parents and kind == "ticket-resolution") else {}
     for view in pool.values():
         require(hashlib.sha256(Path(view["archive"]).read_bytes()).hexdigest() == view["archive_sha256"],
                 "frozen evidence archive changed")
@@ -1019,7 +1030,7 @@ def record_outcome(state, operation, outcome, provider_id=None):
     if outcome == "confirmed" and current["action"] != "skip":
         require(operation not in identity.get("record_discrepancies", {}),
                 "known host discrepancy needs explicit non-replay recovery, not an ordinary confirmation")
-    if identity["schema"] >= 5 and outcome == "confirmed" and current["action"] != "skip" and not parent:
+    if outcome == "confirmed" and current["action"] != "skip" and not parent:
         if "host_call" in current["data"]:
             receipt = identity.get("host_operation_receipts", {}).get(operation)
             entries = [e for e in identity["record_journal"] if e["operation"] == operation]
@@ -1157,6 +1168,59 @@ def route_view(route_path):
             "routed": route["routed"], "handed_off": route["handed_off"]}
 
 
+def handoff_check(state, worktree, base=None):
+    """The build phase's checked handoff: `context.md` beside the runtime against the PR diff."""
+    import handoff
+    config = read_json(primary(worktree) / ".claude/notion-dev.config.json")
+    def resolves(ref):
+        return subprocess.run(["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
+                              capture_output=True).returncode == 0
+    if base:
+        require(resolves(base), "handoff-check: --base " + base + " does not resolve in " + str(worktree))
+    else:
+        name = config.get("git", {}).get("prTargetBranch") or config.get("git", {}).get("baseBranch")
+        require(name, "git.baseBranch missing from the config; pass --base")
+        tried = ["origin/" + name, name]
+        base = next((ref for ref in tried if resolves(ref)), None)
+        require(base, "handoff-check: neither " + " nor ".join(tried) + " resolves in " + str(worktree)
+                + "; fetch the base or pass --base <ref>")
+    raw = subprocess.check_output(["git", "-C", str(worktree), "diff", "--name-only", "--no-renames", "-z", base + "...HEAD"])
+    names = [n for n in raw.decode("utf-8", "backslashreplace").split("\0") if n]
+    globs = config.get("convergence", {}).get("generatedPaths", [])
+    return handoff.check(Path(state).resolve().parent / "context.md", names, globs)
+
+
+def lane_store(state, lane):
+    """Persist the run's lane in its runtime; a recorded lane only ever moves toward product."""
+    rt = Runtime(state)
+    with rt.transaction() as data:
+        recorded = data.get("lane")
+        lane = "product" if "product" in (recorded, lane) else lane
+        if recorded != lane:
+            data["lane"] = lane
+            rt.event(data, "lane_recorded", lane=lane, previous=recorded)
+    return lane
+
+
+def lane(project, ticket_type, paths=(), override=None, state=None):
+    import lanes
+    result = lanes.classify(lanes.load_config(project), ticket_type, paths, override)
+    if state:
+        result["lane"] = lane_store(state, result["lane"])
+    return result
+
+
+def lane_recheck(project, base, head, given=None, state=None):
+    import lanes
+    recorded = read_json(state).get("lane") if state else None
+    require(given or recorded, "no lane to re-check: pass --lane or a --state whose intake recorded one")
+    current = "product" if "product" in (given, recorded) else (given or recorded)
+    result = lanes.recheck(project, base, head, current)
+    if state:
+        result["lane"] = lane_store(state, result["lane"])
+    return result
+
+
 def complete(state, marker_path, session):
     """Validate recording/ownership once, then set phase AND terminal state together."""
     path = Path(state).resolve()
@@ -1193,36 +1257,306 @@ def complete(state, marker_path, session):
     return {"passed": True, "phase": "complete", "state": "complete", "record": summary}
 
 
-def save_report(project, session, text):
-    """Persist a command's finished report for /notion-dev:run-epic (decision 10).
+# ---------------------------------------------------------------- script waits (spec §5.5, waiting)
 
-    Written to the PRIMARY checkout's ignored reports directory, keyed by the host session,
-    from wherever the command runs (a ticket worktree included); LF, UTF-8, atomic, and a
-    later turn of the same session overwrites it.
+AWAIT_POLL_SECONDS = 30     # provider polling interval, inside the script
+AWAIT_MAX_SECONDS = 540     # one call stays inside the Bash tool's 600 s limit
+AWAIT_MARGIN_SECONDS = 30   # every read and retry of a call ends by `--seconds` + this (570 s < 600 s)
+AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no change" or green
+AWAIT_RETRY_SECONDS = 5
+TRIGGERS = {"@codex review"}  # the request itself is not a response to it
+CI_GREEN = {"success", "skipped", "neutral"}
+SEEN_KINDS = ("reviews", "issue_comments", "review_comments")
+
+
+def gh_command():
+    """`gh`, or the test fake named by $NOTION_DEV_GH_FAKE run under this interpreter."""
+    fake = os.environ.get("NOTION_DEV_GH_FAKE")
+    if fake:
+        return [sys.executable, fake]
+    found = shutil.which("gh")
+    require(found, "gh is not on PATH")
+    return [found]
+
+
+def gh_values(project, args, budget_end):
+    """Every JSON value one `gh` call prints (a paginated list prints one array per page). Its
+    timeout is the time left in the call's budget; a failed or unparsable read raises, never []."""
+    left = budget_end - time.monotonic()
+    require(left > 0, "no time left for gh " + " ".join(args[:3]))
+    done = subprocess.run(gh_command() + list(args), cwd=str(project), capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=min(60, left))
+    require(done.returncode == 0, "gh " + " ".join(args[:3]) + " failed (exit " + str(done.returncode) + "): " +
+            (done.stderr or "").strip()[-200:])
+    values, text, index, decoder = [], done.stdout, 0, json.JSONDecoder()
+    while True:
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            return values
+        try:
+            value, index = decoder.raw_decode(text, index)
+        except ValueError:
+            raise Invalid("gh " + " ".join(args[:3]) + " printed something other than JSON")
+        values.append(value)
+
+
+def gh_list(project, endpoint, budget_end):
+    items = []
+    for page in gh_values(project, ["api", "--paginate", endpoint], budget_end):
+        require(isinstance(page, list), "gh api " + endpoint + " did not print a JSON list")
+        items.extend(item for item in page if isinstance(item, dict))
+    return items
+
+
+def utc_time(value):
+    parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def await_poll(seconds, read, finished):
+    """`read(budget_end)` every 30 s until `finished(value)` or `seconds` pass; one value either way.
+
+    Each read is retried a bounded number of times, and every read, retry and sleep is clamped to
+    the call's budget, so the whole call ends within `seconds` + AWAIT_MARGIN_SECONDS, under the
+    Bash tool's 600 s. A read that still fails raises: never mistaken for no change or for green.
     """
-    import tempfile
-    from coordinator import report_path       # lazy: coordinator imports this module
-    require(session, "NOTION_DEV_SESSION_ID missing; the SessionStart hook publishes it -- pass --session")
-    path = report_path(primary(project), session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = text.replace("\r\n", "\n")
-    fd, temporary = tempfile.mkstemp(prefix=".report-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(body)
-        for attempt in range(5):               # a Windows reader can briefly hold the file
+    require(0 <= seconds <= AWAIT_MAX_SECONDS, "--seconds must be 0-" + str(AWAIT_MAX_SECONDS) +
+            " so one call fits the Bash tool's 600 s limit")
+    began = time.monotonic()
+    deadline = began + seconds
+    budget_end = deadline + AWAIT_MARGIN_SECONDS
+    while True:
+        for attempt in range(1, AWAIT_READ_ATTEMPTS + 1):
             try:
-                os.replace(temporary, path)
+                value = read(budget_end)
                 break
-            except PermissionError:
-                if attempt == 4:
-                    raise
-                import time
-                time.sleep(0.05)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    return path
+            except (Invalid, OSError, subprocess.SubprocessError) as error:
+                left = budget_end - time.monotonic()
+                if attempt == AWAIT_READ_ATTEMPTS or left <= 0:
+                    raise Invalid("gh read failed " + str(attempt) + " time(s) (a failed read is never 'no change' "
+                                  "or green): " + str(error))
+                time.sleep(min(AWAIT_RETRY_SECONDS, left))
+        left = deadline - time.monotonic()
+        if finished(value, time.monotonic() - began) or left <= 0:
+            return value
+        time.sleep(min(AWAIT_POLL_SECONDS, left))
+
+
+def review_items(project, pr, budget_end):
+    base = "repos/{owner}/{repo}/"
+    return {"reviews": gh_list(project, base + "pulls/" + str(pr) + "/reviews?per_page=100", budget_end),
+            "issue_comments": gh_list(project, base + "issues/" + str(pr) + "/comments?per_page=100", budget_end),
+            "review_comments": gh_list(project, base + "pulls/" + str(pr) + "/comments?per_page=100", budget_end)}
+
+
+def seen_path(project, pr):
+    """The fixed snapshot path, `<primary>/.claude/notion-dev/review-seen-<pr>.json`: no shell
+    variable survives from the snapshot's Bash call to the wait's."""
+    return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")
+
+
+def review_seen(project, pr, output=None):
+    """The ids of every review and comment on the PR now: `await-review`'s snapshot."""
+    output = output or seen_path(project, pr)
+    items = review_items(project, pr, time.monotonic() + AWAIT_MAX_SECONDS)
+    seen = {kind: sorted({i.get("id") for i in items[kind] if i.get("id") is not None}, key=str) for kind in SEEN_KINDS}
+    atomic_json(Path(output), seen)
+    return {"seen": str(output), **{kind: len(ids) for kind, ids in seen.items()}}
+
+
+def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=None):
+    """Block until the PR has a review or comment the caller has not seen, polling gh every 30 s,
+    at most `seconds`; one result either way.
+
+    New means: an id missing from `seen_file` (the `review-seen` snapshot taken before the
+    trigger), and, with `since`, created at or after it (inclusive: one-second stamps). The
+    snapshot is what re-arms the wait: an earlier unrelated comment is in it, so it never wakes
+    the caller again. The trigger comment itself never counts.
+    """
+    if not seen_file and seen_path(project, pr).is_file():
+        seen_file = seen_path(project, pr)
+    require(since or seen_file, "await-review needs the review-seen snapshot (run review-seen --pr " + str(pr) +
+            " before the trigger) or --since")
+    seen = {kind: set() for kind in SEEN_KINDS}
+    if seen_file:
+        try:
+            data = read_json(Path(seen_file))
+        except (OSError, ValueError):
+            raise Invalid("--seen-file " + str(seen_file) + " is not a review-seen snapshot")
+        require(isinstance(data, dict) and all(isinstance(data.get(k, []), list) for k in SEEN_KINDS),
+                "--seen-file " + str(seen_file) + " is not a review-seen snapshot")
+        seen = {kind: set(data.get(kind, [])) for kind in SEEN_KINDS}
+    if since:
+        try:
+            since = utc_time(since)
+        except ValueError:
+            raise Invalid("--since must be an ISO 8601 time, such as 2026-12-06T10:00:00Z")
+
+    def after(value):
+        if not since:
+            return True
+        try:
+            return isinstance(value, str) and utc_time(value) >= since
+        except ValueError:
+            return True                     # an unreadable stamp wakes the caller rather than hiding a response
+
+    def read(budget_end):
+        items = review_items(project, pr, budget_end)
+        fresh = lambda kind, stamp: [i for i in items[kind] if i.get("id") not in seen[kind] and after(i.get(stamp))]
+        reviews = fresh("reviews", "submitted_at")
+        issue = [c for c in fresh("issue_comments", "created_at") if str(c.get("body") or "").strip() not in TRIGGERS]
+        inline = fresh("review_comments", "created_at")
+        return {"changed": bool(reviews or issue or inline), "reviews": len(reviews), "comments": len(issue) + len(inline)}
+    return await_poll(seconds, read, lambda value, _: value["changed"])
+
+
+EVENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def triggers_on_push(text):
+    """Whether a workflow file may run on `push`. Fail closed: anything not read with certainty
+    (no top-level `on:`, an expression, an empty block, an unfamiliar shape) counts as push."""
+    # A whole-line comment, at any indent, is blank: it never ends the `on:` block it sits in.
+    lines = ["" if re.match(r"^\s*#", line) else re.sub(r"\s+#.*$", "", line.rstrip()) for line in text.splitlines()]
+    top = [i for i, line in enumerate(lines) if re.match(r"""^(on|"on"|'on'|true)\s*:""", line)]
+    if len(top) != 1:
+        return True
+    value = lines[top[0]].split(":", 1)[1].strip()
+    if value:
+        inner = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+        events = [e.strip().strip("'\"") for e in inner.split(",")]
+        return not all(EVENT.match(e) for e in events) or "push" in events
+    events = []
+    for line in lines[top[0] + 1:]:
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            break
+        found = re.match(r"^(\s+)(?:-\s*)?['\"]?([^'\":\s]+)['\"]?\s*(:.*)?$", line)
+        if found is None:
+            return True
+        events.append((len(found.group(1)), found.group(2)))
+    if not events:
+        return True
+    depth = min(indent for indent, _ in events)
+    names = [name for indent, name in events if indent == depth]
+    return not all(EVENT.match(n) for n in names) or "push" in names
+
+
+def git_within(project, args, budget_end, cap=30):
+    """One git call whose timeout is the time left in the caller's budget (at most `cap`)."""
+    left = budget_end - time.monotonic()
+    require(left > 0, "no time left for git " + " ".join(args[:2]))
+    return subprocess.run(["git", "-C", str(project), *args], capture_output=True, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=min(cap, left))
+
+
+def ref_commit(project, ref, budget_end):
+    """The commit `ref` names here, fetching it from origin first (best effort); None when it is
+    not available locally. A branch prefers its `origin/` copy, the tree the push ran on."""
+    run = lambda *args: git_within(project, list(args), budget_end)
+    try:
+        run("fetch", "--quiet", "origin", ref)
+    except (Invalid, OSError, subprocess.SubprocessError):
+        pass
+    for name in ([ref] if re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) else ["origin/" + ref, ref]):
+        try:
+            found = run("rev-parse", "--verify", "--quiet", name + "^{commit}")
+        except (Invalid, OSError, subprocess.SubprocessError):
+            continue
+        if found.returncode == 0 and found.stdout.strip():
+            return found.stdout.decode("utf-8", "replace").strip()
+    return None
+
+
+def branch_head(project, branch, budget_end):
+    """The sha origin's `branch` points at now (`git ls-remote`). A failed or empty read raises:
+    `gh run list --branch` is history, so an older green run must never stand in for the head."""
+    done = git_within(project, ["ls-remote", "origin", "refs/heads/" + branch], budget_end)
+    require(done.returncode == 0, "git ls-remote origin " + branch + " failed: " +
+            done.stderr.decode("utf-8", "replace").strip()[-200:])
+    words = done.stdout.decode("utf-8", "replace").split()
+    require(words and re.fullmatch(r"[0-9a-f]{40,64}", words[0]), "origin has no branch " + branch)
+    return words[0]
+
+
+def push_ci_configured(project, ref, budget_end=None):
+    """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
+
+    The CI that runs is the ref's, not the primary checkout's working tree: a ticket can add the
+    first push workflow. A ref not available locally, or any unreadable file, counts as configured.
+    """
+    budget_end = time.monotonic() + AWAIT_MAX_SECONDS if budget_end is None else budget_end
+    commit = ref_commit(project, ref, budget_end)
+    if commit is None:
+        return True
+    try:
+        listed = git_within(project, ["ls-tree", "-r", "--name-only", "-z", commit, "--", ".github/workflows"], budget_end)
+    except (Invalid, OSError, subprocess.SubprocessError):
+        return True
+    if listed.returncode != 0:
+        return True
+    names = [n for n in listed.stdout.decode("utf-8", "replace").split("\0")
+             if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", n)]
+    for name in sorted(names):
+        try:
+            shown = git_within(project, ["show", commit + ":" + name], budget_end)
+        except (Invalid, OSError, subprocess.SubprocessError):
+            return True
+        if shown.returncode != 0 or triggers_on_push(shown.stdout.decode("utf-8", "replace")):
+            return True
+    return False
+
+
+def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
+    """Block until the workflow runs of `ref` (a commit sha, or the head origin reports for a branch) settle,
+    polling gh every 30 s, at most `seconds`; one result either way.
+
+    `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral/cancelled;
+    `success` once every run did; `superseded` once every run settled and each non-green one was
+    `cancelled` (re-check the branch's newest head instead); `pending` while any runs, or while none is listed yet in a
+    repository with a push workflow; `none` only when no run is listed and the ref's own tree has
+    no workflow that runs on push (`push_ci_configured`), never because time passed. A failed read
+    is retried, then raises: never green.
+    """
+    require(ref and not str(ref).startswith("-"), "--ref names a commit sha or a branch")
+    by_commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) is not None
+    fields = "databaseId,name,status,conclusion,headSha"
+
+    def read(budget_end):
+        if "head" not in known:                     # a branch: its head now, read once per call
+            known["head"] = ref if by_commit else branch_head(project, ref, budget_end)
+        head = known["head"]
+        values = gh_values(project, ["run", "list", "--commit", head, "--json", fields, "--limit", "100"], budget_end)
+        require(len(values) == 1 and isinstance(values[0], list), "gh run list did not print a JSON list")
+        runs = [r for r in values[0] if isinstance(r, dict) and str(r.get("headSha", "")).startswith(head.lower())]
+        failed = [r.get("name") for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CI_GREEN]
+        pending = [r.get("name") for r in runs if r.get("status") != "completed"]
+        if not runs:
+            if "configured" not in known:           # read once per call, inside its budget
+                known["configured"] = push_ci_configured(project, head, budget_end)
+            state = "pending" if known["configured"] else "none"
+        else:
+            # `cancelled` alone means a later push superseded the run (cancel-in-progress), not red.
+            real = [r for r in runs if r.get("status") == "completed"
+                    and r.get("conclusion") not in CI_GREEN | {"cancelled"}]
+            state = "failure" if real else "pending" if pending else "superseded" if failed else "success"
+        return {"state": state, "runs": len(runs), "failed": failed, "pending": pending}
+    known = {}
+    return await_poll(seconds, read, lambda value, _: value["state"] != "pending")
+
+
+def merge_turn_op(op, project, session, ticket=None, seconds=0):
+    import merge_turn
+    if op == "take":
+        require(0 <= seconds <= merge_turn.MAX_WAIT, "--seconds must be 0-" + str(merge_turn.MAX_WAIT))
+        return merge_turn.take(project, session, ticket, seconds)
+    if op == "confirm":
+        return merge_turn.confirm(project, session)
+    if op == "release":
+        return merge_turn.release(project, session)
+    return merge_turn.status(project)
 
 
 def main():
@@ -1230,6 +1564,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("preflight"); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--non-interactive", action="store_true")
+    p.add_argument("--flow", help="retired in 2.0.0: any value is refused before a marker is written")
+    p = commands.add_parser("legacy-runs", help="unfinished runs only notion-dev 1.x can resume")
+    p.add_argument("--project", required=True)
     p = commands.add_parser("marker"); p.add_argument("--path", required=True); p.add_argument("--phase", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
     p = commands.add_parser("claim"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
@@ -1255,6 +1592,7 @@ def main():
     p = commands.add_parser("mutation-baseline"); p.add_argument("--worktree", required=True)
     p = commands.add_parser("knowledge-commit"); p.add_argument("--project", required=True)
     p.add_argument("--branch", required=True); p.add_argument("--run", required=True); p.add_argument("--message", required=True)
+    p.add_argument("--recorded", action="append", default=[], help="merge sha or ticket this commit records; repeatable")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
@@ -1262,7 +1600,7 @@ def main():
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)
     p.add_argument("--pr", required=True); p.add_argument("--source", action="append", default=[])
     p = commands.add_parser("review-check"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--worker", required=True)
-    p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output", required=True); p.add_argument("--config")
+    p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output"); p.add_argument("--state"); p.add_argument("--config")
     p = commands.add_parser("followup-body"); p.add_argument("--packet", required=True)
     p.add_argument("--output", help="write UTF-8 JSON directly instead of returning full body")
     p.add_argument("--recipe", help="single approved create recipe; fills only title/content and emits record-children input")
@@ -1312,14 +1650,41 @@ def main():
     p = commands.add_parser("fact-route"); p.add_argument("--state", required=True); p.add_argument("--worker", required=True)
     p.add_argument("--own-epic", required=True); p.add_argument("--output", required=True); p.add_argument("--non-interactive", action="store_true")
     p = commands.add_parser("route-view"); p.add_argument("--route", required=True)
-    p = commands.add_parser("save-report", help="persist the finished report for run-epic")
+    p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for run-epic")
     p.add_argument("--project", required=True); p.add_argument("--from", dest="source", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
+    p = commands.add_parser("lane", help="classify a ticket into the product or internal lane")
+    p.add_argument("--project", required=True); p.add_argument("--type", required=True); p.add_argument("--path", action="append", default=[])
+    p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="record the lane in this runtime")
+    p = commands.add_parser("lane-recheck", help="re-check the recorded lane against the actual diff")
+    p.add_argument("--project", required=True); p.add_argument("--base", required=True); p.add_argument("--head", required=True)
+    p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="read and update the runtime's recorded lane")
+    p = commands.add_parser("handoff-check", help="the build phase's context.md names its decisions and the diff")
+    p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--base")
     p = commands.add_parser("complete"); p.add_argument("--state", required=True); p.add_argument("--marker", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-summary"); p.add_argument("--state", required=True)
+    p = commands.add_parser("await-review", help="block until the PR has a review or comment not seen yet; one JSON line")
+    p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--seen-file", help="default: review-seen's fixed path, when it exists"); p.add_argument("--since")
+    p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
+    p = commands.add_parser("review-seen", help="snapshot the ids of every review and comment on the PR")
+    p.add_argument("--project", default="."); p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--output", help="default: <primary>/.claude/notion-dev/review-seen-<pr>.json")
+    p = commands.add_parser("await-ci", help="block until the workflow runs of a commit or branch settle; one JSON line")
+    p.add_argument("--project", default="."); p.add_argument("--ref", required=True)
+    p.add_argument("--seconds", type=int, default=AWAIT_MAX_SECONDS)
+    p = commands.add_parser("catch-up", help="merges on the base no record step saw, with their applies_to re-check")
+    p.add_argument("--project", default="."); p.add_argument("--base")
+    p = commands.add_parser("merge-turn", help="one merge at a time per primary checkout")
+    p.add_argument("op", choices=("take", "confirm", "release", "status")); p.add_argument("--project", default=".")
+    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--ticket")
+    p.add_argument("--seconds", type=int, default=540, help="take: how long to wait for a held turn")
     args = parser.parse_args()
-    if args.command == "preflight": result = preflight(args.project, args.session, args.non_interactive)
+    if args.command == "preflight":
+        require(args.flow is None, "--flow " + str(args.flow) + ": the build-flow override was " + RETIRED)
+        result = preflight(args.project, args.session, args.non_interactive)
+    elif args.command == "legacy-runs": result = legacy_runs(args.project)
     elif args.command == "marker": result = marker_update(args.path, args.session, args.phase, args.status, args.cause)
     elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume)
     elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)
@@ -1355,12 +1720,12 @@ def main():
         result = mutation_baseline(args.worktree)
     elif args.command == "knowledge-commit":
         from execution import knowledge_commit
-        result = knowledge_commit(args.project, args.branch, args.run, args.message)
+        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded)
     elif args.command == "guide":
         from execution import guide
         print(guide(args.stage))
         return 0
-    elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config)
+    elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config, args.state)
     elif args.command == "followup-body":
         from recording import followup_body
         require(not args.recipe or args.output, "--recipe requires --output")
@@ -1405,13 +1770,33 @@ def main():
     elif args.command == "record-children": result = record_children(args.state, args.parent, args.writes)
     elif args.command == "record-outcome": result = record_outcome(args.state, args.operation, args.outcome, args.provider_id)
     elif args.command == "complete": result = complete(args.state, args.marker, args.session)
-    elif args.command == "save-report":
-        text = sys.stdin.read() if args.source == "-" else Path(args.source).read_text(encoding="utf-8")
-        result = {"report": str(save_report(args.project, args.session, text))}
+    elif args.command == "result-write":
+        import result as results       # a local named `result` holds each command's output below
+        raw = sys.stdin.read() if args.source == "-" else Path(args.source).read_bytes()
+        result = {"result": str(results.write(args.project, args.session, results.parse(raw)))}
     elif args.command == "fact-route":
         result = fact_route(args.state, args.worker, args.own_epic, not args.non_interactive, args.output)
+    elif args.command == "catch-up":
+        import catchup
+        result = catchup.catch_up(args.project, args.base)
+    elif args.command == "lane": result = lane(args.project, args.type, args.path, args.lane, args.state)
+    elif args.command == "lane-recheck": result = lane_recheck(args.project, args.base, args.head, args.lane, args.state)
+    elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)
     elif args.command == "route-view": result = route_view(args.route)
     elif args.command == "record-input": result = record_input(args.state, args.operation, args.begin, args.field)
+    elif args.command == "await-review":
+        result = await_review(args.project, args.pr, args.since, args.seconds, args.seen_file)
+        print(json.dumps(result))
+        return 0 if result["changed"] else 1
+    elif args.command == "await-ci":
+        result = await_ci(args.project, args.ref, args.seconds)
+        print(json.dumps(result, ensure_ascii=False))
+        return 1 if result["state"] == "pending" else 0
+    elif args.command == "review-seen": result = review_seen(args.project, args.pr, args.output)
+    elif args.command == "merge-turn":
+        result = merge_turn_op(args.op, args.project, args.session, args.ticket, args.seconds)
+        print(json.dumps(result, ensure_ascii=False))
+        return 1 if result.get("held") is False else 0
     else: result = record_summary(args.state)
     print(json.dumps(result, ensure_ascii=False))
     return 1 if result.get("passed") is False else 0

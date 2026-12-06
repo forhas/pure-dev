@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Structural verification for the completeness gate.
 # This repo ships markdown instruction files, not code — these greps are the
 # test suite. Run from anywhere: ./scripts/verify-completeness.sh
@@ -7,7 +6,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 ND=plugins/notion-dev
-QD=plugins/quick-dev
+LOCAL=.claude/skills
 fails=0
 
 ok()  { printf '  PASS  %s\n' "$1"; }
@@ -37,8 +36,8 @@ assert_has "it renders from the criteria file"              "$TS" 'never from th
 assert_has "it owns the Acceptance Criteria format"         "$TS" 'single owner of the `Acceptance Criteria` section'
 
 echo "== Task 2: completeness gate =="
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=repo-local
   assert_has "$n documents --criteria-file"          "$RM" '--criteria-file'
   assert_has "$n dispatches the verifier"            "$RM" 'the gate needs the verdict before it can decide'
   assert_has "$n states the anti-circularity rule"   "$RM" 'never cite the deliverable'
@@ -82,11 +81,7 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
   assert_has "$n specifies the VERDICTS line shape"              "$RM" '- [<met|not-met|unverified>] <criterion verbatim>'
   # The four rules that were deletable with both harnesses green.
   assert_has "$n re-runs the gate stack unconditionally" "$RM" 'The gate stack then re-runs on the new HEAD,'
-  if [ "$RM" = "$ND/references/legacy/review-and-merge.md" ]; then
-    assert_has "$n caps full verification at two passes" "$RM" 'The full verifier runs at most twice.'
-  else
-    assert_has "$n caps the verifier at two passes" "$RM" 'The verifier runs at most twice.'
-  fi
+  assert_has "$n caps the verifier at two passes" "$RM" 'The verifier runs at most twice.'
   assert_has "$n dispatches artifacts as file paths"     "$RM" 'as **file paths, not inline text**'
   assert_has "$n excludes the implementer's material"    "$RM" 'Pass **nothing** from the implementer'
   # C2: the interactive degraded branch still raises items.
@@ -99,107 +94,18 @@ for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/
   # literal below is a NEGATION — it survives the removal of the triage rule that is the
   # only thing standing behind the decision to state this limitation rather than fix it.
   # So the rule gets its own anchor, on the sentence that carries it.
-  if [ "$RM" = "$ND/references/legacy/review-and-merge.md" ]; then
-    assert_has "$n independently reviews corrective code" "$RM" 'require an explicit independent code verdict'
-    assert_has "$n bounds delta attempts" "$RM" 'delta attempts per invocation'
-  else
-    assert_has "$n states that completeness-absorb work is not code-reviewed" "$RM" '`absorb` work is not code-reviewed'
-    assert_has "$n keeps the triage rule that mitigates it" "$RM" 'prefer `file` over `absorb` for any'
-  fi
+  assert_has "$n states that completeness-absorb work is not code-reviewed" "$RM" '`absorb` work is not code-reviewed'
+  assert_has "$n keeps the triage rule that mitigates it" "$RM" 'prefer `file` over `absorb` for any'
   # `blocked` has a defined producer rather than being an undefined enum member.
   assert_has "$n defines when the block reads blocked" "$RM" '- **`blocked`** — the check ran and produced at least one item'
 done
 
-echo "== Task 3: quick-dev criteria derivation =="
-FT=$QD/skills/flow-triage/SKILL.md
-assert_has "flow-triage emits CRITERIA"           "$FT" '- <observable criterion 1>'
-assert_has "flow-triage emits COVERAGE-MAP"       "$FT" '- "<sentence from feature description>" ->'
-assert_has "flow-triage caps the criteria count"  "$FT" '3-6 observable criteria'
-assert_has "flow-triage marks uncovered clauses"  "$FT" '-> not covered —'
-assert_has "flow-triage freezes before the build" "$FT" 'before any code exists'
-
-echo "== Task 4: quick-dev develop wiring =="
-D=$QD/skills/develop/SKILL.md
-assert_has "develop writes a criteria file"          "$D" 'one criterion per line, verbatim, no bullet markers'
-assert_has "develop freezes criteria in the PR"      "$D" 'Compose the PR body to include the frozen acceptance criteria verbatim'
-assert_has "develop passes --criteria-file"          "$D" 'if set), plus `--criteria-file'
-assert_has "develop writes Unmet: trailers"          "$D" 'Append one `Unmet:` line for every criterion the completeness gate did not settle as `met`'
-assert_has "develop reports unmet criteria"          "$D" 'acceptance criteria were not met'
-assert_has "local mode runs its own completeness check" "$D" '**Completeness check** (local mode)'
-assert_has "local mode mirrors the verifier contract"   "$D" 'The completeness verifier'
-assert_has "local mode resolves citations gate-side"    "$D" 'gate resolves every citation'
-assert_has "local mode folds findings into the merge gate" "$D" 'completeness findings fold into this gate'
-assert_has "local mode distinguishes zero criteria from a check that never ran" "$D" 'this step running at all is what makes `0` the correct value here, never `null`'
-assert_has "develop posts the completeness report as a PR comment" "$D" 'gh pr comment <pr-number> --body-file <path>'
-assert_has "develop states review-and-merge does not post the report" "$D" 'produces the `COMPLETENESS-REPORT` section but does not post it'
-assert_has "local mode degrades without deadlocking non-interactive runs" "$D" 'unverified — citation did not resolve'
-assert_has "local mode splits an undispatchable verifier from an unparseable one" "$D" 'cause `completeness verifier could not be dispatched`'
-assert_has "local mode states absorb as the triage default" "$D" '`absorb` is the default; `drop` must carry a rationale'
-assert_has "local mode restates the completeness counts" "$D" "never the agent's raw counts, since it cannot know which of its own citations resolved"
-assert_has "local mode falls back to Phase 2c's output on a clean pass" "$D" 'pass `VERIFY_OUTPUT` (2c'"'"'s retained output) instead'
-assert_has "develop keeps Unmet separate from Deferred for criteria items" "$D" 'never `Deferred:`, even when the merge gate'
-assert_has "develop reports coverage gaps from COVERAGE_MAP" "$D" 'from `COVERAGE_MAP`: report any `-> not covered` lines verbatim'
-assert_has "2c retains its verification output for the completeness check" "$D" 'Record the output as `VERIFY_OUTPUT`'
-assert_has "local mode resolves test citations without enumerating step numbers" "$D" 'the named test must appear, passing, in the verification output the gate already holds'
-assert_has "local mode raises items even when the user merges past a degraded check" "$D" 'whatever the user decides, the failure still becomes an item'
-assert_has "local mode fixes its absorb items and caps itself at two passes" "$D" 'This check runs at most twice.'
-assert_has "local mode reclassifies rather than halting a non-interactive run" "$D" 'must be reclassified to `file`, `drop`, or `blocked` with a rationale'
-assert_has "local mode states that completeness-absorb work is not code-reviewed" "$D" '`absorb` work is not code-reviewed'
-assert_has "local mode states the editable-criteria weakness honestly" "$D" 'byte-identical to a genuinely complete run'
-assert_has "a reclassified criterion item takes an Unmet: trailer, not a Deferred: one" \
-  "$D" "as a \`Deferred:\` trailer **when it is a review finding**, or as an \`Unmet:\` trailer when it is a completeness criterion's own item"
-assert_lacks "develop drops the resume case the flow does not have" "$D" 'a resumed run that skipped 2a'
-
-echo "== Task 5: notion-dev caller wiring =="
-for C in $ND/references/legacy/ticket.md $ND/references/legacy/finalize.md; do
-  n=${C#plugins/}
-  assert_has "$n writes a criteria file"          "$C" 'criteria-<KEY>-<id>.md'
-  assert_has "$n passes --criteria-file"          "$C" '--criteria-file'
-  assert_has "$n reports unmet criteria"          "$C" 'acceptance criteria were not met'
-  # C1: `refreshAcceptanceCriteria` renders `- [x]`, so a re-run sees ticked boxes.
-  # Stripping only `- [ ]` would embed the old marker and accumulate one per run.
-  assert_has "$n strips ticked and bare-bullet markers too" "$C" 'or a bare `- ` bullet'
-
-  # For ticket.md, the tick call and the Completeness-block append are both in 8.3,
-  # which moved into references/record.md with the rest of the record unit (Task 8).
-  RC=$C; rn=$n
-  if [ "$C" = "$ND/references/legacy/ticket.md" ]; then
-    RC=$ND/references/legacy/record.md; rn=${RC#plugins/}
-  fi
-  assert_has "$rn ticks the acceptance criteria"   "$RC" 'refreshAcceptanceCriteria(id, verdicts)'
-  assert_has "$rn appends (never upserts) the Completeness block" \
-    "$RC" '`appendToSection(id, "Implementation", …)` with a **Completeness** block — never `upsertSection`'
-done
-assert_lacks "quick-dev's review-and-merge drops the resume case the flow does not have" \
-  "$QD/skills/review-and-merge/SKILL.md" 'resumed after its criteria file went missing'
-assert_has "finalize splits the persisted report at ## Completeness on recovery" \
-  "$ND/references/legacy/finalize.md" 'Split its contents at the `## Completeness` heading Phase 2 appends'
-assert_has "finalize degrades to today's behaviour when there is no such heading" \
-  "$ND/references/legacy/finalize.md" 'the whole file becomes `REVIEW_REPORT`, unchanged, and `COMPLETENESS_REPORT` is simply absent'
-
-echo "== Task 6: completeness metrics =="
-for L in $ND/skills/flow-triage/references/ledger.md $QD/skills/flow-triage/references/ledger.md; do
-  n=${L#plugins/}
-  assert_has "$n documents completeness_criteria"   "$L" 'completeness_criteria'
-  assert_has "$n documents completeness_unverified" "$L" 'completeness_unverified'
-  assert_has "$n distinguishes a real completeness 0 from the null case" "$L" 'a check that ran and found nothing, not one that never ran'
-done
-# ticket.md's ledger append moved into references/record.md with the rest of the
-# record unit (Task 8).
-assert_has "record.md writes completeness counts"   "$ND/references/legacy/record.md" 'completeness_criteria'
-assert_has "finalize.md writes completeness counts" "$ND/references/legacy/finalize.md"    'completeness_criteria'
-assert_has "develop writes completeness counts"     "$QD/skills/develop/SKILL.md" 'completeness_criteria'
-assert_has "develop's ledger site distinguishes a real completeness 0 from the null case" "$QD/skills/develop/SKILL.md" 'a check that ran and found nothing, not one that never ran'
-# An unset CRITERIA_FILE must NOT skip the whole record: the gate still runs charges 2
-# and 3 without a criteria file, so CLAIMS/CAVEATS/TRIAGE can carry real findings.
-# ticket.md's 8.3 (the paragraph this pins) moved into references/record.md with the
-# rest of the record unit (Task 8); finalize.md carries its own copy unmoved.
-for C in $ND/references/legacy/record.md $ND/references/legacy/finalize.md; do
-  n=${C#plugins/}
-  assert_has "$n records claims/caveats even with no criteria file" "$C" 'An unset `CRITERIA_FILE` is not that case'
-done
-assert_has "record.md's ledger site distinguishes a real completeness 0 from the null case"   "$ND/references/legacy/record.md"   'a check that ran and found nothing, not one that never ran'
-assert_has "finalize.md's ledger site distinguishes a real completeness 0 from the null case" "$ND/references/legacy/finalize.md" 'a check that ran and found nothing, not one that never ran'
+# Tasks 3 and 4 pinned quick-dev's flow-triage criteria derivation and develop wiring;
+# they were retired with quick-dev in 2.0.0.
+echo "== Task 5: caller wiring =="
+# 2.0.0 removed the legacy notion-dev ticket/finalize/record callers this also pinned.
+assert_lacks "repo-local review-and-merge drops the resume case the flow does not have" \
+  "$LOCAL/review-and-merge/SKILL.md" 'resumed after its criteria file went missing'
 
 echo "== Task 6b: the spec documents what the implementation does =="
 SPEC=docs/superpowers/specs/2026-08-28-completeness-design.md
@@ -216,15 +122,13 @@ assert_lacks "spec drops the resume case quick-dev does not have" "$SPEC" 'resum
 
 echo "== Task 7: docs, versions, and shared-wording parity =="
 assert_has "notion-dev README covers the gate" "$ND/README.md" 'completeness gate'
-assert_has "quick-dev README covers the gate"  "$QD/README.md" 'completeness gate'
 assert_version_above "notion-dev version bumped" "$ND/.claude-plugin/plugin.json" 0.13.0
-assert_version_above "quick-dev version bumped"  "$QD/.claude-plugin/plugin.json" 0.8.0
 
-# Parity guard: the completeness-report bullet is near-verbatim shared between the two
-# plugins' review-and-merge skills, and nothing else asserts the two copies stay in sync.
+# The completeness-report bullet is the interface callers parse; pin it in the one
+# review-and-merge copy that still carries the gate.
 SHARED_COMPLETENESS_REPORT_BULLET='The report also carries a **`COMPLETENESS-REPORT`** section: the verifier'"'"'s keyed block, with the four `CRITERIA-*` counts restated after citation resolution and each `met` verdict'"'"'s citation replaced by the gate'"'"'s resolution of it — the counts a caller consumes are always the gate'"'"'s, never the verifier'"'"'s raw ones, because the verifier cannot know which of its own citations resolved.'
-for RM in $ND/references/legacy/review-and-merge.md $QD/skills/review-and-merge/SKILL.md; do
-  n=${RM#plugins/}
+for RM in $LOCAL/review-and-merge/SKILL.md; do
+  n=repo-local
   assert_has "$n keeps the completeness-report bullet in parity with its sibling plugin" "$RM" "$SHARED_COMPLETENESS_REPORT_BULLET"
 done
 

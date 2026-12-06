@@ -1,8 +1,7 @@
 # Deterministic boundaries
 
-New lean runs use schema 5 / result contract 5. Existing schema 1–4 runs and prepared workers
-retain their protocols and budgets. No new agent, scheduler or provider-authentication stack.
-Use configured knowledge.python on native Windows Git Bash and Ubuntu/WSL2.
+Runs use schema 5 / result contract 5. No new agent, scheduler or provider-authentication
+stack. Platform caveats: `references/runtime.md`, Platform.
 
 Review consumption uses `references/review-accounting.md`: bounded index, lossless finding pages,
 hash-bound dispositions before acceptance, and actual user authorization for one extra correction
@@ -31,8 +30,7 @@ Final freshness: `refresh-ticket --worker <accepted-id>`, NEW full notion-fetch,
 `capture-ticket --worker <accepted-id> --request <token>` (page comes from the challenge). The actual call
 must follow this challenge, in the bound session, for the bound page. The 5-minute gate and
 all-body comparison remain: human constraints under Implementation/Merged are never stripped.
-Schema 4 retains its original raw-file refresh contract, not a relabeled stronger guarantee.
-On an authorized schema-5 takeover, claim/resume-pr first transfers session ownership and clears
+On an authorized takeover, claim/resume-pr first transfers session ownership and clears
 old freshness receipts. Refresh the source next, before implementation/review or any provider write.
 
 The local host/log is trusted, not cryptographic provider attestation. Forging that log can
@@ -51,9 +49,13 @@ pre-merge narrative edit cannot wait, include it before its source is independen
 Never ignore human changes under the same headings.
 
 PR facts use `requirement` (string) and `behavior`, `validation`, `risks`, `mandatory` (objects
-with stable semantic keys and fact-string values). Legacy lists remain readable; new corrections
+with stable semantic keys and fact-string values). Corrections
 replace a key, not a positional array element or an appended competing explanation. Duplicate
 named paragraphs fail rendering. Review status stays outside these facts.
+Use stable named facts, retaining all mandatory disclosures and distinguishing merge
+prerequisites from release obligations. Never invent sign-off. Use the rendered file for the PR;
+rendering is not verification. Correct facts into a new output file, keeping human edits.
+Review history stays in runtime, not the PR body.
 For numerical claims a value may be `{kind:"ratio",numerator:19,denominator:71,unit:"errors",
 population:"retained tail only",source:"archive reference"}`, or `{kind:"comparison",
 baseline:{p50:100,p95:200},observed:{p50:104,p95:190},nonincrease:false,unit:"ms",
@@ -99,14 +101,9 @@ The first helper reads the live PR with gh, verifies its HEAD, derives the actua
 and snapshots the authoritative ticket/inventory. Fetch missing base commits through the host,
 then retry; never guess a base. For a Notion specification use live fetch → record-capture, then
 `review-inputs --source spec=<capture-path>`; arbitrary coverage/log files cannot become a spec.
-Do not dispatch with instructions to ignore stale inputs. New full/delta dispatches use this path;
-already-issued legacy packets remain readable without invented provenance. Extra immutable
-benchmark archives may use `--file <name>=<path>` under accurate labels.
-For schema 3/4 resumptions without host-capture ownership, keep the existing `--file` preparation
-adapter until the run finishes: regenerate diff/PR body from current git/gh, identify source
-provenance as unknown where unavailable, and have the reviewer inspect the actual source.
-Never present that adapter as a typed capture or mutate its schema/budget to opt in. Schema 1/2
-continues through the legacy entrypoint. Once a run binds typed inputs it cannot downgrade.
+Do not dispatch with instructions to ignore stale inputs. Full/delta dispatches use this path.
+Extra immutable benchmark archives may use `--file <name>=<path>` under accurate labels.
+Once a run binds typed inputs it cannot downgrade.
 For delta add `--previous <accepted-worker>` and changed named inputs. Refresh typed sources or
 explicitly remove obsolete ones; no implicit stale inheritance. Prepare inputs BEFORE requesting
 an extra correction-review allowance so its exact scope is authorized. `review-prepare` rechecks
@@ -124,7 +121,7 @@ verdicts and references to audit/recording sections replace eager full-report lo
 full sections only for affected claims or a specific doubt. Full evidence remains available.
 Whole-file dependency checks remain conservative; no automatic "comment edits are safe" rule.
 
-A version-4-or-later delta can publish the following alternative to the full result:
+A delta can publish the following alternative to the full result:
 ```json
 {
  "report":"Concise changed-scope conclusion",
@@ -146,46 +143,16 @@ inherited; changed judgments still need resolved citations. Updated sections are
 replacements, retaining applicable release obligations and accepted corrections. Explicit reuse
 means the independent reviewer found that section still applicable. Runtime assembles the full
 result and applies the existing publication/merge gates; full publication remains supported.
-Version-4 reports render audit counts, not a second copy of their evidence; complete audit
-objects remain in the same result. Older result rendering is unchanged.
+Reports render audit counts, not a second copy of their evidence; complete audit objects
+remain in the same result.
 
 ## Canonical recording and execution
 
-For attempted-but-landed Notion writes use `record-reconcile` with a fresh actual fetch ID.
-The version-1 equivalence rule accepts only absent/false allow_async and one terminal insert
-newline; all other arguments remain exact. Readback must establish the complete intended effect
-exactly once. Nonliteral provider formatting returns `judge-effect`, not a confirming receipt;
-only an explicit adapter judgment bound to the intent/call/readback hashes can continue. This
-is host judgment, not provider attestation. It never dispatches or reverses a write. Read `references/record.md`'s recovery
-and host-mediated-operation rules before handling mismatches; do not repair them with more writes.
+Recovery (reconcile, unknown outcome, mismatched readback) is `references/record-recovery.md`.
 
-An actual different-text create is NOT equivalent formatting. `record-receipt` quarantines
-that operation against replay even if someone later labels it failed. For one already-created
-page whose parent/properties/title match exactly, use `workflow.py record-discrepancy --state
-<state> --operation <id> --call-id <actual-create> --readback-call-id <fresh-fetch> --explanation
-"<complete difference and effect assessment>"`. It captures both texts and fresh readback,
-returns an explicit user approval challenge, and performs no provider write. Show the evidence;
-only an actual matching parent-user response allows `record-accept-discrepancy --state <state>
---operation <id>`. The five-minute decision window binds the observed page and session; if
-expired, fetch and request again. It appends an **accepted discrepancy**, not a claim the
-original intent matched. Report that distinction. Duplicate creates, retargeted properties,
-unsupported responses or unapproved differences remain unresolved; no automatic normalization,
-payload rewrite, synthetic receipt or retry. Other operation kinds retain their existing
-explicit reconciliation contract. Recovery never grants authority to change the provider.
-After an authorized session takeover, the original write may be captured with paired
-`--write-transcript <original-log> --write-session <original-session>`; fresh readback and
-approval still belong to the CURRENT owning session. Neither the old approval nor its page
-snapshot transfers authority. Unsupported/missing original evidence remains unresolved.
-
-Schema-5 record-facts holds observed merge/target/config facts, NOT requirements/review/verification.
-Use `record-plan --state <state> --facts <facts.json> --review-worker <final-accepted-id>`.
-It selects the actual result, inventory and runtime verification receipts; no consume wrapper,
-older result or manual evidence copying. Unknown verification stays unknown. Full review archives
+`record-plan --review-worker <final-accepted-id>` selects the actual result, inventory and
+runtime verification receipts; no consume wrapper, older result or manual evidence copying. Unknown verification stays unknown. Full review archives
 remain intact; only the redundant rendered narrative is omitted from the canonical view.
-Exception: `resume-pr --merged` with no surviving completeness worker allows record-plan without
---review-worker. It records review/coverage as unknown and an explicit release-readiness warning;
-neither the merge nor copied PR prose becomes an accepted verdict. Existing workers cannot be
-bypassed by this recovery path.
 
 `record-next --state <state> [--begin]` returns one operation in the existing plan order.
 `plan-children` means declare the complete write set, not execute the parent. Use `record-view
@@ -204,8 +171,6 @@ Declare with record-children, then `record-next --begin`. Invoke that exact tool
 `record-receipt --state <state> --operation <id>` selects the exact frozen tool/input and binds it to
 the session, frozen input and durable begin. Inspect the response/readback before record-outcome
 confirmed with its actual receipt. Tool transport success alone is not successful provider work.
-Skill hooks are host-mediated: bind their actual Skill call and confirm only after their effects
-and commit/provider receipts are verified, not merely after loading skill instructions.
 
 Local synchronous hooks instead declare `local_command: {"argv":["<interpreter>","<script>"],
 "cwd":"<directory>"}`. Use record-run: it journals begin, executes without shell interpolation,
@@ -213,17 +178,14 @@ saves logs and confirms exit 0. The command's contract must mean completed work,
 launch. Nonzero/timeout/interruption is unknown outcome because partial effects may exist.
 Confirmed hooks never replay. Do not invent a script to replace a configured skill.
 
-If an effect occurred before begin, use `record-observed --receipt <readback evidence>`, then
-reconcile. This records the missing write-ahead boundary honestly, without retroactively inventing
-it. Unknown outcomes never authorize blind retry. Use actual UTF-8 JSON files, not /dev/fd or
-hand-escaped Python path literals. Schema 1–4 recording keeps its original contract.
+Use actual UTF-8 JSON files, not /dev/fd or hand-escaped Python path literals.
 
 ## Measurement
 
-### Common recording builders (0.39)
+### Common recording builders
 
 For ticket-status/ticket-resolution `plan-children`, use a NEW live notion-fetch of the target
-page, then (configured `knowledge.python` for `python3`):
+page, then:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-capture --state "$RUNTIME_STATE" --page <page-uuid>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id> --config "$REPO_ROOT/.claude/notion-dev.config.json" --snapshot <returned-snapshot>
@@ -259,7 +221,7 @@ Use the actual host tool and exact arguments for approved follow-up creation or 
 hooks too. The helper normalizes into the original immutable child protocol. Local synchronous
 hooks still use local_command/record-run; never replace a configured skill with an invented script.
 
-### Performance checks
+## Performance checks
 
 Regression fixtures are not proof of live savings. Track capture errors, self-induced full
 reviews, stale-copy/induced findings, delta/full fresh-token ratio, report/view sizes, recording

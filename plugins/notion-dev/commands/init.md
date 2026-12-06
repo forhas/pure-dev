@@ -19,39 +19,6 @@ Read project state:
 - Probe `gh` CLI: `command -v gh` and `gh auth status 2>&1`. Record whether `gh` is available and authenticated — used later in step 4.
 - Probe `iwe --version` (≥ 0.19) on this same line, and probe the interpreter in order — `python3 --version`, then `python --version`, then `py -3 --version` — recording the first whose output reports Python 3.8 or newer as `PYTHON_CMD` (its exact spelling: `python3`, `python`, or `py -3`); none of the three → name the install routes per platform (below). Record both — used later in step 9 to scaffold the knowledge bundle. Missing or older `iwe`: name both install routes, `cargo install iwe --root ~/.local` (works wherever Rust does; required on hosts whose GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL) and `brew install iwe` / `npm i -g @iwe-org/iwe` where the prebuilt binary runs, and record `missing-dependency:iwe` per `notion-dev:issue-log`. No interpreter found: warn plainly — `${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py` cannot run without one. Neither probe aborts init: the bundle degrades exactly as `notion-dev:knowledge` describes, the same way a missing `gh` does not abort here.
 - Also probe the shell: `uname -s` starting with `MINGW` or `MSYS` is Git for Windows (Git Bash), which Claude Code's Bash tool runs through on Windows; it is required there — every notion-dev command relies on `dirname`, `mktemp`, `od`, `tr`, `tar` and `/dev/urandom` from it. On that platform name the Windows install routes: `npm i -g @iwe-org/iwe` (the package ships a win32-x64 binary), `winget install Python.Python.3.12` (which provides `python`, not `python3` — the probe records that), `winget install jqlang.jq`.
-- **Build-flow plugins (optional legacy flows only).** Default ticket/next-task/finalize
-  use the lean workflow and require neither framework. Record live availability hints;
-  do not install or stop for missing optional skills. Only if the user explicitly selects
-  legacy build-flow setup, apply the diagnosis/install branch below. Check the catalog for:
-  - superpowers: `superpowers:writing-plans`, `superpowers:subagent-driven-development`,
-    `superpowers:receiving-code-review`
-  - feature-dev: `feature-dev:feature-dev`
-
-  Follow `${CLAUDE_PLUGIN_ROOT}/references/dependencies.md` using the probed
-  `PYTHON_CMD` and primary checkout. Live skills are authoritative; existing
-  `dependencies` flags are setup hints only. Diagnose missing skills **before** any
-  install: an effective `enabledPlugins: false` (especially in
-  `.claude/settings.local.json`) requires the user's enable/reload decision, never a
-  reinstall. Installed-but-unloaded plugins require reload/repair, not installation.
-  Stop once with all diagnoses; do not write partial config on either path.
-
-  For each plugin **confirmed not installed**, install at project scope:
-  `claude plugin install superpowers@claude-plugins-official --scope project` and/or
-  `claude plugin install feature-dev@claude-plugins-official --scope project`. The
-  installs write enablement to `.claude/settings.json` — commit that change once with
-  `git add .claude/settings.json && git commit --only .claude/settings.json -m "chore: enable build-flow plugins"`
-  (the `git add` is required: `--only` alone errors on an untracked file, and
-  `.claude/settings.json` is newly created when this is the first project-scoped plugin).
-  Exception: if the repo gitignores the path (`git check-ignore -q .claude/settings.json`
-  succeeds), skip the add/commit entirely — an ignored file never shows in `git status`,
-  so it cannot trip the dirty-tree gate the commit exists to protect; do not force-add
-  over the project's ignore rules. Then
-  STOP with **one** combined message naming everything installed: "<plugin(s)> installed
-  at project scope (settings change committed). Run `/reload-plugins`, then re-run
-  `/notion-dev:init`." Newly installed plugins only load after a reload — do not continue
-  without them, and never stop twice when both were missing. If an install command
-  fails, abort with the manual instruction ("/plugin marketplace → <plugin>") and write
-  no config (no-partial-config rule).
 - Check if `.claude/notion-dev.config.json` already exists. If yes, read it; this becomes a **re-configuration run** — every subsequent `AskUserQuestion` should prefill with the existing value.
 
 ### 2. Project identifiers
@@ -121,8 +88,8 @@ Notion is the plugin's ticket backend — no selection to make.
   - **PR** — prefer `"PR"` (URL). If missing, ask `AskUserQuestion`: *"Add a `PR` (URL) property so `/notion-dev:ticket` can write the PR link as a first-class Notion field?"* (options: **Add `PR` (URL)** / **Use existing URL property `<name>`** if one exists / **Skip** — plugin will only record the PR URL in the body's `## Implementation` section). Record the chosen name in `prProperty` when it is not the default, or omit `prProperty` and skip writes when the user picks Skip.
   - **Assignee** — prefer a `people` property named `"Assignee"` (case-insensitive). If absent, and exactly one `people` property exists, offer it via `AskUserQuestion`: *"Use `<found>` as the assignee property?"* (options: the candidate, or "Add a new `Assignee` People property"). If no `people` property exists at all, ask `AskUserQuestion`: **Add `Assignee` (People)** / **Skip** (assignment writes will warn-and-skip at runtime). Record the chosen name in `assigneeProperty` only when it is not the default `"Assignee"`. Remember whether an assignee slot exists — step 3b keys off it.
   - For any still-missing required slot (ID/Status/Type), offer via `AskUserQuestion` to auto-create it as an addition to the existing database. If the user declines, warn that some operations may fail; continue.
-- **Type options**: after Type is resolved, compare its option list against `typeMap` values (default: `Feature`/`Bug`/`Improvement`/`Research`). For each mismatch, ask `AskUserQuestion`: **Patch** (add the missing option) / **Update config to match live** (rebind `typeMap[<key>]` to an existing option) / **Skip**. *Prefer rebinding over renaming when the live label differs only cosmetically — e.g. `"Feature request"` vs `"Feature"` — to preserve existing ticket data.*
-- **Resolved statuses** — first exclude the live option already bound to `statusMap.implemented` (default `"Implemented"`) from the choices entirely: it is a **write key** the plugin sets itself (`/notion-dev:ticket` Phase 8, `/notion-dev:finalize` Phase 3.1) and this question must never reassign it. Then ask `AskUserQuestion` (multi-select) over the remaining live Status options: *"Besides Implemented, which of these also mean a ticket is resolved?"*
+- **Type options**: after Type is resolved, compare its option list against `typeMap` values (default: `Feature`/`Bug`/`Improvement`/`Research`/`Internal`; `ticketSystem.typeMap.internal` is the label that puts a ticket on the light `internal` lane). For each mismatch, ask `AskUserQuestion`: **Patch** (add the missing option) / **Update config to match live** (rebind `typeMap[<key>]` to an existing option) / **Skip**. *Prefer rebinding over renaming when the live label differs only cosmetically — e.g. `"Feature request"` vs `"Feature"` — to preserve existing ticket data.*
+- **Resolved statuses** — first exclude the live option already bound to `statusMap.implemented` (default `"Implemented"`) from the choices entirely: it is a **write key** the plugin sets itself (the record routine, `references/record.md`) and this question must never reassign it. Then ask `AskUserQuestion` (multi-select) over the remaining live Status options: *"Besides Implemented, which of these also mean a ticket is resolved?"*
 
   Pre-check by the general reconfigure-prefill rule (see "Re-configuration behavior" below: every `AskUserQuestion` prefills with the current value) — applied here explicitly so this question does not drift from that rule again. **In reconfigure mode**: pre-check the live options currently bound to the existing config's effective `statusMap.done` / `statusMap.cancelled` — the written config value when the key is present, else its default (`"Done"` / `"Cancelled"`) under the omit-when-default convention. This matters most when the existing config maps them to custom labels (e.g. `statusMap.done = "Closed"`, `statusMap.cancelled = "Abandoned"`): pre-check `"Closed"` / `"Abandoned"`, not whatever option happens to literally read "Done" / "Cancelled". **On a fresh run with no existing config** (first-time use-existing): fall back to pre-checking any option matching `Done` / `Cancelled` case-insensitively, same as before — there is no existing mapping to prefill from.
 
@@ -238,7 +205,7 @@ Populate `ticketSystem` with the collected IDs:
 
 - Include `"dataSourceId": "<captured>"` only when a value was provided. Never serialize it as `null`.
 - **Omit** `idProperty` / `statusProperty` / `typeProperty` / `prProperty` / `epicProperty` / `phaseProperty` / `stepProperty` / `parentTaskProperty` / `creationDateProperty` / `epicMarkerProperty` from the written config when they equal their default. Only write them when the resolved live name differs.
-- Similarly, only write `typeMap` / `statusMap` when one or more entries differ from the defaults (see `skills/ticket-system/references/config.md`).
+- Similarly, only write `typeMap` / `statusMap` when one or more entries differ from the defaults (`STATUS_MAP` / `TYPE_MAP` in `scripts/notion_config.py`).
 - When the user chose **Skip** for the PR property, write the config without `prProperty` — the adapter's absence-tolerant path kicks in.
 
 If the user bound any `staticProperties` in step 3a-ii, include them:
@@ -368,20 +335,19 @@ Select a template based on Step 1 detection; show the proposed list to the user 
 
 ### 9. Write files
 
-Create directory `.claude/` if missing. Write `.claude/notion-dev.config.json` with the collected values, this first key, and the recorded build-flow dependencies (verified live in step 1). These booleans are setup-time hints only; optional legacy flows check their current host's skills, not this snapshot. Substitute actual observed booleans below; omit dependencies if availability was not probed:
+Create directory `.claude/` if missing. Write `.claude/notion-dev.config.json` with the collected values and this first key. No build-flow plugin is required or recorded: 2.0.0 retired the flows that needed one, so write no `dependencies` block (an existing one is dropped on reconfigure; the schema still accepts it):
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/forhas/pure-dev/main/plugins/notion-dev/schema/notion-dev.config.schema.json",
   "reviewer": "codex",
   ...
-  "dependencies": { "superpowers": true, "featureDev": true }
 }
 ```
 
 Always write `reviewer` explicitly (unlike the omit-when-default properties above) — it is exempt from the "omit when equal to default" convention, so it appears in the config even when the answer was the default `codex`.
 
-**Preserve `reviewsCap` on reconfigure.** `reviewsCap` (the review-loop round cap; see the schema and README) is a hand-edited knob that init never prompts for. When reconfiguring an existing config, carry any `reviewsCap` it already contained through to the rewritten file verbatim — this rewrite is from collected values, so a value init never collects would otherwise be silently dropped, and the next review loop would lose the user's documented setting. A fresh init omits the key (lean defaults to 3 external rounds; legacy defaults to 15). The `convergence` block (see the schema) is preserved the same way, verbatim.
+**Preserve `reviewsCap` on reconfigure.** `reviewsCap` (the review-loop round cap; see the schema and README) is a hand-edited knob that init never prompts for. When reconfiguring an existing config, carry any `reviewsCap` it already contained through to the rewritten file verbatim — this rewrite is from collected values, so a value init never collects would otherwise be silently dropped, and the next review loop would lose the user's documented setting. A fresh init omits the key (the default is 3 external rounds). The `convergence` block (see the schema) is preserved the same way, verbatim, and so are the other hand-edited blocks init never asks about: `models`, `phases`, `parallel`, `lanes` and `catchup` (README, Configuration).
 
 Write/update `.mcp.json` at the repo root with merged `mcpServers`.
 
@@ -423,7 +389,6 @@ Print a short summary:
 - Optional slots resolved: `Creation Date`, `Parent task`, `Is Epic` — and whether **Epic containers are available**. Availability is decided on the **property each slot actually resolved to**, whatever its name, not on the default name: the marker slot must have bound a live `checkbox`, and the parent slot a live self-referential `relation`. A slot that bound a differently-named property (`Epic parent`, a Sub-items relation, any other checkbox) is **available**; a slot that bound nothing is **unavailable**. This holds regardless of whether `epicMarkerProperty` / `parentTaskProperty` were written to config — omit-when-default means they are commonly absent from config even when resolved live. **Presence of the default name is not availability, and neither is its absence a bar**: what matters is whether a correctly-typed property was bound, because that is exactly what `notion-dev:ticket-system` checks at runtime (see its "Marker usability rule"). The `Epic` select tag is unrelated to availability — it's display metadata, never what identifies a container.
 
   When a slot bound nothing, say so plainly and give the reason, distinguishing missing from mistyped: "Epic containers unavailable — no Checkbox property to use as the Is Epic marker, and `Is Epic` itself is a `select`. Epic grouping will use the Select tag only." versus "…no Checkbox property named `Is Epic` or otherwise available…". When a slot bound a correctly-typed property but the default name is still held by a wrong-typed column (`MARKER_NAME_TAKEN` / `PARENT_MISTYPED` from the resolution steps above — the parent one is the loose diagnostic, which is what names the column the user would clean up), report **available** and add the mistyped column as a note, not as a failure — it is a stale column the user may want to clean up, not something blocking the plugin.
-- Default workflow: lean. Report actual optional build-flow availability, not an assumed verified result.
 - Knowledge bundle: `<knowledge.dir>/` scaffolded (or already present, left untouched) — `iwe` and `<knowledge.python>` available, or the install guidance from step 1 when either was missing.
 - Issues logged, when this run wrote any: `<N> issues logged to .claude/notion-dev/notion-dev-issues.md`. Omit the line entirely when the run logged nothing.
 - Next actions: "Run `/notion-dev:create-task` to create your first ticket, or `/notion-dev:ticket <ticket-id>` to work on an existing one."
@@ -452,7 +417,7 @@ Compare the configured ticket system against its live backend state. This runs a
    - **Parent task slot** (`parentTaskProperty`): if config has the key, it should exist and be a self-referential `relation`; **informational only**. Skip the check when the key is absent from config — which under omit-when-default is the common case, so this item is **not** the plugin's primary defence against a retyped column. The resolution step above is: it re-derives the live type on every run regardless of config, and the Epic-containers availability summary reports the outcome. This item only adds a check for the *non-default* configured name, and stays informational because the runtime already degrades safely and records `wrong-type:parentTaskProperty`.
    - **Is Epic slot** (`epicMarkerProperty`): if config has the key, it should exist and be `checkbox`-typed; **informational only**, not a hard drift (mirrors the Parent task slot, and stays informational for the same reason: the runtime degrades safely and records `wrong-type:epicMarkerProperty`). Skip the check when the key is absent from config — and as with the Parent task slot, that is the common case under omit-when-default, so the resolution step and the availability summary, not this item, are what actually catch a retyped marker.
    - **Status options**: expected always includes `statusMap.inProgress`, `statusMap.implemented`, and `"Backlog"` — the options the plugin actively writes or creates. `statusMap.done` and `statusMap.cancelled` are **read-only** (see "Resolved set" in `skills/ticket-system/references/config.md`) — the plugin never writes them, so include each in the expected set only when it was **explicitly configured** (present as a written key in `.claude/notion-dev.config.json` — under the omit-when-default convention, presence means the user bound a non-default option name) or its resolved option name already exists live. Otherwise omit it from the expected set entirely: a create-new DB that legitimately has only `Backlog`/`In Progress`/`Implemented` must not be reported as missing `Done`/`Cancelled` on every later `init` run — their absence there is not drift. Report any expected option (under this narrowed set) that's missing; extras are informational.
-   - **Type options**: expected = `typeMap` values (defaults `Feature`/`Bug`/`Improvement`/`Research` when the key is absent). Report any expected option missing; extras are informational.
+   - **Type options**: expected = `typeMap` values (defaults `Feature`/`Bug`/`Improvement`/`Research`/`Internal` when the key is absent). Report any expected option missing; extras are informational.
 3. For each drift item, ask `AskUserQuestion`:
    - **Patch** — add the missing property / option via Notion MCP.
    - **Skip** — leave as-is; commands relying on it may fail.

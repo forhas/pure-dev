@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Historical contracts below cover opt-in legacy flows; verify-lean-workflow.sh covers the new default.
 # Standing-invariant checks for the session-convergence design:
 #   1. the narrowed blast-radius `file` criteria (widening a PR beats splitting it)
 #   2. `review-and-merge`'s final sweep, and its terminality
@@ -30,23 +29,17 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 # (cd to the repo root already happened above, so this path is stable.)
 . ./scripts/lib/assert.sh
 
-QD=plugins/quick-dev
 ND=plugins/notion-dev
-MIRROR=.claude/skills
+MIRROR=.claude/skills   # repo-local skills
 
-# Every copy of the review-and-merge skill that ships or drives this repo.
-RAM_DOCS="$QD/skills/review-and-merge/SKILL.md
-$ND/references/legacy/review-and-merge.md
-$MIRROR/review-and-merge/SKILL.md"
+# Every copy of the review-and-merge skill that drives this repo.
+RAM_DOCS="$MIRROR/review-and-merge/SKILL.md"
 
 # Every document carrying the blast-radius triage criteria.
-CRITERIA_DOCS="$RAM_DOCS
-$QD/skills/plan-review/references/reviewer-rubric.md
-$ND/skills/plan-review/references/reviewer-rubric.md"
+CRITERIA_DOCS="$RAM_DOCS"
 
 # Every copy of the closeout skill.
-CLOSEOUT_DOCS="$QD/skills/session-closeout/SKILL.md
-$ND/skills/session-closeout/SKILL.md
+CLOSEOUT_DOCS="$ND/skills/session-closeout/SKILL.md
 $MIRROR/session-closeout/SKILL.md"
 
 echo "== blast-radius criteria: widening beats splitting =="
@@ -188,65 +181,94 @@ for f in $CLOSEOUT_DOCS; do
       "$f" 1 "$n" 'spans both passes, because filing often happens after the merge'
     assert_present "$f: pre-existing dirty state is excluded, and reported" \
       "$f" "$enum" "$phrase" 'PREEXISTING_DIRTY'
-    # Cited twice on purpose — the prose states the scope, the snippet runs it.
-    # Declared rather than loosened: if either citation goes, this goes red.
-    assert_count "$f: the unpushed check spans every worktree" \
-      "$f" "$enum" "$phrase" 'git worktree list --porcelain' 2
     assert_present "$f: a Deferred: trailer counts as durable tracking where there is no backend" \
       "$f" "$enum" "$phrase" 'durable record its flow actually uses'
     assert_present "$f: open PRs are correlated to this run, not listed wholesale" \
       "$f" "$enum" "$phrase" 'A bare$'
     assert_present "$f: unpushed work is judged only for worktrees this run owns" \
       "$f" "$enum" "$phrase" '[*][*]judge[*][*] only'
-    # Anchored on the emitting line, not the phrase: the no-remote qualification
-    # below quotes the same string in prose, and an anchor matching both pins neither.
-    assert_present "$f: the unpushed check handles a branch with no upstream" \
-      "$f" "$enum" "$phrase" '^ *echo "[$]w [(][$]b[)]: no upstream — never pushed"'
     # ...and that a no-upstream branch is judged only where pushing is part of the
     # flow. Without this, local mode's pre-squash gate gets a tail it cannot clear.
     assert_present "$f: a no-upstream branch is a tail only where pushing is part of the flow" \
       "$f" "$enum" "$phrase" '^   [*][*]A branch with no upstream is a tail only where pushing'
     assert_present "$f: with no remote, nothing is judged under the unpushed source" \
       "$f" "$enum" "$phrase" 'no remote — nothing to push to'
-    # A gh-checked-out fork PR has no remote-tracking ref, so @{upstream} fails on a
-    # branch that IS pushed. The probe must ask the configured push target before
-    # concluding anything.
-    assert_present "$f: a failed @{upstream} is not taken as evidence of never pushed" \
-      "$f" "$enum" "$phrase" 'No remote-tracking ref is not the same as never pushed'
-    assert_order "$f: the unpushed check consults the configured push target" \
-      "$f" "$enum" "$phrase" \
-      "branch.<b>.remote" 'config --get "branch[.][$]b[.]remote"' \
-      "branch.<b>.merge"  'config --get "branch[.][$]b[.]merge"' \
-      "fetch the ref"     'fetch -q "[$]r" "[$]m"'
-    # Direction, not difference: a sha inequality is equally true of a branch that
-    # is merely BEHIND, and reporting that as a tail on a pre-merge gate demands a
-    # push that would clobber whoever pushed to the fork.
-    assert_present "$f: a behind branch is observed, not judged a tail" \
-      "$f" "$enum" "$phrase" 'behind [$]r [$]m — observed, NOT a tail'
-    assert_present "$f: a diverged branch is a tail a plain push must not resolve" \
-      "$f" "$enum" "$phrase" 'diverged from [$]r [$]m — a tail, and one a plain push must not resolve'
-    assert_order "$f: ahead and behind are told apart by ancestry, in that order" \
-      "$f" "$enum" "$phrase" \
-      "remote is ancestor of local" 'merge-base --is-ancestor "[$]remote_sha" "[$]local_sha"' \
-      "local is ancestor of remote" 'merge-base --is-ancestor "[$]local_sha" "[$]remote_sha"'
     assert_absent "$f: does not use git branch --merged (blind to squash merges)" \
       "$f" "$enum" "$phrase" '^[^#]*git branch --merged <base>'
-    assert_present "$f: detects a stale branch by its PR state, not by ancestry" \
-      "$f" "$enum" "$phrase" 'gh pr list --head'
     assert_present "$f: only MERGED means the work landed" \
       "$f" "$enum" "$phrase" 'Only .MERGED. is evidence the work landed'
-    assert_present "$f: a closed-unmerged branch is never deleted" \
-      "$f" "$enum" "$phrase" 'CLOSED WITHOUT MERGING'
-    assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
-      "$f" "$enum" "$phrase" \
-      "git status"      'git status --porcelain' \
-      "unpushed"        'rev-list --count .@[{]upstream[}][.][.]HEAD.' \
-      "worktrees"       '^   git worktree list$' \
-      "open PRs"        'gh pr list --state open --json' \
-      "filed issues"    'Query the set this run recorded' \
-      "deferred"        "git log --grep '\\^Deferred:'" \
-      "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
-      "own draft"       'own draft report'
+    if [ "$f" = "$ND/skills/session-closeout/SKILL.md" ]; then
+      # notion-dev's copy reads sources 1-4 and 6 from one closeout.py call; the queries and their
+      # traps (@{upstream}, the fork push target, direction not difference, PR state not ancestry)
+      # are closeout.py's, proven by test_closeout.py through verify-prose-scripts.sh. The
+      # judgment over each key stays here.
+      assert_present "$f: sources 1-4 and 6 come from one \`closeout.py\` \`sources\` call" \
+        "$f" "$enum" "$phrase" '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/closeout\.py" sources --project <worktree> --state "\$RUNTIME_STATE" --owned <branch>$'
+      assert_present "$f: a source named in \`errors\` was not read, never empty" \
+        "$f" "$enum" "$phrase" 'A source named in `errors` was \*\*not read\*\*'
+      assert_present "$f: a \`behind\` branch is observed, not judged a tail" \
+        "$f" "$enum" "$phrase" '`behind` is observed, NOT a tail'
+      assert_present "$f: a \`diverged\` branch is a tail a plain push must not resolve" \
+        "$f" "$enum" "$phrase" '`diverged` is a tail, and one a plain$'
+      assert_present "$f: a stale branch is read from its pull request, \`git branch --merged\` is blind" \
+        "$f" "$enum" "$phrase" 'from the pull request, because `git branch --merged` is blind to squash merges'
+      assert_present "$f: a closed-unmerged branch is never deleted" \
+        "$f" "$enum" "$phrase" 'A closed-unmerged branch is a tail of its$'
+      assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
+        "$f" "$enum" "$phrase" \
+        "uncommitted"     'key `uncommitted`' \
+        "unpushed"        'key `unpushed`' \
+        "worktrees"       'key `worktrees`' \
+        "open PRs"        'key `open_prs`' \
+        "filed issues"    'Query the set this run recorded' \
+        "deferred"        'key `deferred`' \
+        "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+        "own draft"       'own draft report'
+    else
+      # Cited twice on purpose — the prose states the scope, the snippet runs it.
+      # Declared rather than loosened: if either citation goes, this goes red.
+      assert_count "$f: the unpushed check spans every worktree" \
+        "$f" "$enum" "$phrase" 'git worktree list --porcelain' 2
+      # Anchored on the emitting line, not the phrase: the no-remote qualification
+      # below quotes the same string in prose, and an anchor matching both pins neither.
+      assert_present "$f: the unpushed check handles a branch with no upstream" \
+        "$f" "$enum" "$phrase" '^ *echo "[$]w [(][$]b[)]: no upstream — never pushed"'
+      # A gh-checked-out fork PR has no remote-tracking ref, so @{upstream} fails on a
+      # branch that IS pushed. The probe must ask the configured push target before
+      # concluding anything.
+      assert_present "$f: a failed @{upstream} is not taken as evidence of never pushed" \
+        "$f" "$enum" "$phrase" 'No remote-tracking ref is not the same as never pushed'
+      assert_order "$f: the unpushed check consults the configured push target" \
+        "$f" "$enum" "$phrase" \
+        "branch.<b>.remote" 'config --get "branch[.][$]b[.]remote"' \
+        "branch.<b>.merge"  'config --get "branch[.][$]b[.]merge"' \
+        "fetch the ref"     'fetch -q "[$]r" "[$]m"'
+      # Direction, not difference: a sha inequality is equally true of a branch that
+      # is merely BEHIND, and reporting that as a tail on a pre-merge gate demands a
+      # push that would clobber whoever pushed to the fork.
+      assert_present "$f: a behind branch is observed, not judged a tail" \
+        "$f" "$enum" "$phrase" 'behind [$]r [$]m — observed, NOT a tail'
+      assert_present "$f: a diverged branch is a tail a plain push must not resolve" \
+        "$f" "$enum" "$phrase" 'diverged from [$]r [$]m — a tail, and one a plain push must not resolve'
+      assert_order "$f: ahead and behind are told apart by ancestry, in that order" \
+        "$f" "$enum" "$phrase" \
+        "remote is ancestor of local" 'merge-base --is-ancestor "[$]remote_sha" "[$]local_sha"' \
+        "local is ancestor of remote" 'merge-base --is-ancestor "[$]local_sha" "[$]remote_sha"'
+      assert_present "$f: detects a stale branch by its PR state, not by ancestry" \
+        "$f" "$enum" "$phrase" 'gh pr list --head'
+      assert_present "$f: a closed-unmerged branch is never deleted" \
+        "$f" "$enum" "$phrase" 'CLOSED WITHOUT MERGING'
+      assert_order "$f: enumerates uncommitted, unpushed, worktrees, PRs, issues, deferred, verification, and the draft" \
+        "$f" "$enum" "$phrase" \
+        "git status"      'git status --porcelain' \
+        "unpushed"        'rev-list --count .@[{]upstream[}][.][.]HEAD.' \
+        "worktrees"       '^   git worktree list$' \
+        "open PRs"        'gh pr list --state open --json' \
+        "filed issues"    'Query the set this run recorded' \
+        "deferred"        "git log --grep '\\^Deferred:'" \
+        "verification"    '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+        "own draft"       'own draft report'
+    fi
 
     # The user's own signal phrases are the check's payload — each must be listed.
     for p in 'one thing left' 'one honest note' 'worth flagging' 'remaining open' \
@@ -282,89 +304,123 @@ for f in $CLOSEOUT_DOCS; do
   fi
 done
 
-echo "== every flow invokes the closeout before reporting =="
+echo "== phase closeout: the same rules, loaded by every phase session =="
 
-# <file> <report-heading ere> <plugin prefix for the skill reference>
-check_caller() {
-  local label=$1 file=$2 heading=$3 skillref=$4
-  local n rep inv
-  if [ ! -f "$file" ]; then bad "$label: $file is missing"; return; fi
-  n=$(total_lines "$file")
-  rep=$(find_line "$file" 1 "$n" "$heading")
-  if [ -z "$rep" ]; then bad "$label: no report section matching $heading"; return; fi
-  inv=$(find_line "$file" "$rep" "$n" "$skillref")
-  if [ -z "$inv" ]; then bad "$label: never invokes $skillref in its report phase"; return; fi
-  # Anchor on the invocation sentence's own leading "Before", not on the word
-  # appearing anywhere nearby. A bare 'before' within five lines was satisfied by
-  # "its completion pass already ran *before* the merge" later in the same
-  # sentence, so inverting all three callers to "After …" left this green — an
-  # assertion that cannot fail on the thing its label names.
-  assert_present "$label invokes the closeout before writing the report" \
-    "$file" "$rep" "$n" '^[*][*]Closeout — zero tails[.][*][*] Before '
-  ok "$label references $skillref in its report phase"
-}
+# A phase session (ticket, finalize, review-and-merge) reads this short reference instead of the
+# whole skill (scripts/verify-load-budget.sh measures why). It restates each rule of the SKILL
+# above with its rationale condensed, so every rule the SKILL's assertions pin is pinned here too.
+PC=$ND/skills/session-closeout/references/phase-closeout.md
+if [ ! -f "$PC" ]; then
+  bad "$PC is missing"
+else
+  n=$(total_lines "$PC")
+  assert_order "$PC: the three states are defined in order, and there is no fourth" \
+    "$PC" 1 "$n" \
+    "no fourth"        '^## States — exactly one each, there is no fourth$' \
+    "resolved"         '[|] .resolved. [|]' \
+    "tracked: <url>"   '[|] .tracked: <url>. [|]' \
+    "blocked: <cause>" '[|] .blocked: <cause>. [|]'
+  assert_present "$PC: tracked requires a ticket that exists now" "$PC" 1 "$n" 'ticket that exists right now'
+  assert_present "$PC: blocked is external causes only" "$PC" 1 "$n" '^[*][*].blocked. is for external causes only[*][*]'
+  assert_present "$PC: time is explicitly not a blocker" "$PC" 1 "$n" '[*][*]Time is not a blocker[.][*][*]'
+  assert_present "$PC: time to describe the work was time to start it" "$PC" 1 "$n" '^describe the work, there was time to start it[.]'
+  assert_order "$PC: defines a completion pass before the merge and a workspace pass after" \
+    "$PC" 1 "$n" \
+    "completion pass"  '^- [*][*]Completion pass — before the merge[*][*]' \
+    "--pre-merge-check" 'as its .--pre-merge-check. requirement' \
+    "workspace pass"   '^- [*][*]Workspace pass — after cleanup[*][*]'
+  assert_present "$PC: the completion list excludes the draft report" "$PC" 1 "$n" '[*][*]Source 8 is not here[*][*]'
+  enum=$(find_line "$PC" 1 "$n" '^## 1[.] Enumerate — query, never recall$')
+  phrase=$(find_line "$PC" 1 "$n" '^## 2[.] Phrase check')
+  if [ -z "$enum" ] || [ -z "$phrase" ]; then
+    bad "$PC: missing the enumerate or phrase-check section"
+  else
+    assert_present "$PC: sources 1-4 and 6 come from one \`closeout.py\` \`sources\` call" \
+      "$PC" "$enum" "$phrase" '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/closeout\.py" sources --project <worktree> --state "\$RUNTIME_STATE" --owned <branch>$'
+    assert_present "$PC: a source named in \`errors\` was not read, never empty" \
+      "$PC" "$enum" "$phrase" 'A source named in `errors` was$'
+    assert_present "$PC: pre-existing dirty state and unowned worktrees are excluded, and reported" \
+      "$PC" "$enum" "$phrase" "pre-existing [(]lean intake's .preexisting_status.[)] and skip worktrees with .owned: false."
+    assert_present "$PC: a \`behind\` branch is observed, not judged a tail" \
+      "$PC" "$enum" "$phrase" '`behind` is observed, NOT a tail'
+    assert_present "$PC: a \`diverged\` branch is a tail a plain push must not resolve" \
+      "$PC" "$enum" "$phrase" '`diverged` is a tail no plain push$'
+    assert_present "$PC: unpushed work is judged only for owned worktrees" \
+      "$PC" "$enum" "$phrase" '^   only owned worktrees; report the rest as observed-and-not-judged'
+    assert_present "$PC: with no remote, nothing is judged under the unpushed source" \
+      "$PC" "$enum" "$phrase" 'no remote — nothing to push to'
+    assert_present "$PC: only MERGED means the work landed" "$PC" "$enum" "$phrase" 'Only .MERGED. means the work landed'
+    assert_present "$PC: a closed-unmerged branch is never deleted" \
+      "$PC" "$enum" "$phrase" 'resolved by a decision, never a deletion'
+    assert_present "$PC: open PRs are correlated to \`--owned\`, never listed wholesale" \
+      "$PC" "$enum" "$phrase" 'only PRs whose head is an .--owned. branch, never a bare open-PR'
+    assert_present "$PC: FILED items are carried forward before the merge" \
+      "$PC" "$enum" "$phrase" '^   Completion: every .FILED. item is carried forward'
+    assert_present "$PC: FILED URLs are required by the workspace pass, once filing ran" \
+      "$PC" "$enum" "$phrase" 'Workspace: each has .tracked:. with its URL once filing ran$'
+    assert_present "$PC: a URL demanded before filing would bypass the filing skill" \
+      "$PC" "$enum" "$phrase" '^   before filing would force ad-hoc ticket creation outside the filing skill'
+    assert_present "$PC: a no-upstream branch is not a tail where the flow does not push" \
+      "$PC" "$enum" "$phrase" 'a flow that deliberately does not push treats .no-upstream. the same[.]$'
+    assert_present "$PC: a \`Deferred:\` trailer counts as the durable record" \
+      "$PC" "$enum" "$phrase" '[(]a .Deferred:. trailer, the PR.s comment record[)]'
+    assert_present "$PC: the \`BLOCKED\` list passes straight through, no URL demanded" \
+      "$PC" "$enum" "$phrase" '^   report.s .BLOCKED. list is not this source'
+    assert_present "$PC: verification reuses receipts through \`workflow.py verify\`" \
+      "$PC" "$enum" "$phrase" 'With RUNTIME_STATE use .workflow[.]py verify.'
+    assert_order "$PC: enumerates uncommitted, unpushed, worktrees, PRs, filed items, deferred, verification, and the draft" \
+      "$PC" "$enum" "$phrase" \
+      "uncommitted"  '^1[.] [*][(]completion[)][*] .uncommitted.' \
+      "unpushed"     '^2[.] [*][(]completion[)][*] .unpushed.' \
+      "worktrees"    '^3[.] [*][(]workspace[)][*] .worktrees.' \
+      "PRs"          '^4[.] [*][(]workspace[)][*] .open_prs.' \
+      "filed items"  '^5[.] [*][(]completion, then workspace[)][*] [*][*]Filed items[*][*]' \
+      "deferred"     '^6[.] [*][(]completion[)][*] .deferred.' \
+      "verification" '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+      "the draft"    '^8[.] [*][(]workspace[)][*] [*][*]The finished draft report[*][*]'
+    assert_present "$PC: the draft is inspected only once it is finished" \
+      "$PC" "$enum" "$phrase" 'then run this source and step 2 over it, then send'
+    for p in 'one thing left' 'one honest note' 'worth flagging' 'remaining open' \
+             'the only remaining item' 'for a follow-up' 'should probably' 'left for later' \
+             'in a future session' 'not addressed' 'nice to have' 'TODO'; do
+      assert_present "$PC: the phrase check lists \"$p\"" "$PC" "$phrase" "$n" "\"$p\""
+    done
+    assert_present "$PC: rewording instead of resolving is named as the failure" \
+      "$PC" "$phrase" "$n" 'Do not soften the sentence'
+  fi
+  assert_present "$PC: resolved is the default disposition" "$PC" 1 "$n" '^.resolved. is the default'
+  assert_present "$PC: the retry bound is counted per lifecycle pass" "$PC" 1 "$n" 'Each lifecycle pass runs at most twice'
+  assert_present "$PC: the retry bound is not a budget the two passes share" "$PC" 1 "$n" 'not a budget the two passes'
+  assert_present "$PC: the closeout must not start new scope" "$PC" 1 "$n" 'Do not start new scope'
+  cl=$(find_line "$PC" 1 "$n" '^CLOSEOUT:$')
+  if [ -z "$cl" ]; then
+    bad "$PC: no CLOSEOUT report block"
+  else
+    assert_order "$PC: CLOSEOUT block carries all five keys" \
+      "$PC" "$cl" $((cl + 6)) \
+      "TAILS-FOUND" '^TAILS-FOUND: ' \
+      "RESOLVED"    '^RESOLVED: ' \
+      "TRACKED"     '^TRACKED: ' \
+      "BLOCKED"     '^BLOCKED: ' \
+      "PASSES"      '^PASSES: '
+  fi
+fi
 
-# The completion pass must be wired BEFORE the merge, or the split is decorative.
-check_premerge() {
-  local label=$1 file=$2 n
-  n=$(total_lines "$file")
-  assert_present "$label passes the closeout completion pass as a pre-merge check" \
-    "$file" 1 "$n" 'completion pass of (quick|notion)-dev:session-closeout'
-  # NOT '(last moment|before the merge)': the second alternative is satisfied by the
-  # closeout invocation sentence ("already ran before the merge") and, in the notion-dev
-  # callers, by an unrelated appendToSection line — so deleting the mechanism and flipping
-  # the heading to "after the merge" left this green. Anchor on the mechanism alone.
-  assert_present "$label states the merge is the last moment a fix can enter the PR" \
-    "$file" 1 "$n" 'last moment a fix can still enter'
-}
-check_premerge "develop"  "$QD/skills/develop/SKILL.md"
-# Local mode squash-merges itself and never enters review-and-merge, so the
-# --pre-merge-check hook cannot reach it. It needs its own wire-in or the split
-# is GitHub-only.
-# The sweep only ever sees review-and-merge's own ledger, in GitHub mode. Claiming
-# it covered plan-review items or local-mode items is an unsupported claim.
-assert_present "develop does not claim the sweep covered plan-review or local-mode items" \
-  "$QD/skills/develop/SKILL.md" 1 "$(total_lines "$QD/skills/develop/SKILL.md")" \
-  'only one of the two sources of .file. items is ever swept'
-assert_present "develop local mode runs the completion pass before its own squash" \
-  "$QD/skills/develop/SKILL.md" 1 "$(total_lines "$QD/skills/develop/SKILL.md")" \
-  'Local mode never enters .quick-dev:review-and-merge'
-check_premerge "ticket"   "$ND/references/legacy/ticket.md"
-check_premerge "finalize" "$ND/references/legacy/finalize.md"
-# Phase 2 is the only place the pre-merge hook is wired, and the MERGED recovery
-# path skips Phase 2 — so that path needs its own wire-in or Phase 5 asserts a
-# pass that never ran.
-assert_present "finalize's MERGED recovery path still runs the completion pass" \
-  "$ND/references/legacy/finalize.md" 1 "$(total_lines "$ND/references/legacy/finalize.md")" \
-  'The .MERGED. recovery path must still run the completion pass'
+# Each phase worker reads the reference and runs its own pass of it; none loads the whole skill.
+for pair in "$ND/commands/ticket.md workspace" "$ND/commands/finalize.md workspace" \
+            "$ND/skills/review-and-merge/SKILL.md completion"; do
+  f=${pair% *}; pass=${pair#* }
+  n=$(total_lines "$f")
+  assert_present "$f: reads \`phase-closeout.md\`" "$f" 1 "$n" \
+    '^(7[.] [(]`--phase record[|]all`[)] )?Read `\$\{CLAUDE_PLUGIN_ROOT\}/skills/session-closeout/references/phase-closeout[.]md`'
+  assert_present "$f: runs its $pass pass" "$f" 1 "$n" "(and run its $pass pass|^$pass pass, plus caller)"
+  assert_absent "$f: does not run a pass of the whole \`notion-dev:session-closeout\` skill" "$f" 1 "$n" \
+    'pass of `notion-dev:session-closeout`'
+done
 
-check_caller "develop Phase 6" \
-  "$QD/skills/develop/SKILL.md" '^## Phase 6 ' 'quick-dev:session-closeout'
-check_caller "ticket Phase 10" \
-  "$ND/references/legacy/ticket.md" '^## Phase 10 ' 'notion-dev:session-closeout'
-check_caller "finalize Phase 5" \
-  "$ND/references/legacy/finalize.md" '^## Phase 5 ' 'notion-dev:session-closeout'
-
-echo "== one pull request per session =="
-
-# <label> <file> <start ere> <end ere>
-check_one_pr() {
-  local label=$1 file=$2 start_re=$3 end_re=$4
-  local n s e
-  if [ ! -f "$file" ]; then bad "$label: $file is missing"; return; fi
-  n=$(total_lines "$file")
-  s=$(find_line "$file" 1 "$n" "$start_re")
-  if [ -z "$s" ]; then bad "$label: no section matching $start_re"; return; fi
-  e=$(find_line "$file" $((s + 1)) "$n" "$end_re"); [ -n "$e" ] || e=$n
-  assert_present "$label states the one-PR default" "$file" "$s" "$e" 'One pull request per'
-  assert_present "$label checks for an already-open PR first" \
-    "$file" "$s" "$e" 'gh pr list --state open'
-  assert_present "$label requires a technical reason to split" \
-    "$file" "$s" "$e" '[*][*]technical[*][*] reason'
-}
-
-check_one_pr "develop Phase 3" "$QD/skills/develop/SKILL.md" '^## Phase 3 ' '^## Phase 4 '
-check_one_pr "ticket 6.4"      "$ND/references/legacy/ticket.md"      '^### 6[.]4 Open PR' '^### 6[.]5 '
+# The callers that invoked the closeout before reporting -- quick-dev's develop
+# Phase 6, its pre-merge wiring and its Phase 3 one-PR rule -- were retired with
+# quick-dev in 2.0.0. notion-dev's lean flow is pinned by verify-lean-workflow.sh.
 
 echo "== this repo's own development rules =="
 

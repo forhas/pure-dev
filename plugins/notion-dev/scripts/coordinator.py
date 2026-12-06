@@ -4,7 +4,7 @@
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
 bypass), keeps the coordinator's state file and its per-epic exclusivity marker, waits on a
-session, locates its outcome, parses its report and relays a user-given approval.
+session, locates its outcome, reads its JSON result and relays a user-given approval.
 
 The background-session facts it rests on are measured, not assumed — spec
 docs/superpowers/specs/2026-11-03-epic-coordinator-design.md facts 3-13, re-checked live by
@@ -29,6 +29,10 @@ import time
 
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import lanes
+import parallel
+from result import read as result_read, result_path, view as result_view
+import roles
 from runtime import Invalid, atomic_json, read_json, require, state_lock
 
 # Bounds for the CLI's asynchronous edges, seconds. Module-level so tests can shorten them.
@@ -39,7 +43,9 @@ APPEAR_WAIT = 15    # printed id -> listed with its sessionId
 STALE_MINUTES = 120  # = hooks/stop-guard.sh STALE_MINUTES: an older marker is abandoned
 REMEDIATION_BOUND = 2
 VERDICTS = {"accepted", "remediate", "escalate", "declined"}
-KINDS = {"next-task", "followup", "new-info"}
+KINDS = {"next-task", "followup", "new-info", "phase"}
+PHASES = ("build", "review", "record")
+ESCALATION_BOUND = 2    # build-session questions per ticket; then the owner decides
 
 SHORT_ID = re.compile(r"(?:backgrounded · |claude logs )([0-9a-f]{8})")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -161,8 +167,13 @@ def settle_entry(short_id):
         time.sleep(0.5)
 
 
-def launch(cwd, prompt):
-    done = claude("--bg", prompt, cwd=cwd)
+def model_args(model=None, effort=None):
+    """`--model`/`--effort` for a session's role (roles.py); nothing for a role-less launch."""
+    return (["--model", model] if model else []) + (["--effort", effort] if effort else [])
+
+
+def launch(cwd, prompt, model=None, effort=None):
+    done = claude("--bg", *model_args(model, effort), prompt, cwd=cwd)
     short = printed_id(done.stdout + "\n" + done.stderr)
     require(short, "`claude --bg` printed no session id (exit " + str(done.returncode) + "): " +
             ANSI.sub("", (done.stderr or done.stdout).strip())[-300:])
@@ -201,17 +212,19 @@ def remove(short_id):
         time.sleep(0.5)
 
 
-def resume(cwd, session, prompt):
+def resume(cwd, session, prompt, model=None, effort=None):
     """Continue a session under its own id: stop -> exit -> rm -> `--bg --resume` (facts 10, 13).
 
     Any other id is a forked copy holding the whole run's context: it is stopped and removed
-    at once and the resume is refused, never accepted as the session.
+    at once and the resume is refused, never accepted as the session. A phase session resumes
+    on the model and effort it was launched with: a resume without them would run the CLI's
+    default instead.
     """
     short = session[:8]
     if short_entry(short):
         stop(short)
         remove(short)
-    done = claude("--bg", "--resume", session, prompt, cwd=cwd)
+    done = claude("--bg", "--resume", session, *model_args(model, effort), prompt, cwd=cwd)
     got = printed_id(done.stdout + "\n" + done.stderr)
     require(got, "`claude --bg --resume` printed no session id (exit " + str(done.returncode) + ")")
     if got != short:
@@ -285,6 +298,16 @@ def own(state, caller=None):
 
 def open_launches(state):
     return [l["session"] for l in state["launches"] if l.get("verdict") is None]
+
+
+def live_phases(state):
+    """Phase sessions not yet settled by the coordinator: launched, neither judged nor retired.
+
+    A settled session awaiting a remediation still holds its slot: a remediation resumes it
+    without a launch, so counting only busy sessions would let the next launch exceed the cap.
+    """
+    return [l["session"] for l in state["launches"]
+            if l.get("kind") == "phase" and l.get("verdict") is None and not l.get("retired")]
 
 
 def pending_facts(state):
@@ -402,19 +425,40 @@ def spend(state, key):
     state["remediations"][key] = used + 1
 
 
-def record_launch(state_path, kind, prompt, ticket, parent, fact=None):
-    """Launch one background session and record it before anything waits on it (§A3.1)."""
+def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=None, role=None):
+    """Launch one background session and record it before anything waits on it (§A3.1).
+
+    A `phase` launch is one phase of one ticket (spec §5.5) and names its role, which picks
+    the session's model and effort (roles.py, over the project's `models.<role>`). Only the
+    build may start without a ticket key: next-task selects it, and `wait` records the key
+    from the run marker.
+    """
     require(kind in KINDS, "launch kind must be one of " + ", ".join(sorted(KINDS)))
+    if kind == "phase":
+        require(phase in PHASES, "a phase launch names its --phase (" + ", ".join(PHASES) + ")")
+        require(role, "a phase launch names its --role (one of " + ", ".join(sorted(roles.DEFAULTS)) + ")")
+        require(ticket or phase == "build", "a " + str(phase) + " phase launch names its --ticket")
+    else:
+        require(phase is None, "--phase belongs to a --kind phase launch")
     state = read_json(state_path)
     own(state)
+    config = lanes.load_config(state["root"])
+    if kind == "phase":
+        limit = parallel.settings(config)["max_concurrent"]
+        busy = live_phases(state)
+        require(len(busy) < limit, "parallel.maxConcurrent is " + str(limit) + " and " + str(len(busy)) +
+                " phase session(s) are live (" + ", ".join(busy) + "); wait on one and judge it before launching another")
+    model, effort = roles.resolve(config, role) if role else (None, None)
     if kind == "followup":
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
     now = stamp()                       # before the spawn, as the resume paths do: a fast session
-    launched = launch(state["root"], prompt)   # may save its report before launch() returns
+    launched = launch(state["root"], prompt, model, effort)   # may save its result before launch() returns
     record = {"id": launched["id"], "session": launched["session"], "kind": kind, "prompt": prompt,
               "ticket": ticket, "parent": parent, "launched": now, "since": now, "verdict": None, "notes": [],
               "relays": [], "remediations": [], "retired": False}
+    if kind == "phase" or role:
+        record.update(phase=phase, role=role, model=model, effort=effort)
 
     def change(current):
         if kind == "followup":
@@ -428,21 +472,41 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None):
     return record
 
 
-def remediate(state_path, session, prompt):
-    """Send an instruction back to the ticket's own session (decision 12), within the bound."""
+def next_tier(launch):
+    """The tier a failure's remediation resumes on, or None when there is no higher one.
+    A role-less launch has no tier to change and keeps resuming as it was launched."""
+    current = (launch.get("model"), launch.get("effort"))
+    up = roles.escalate(*current)
+    return None if current[0] is not None and up == current else up
+
+
+def remediate(state_path, session, prompt, relay=False):
+    """Send an instruction back to the ticket's own session (decision 12), within the bound.
+
+    A failure's remediation is a retry, so it resumes on the next tier (`roles.escalate`, spec
+    §5.6), recorded on the launch: later resumes keep it. With no higher tier it is refused
+    (the owner decides). `relay` (a transient stop, a user decision, a declined approval,
+    recording recovery: not a failure) keeps the session's tier.
+    """
     state = read_json(state_path)
     own(state)
     target = find_launch(state, session)
     spend(state, bound_key(state, target))           # refuse before resuming anything
     since = stamp()
-    resume(state["root"], session, prompt)
+    tier = (target.get("model"), target.get("effort")) if relay else next_tier(target)
+    require(tier is not None, "no higher tier: escalate to the owner (" + session + " already runs " +
+            str(target.get("model")) + "/" + str(target.get("effort")) + "); --relay keeps it for a non-failure")
+    model, effort = tier
+    resume(state["root"], session, prompt, model, effort)
 
     def change(current):
         launch = find_launch(current, session)
         spend(current, bound_key(current, launch))
-        launch["remediations"].append({"prompt": prompt, "at": since})
-        launch.update(verdict=None, retired=False, since=since)
-        return {"session": session, "remediations": current["remediations"][bound_key(current, launch)]}
+        launch["remediations"].append({"prompt": prompt, "at": since, "model": model, "effort": effort, "relay": relay,
+                                       "from": {"model": launch.get("model"), "effort": launch.get("effort")}})
+        launch.update(verdict=None, retired=False, since=since, model=model, effort=effort)
+        return {"session": session, "remediations": current["remediations"][bound_key(current, launch)],
+                "model": model, "effort": effort}
     return update(state_path, change)
 
 
@@ -462,8 +526,30 @@ def judge(state_path, session, verdict, note, fact=None, run=None):
     return {"session": session, "verdict": verdict, "fact": fact}
 
 
+UNHELD = ("none-selected", "epic-complete")   # a build that selected no ticket built nothing
+
+
+def held_for_escalation(state, launch):
+    """A build session of a ticket stays listed until that ticket's record phase is accepted.
+
+    A later review finding may still dispute one of its choices, and the answer must come from
+    the session that made it, resumed under its own id (spec §5.5 escalation), not a copy. A
+    build with no ticket, or whose result selected none, has nothing to answer for.
+    """
+    if launch.get("kind") != "phase" or launch.get("phase") != "build":
+        return False
+    if not launch.get("ticket") or launch.get("outcome") in UNHELD:
+        return False
+    return not any(l.get("kind") == "phase" and l.get("phase") == "record" and l.get("verdict") == "accepted"
+                   and l.get("ticket") and l.get("ticket") == launch.get("ticket") for l in state["launches"])
+
+
 def retire(state_path, session):
-    """Stop the session after its judgment; it stays listed so the user can still resume it."""
+    """Stop the session after its judgment; it stays listed so the user can still resume it.
+
+    Stopping is all retire ever does; `finish` removes retired sessions, except a build
+    session still held for escalation (`held_for_escalation`).
+    """
     state = read_json(state_path)
     own(state)
     launch = find_launch(state, session)
@@ -473,39 +559,40 @@ def retire(state_path, session):
     def change(current):
         find_launch(current, session)["retired"] = True
     update(state_path, change)
-    return {"session": session, "retired": True}
+    return {"session": session, "retired": True, "held_for_escalation": held_for_escalation(state, launch)}
 
 
 def finish(state_path, status, cause):
-    """End the run: remove every retired session, write the terminal status to state and marker."""
+    """End the run: remove every retired session, write the terminal status to state and marker.
+
+    `complete` releases every escalation hold: no review will dispute anything again. A
+    `stopped` run may be resumed, so it keeps its held build sessions listed and names them
+    under `held`.
+    """
     require(status in {"complete", "stopped"}, "finish status is complete or stopped")
     state = read_json(state_path)
     own(state)
+    hold = (lambda launch: False) if status == "complete" else (lambda launch: held_for_escalation(state, launch))
     removed = []
     for launch in state["launches"]:
-        if launch.get("retired") and short_entry(launch["id"]):
+        if launch.get("retired") and not hold(launch) and short_entry(launch["id"]):
             remove(launch["id"])
             removed.append(launch["id"])
-    kept = [l["id"] for l in state["launches"] if not l.get("retired")]
+    held = [l["id"] for l in state["launches"] if l.get("retired") and hold(l)]
+    kept = [l["id"] for l in state["launches"] if not l.get("retired")] + held
     with state_lock(Path(state_path).with_suffix(".lock"), 5):
         state = read_json(state_path)
         own(state)
         state.update(status=status, cause=cause, finished=stamp())
         atomic_json(state_path, state)
     heartbeat(state, terminal=status)
-    return {"status": status, "cause": cause, "removed": removed, "kept": kept}
+    return {"status": status, "cause": cause, "removed": removed, "kept": kept, "held": held}
 
 
 # ---------------------------------------------------------------- waiting and outcomes
 
 STARTUP_SECONDS = 120   # a just-launched entry lists no status or pid for a few seconds
 EXEMPT = {".claude/notion-dev.config.json", ".mcp.json", ".claude/settings.local.json"}  # = workflow.preflight
-
-
-def report_path(root, session):
-    """Where next-task, ticket and finalize save their finished report (decision 10)."""
-    from workflow import local_dir
-    return local_dir(Path(root)) / "reports" / (safe(session) + ".md")
 
 
 def run_marker(root, session):
@@ -553,7 +640,7 @@ def epoch(value):
 
 
 def recording(marker):
-    """§A5.5 from the run's own record, not the report: the `record-result.json` that
+    """§A5.5 from the run's own record, not the result: the `record-result.json` that
     `workflow.py record-summary` wrote next to the runtime. `passed: None` means no record."""
     runtime_state = (marker or {}).get("runtime_state")
     if not runtime_state:
@@ -567,34 +654,63 @@ def recording(marker):
             "record": result.get("record", {}), "source": str(source)}
 
 
-def wait(state_path, session, seconds=540, interval=15):
-    """Poll until the session settles or `seconds` pass; keeps the coordinator's marker fresh.
+def wait(state_path, sessions, seconds=540, interval=15):
+    """Block until a session settles or `seconds` pass; keeps the coordinator's marker fresh.
 
-    One bounded slice per call, so the coordinator stays in the foreground and never ends its
-    turn while a ticket works (anti-goal). A settled session counts as `done` only with a report
-    saved since its latest launch or resume, and a run marker that is not still `running`
-    (§A4, Review Focus 4). The startup grace also counts from that latest launch or resume.
+    Waiting happens here, never as model polling (spec §5.5): while nothing settles the whole
+    answer is one short line, `{"outcome": "working", "session": id}` (`"sessions"` for several),
+    and the coordinator calls again. Given several sessions (`--parallel`) it returns the first
+    to settle, named by `session`; a session reported `blocked` is not reported again until its
+    block changes, its state changes or it is resumed, so it never starves the others. One bounded slice per call, so the coordinator stays in the
+    foreground and never ends its turn while a ticket works (anti-goal). A settled session counts
+    as `done` only with a result file written since its latest launch or resume, and a run
+    marker that is not still `running` (§A4, Review Focus 4). The startup grace also counts from
+    that latest launch or resume.
     """
+    sessions = [sessions] if isinstance(sessions, str) else list(sessions)
+    require(sessions, "wait names at least one --session")
     state = read_json(state_path)
     caller = own(state)
-    launch = find_launch(state, session)
-    since = launch.get("since") or launch["launched"]
+    launches = {session: find_launch(state, session) for session in sessions}
+    since = {session: launch.get("since") or launch["launched"] for session, launch in launches.items()}
     deadline = time.monotonic() + seconds
+    session, unblocked, signature = None, set(), {}
     while True:
         heartbeat(state, caller)
-        word = agent_state(entry(session), since)
+        listed = agents()
+        for name in sessions:
+            found = next((e for e in listed if e.get("sessionId") == name), None)
+            word = agent_state(found, since[name])
+            if word != "blocked" and launches[name].get("blocked_reported"):
+                unblocked.add(name)
+            if word in {"busy", "starting"}:
+                continue
+            if word == "blocked":
+                signature[name] = blocked_signature(found)
+                if reported_block(launches[name], since[name]) == signature[name] and name not in unblocked:
+                    continue                    # already reported, unchanged: never ahead of the others again
+            session = name
+            break
         left = deadline - time.monotonic()
-        if word not in {"busy", "starting"} or left <= 0:
+        if session or left <= 0:
             break
         time.sleep(min(interval, left))
-    report = report_path(state["root"], session)
+    if session and word == "blocked" or unblocked:
+        def note(current):
+            for name in unblocked:
+                find_launch(current, name).pop("blocked_reported", None)
+            if session and word == "blocked":
+                find_launch(current, session)["blocked_reported"] = {"since": since[session], "signature": signature[session]}
+        update(state_path, note, caller)
+    if session is None:
+        return {"outcome": "working", "session": sessions[0]} if len(sessions) == 1 else \
+            {"outcome": "working", "sessions": sessions}
+    launch = launches[session]
+    saved = result_path(state["root"], session)
     marker = run_marker(state["root"], session)
-    fresh = report.is_file() and report.stat().st_mtime >= epoch(since) - 1
-    settled = word not in {"busy", "starting"}
+    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[session]) - 1
     finished = fresh and (marker is None or marker.get("state") != "running")
-    if not settled:
-        outcome = "working"
-    elif word == "blocked":
+    if word == "blocked":
         outcome = "blocked"
     elif finished:
         outcome = "done"
@@ -614,9 +730,35 @@ def wait(state_path, session, seconds=540, interval=15):
                 current["remediations"][ticket] = current["remediations"].get(ticket, 0) + moved
             found["ticket"] = ticket
         update(state_path, change, caller)
-    return {"settled": settled, "agent_state": word, "outcome": outcome,
-            "report": str(report) if fresh else None, "run_marker": marker,
+    return {"session": session, "settled": True, "agent_state": word, "outcome": outcome,
+            "result": str(saved) if fresh else None, "run_marker": marker,
             "recording": recording(marker)}
+
+
+def blocked_signature(found):
+    """What a blocked entry is blocked on; a change is a new block, reported again."""
+    found = found or {}
+    return json.dumps([found.get("state"), found.get("status"), found.get("waitingFor")], sort_keys=True)
+
+
+def reported_block(launch, since):
+    """The signature `wait` last reported this launch blocked on, since its latest launch or resume."""
+    reported = launch.get("blocked_reported") or {}
+    return reported.get("signature") if reported.get("since") == since else None
+
+
+def compatible(project, source):
+    """`--parallel`: `parallel.batches` over the gathered tickets, with the project's hotFiles and
+    maxConcurrent. `source` is a JSON file, or `-` for stdin."""
+    from workflow import primary
+    raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+    try:
+        tickets = json.loads(raw.lstrip("\ufeff"))
+    except ValueError:
+        raise Invalid("compatible reads a JSON list of {key, blocked_by, surface}")
+    settings = parallel.settings(lanes.load_config(primary(project)))
+    return {"batches": parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
+            "max_concurrent": settings["max_concurrent"]}
 
 
 def workspace(project, ticket):
@@ -648,10 +790,198 @@ def workspace(project, ticket):
             "primary_clean": not dirty}
 
 
+# ---------------------------------------------------------------- phase chain
+
+PHASE_PROMPT = "/notion-dev:finalize {pr} --non-interactive --phase {phase}"
+BUILD_QUESTION = ("A review of this ticket's PR disputes a choice this build made. Answer only this, as the "
+                  "Escalation section of notion-dev's references/review-phase.md says: {questions}")
+REVIEW_ANSWER = ("The build session answers your question, as the Escalation section of notion-dev's "
+                 "references/review-phase.md says: {answer}")
+
+
+def split_review(config):
+    """`phases.splitReview`, default true: a product build ends at the open PR."""
+    return (config.get("phases") or {}).get("splitReview", True) is not False
+
+
+def next_phase(state, result, config=None):
+    """What follows a phase session's result: the next phase to launch, or why there is none.
+
+    Decided from the result's `phase` and `outcome` (spec §5.5), never from the lane alone:
+    an internal build already reviewed and merged (it ends `phase: review`), and so has a
+    product build under `phases.splitReview: false`. `action` names what the coordinator does:
+    `launch` the next phase; `escalate` a question for the build session; `ask-owner` for
+    owner questions and approvals; `blocked` on an external cause; `resume` the same session
+    (stopped, failed, or a result that does not show the phase finished: never advanced);
+    `judge` a resolved run by the standard; `end` when nothing was selected or the epic is done.
+    """
+    config = lanes.load_config(state["root"]) if config is None else config
+
+    def reply(action, phase=None, prompt=None, role=None, **extra):
+        return dict(phase=phase, prompt=prompt, role=role, action=action, escalate=action == "escalate", **extra)
+
+    items = lambda key: [q for q in result.get(key) or [] if isinstance(q, dict)]
+    to_build = [q.get("text") for q in items("questions") if q.get("to") == "build"]
+    if to_build:
+        return reply("escalate", questions=to_build)
+    to_owner = [q.get("text") for q in items("questions") if q.get("to") == "owner"]
+    approvals = items("approvals_needed")
+    if to_owner or approvals:
+        cause = "; ".join(["owner question: " + str(q) for q in to_owner] +
+                          ["approval needed: " + str(a.get("phrase")) + " (" + str(a.get("reason")) + ")"
+                           for a in approvals])
+        return reply("ask-owner", questions=to_owner, approvals=approvals, cause=cause)
+    outcome, phase, lane = result.get("outcome"), result.get("phase"), result.get("lane")
+    pr, merged = result.get("pr"), result.get("merge_sha")
+    if outcome == "blocked":
+        causes = [str(b.get("cause")) for b in items("blocked")] or [result.get("notes") or "no cause given"]
+        return reply("blocked", cause="blocked: " + "; ".join(causes))
+    if outcome in ("none-selected", "epic-complete"):
+        return reply("end", reason=outcome)
+    if outcome == "resolved":
+        return reply("judge")
+    if outcome != "phase-done":
+        return reply("resume", reason="outcome " + str(outcome) + ": continue this phase, never the next")
+    if pr is None:
+        return reply("resume", reason="phase-done without a PR number")
+    record = lambda: reply("launch", "record", PHASE_PROMPT.format(pr=pr, phase="record"), "record")
+    if phase == "build":
+        if lane != "internal" and split_review(config):
+            return reply("launch", "review", PHASE_PROMPT.format(pr=pr, phase="review"), "review-product")
+        if merged:
+            return record()
+        return reply("resume", reason="this build reviews and merges in its own session (lane " + str(lane) +
+                     ", splitReview " + str(split_review(config)).lower() + ") but reports no merge_sha")
+    if phase == "review":
+        return record() if merged else reply("resume", reason="review phase-done without a merge_sha")
+    return reply("resume", reason="phase-done for phase " + str(phase))
+
+
+def fresh_result(state, launch):
+    """The launch's result path when it was written since the latest launch or resume, else None."""
+    saved = result_path(state["root"], launch["session"])
+    since = launch.get("since") or launch["launched"]
+    return saved if saved.is_file() and saved.stat().st_mtime >= epoch(since) - 1 else None
+
+
+def phase_after(state_path, session):
+    """`next_phase` for a launch, from its own fresh, valid result; anything less is a resume.
+
+    No result since the latest launch or resume, an unreadable one, or one whose `problems`
+    are not empty means the phase did not finish: the same session continues it (Review
+    Focus 1), bounded by REMEDIATION_BOUND through `remediate`.
+    """
+    state = read_json(state_path)
+    own(state)
+    launch = find_launch(state, session)
+    tier = lambda model, effort: {"model": model, "effort": effort}
+    base = {"session": session, "ticket": launch.get("ticket"), "pr": None,
+            "session_tier": tier(launch.get("model"), launch.get("effort")),
+            "remediation_tier": tier(*next_tier(launch)) if next_tier(launch) else None}
+    resume_it = lambda reason: dict(base, phase=None, prompt=None, role=None, action="resume", escalate=False,
+                                    reason=reason)
+    if fresh_result(state, launch) is None:
+        return resume_it("no result since its latest launch or resume")
+    try:
+        view = result_view(state["root"], session)
+    except Invalid as error:
+        return resume_it(str(error))
+    if view["problems"]:
+        return resume_it("result problems: " + "; ".join(view["problems"]))
+    def change(current):                # the ticket it built and how it ended, for held_for_escalation
+        found = find_launch(current, session)
+        found["outcome"] = view.get("outcome")
+        if view.get("ticket") and not found.get("ticket"):
+            found["ticket"] = view["ticket"]
+    update(state_path, change)
+    return dict(next_phase(state, view), session=session, ticket=view.get("ticket") or launch.get("ticket"),
+                pr=view.get("pr"), session_tier=base["session_tier"], remediation_tier=base["remediation_tier"])
+
+
+def mtime_ns(path):
+    return path.stat().st_mtime_ns if path.is_file() else None
+
+
+def escalate(state_path, review_session, build_session, seconds=540, interval=15):
+    """Send a review session's question to the build session that made the choice, then the answer back.
+
+    Spec §5.5: a finding that disputes a design choice resumes the build session by id for
+    that question only. Repeatable, like `wait`: one call resumes the build with the
+    question and waits one slice; a call while it works waits again; once it has written its
+    answer (its result's `notes`) the build is stopped (still listed) and the review session is
+    resumed with the answer. A build that settles without a new result is reported, not
+    guessed at: the coordinator treats it by §4 and calls again.
+    """
+    state = read_json(state_path)
+    own(state)
+    review, build = find_launch(state, review_session), find_launch(state, build_session)
+    require(review.get("kind") == "phase" and review.get("phase") == "review",
+            review_session + " is not a review-phase session")
+    require(build.get("kind") == "phase" and build.get("phase") == "build",
+            build_session + " is not a build-phase session")
+    require(review.get("ticket") and review.get("ticket") == build.get("ticket"),
+            "the review and build sessions are not phases of the same ticket")
+    root, ticket = state["root"], review["ticket"]
+    pending = next((e for e in review.get("escalations", []) if e.get("answer") is None), None)
+    if pending is None:
+        asked_in = mtime_ns(result_path(root, review_session))
+        questions = []
+        if asked_in is not None and not any(e.get("review_result") == asked_in for e in review.get("escalations", [])):
+            data = result_read(root, review_session)
+            questions = [q.get("text") for q in data.get("questions") or []
+                         if isinstance(q, dict) and q.get("to") == "build"]
+        require(questions, "no question for the build session in " + review_session +
+                "'s result since its last escalation")
+        require(state.get("escalations", {}).get(ticket, 0) < ESCALATION_BOUND,
+                "escalation bound reached for " + ticket + " (" + str(ESCALATION_BOUND) +
+                " per ticket); take the dispute to the user")
+        pending = {"build": build_session, "questions": questions, "review_result": asked_in,
+                   "build_result": mtime_ns(result_path(root, build_session)), "asked": stamp(),
+                   "answer": None, "answered": None}
+        resume(root, build_session, BUILD_QUESTION.format(questions=" | ".join(questions)),
+               build.get("model"), build.get("effort"))
+
+        def asked(current):
+            counts = current.setdefault("escalations", {})
+            require(counts.get(ticket, 0) < ESCALATION_BOUND, "escalation bound reached for " + ticket)
+            counts[ticket] = counts.get(ticket, 0) + 1
+            find_launch(current, build_session).update(since=pending["asked"], retired=False)
+            find_launch(current, review_session).setdefault("escalations", []).append(pending)
+        update(state_path, asked)
+    waited = wait(state_path, build_session, seconds, interval)
+    report = {"stage": "build", "session": build_session, "outcome": waited["outcome"]}
+    if waited["outcome"] == "working":
+        return report
+    answered = mtime_ns(result_path(root, build_session)) != pending["build_result"]
+    if waited["outcome"] != "done" or not answered:
+        return dict(report, outcome="handback" if waited["outcome"] == "done" else waited["outcome"])
+    answer = (result_read(root, build_session).get("notes") or "").strip()
+    require(answer, "the build session's new result carries no answer in `notes`; remediate it to answer "
+            "the question there")
+    if short_entry(build["id"]):
+        stop(build["id"])                       # stopped, never removed: held for escalation
+    since = stamp()
+    resume(root, review_session, REVIEW_ANSWER.format(answer=answer), review.get("model"), review.get("effort"))
+
+    def told(current):
+        launch = find_launch(current, review_session)
+        entry = next(e for e in launch["escalations"] if e.get("answer") is None)
+        entry.update(answer=answer, answered=since)
+        launch.update(since=since, verdict=None, retired=False)
+        find_launch(current, build_session)["retired"] = True
+    update(state_path, told)
+    return {"stage": "review", "session": review_session, "outcome": "resumed", "answer": answer}
+
+
 # ---------------------------------------------------------------- approval relay
 
+NOT_TYPED = ("<command-", "<local-command-", "<task-notification")   # user rows the owner did not type as text
+
+
 def user_answer(transcript, session, expect, asked_at):
-    """The latest parent user row of `session`, typed after `asked_at`, reading exactly `expect`.
+    """The latest parent user row of `session`, typed after `asked_at`, reading exactly `expect`;
+    with `expect` None, the FIRST such row with any text: the owner's answer to the question,
+    never a later message.
 
     The same row rules as host_capture.user_approval: never an assistant, sidechain, meta,
     compact-summary or tool-result row. An AskUserQuestion answer is a tool result, so the
@@ -676,7 +1006,11 @@ def user_answer(transcript, session, expect, asked_at):
                 if not all(isinstance(c, dict) and c.get("type") == "text" for c in content):
                     continue
                 content = "\n".join(c.get("text", "") for c in content)
-            if message.get("role") != "user" or not isinstance(content, str) or content.strip() != expect.strip():
+            if message.get("role") != "user" or not isinstance(content, str) or not content.strip():
+                continue
+            if content.lstrip().startswith(NOT_TYPED):      # a slash command's echo or a task notification
+                continue
+            if expect is not None and content.strip() != expect.strip():
                 continue
             try:
                 when = timestamp(row["timestamp"])
@@ -684,130 +1018,51 @@ def user_answer(transcript, session, expect, asked_at):
                 continue
             if when >= asked_at and isinstance(row.get("uuid"), str) and row["uuid"]:
                 found = {"uuid": row["uuid"], "text": content.strip(), "at": row["timestamp"]}
+                if expect is None:
+                    break
     return found
 
 
-def relay(state_path, session, phrase, transcript, coordinator_session, asked_at):
-    """Send the user's explicit approval, as the exact phrase, into the owning session (§A6a).
+def relay(state_path, session, phrase, transcript, coordinator_session, asked_at, question=None):
+    """Send the user's own reply into the owning session (§A6a): an approval phrase or an answer.
 
-    The phrase lands as a user message in the ticket's own session, which is what its approval
-    capture requires. Only a phrase the user typed, verbatim, is ever sent: the answer is matched
-    against the phrase itself, so nothing the user did not type can cross into the ticket. A
-    relay is not a remediation and does not spend the bound.
+    With `phrase`, the approval: the phrase lands as a user message in the ticket's own session,
+    which is what its approval capture requires. Only a phrase the user typed, verbatim, is ever
+    sent: the answer is matched against the phrase itself, so nothing the user did not type can
+    cross into the ticket. With `question` (one of the session's `questions[to=owner]`), the
+    user's next message after `asked_at`, verbatim, is the answer. Either way the row it came from
+    is recorded. A relay is not a remediation and does not spend the bound.
     """
+    require((phrase is None) != (question is None), "relay sends either an approval --phrase or the answer to a "
+            "--question, never both")
     state = read_json(state_path)
-    require(not state.get("non_interactive"), "a --non-interactive coordinator never relays an approval; "
-            "stop with the cause and the session to attach to")
+    require(not state.get("non_interactive"), "a --non-interactive coordinator never relays an approval or a "
+            "question; stop with the cause and the session to attach to")
     require(coordinator_session and coordinator_session == state.get("session"),
             "the answer must come from this coordinator's own session (" + str(state.get("session")) + ")")
     own(state, coordinator_session)
     require(transcript and Path(transcript).is_file(), "the coordinator's transcript is unavailable "
             "($NOTION_DEV_TRANSCRIPT); a relay needs the user's answer as a transcript row")
-    find_launch(state, session)
+    launch = find_launch(state, session)
+    if question is not None:
+        asked = [q.get("text") for q in result_read(state["root"], session).get("questions") or []
+                 if isinstance(q, dict) and q.get("to") == "owner"]
+        require(question in asked, "the session's result asks the owner no such question; relay only a "
+                "question it asked")
     answer = user_answer(transcript, coordinator_session, phrase, asked_at)
     require(answer, "no matching user answer typed after the question; relay only what the user typed, never a "
             "composed approval")
+    sent = phrase if question is None else answer["text"]
     since = stamp()
-    resume(state["root"], session, phrase)
+    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"))
 
     def change(current):
         find_launch(current, session)["since"] = since
         find_launch(current, session)["relays"].append(
-            {"phrase": phrase, "user_message": answer["uuid"], "user_text": answer["text"],
+            {"phrase": phrase, "question": question, "user_message": answer["uuid"], "user_text": answer["text"],
              "answered": answer["at"], "at": stamp()})
     update(state_path, change, coordinator_session)
-    return {"session": session, "relayed": phrase, "user_message": answer["uuid"]}
-
-
-# ---------------------------------------------------------------- reports
-
-CLOSEOUT_KEYS = ("TAILS-FOUND", "RESOLVED", "TRACKED", "BLOCKED", "PASSES")
-FIELD = re.compile(r"^([A-Z][A-Z0-9-]+):[ \t]*(.*?)\s*$")
-SEPARATOR = re.compile(r"\s+[—-]\s+")   # the plugin writes an em dash; tolerate a hyphen
-
-
-def report_view(text):
-    """The open items a finished report declares, in the formats the plugin writes.
-
-    `OUTCOME:`; the session-closeout block and its `- tracked:` / `- blocked:` lines; record.md's
-    `NEW-INFO:` block. `problems` lists everything the coordinator must treat as an open item
-    on the report's own evidence: a missing OUTCOME or CLOSEOUT, a count that disagrees with
-    its lines, a tracked item without a URL, a blocked item without its unblocker, and any
-    outcome field (KNOWLEDGE-DELTA, EPIC-BRIEF, ...) reading failed or unknown.
-    """
-    lines = (text or "").replace("\r\n", "\n").split("\n")
-    view = {"outcome": None, "closeout": None, "tracked": [], "blocked": [], "facts": [],
-            "fields": {}, "problems": []}
-    counts, fact, in_facts = {}, None, False
-    for raw in lines:
-        line = raw.rstrip()
-        if in_facts:
-            if line.startswith("- fact:"):
-                fact = {"fact": line[len("- fact:"):].strip(), "evidence": None, "epics": None,
-                        "route": None, "run": None}
-                view["facts"].append(fact)
-                continue
-            if fact is not None and raw[:1] in {" ", "\t"} and ":" in line:
-                key, _, value = line.strip().partition(":")
-                if key in {"evidence", "epics", "route", "run"}:
-                    fact[key] = value.strip()
-                    continue
-            in_facts = False
-        field = FIELD.match(line)
-        if field:
-            key, value = field.groups()
-            if key == "OUTCOME":
-                view["outcome"] = value
-            elif key == "NEW-INFO":
-                in_facts, fact = value.lower() != "none", None
-            elif key == "CLOSEOUT":
-                view["closeout"] = {}
-            elif key in CLOSEOUT_KEYS and view["closeout"] is not None:
-                counts[key] = int(value) if value.isdigit() else value
-            else:
-                view["fields"][key] = value
-            continue
-        if line.startswith("- tracked:"):
-            body = line[len("- tracked:"):].strip()
-            linked = re.match(r"(.*?)\s+[—-]\s+([a-z][a-z0-9+.-]*://\S+)$", body)
-            item, url = linked.groups() if linked else (body, None)
-            view["tracked"].append({"item": item, "url": url})
-            if not url:
-                view["problems"].append("tracked item without a URL: " + body)
-        elif line.startswith("- blocked:"):
-            body = line[len("- blocked:"):].strip()
-            parts = SEPARATOR.split(body, maxsplit=1)
-            cause, sep, unblock = (parts[1] if len(parts) > 1 else "").partition("; unblocked by ")
-            view["blocked"].append({"item": parts[0], "cause": cause.strip(), "unblock": unblock.strip()})
-            if not sep or not cause.strip() or not unblock.strip():
-                view["problems"].append("blocked item without its external cause and `unblocked by`: " + body)
-    if view["outcome"] is None:
-        view["problems"].insert(0, "no OUTCOME line: the report is not a finished ticket report")
-    if view["closeout"] is None:
-        view["problems"].append("no CLOSEOUT block: the session-closeout never ran")
-    else:
-        view["closeout"] = {key: counts.get(key) for key in CLOSEOUT_KEYS}
-        # session-closeout's contract: every key present as a count, PASSES 1 or 2, and every
-        # tail found is resolved, tracked or blocked — there is no fourth state.
-        bad = [key for key in CLOSEOUT_KEYS if not isinstance(counts.get(key), int)]
-        for key in bad:
-            view["problems"].append("CLOSEOUT " + key + ": " + ("missing" if key not in counts else
-                                    "not a count: " + str(counts[key])))
-        if "PASSES" not in bad and counts["PASSES"] not in (1, 2):
-            view["problems"].append("CLOSEOUT PASSES: " + str(counts["PASSES"]) + " — the closeout runs once or twice")
-        if not {"TAILS-FOUND", "RESOLVED", "TRACKED", "BLOCKED"} & set(bad):
-            total = counts["RESOLVED"] + counts["TRACKED"] + counts["BLOCKED"]
-            if counts["TAILS-FOUND"] != total:
-                view["problems"].append("CLOSEOUT TAILS-FOUND: " + str(counts["TAILS-FOUND"]) + " but RESOLVED + "
-                                        "TRACKED + BLOCKED = " + str(total))
-        for key, listed in (("TRACKED", view["tracked"]), ("BLOCKED", view["blocked"])):
-            if counts.get(key) != len(listed):
-                view["problems"].append("CLOSEOUT " + key + ": " + str(counts.get(key)) + " but " +
-                                        str(len(listed)) + " " + key.lower() + " line(s)")
-    for key, value in view["fields"].items():
-        if re.match(r"(failed|unknown)\b", value, re.I):
-            view["problems"].append(key + ": " + value)
-    return view
+    return {"session": session, "relayed": sent, "user_message": answer["uuid"]}
 
 
 def emit(result):
@@ -826,14 +1081,26 @@ def main():
     p = commands.add_parser("launch"); p.add_argument("--state", required=True); p.add_argument("--prompt", required=True)
     p.add_argument("--kind", required=True, choices=sorted(KINDS)); p.add_argument("--ticket"); p.add_argument("--parent")
     p.add_argument("--fact", help="new-info: the accepted fact this launch routes")
-    p = commands.add_parser("wait"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
+    p.add_argument("--phase", choices=PHASES, help="phase: which phase of the ticket this session runs")
+    p.add_argument("--role", choices=sorted(roles.DEFAULTS), help="the role that picks --model and --effort")
+    p = commands.add_parser("next-phase"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
+    p = commands.add_parser("escalate"); p.add_argument("--state", required=True)
+    p.add_argument("--from", dest="source", required=True, help="the review session asking")
+    p.add_argument("--to", dest="target", required=True, help="the build session that made the choice")
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
-    p = commands.add_parser("report-view"); p.add_argument("--report", required=True)
+    p = commands.add_parser("wait"); p.add_argument("--state", required=True)
+    p.add_argument("--session", action="append", required=True, help="repeat to wait on several (--parallel)")
+    p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
+    p = commands.add_parser("result-view"); p.add_argument("--project", default="."); p.add_argument("--session", required=True)
+    p = commands.add_parser("compatible", help="--parallel: the tickets that may run together, in batches")
+    p.add_argument("--project", default="."); p.add_argument("--from", dest="source", required=True,
+                                                             help="a JSON file, or - for stdin: [{key, blocked_by, surface}]")
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
+    p.add_argument("--relay", action="store_true", help="not a failure: keep the session's model tier")
     p.add_argument("--prompt", required=True)
     p = commands.add_parser("relay"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
-    p.add_argument("--phrase", required=True)
+    p.add_argument("--phrase"); p.add_argument("--question", help="one of the session's questions to the owner")
     p.add_argument("--asked-at", type=float, required=True)
     p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT", ""))
     p.add_argument("--coordinator-session", default=session)
@@ -852,20 +1119,26 @@ def main():
     if args.command == "start":
         return emit(start(args.project, args.epic, args.session, args.non_interactive))
     if args.command == "launch":
-        return emit(record_launch(args.state, args.kind, args.prompt, args.ticket, args.parent, args.fact))
-    if args.command == "wait":
-        result = wait(args.state, args.session, args.seconds, args.interval)
+        return emit(record_launch(args.state, args.kind, args.prompt, args.ticket, args.parent, args.fact,
+                                  args.phase, args.role))
+    if args.command == "next-phase":
+        return emit(phase_after(args.state, args.session))
+    if args.command in ("escalate", "wait"):
+        result = escalate(args.state, args.source, args.target, args.seconds, args.interval) \
+            if args.command == "escalate" else wait(args.state, args.session, args.seconds, args.interval)
         emit(result)
-        return 0 if result["settled"] else 1
-    if args.command == "report-view":
-        return emit(report_view(Path(args.report).read_text(encoding="utf-8")))
+        return 1 if result["outcome"] == "working" else 0
+    if args.command == "compatible":
+        return emit(compatible(args.project, args.source))
+    if args.command == "result-view":
+        return emit(result_view(args.project, args.session))
     if args.command == "workspace":
         return emit(workspace(args.project, args.ticket))
     if args.command == "remediate":
-        return emit(remediate(args.state, args.session, args.prompt))
+        return emit(remediate(args.state, args.session, args.prompt, args.relay))
     if args.command == "relay":
         return emit(relay(args.state, args.session, args.phrase, args.transcript,
-                          args.coordinator_session, args.asked_at))
+                          args.coordinator_session, args.asked_at, args.question))
     if args.command == "judge":
         return emit(judge(args.state, args.session, args.verdict, args.note, args.fact, args.run))
     if args.command == "retire":

@@ -38,7 +38,7 @@ is fine for those.
 
 ## Thread resolution state (GraphQL only)
 
-Thread **resolution state is not in the REST payload**. Query it via GraphQL to know which threads to skip (already resolved), to get each thread's node `id` (needed to resolve it), and to verify the merge gate:
+Thread **resolution state is not in the REST payload**. Query it via GraphQL to know which threads to skip (already resolved) and to get each thread's node `id` (needed to resolve it); the merge gate's own query is `pr_gate.py`'s:
 
 ```bash
 gh api graphql -f query='
@@ -56,76 +56,9 @@ gh api graphql -f query='
 
 Rules that are easy to get wrong:
 
-- **GraphQL is not covered by REST `--paginate`.** `reviewThreads(first:100)` returns one page. If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` and accumulate ALL pages before deciding anything (both when processing and when verifying the merge gate).
+- **GraphQL is not covered by REST `--paginate`.** `reviewThreads(first:100)` returns one page. If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` and accumulate ALL pages before deciding anything.
 - **Map every comment in a thread, not just the root.** A thread can contain replies; map every comment `databaseId` back to that thread's `id`/`isResolved`. Otherwise a reply's REST `comment_id` won't resolve to a thread and its state is lost.
 - **Re-run this query after each review round.** The REST polling reads do not return thread node ids, and new comments create new threads. Without a refresh, new threads have no `threadId` and the merge gate can never clear.
-
-## Copilot pending-review check
-
-`gh pr view <pr> --json reviewRequests` is **not a reliable source for a pending Copilot
-request** — it has been observed returning empty while the bot's request was genuinely live
-(confirmed via the REST endpoint below and the PR timeline). Use the REST endpoint instead
-everywhere this skill needs to know whether Copilot's review request is still outstanding:
-
-```bash
-if RESULT=$(gh api repos/{owner}/{repo}/pulls/<pr>/requested_reviewers --jq '.users[].login'); then
-  echo "$RESULT" | grep -qx 'copilot-pull-request-reviewer\[bot\]' && echo PENDING || echo NOT_PENDING
-else
-  echo "READ_FAILED"   # gh itself errored — retry the read, per SKILL.md's rule that a
-                        # failed read is never evidence; do not treat this as "not pending"
-fi
-```
-
-**Capture `gh api`'s own exit status before piping into `grep`, and never fall through past a
-failed read.** A pending list that is legitimately empty (nobody outstanding) makes `gh api --jq`
-print zero bytes and exit `0` — the *same* zero-byte output a failed call can also produce.
-Piping the raw command straight into `grep -q <login>` loses the distinction: `grep` finds no
-match either way, so its own exit code (`1`) can't tell "the call failed" from "the call
-succeeded and nobody is pending." Nesting the membership test **inside** the `if`'s success
-branch, as above, is what actually enforces the separation — an `||` handler that only prints
-`READ_FAILED` without an `exit`/`return`/`continue` still falls through to the membership test
-on the next line, emitting both `READ_FAILED` and `NOT_PENDING` with an overall zero exit status,
-which is exactly the ambiguity this check exists to remove. With the `if`/`else` form, a non-zero
-`gh api` exit can never reach the membership test at all — it always means retry, never a
-verdict; a zero exit with `NOT_PENDING` is a legitimate, definite absence, distinct from an
-unread state, and safe to treat as "check for a submitted review" per the (b) branch in step 3
-of SKILL.md.
-
-Bot login present (`PENDING`) → the request is live. `NOT_PENDING` → either it was never made,
-or Copilot already submitted and was auto-removed — absence alone is ambiguous (see the
-"response landed" check in step 3 of SKILL.md, which also checks for a submitted review).
-
-**On some repos this endpoint never lists Copilot at all**, so `NOT_PENDING` is its permanent
-answer for a request that is genuinely live — and the reviewer-request POST's own 2xx response
-body carries `"requested_reviewers": []` in the same case, with no error anywhere. A definite
-`NOT_PENDING` is therefore **not** evidence the request failed, and never on its own grounds for
-`not-configured`. The issues timeline is the surface that confirms it landed:
-
-**Filter by the Copilot login and compare against a pre-trigger snapshot — presence alone is not
-evidence.** A PR carries every `review_requested` event it has ever had, including a human
-reviewer request (not a Copilot event at all) and any earlier Copilot round. A query that prints
-any login from any time reports "the request landed" on a PR that has merely been reviewed
-before, so a genuinely failed post skips its retry and polls with nothing live behind it.
-
-```bash
-# BEFORE the reviewer-request post — ids of Copilot review-request events that already exist
-TL_SEEN=$(gh api --paginate --slurp "repos/{owner}/{repo}/issues/<pr>/timeline" \
-  | jq -c '[.[][] | select(.event == "review_requested")
-            | select(.requested_reviewer.login == "Copilot") | .id]')
-
-# AFTER a post whose outcome is unknown — is there one that was not there before?
-gh api --paginate --slurp "repos/{owner}/{repo}/issues/<pr>/timeline" \
-  | jq "[.[][] | select(.event == \"review_requested\")
-         | select(.requested_reviewer.login == \"Copilot\")
-         | select(.id as \$i | $TL_SEEN | index(\$i) | not)] | length"
-```
-
-The login to match is `Copilot`, **not** `copilot-pull-request-reviewer[bot]` — matching only the
-bot form finds nothing on a PR whose request is live. Non-zero → this attempt landed; poll, do
-not re-request. Zero from a **definite** read → nothing landed; retry the post. Consult this
-whenever the pending check and the submitted-review check both come back empty (step 3 of
-SKILL.md). Where no usable event id is exposed, compare `created_at` against the pre-call UTC
-timestamp step 3 already requires — never bare presence.
 
 ## Replying
 
@@ -151,15 +84,10 @@ gh api graphql -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:
 
 ## Merge-gate verification
 
-Before merging:
-
-```bash
-gh pr checks <pr> --required            # every required check passing
-gh pr checks <pr>                       # nothing failing anywhere; pending optional checks don't block
-# + full paginated reviewThreads query → every thread isResolved: true
-```
-
-**Exit-code caveat (cli/cli#9682)**: both commands exit non-zero with the message `no checks reported on the '<branch>' branch` when the PR has no checks (or no *required* checks with `--required`). That outcome satisfies the corresponding gate — distinguish it from real failures by the message, not the exit code.
+Before merging, in the turn: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "$RUNTIME_STATE"`
+(`{"passed", "reasons"}`; exit 0 passed, 1 not). It reads the live head and base, every required
+check and every check, and every `reviewThreads` page, and tells gh's `no checks reported` (cli/cli#9682:
+zero checks, which passes) from a failed read (which never does).
 
 Merge and confirm:
 

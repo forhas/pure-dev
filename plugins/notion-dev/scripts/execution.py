@@ -58,7 +58,7 @@ def tree_digest(directory):
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def knowledge_commit(project, branch, run, message):
+def knowledge_commit(project, branch, run, message, recorded=()):
     """Check and commit in one process; filtering stdout cannot authorize a commit.
 
     Caller still owns the existing primary lock, initial clean-bundle assertion,
@@ -79,6 +79,10 @@ def knowledge_commit(project, branch, run, message):
     require(run and owner.is_file() and ("run: " + run) in owner.read_text(encoding="utf-8").splitlines(),
             "hold the existing primary writer lock under --run before check/commit")
     require(message.strip(), "commit message required")
+    # `catchup.py` reads these: a merge a trailer names is never listed as unrecorded again.
+    if recorded:
+        require(all(re.fullmatch(r"[A-Za-z0-9._-]+", r) for r in recorded), "--recorded takes a ticket key or a merge sha")
+        message = message.rstrip() + "\n\n" + "\n".join("Notion-Dev-Recorded: " + r for r in recorded)
     before_head, before = git(root, "rev-parse", "HEAD"), tree_digest(directory)
     # One immutable log per attempt: a retry must not rewrite evidence already receipted.
     log = local_dir(root) / ("knowledge-check-" + before + "-" + os.urandom(6).hex() + ".log")
@@ -95,9 +99,14 @@ def knowledge_commit(project, branch, run, message):
             and owner.is_file() and ("run: " + run) in owner.read_text(encoding="utf-8").splitlines(),
             "knowledge/head/branch/lock changed during validation; do not commit")
     if not git(root, "status", "--porcelain", "--", relative):
-        return {**receipt, "passed": True, "commit": None}
-    git(root, "add", "--", relative)
-    git(root, "commit", "--only", "-m", message, "--", relative)
+        if not recorded:
+            return {**receipt, "passed": True, "commit": None}
+        # Trailer-only: without it catch-up re-lists every merge a capture-free record saw.
+        # `--only` with no path commits HEAD's tree, never unrelated staged work.
+        git(root, "commit", "--only", "--allow-empty", "-m", message)
+    else:
+        git(root, "add", "--", relative)
+        git(root, "commit", "--only", "-m", message, "--", relative)
     require(tree_digest(directory) == before, "commit hook changed validated knowledge; do not push; inspect and recheck")
     require(not git(root, "status", "--porcelain", "--", relative), "knowledge changed during commit; do not push")
     return {**receipt, "passed": True, "commit": git(root, "rev-parse", "HEAD"),
@@ -143,15 +152,16 @@ def guide(stage):
     """Route existing authoritative sections without copying their contracts."""
     require(stage in GUIDES, "unknown stage")
     root = Path(__file__).resolve().parent.parent / "references"
-    parts = ["# notion-dev " + stage + " contract\n\nUse configured knowledge.python. "
+    parts = ["# notion-dev " + stage + " contract\n\n"
              "Preserve the invocation, evidence, ownership and budgets. Load other stages only when reached."]
     for name, headings in GUIDES[stage].items():
         text = (root / name).read_text(encoding="utf-8")
         matches = list(re.finditer(r"^## (.+)$", text, re.M))
+        parts.append("Source: references/" + name)
         for heading in headings:
             indexes = [i for i, m in enumerate(matches) if m[1] == heading]
             require(len(indexes) == 1, "stage guide heading missing or ambiguous: " + name + ":" + heading)
             i = indexes[0]
-            parts.append("Source: references/" + name + "\n\n" + text[matches[i].start():
+            parts.append(text[matches[i].start():
                 matches[i + 1].start() if i + 1 < len(matches) else len(text)].rstrip())
     return "\n\n".join(parts) + "\n"

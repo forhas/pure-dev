@@ -1,6 +1,6 @@
 # pure-dev
 
-This repository ships two Claude Code plugins — `plugins/quick-dev` and `plugins/notion-dev` —
+This repository ships one Claude Code plugin, `plugins/notion-dev`,
 primarily Markdown instructions, plus standard-library Python helpers and shell hooks.
 Test both the instruction contracts and the executable mechanisms; textual assertions
 alone do not validate agent lifecycle behavior.
@@ -87,30 +87,24 @@ the whole `scripts/verify-*.sh` suite. `scripts/verify-windows.sh` is where a pl
 behaviour gets pinned as an assertion; new platform-sensitive behaviour belongs there, because
 a claim that something works on Windows is worth exactly what re-checks it.
 
-## The `.claude/skills/` mirror
+## Repo-local skills (`.claude/skills/`)
 
-Every directory under `.claude/skills/` is one of two kinds, and `scripts/verify-mirror.sh`
-rejects anything that is neither. Most are **byte-identical mirrors** of the same-named
-directory under `plugins/quick-dev/skills/`, so this repo drives its own work with the skills
-it ships. Edit the plugin copy, then re-sync:
+This repo ships **one** plugin, `plugins/notion-dev`. `quick-dev` was retired in notion-dev 2.0.0.
+Every directory under `.claude/skills/` is a **repo-local maintainer skill** — a workflow that
+belongs to no shipped plugin — declared by name in `.claude/skills/REPO-LOCAL`:
+`feedback-harvest`, `review-and-merge`, `session-closeout`, `local-code-review` and
+`receiving-code-review`. There is no mirror and no
+re-sync step; edit them in place.
 
-```bash
-cp -r plugins/quick-dev/skills/<skill>/. .claude/skills/<skill>/
-```
+`scripts/verify-mirror.sh` enforces the manifest: each declared skill must exist on disk and
+every file of it must be tracked by git, and a directory or loose file under `.claude/skills/`
+that is not declared fails — which is what keeps the un-ignored root safe to `git add -A`. It
+also pins that the marketplace lists exactly `notion-dev` and that `plugins/quick-dev` is
+absent.
 
-`scripts/verify-mirror.sh` enforces this and discovers the mirror set automatically. It has caught
-real drift more than once; do not treat it as a formality.
-
-The other kind is a **repo-local skill** — a maintainer workflow that belongs to neither
-shipped plugin, declared by name in `.claude/skills/REPO-LOCAL`. `feedback-harvest` is the
-one that exists. A repo-local skill is exempt from mirror parity and from nothing else: it
-must be tracked by git, it must exist on disk, and it must **not** have a `quick-dev`
-counterpart — a mirror that relabelled itself repo-local would otherwise skip parity silently.
-An undeclared directory still fails, which is what keeps the un-ignored mirror root safe.
-
-`plugins/notion-dev` vendors adapted copies of several `quick-dev` skills. They are deliberate
-forks, not mirrors — when you change shared behaviour, change both and check the wording that
-differs (plugin names, config paths, reviewer defaults).
+`plugins/notion-dev` carries its own adapted `review-and-merge` and `session-closeout`. They
+are independent of the repo-local ones, not mirrors; when you change shared behaviour, decide
+for each copy whether it applies.
 
 ## Convergence — optimize for time-to-done, not for PR count
 
@@ -141,7 +135,7 @@ sentence.
 
 ## Versions
 
-Both plugins carry `.claude-plugin/plugin.json`. Bump the manifest `version` **exactly once per
-PR**, per the policy in `plugins/quick-dev/skills/develop/SKILL.md`: breaking → major, new
-capability → minor, fix/docs/refactor/internal-only → patch. Never merge a plugin PR whose version
+The plugin carries `.claude-plugin/plugin.json`. Bump the manifest `version` **exactly once per
+PR**: breaking → major, new capability → minor,
+fix/docs/refactor/internal-only → patch. Never merge a plugin PR whose version
 equals the base's.
