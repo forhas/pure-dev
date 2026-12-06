@@ -109,6 +109,11 @@ class MergeTurnTests(RepoBase):
             self.assertEqual(sorted(p.name for p in self.lock().iterdir()), ["owner.json"])
             merge_turn.release(self.project, holder)
         merge_turn.take(self.project, "s-1", "STO-1")
+        seen = merge_turn.read_owner(self.lock())
+        self.assertEqual(merge_turn.rewrite(self.lock(), seen, "s-8", "STO-1", claim=True)["session"], "s-8")
+        self.assertIsNone(merge_turn.rewrite(self.lock(), seen, "s-9", "STO-1", claim=True))   # one turn, one adopter
+        merge_turn.release(self.project, "s-8")
+        merge_turn.take(self.project, "s-1", "STO-1")
         self.run_marker("STO-1", "s-9")
         held = race(lambda session: merge_turn.take(self.project, session, "STO-1")["held"], [("s-8",), ("s-9",)])
         self.assertEqual(held, {"s-8": False, "s-9": True})
@@ -119,6 +124,24 @@ class MergeTurnTests(RepoBase):
         self.assertTrue(renewed["held"])
         self.assertLess(merge_turn.age_seconds(renewed["owner"], self.lock()), 60)
         self.assertEqual(sorted(p.name for p in self.lock().parent.iterdir()), ["merge-turn"])
+
+    def test_an_own_stale_turn_is_taken_again_never_rewritten_in_place(self):
+        self.write_owner(61)
+        (self.lock() / "sentinel").write_text("", encoding="utf-8")
+        taken = merge_turn.take(self.project, "s-1", "STO-1")
+        self.assertTrue(taken["held"])
+        self.assertIsNone(taken["broke"])                                # its own turn, not someone's
+        self.assertFalse((self.lock() / "sentinel").exists())            # broken and re-made with mkdir
+
+    def test_a_holder_whose_turn_changed_mid_renewal_does_not_hold(self):
+        merge_turn.take(self.project, "s-1", "STO-1")
+
+        def lost(directory, expect, session, ticket, claim=False):        # a breaker and a successor got there first
+            successor = {"session": "s-2", "ticket": "STO-2", "since": expect["since"]}
+            (directory / "owner.json").write_text(json.dumps(successor), encoding="utf-8")
+            return None
+        with patch.object(merge_turn, "rewrite", side_effect=lost):
+            self.assertFalse(merge_turn.take(self.project, "s-1", "STO-1")["held"])
 
     def test_a_broken_holder_does_not_hold_before_its_merge(self):
         merge_turn.take(self.project, "s-1", "STO-1")
@@ -326,9 +349,12 @@ class AwaitReviewTests(RepoBase):
         self.world({"runs": []})
         self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")
         with patch.object(workflow, "AWAIT_NONE_GRACE", 0.2):
+            calls = len(self.world()["calls"])
             began = time.monotonic()
             self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=5)["state"], "none")
             self.assertLess(time.monotonic() - began, 3)
+            self.assertGreaterEqual(time.monotonic() - began, 0.2)       # runs may still be listed: it waited
+            self.assertGreater(len(self.world()["calls"]) - calls, 1)
 
     def test_await_ci_failed_read_is_never_green(self):
         self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})
