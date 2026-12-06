@@ -58,7 +58,7 @@ no-op there.
 When `staticProperties` is configured, those same properties act as a **fetch-side scope check**: a DB shared across projects will have tickets from other projects, and every per-ID operation starts from `fetchTicket`. After resolving a page, compare each `[name, expected]` in `staticProperties` against the fetched page's value for that property:
 
 - **Match** (or property absent from the live DB) → proceed silently.
-- **Mismatch** → abort with: *"`<PREFIX>-<id>` has `<prop>`=`<actual>`; this project is pinned to `<prop>`=`<expected>`. Refusing to operate on a ticket from a different project."* Record `abort:project-scope` per `notion-dev:issue-log`.
+- **Mismatch** → abort with: *"`<PREFIX>-<id>` has `<prop>`=`<actual>`; this project is pinned to `<prop>`=`<expected>`. Refusing to operate on a ticket from a different project."* When it aborts, record `abort:project-scope` per `notion-dev:issue-log`.
 
 This is a hard abort — crossing project boundaries is always a user error in a multi-project DB setup. The guardrail applies to `fetchTicket` (and therefore to every operation that reaches a page through it: `updateTicket`, `updateStatus`, `setPullRequest`, `upsertSection`, `postComment`). `createTicket` is unaffected — it sets the pinned values, it doesn't verify them.
 
@@ -66,4 +66,4 @@ When `staticProperties` is empty or absent, the check is skipped — single-proj
 
 ## MCP unavailability
 
-There is no useful CLI fallback for Notion. If the MCP is unreachable, fail with: *"Notion MCP is unavailable. Re-check `.mcp.json`, confirm the `notion` server is listed, and retry."* Record `mcp-unavailable:notion` per `notion-dev:issue-log`.
+There is no useful CLI fallback for Notion. If the MCP is unreachable, fail with: *"Notion MCP is unavailable. Re-check `.mcp.json`, confirm the `notion` server is listed, and retry."* When it fails, record `mcp-unavailable:notion` per `notion-dev:issue-log`.

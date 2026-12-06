@@ -44,7 +44,7 @@ an OPEN PR stops before any write with `outcome: stopped`.
    inline, reconciling or skipping completed operations from the existing journal; no copied
    cleanup/status implementation, no record agent. On the `internal` lane (runtime `lane`)
    write no epic and capture knowledge only when the session learned something.
-7. Run the workspace closeout pass and report actual outcomes and evidence paths; record.md's
+7. (`--phase record|all`) Run the workspace pass of `notion-dev:session-closeout` and report actual outcomes and evidence paths; record.md's
    close marks the run complete. On failure preserve work, mark stopped with cause, and report
    the exact resume path. Either way, first write the `references/result.md` result with
    `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).

@@ -60,6 +60,16 @@ assert_has "every new worker carries the current \`RESULT_CONTRACT_VERSION\`" \
 assert_has "review audits have an explicit contract version" plugins/notion-dev/scripts/runtime.py 'RESULT_CONTRACT_VERSION = 5'
 assert_has "recording consumes frozen input" plugins/notion-dev/references/record.md 'record-input'
 assert_has "child identity is a published contract" plugins/notion-dev/references/record.md ':child:'
+# record_next(begin=True) already begins the operation it returns (workflow.py record_next calls
+# record_input with begin), so a second `record-input --begin` on it sees `attempted` and answers
+# `reconcile`: every normal write would detour through recovery.
+RMD=plugins/notion-dev/references/record.md
+assert_present "record: record-next with begin returns the operation already begun" "$RMD" 1 "$(total_lines "$RMD")" \
+  '^Take one operation at a time with `record-next --state "\$RUNTIME_STATE" --begin`: it returns$'
+assert_present "record: a begun record-input only for an operation not from record-next, never both" "$RMD" 1 "$(total_lines "$RMD")" \
+  '^operation not obtained through record-next — never both on one operation'
+assert_present "record_next begins through record_input, the reason for the rule" plugins/notion-dev/scripts/workflow.py 1 "$(total_lines plugins/notion-dev/scripts/workflow.py)" \
+  '^        return record_input\(state, parent\["operation"\], begin=begin\)$'
 
 # Session placement (0.51.0): a session enters its worktree after the claim's primary writes
 # and leaves it before anything writes the primary again; removal happens only from outside.

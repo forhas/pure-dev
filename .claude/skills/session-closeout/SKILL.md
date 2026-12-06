@@ -63,7 +63,7 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    that are not exceptions to the rule but a correction of what "this session's tail" means**:
 
    - **Changes the run recorded as pre-existing** — a flow that was permitted to start against a
-     dirty checkout (`develop`'s `PREEXISTING_DIRTY`) holds that exact status output. Those lines
+     dirty checkout (a caller's recorded status, `PREEXISTING_DIRTY`) holds that exact status output. Those lines
      predate the session, are not the session's to resolve, and cannot safely be committed onto a
      feature branch. Subtract them and judge only what remains. Without this, every such run stops
      dead at the completion pass over changes it was explicitly allowed to proceed past.
@@ -133,7 +133,7 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
    with no `origin` remote — or on any run whose flow deliberately does not push — every branch reports `no upstream — never pushed`,
    including the primary checkout's own base branch, and none of them is resolvable: pushing is
    precisely the thing that mode does not do. Left unqualified this source hands local mode's
-   pre-squash gate (`develop` Phase 4 step 5) two tails it cannot clear on every run, and a gate
+   pre-squash gate two tails it cannot clear on every run, and a gate
    that can never be satisfied is one every caller learns to skip. Verified against a live
    local-mode run, where it fired on both worktrees. So: probe the remote first
    (`git remote get-url origin`); when there is none, report every branch as
@@ -142,8 +142,8 @@ Do not recall what is outstanding; **query it**. Recall is what produces "one th
 3. *(workspace)* **Leftover worktrees and branches** — a worktree, or a local branch whose work has landed, is
    a tail. **Do not reach for `git branch --merged`.** Where the project squash-merges, a
    squashed branch's commits are not ancestors of the squash commit, so `--merged` lists nothing
-   and the check silently passes on exactly the branch it exists to catch. (`develop`'s own
-   cleanup uses `git branch -D`, not `-d`, for this reason.) Ask whether the branch's pull
+   and the check silently passes on exactly the branch it exists to catch. (A squash-merging
+   flow's cleanup uses `git branch -D`, not `-d`, for this reason.) Ask whether the branch's pull
    request landed instead:
 
    ```bash

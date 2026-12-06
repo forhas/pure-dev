@@ -128,7 +128,7 @@ Broader uncertainty requires full review within two-full/two-delta budgets. Exha
 Before delta complete review-accounting's correction-batch over code/docs/current PR body;
 pass `--corrections` to preparation. Keep Notion narrative in accepted recording facts.
 
-Resolve baseline citations BEFORE delta. Follow `references/boundaries.md`'s compact publication:
+Resolve baseline citations BEFORE delta. Follow the review guide's compact publication:
 start with input diffs/source hunks/prior judgments, retrieve affected sections, check indirect
 effects on EVERY requirement, and recheck stale/unknown evidence. Omitted inputs inherit;
 `--remove-input` is explicit. Honor `correction_reuse` for unchanged code/dependencies rather than

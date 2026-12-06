@@ -148,6 +148,50 @@ class LoadChain(unittest.TestCase):
         self.assertEqual(missing.returncode, 1)
         self.assertIn("not in the chain: references/record.md", missing.stderr)
 
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_reading_verbs_bare_skills_and_router_operations(self):
+        self.write("references/common.md", "\n".join([
+            "`--phase review` also reads `references/also.md`.",
+            "Follow `references/follow.md`; write the facts per the rules in `references/per.md`.",
+            "Then invoke epic-update with the ticket.",
+            "Through ticket-system, set the PR property.",
+            "Invoke router record with the report.",
+            "Triage was decided by `notion-dev:review-and-merge` `## 2`.",
+            "Record `missing-property:prProperty` via issue-log.",
+            "Runs `knowledge.py touched` on each.",
+            "", "| read | `tableread.md` |", ""]))
+        for name in ("also", "follow", "per", "tableread"):
+            self.write("references/" + name + ".md", name + "\n")
+        for skill in ("epic-update", "ticket-system", "issue-log", "review-and-merge", "knowledge"):
+            self.write("skills/" + skill + "/SKILL.md", skill + "\n")
+        self.write("skills/router/SKILL.md", "| Operation | Reference |\n|---|---|\n"
+                   "| record | `rrec.md` |\n| note | `rnote.md` |\n")
+        self.write("skills/router/references/rrec.md", "rrec\n")
+        self.write("skills/router/references/rnote.md", "rnote\n")
+        result = load_chain.measure(self.root, "review")
+        for name in ("references/also.md", "references/follow.md", "references/per.md",
+                     "skills/epic-update/SKILL.md", "skills/ticket-system/SKILL.md",
+                     "skills/router/SKILL.md", "skills/router/references/rrec.md"):
+            self.assertIn(name, result["sizes"])
+        for name in ("skills/router/references/rnote.md", "skills/review-and-merge/SKILL.md",
+                     "references/tableread.md", "skills/issue-log/SKILL.md", "skills/knowledge/SKILL.md"):
+            self.assertNotIn(name, result["sizes"])
+        # recording an issue-log signature is a failure branch, not the routine path
+        self.assertIn("skills/issue-log/SKILL.md", result["conditional"])
+
+    def test_build_is_the_larger_of_ticket_and_next_task_then_ticket(self):
+        self.assertEqual(load_chain.measure(self.root, "build")["entry"], ["commands/ticket.md"])
+        self.write("commands/next-task.md", "Read `references/big.md` first.\n")
+        self.write("references/big.md", "big\n" * 250)
+        result = load_chain.measure(self.root, "build")
+        self.assertEqual(result["entry"], ["commands/next-task.md", "commands/ticket.md"])
+        self.assertIn("references/big.md", result["sizes"])
+        self.assertIn("references/intake.md", result["sizes"])
+
     def test_failing_guide_is_unresolved_not_counted(self):
         (self.root / "references/record.md").write_text("see `workflow.py guide --stage gamma`.\n", encoding="utf-8")
         result = load_chain.measure(self.root, "record")

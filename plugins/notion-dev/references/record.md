@@ -54,10 +54,11 @@ an unconfirmed live writer could still perform side effects; then preserve the l
 
 ## 2. Plan, execute and reconcile operations
 
+When a merged PR has no surviving review worker, read `references/record-recovery.md` before
+planning.
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-plan --state "$RUNTIME_STATE" --facts <record-facts.json> --review-worker <final-accepted-id>
 ```
-(When a merged PR has no surviving review worker, read `references/record-recovery.md` first.)
 Read the recording contract (record-next, record-view, record-receipt, record-run, the
 ticket-status/resolution builders) through `workflow.py guide --stage record`; no new
 scheduler or provider authority. Each source file is limited to 4 MiB: larger
@@ -68,12 +69,14 @@ The final accepted review's `recording` fields supply the canonical technical de
 corrections and release obligations. Reconcile them before planning, not after delayed chat
 arrives. Do not substitute a stale author summary for those accepted corrections.
 
-Take one operation at a time with `record-next --state "$RUNTIME_STATE" --begin`; for an
-operation's frozen data use:
+Take one operation at a time with `record-next --state "$RUNTIME_STATE" --begin`: it returns
+the operation and its frozen data, already begun. Use `record-input --begin` only for a named
+operation not obtained through record-next — never both on one operation (the second sees
+`attempted` and answers `reconcile`):
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-input --state "$RUNTIME_STATE" --operation <id> --begin
 ```
-With `--begin` it durably journals execute as `--outcome attempted` BEFORE the provider call.
+`--begin` durably journals execute as `--outcome attempted` BEFORE the provider call.
 Use the returned data for the authorized write; never reopen the source files to construct it.
 Without `--begin`, record-input is read-only; `--field <name>` retrieves one top-level field,
 including after confirmation. Do not combine --field with --begin: an attempt must receive its
@@ -166,9 +169,9 @@ code/docs/PR claims; do not invent new rationale during recording.
 6. **post-merge-hooks:** run configured skills in order, with one journal child operation each.
    Before EACH hook require primary branch == base, merge SHA ancestor of HEAD, and HEAD ==
    origin/base after fetch. Missing prerequisites skip/record the failure, never run on an
-   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. When the hook
-   is notion-dev:knowledge, call capture once with that delta; validate it against the merge
-   and affected concepts, without synthesizing it again. An arbitrary hook with unknown external
+   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. Init always
+   configures the knowledge hook: invoke notion-dev:knowledge capture once with that delta;
+   validate it against the merge and affected concepts, without synthesizing it again. An arbitrary hook with unknown external
    outcome must not be rerun automatically.
 7. **epic-brief:** invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
    completion-closeout and a small facts-based DRAFT_REPORT, LOCK_HELD, base and merge SHA.

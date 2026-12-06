@@ -2,25 +2,35 @@
 
     load_chain.py --plugin-root R --phase build|review|record [--max BYTES] [--require FILE]...
 
-prints one JSON object: {"phase", "files", "sizes", "bytes", "via", "conditional",
+prints one JSON object: {"phase", "entry", "files", "sizes", "bytes", "via", "conditional",
 "other_phase", "unresolved"} and exits 1 when bytes exceeds --max or a --require file is not
 in the chain (so a budget cannot be met by a gate that silently drops the phase's routine).
 
-The chain starts at the phase's entry command (commands/ticket.md for build, commands/finalize.md
-for review and record) and follows, transitively:
+The chain starts at the phase's entry (commands/finalize.md for review and record; for build the
+larger of commands/ticket.md alone and commands/next-task.md followed by commands/ticket.md, the
+build that next-task selects) and follows, transitively:
 
-- every `read`/`Read` of a backticked `*.md` path (with or without `${CLAUDE_PLUGIN_ROOT}/`),
-  except in a sentence that reads it through a guide (the guide's bytes stand for it),
+- every backticked `*.md` path (with or without `${CLAUDE_PLUGIN_ROOT}/`) in a sentence with a
+  reading verb — read(s), load(s), follow(s), consult(s), per — except in a sentence that reads
+  it through a guide (the guide's bytes stand for it); "never/not read", "read by" and
+  "read-only" are not reads,
 - every `workflow.py guide --stage X`, and every further `--stage Y` in the same sentence (the
   guide's emitted bytes, run through the plugin's own workflow.py, are counted once per stage
   and its text is followed in turn),
-- every skill named as `notion-dev:<skill>` (its SKILL.md).
+- every skill (a directory under `skills/` with a SKILL.md), named bare or as
+  `notion-dev:<skill>`, right after invoke(s), run(s), call(s), through, via, use(s), per or
+  "pass of" (optionally "the"/"its"): its SKILL.md, plus, when an operation word follows the
+  name ("invoke epic-doc record"), the references its router table names for that operation.
+  A skill merely cited ("decided by the triage in `notion-dev:review-and-merge` `## 2`") is
+  not loaded.
 
 The unit is a sentence, not a line: these files are hard-wrapped, so "read" and its path often
 sit on different lines. Two exclusions, each listed rather than dropped silently:
 
 - conditional: a sentence containing `when`, `if`, `only`, `unless` or `otherwise` (whole
-  words) is a path the phase may not take; its targets go to "conditional";
+  words), or recording an issue-log signature (a backticked `kind:name`, which names the
+  failure it is recorded on), is a path the phase may not take; its targets go to
+  "conditional";
 - other phase: a `--phase a|b` token names the phases a heading's section, a paragraph or
   list item (by its first sentence), or a sentence is for. When none of the named phases is
   this one, that part is skipped; its targets go to "other_phase".
@@ -35,15 +45,21 @@ import re
 import subprocess
 import sys
 
-ENTRIES = {"build": "commands/ticket.md", "review": "commands/finalize.md", "record": "commands/finalize.md"}
+ENTRIES = {"build": [["commands/ticket.md"], ["commands/next-task.md", "commands/ticket.md"]],
+           "review": [["commands/finalize.md"]], "record": [["commands/finalize.md"]]}
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 HEADING = re.compile(r"^(#{1,6})\s")
 BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
 FENCE = re.compile(r"^\s*(```|~~~)")
-# A sentence ends at . ! ? (not after a list number), or at one of them closed by ) ] " ' .
-SENTENCE_END = re.compile(r"(?:(?<=[^\d\s][.!?])|(?<=[.!?][)\]\"']))\s+(?=[A-Z`*(\[])")
+# A sentence ends at . ! ? (not after a list number or "e.g."/"i.e."), or at one of them closed
+# by ) ] " ' .
+SENTENCE_END = re.compile(r"(?:(?<=[^\d\s][.!?])(?<!e\.g\.)(?<!i\.e\.)|(?<=[.!?][)\]\"']))\s+(?=[A-Z`*(\[])")
 CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
-READ = re.compile(r"(?<!never )(?<!not )\bread\b(?![-\w])(?! by\b)", re.I)
+# A sentence that records an issue-log signature (`missing-property:prProperty`) is a failure
+# branch: the signature names the condition it is recorded on.
+SIGNATURE = re.compile(r"`(?!notion-dev:)[a-z]+(?:-[a-z]+)*:[A-Za-z0-9<>_-]+`")
+READ = re.compile(r"(?<!never )(?<!not )\b(?:reads?|loads?|follows?|consults?|per)\b(?![-\w])(?! by\b)", re.I)
+SKILL_VERB = r"\b(?:invokes?|runs?|calls?|through|via|uses?|per|pass of)\s+(?:the\s+|its\s+)?`?(?:notion-dev:)?"
 MD_PATH = re.compile(r"`([^`\s]+\.md)`")
 GUIDE = re.compile(r"workflow\.py\"? guide --stage ([a-z]+)")
 STAGE = re.compile(r"--stage ([a-z]+)")
@@ -117,27 +133,53 @@ def blocks(text, phase):
         yield done, skip_level is not None
 
 
-def targets(sentence):
-    found = [("guide", m.group(1)) for m in GUIDE.finditer(sentence)]
-    if found:  # "guide --stage dispatch ... and `--stage review`": one sentence, two guides
-        found = [("guide", m.group(1)) for m in STAGE.finditer(sentence)]
-    if READ.search(sentence) and not found:
-        found += [("file", m.group(1)) for m in MD_PATH.finditer(sentence)]
-    found += [("skill", m.group(1)) for m in SKILL.finditer(sentence)]
+def bare_skills(root):
+    """`<verb> <skill>` for every skill directory of this plugin, or None when it has none."""
+    names = sorted((p.name for p in (Path(root) / "skills").iterdir() if (p / "SKILL.md").is_file()),
+                   key=len, reverse=True) if (Path(root) / "skills").is_dir() else []
+    if not names:
+        return None
+    return re.compile(SKILL_VERB + "(" + "|".join(map(re.escape, names)) + r")(?![\w-]|\.\w)`?"
+                      r"(?:\s+`?([a-z][\w-]*))?", re.I)
+
+
+def operation_files(skill_md, operation):
+    """The references an operation-router SKILL.md's table names for `operation`."""
+    found = []
+    for line in skill_md.read_text(encoding="utf-8").split("\n"):
+        cells = line.split("|")
+        if len(cells) > 2 and re.match(r"\s*[`*]*" + re.escape(operation) + r"\b", cells[1]):
+            found += MD_PATH.findall("|".join(cells[2:]))
     return found
 
 
-def scan(text, phase):
+def targets(sentence, bare=None):
+    found = [("guide", m.group(1)) for m in GUIDE.finditer(sentence)]
+    if found:  # "guide --stage dispatch ... and `--stage review`": one sentence, two guides
+        found = [("guide", m.group(1)) for m in STAGE.finditer(sentence)]
+    # A table row names files; it is not a reading instruction ("| read | `read.md` |" is an
+    # operation router row, followed only through the operation a caller invokes).
+    if READ.search(sentence) and not found and not sentence.lstrip().startswith("|"):
+        found += [("file", m.group(1)) for m in MD_PATH.finditer(sentence)]
+    if bare is not None:
+        for m in bare.finditer(sentence):
+            target = ("skill", m.group(1).lower() + "|" + (m.group(2) or "").lower())
+            if target not in found:
+                found.append(target)
+    return found
+
+
+def scan(text, phase, bare=None):
     """Return (taken, conditional, gated) target lists for one loaded text."""
     taken, conditional, gated = [], [], []
     for block, skipped in blocks(text, phase):
         sentences = SENTENCE_END.split(block)
         block_gated = skipped or other_phase(sentences[0], phase)
         for sentence in sentences:
-            for target in targets(sentence):
+            for target in targets(sentence, bare):
                 if block_gated or other_phase(sentence, phase):
                     gated.append((target, sentence))
-                elif CONDITIONAL.search(sentence):
+                elif CONDITIONAL.search(sentence) or SIGNATURE.search(sentence):
                     conditional.append((target, sentence))
                 else:
                     taken.append((target, sentence))
@@ -146,7 +188,7 @@ def scan(text, phase):
 
 def resolve(root, source, kind, name):
     if kind == "skill":
-        path = root / "skills" / name / "SKILL.md"
+        path = root / "skills" / name.split("|")[0] / "SKILL.md"
         return path if path.is_file() else None
     if name.startswith(ROOT_VAR):
         path = root / name[len(ROOT_VAR):]
@@ -156,7 +198,7 @@ def resolve(root, source, kind, name):
         bases.append(source.parent)
         parts = source.relative_to(root).parts
         if len(parts) > 2 and parts[0] == "skills":
-            bases.append(root / "skills" / parts[1])
+            bases += [root / "skills" / parts[1], root / "skills" / parts[1] / "references"]
     bases += [root, root / "skills", root / "references"]
     for base in bases:
         path = base / name
@@ -174,13 +216,19 @@ def guide_text(root, stage):
 
 
 def measure(root, phase):
+    """The phase's chain; for several possible entries, the largest."""
+    results = [chain(root, phase, entries) for entries in ENTRIES[phase]]
+    return max(results, key=lambda r: r["bytes"])
+
+
+def chain(root, phase, entries):
     root = Path(root).resolve()
-    entry = (root / ENTRIES[phase]).resolve()
+    bare = bare_skills(root)
     files, sizes, total = [], {}, 0
     conditional, gated, unresolved = {}, {}, []
     seen = set()
     via = {}
-    queue = [("file", entry, None, None)]
+    queue = [("file", (root / e).resolve(), None, None) for e in entries if (root / e).is_file()]
     while queue:
         kind, path, label, why = queue.pop(0)
         key = label or path
@@ -203,7 +251,7 @@ def measure(root, phase):
             via[name] = why
         sizes[name] = len(data)
         total += len(data)
-        taken, maybe, other = scan(data.decode("utf-8"), phase)
+        taken, maybe, other = scan(data.decode("utf-8"), phase, bare)
 
         def located(target):
             tkind, tname = target
@@ -222,6 +270,11 @@ def measure(root, phase):
                     unresolved.append(name + " -> " + target[1])
             else:
                 queue.append(("file", found, None, why))
+                operation = target[1].split("|")[1] if tkind == "skill" else ""
+                for ref in operation_files(found, operation) if operation else []:
+                    hit = resolve(root, found, "file", ref)
+                    if hit is not None:
+                        queue.append(("file", hit, None, why + " [operation " + operation + "]"))
         for bucket, items in ((conditional, maybe), (gated, other)):
             for target, sentence in items:
                 tkind, found, glabel = located(target)
@@ -231,6 +284,7 @@ def measure(root, phase):
                 bucket.setdefault(shown, name + ": " + sentence[:200])
     return {
         "phase": phase,
+        "entry": entries,
         "files": files,
         "sizes": sizes,
         "bytes": total,

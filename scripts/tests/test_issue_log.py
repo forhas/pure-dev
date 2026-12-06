@@ -194,7 +194,7 @@ class ValidationTests(Repo):
     def test_scheme_less_urls_are_refused(self):
         for value in ("page notion.so/abc123 not found", "see github.com/org/repo/pull/5",
                       "fetched api.notion.com/v1/pages", "posted in myteam.slack.com/archives/x",
-                      "see docs.rs/serde"):
+                      "see docs.rs/serde", "install from bun.sh/docs", "called api.foo.md/v1"):
             with self.subTest(value=value):
                 self.assertIn("url", self.refused("observed", value))
 

@@ -47,16 +47,19 @@ BOUNDARY = re.compile(r"## [^\s:]+:\S+\s*")
 OCCURRENCES = re.compile(r"(\*\*Kind\*\*: .* · \*\*Occurrences\*\*: )(\d+)(\s*)")
 LAST_SEEN = re.compile(r"(\*\*Last seen\*\*: )(.*?)(\s*)")
 # File extensions that read as a TLD before a `/` in evidence but name a file, not a host.
-SOURCE_EXTENSIONS = (r"(?:md|js|mjs|cjs|ts|tsx|jsx|py|json|ya?ml|toml|sh|txt|cfg|ini|lock|css|html|go|"
+# `rs` and `sh` stay out: docs.rs/ and bun.sh/ are real hosts.
+SOURCE_EXTENSIONS = (r"(?:md|js|mjs|cjs|ts|tsx|jsx|py|json|ya?ml|toml|txt|cfg|ini|lock|css|html|go|"
                      r"rb|java|kt|sql|csv|xml)")
 FORBIDDEN = (
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
     # A scheme, `www.`, or a scheme-less host with a TLD followed by `/` (`notion.so/abc`,
-    # `github.com/org/repo`, `team.slack.com/archives`). A plugin-relative path (`skills/x/y.md`)
-    # has no dot before its first `/`, and a last label that is a common source-file extension
-    # (`node.js/npm`, `README.md/notes`) is a file name, not a TLD, so both pass.
+    # `github.com/org/repo`, `team.slack.com/archives`, `bun.sh/docs`). A plugin-relative path
+    # (`skills/x/y.md`) has no dot before its first `/`. A single-label name whose "TLD" is a
+    # common source-file extension (`node.js/npm`, `README.md/notes`) is a file name, so it passes;
+    # with two or more labels (`api.foo.md/v1`) it is a host whatever the extension.
     ("url", re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.[A-Za-z0-9-]+\.|"
-                       r"\b(?:[A-Za-z0-9-]+\.)+(?!" + SOURCE_EXTENSIONS + r"/)[A-Za-z]{2,}/")),
+                       r"\b(?:[A-Za-z0-9-]+\.){2,}[A-Za-z]{2,}/|"
+                       r"(?<![\w.-])[A-Za-z0-9-]+\.(?!" + SOURCE_EXTENSIONS + r"/)[A-Za-z]{2,}/")),
     ("absolute-path", re.compile(r"(?:^|[\s(\[`'\"=:])~?(?:/[^\s/`'\")\]]+){2,}")),
     ("windows-path", re.compile(r"\b[A-Za-z]:[\\/]|\\\\[^\\\s]+\\")),
     ("uuid", re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b")),

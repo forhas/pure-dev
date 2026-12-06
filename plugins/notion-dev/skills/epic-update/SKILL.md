@@ -22,8 +22,8 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
 ## Resolution-only path
 
 1. Fetch the ticket's live parent relation. Empty and usable means EPIC-UPDATE: none.
-   Missing/wrong-type parent property is reported via issue-log, not silently interpreted as
-   a known absent epic. Validate the candidate epic: empty parent AND true epic-marker checkbox.
+   When the parent property is missing or wrong-typed, report it via issue-log, never as a
+   known absent epic. Validate the candidate epic: empty parent AND true epic-marker checkbox.
    Invalid parent: write nothing, return the cause. Do not mutate an arbitrary parent ticket.
 2. Fetch the epic body and parse any matching Resolution Log entry for this ticket and PR.
    Unknown/failed approved packets use approved-followup's journal reconciliation; missing

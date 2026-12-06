@@ -76,7 +76,8 @@ report it unread rather than clean. The call judges nothing; the rules below dec
    that are not exceptions to the rule but a correction of what "this session's tail" means**:
 
    - **Changes the run recorded as pre-existing** — a flow that was permitted to start against a
-     dirty checkout (`develop`'s `PREEXISTING_DIRTY`) holds that exact status output. Those lines
+     dirty checkout (lean intake's preflight `preexisting_status`; `PREEXISTING_DIRTY` in a
+     caller's terms) holds that exact status output. Those lines
      predate the session, are not the session's to resolve, and cannot safely be committed onto a
      feature branch. Subtract them and judge only what remains. Without this, every such run stops
      dead at the completion pass over changes it was explicitly allowed to proceed past.

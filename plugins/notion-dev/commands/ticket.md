@@ -13,8 +13,9 @@ self-select a ticket.
 
 `--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
 before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
-pre-0.36 marker or pre-schema-5 runtime is refused with the same message. `--phase build`/`--lane`:
-read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. Reject unknown flags.
+pre-0.36 marker or pre-schema-5 runtime is refused with the same message. `--phase build`:
+read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. `--lane`: see
+`references/lanes.md` (intake records it). Reject unknown flags.
 
 ## 1. Intake and ownership
 
@@ -133,5 +134,6 @@ Waiting and non-interactive continuation follow lean-intake's Boundaries and sto
 On failure preserve the branch/worktree/PR and runtime; `ExitWorktree` keep. Update the owned
 marker to `stopped` with the actual cause before ending the turn. Name only artifacts whose existence was checked.
 Use `/notion-dev:finalize <pr>` for a PR already opened; otherwise resume this invocation.
-Record unexpected failures through issue-log once with evidence, not a new investigation loop.
+When a failure is unexpected, record it through issue-log once with evidence, not a new
+investigation loop.
 Never release a primary lock over a record writer that has not been confirmed stopped.

@@ -2,11 +2,11 @@ Use the shared guards in `../SKILL.md` and `config.md`. Before any data-source q
 
 ## fetchTicket(id)
 
-**Runtime capture (schema 4).** Preserve the complete original notion-fetch JSON/envelope in
-a new UTF-8 file and retain the actual host tool-call ID. Pass that raw capture to runtime
-ticket-source / refresh-ticket; do not reconstruct it from this operation's normalized return.
-Before a merge-boundary read, begin refresh-ticket, then fetch the exact bound page. Capture
-only after the call returns. A query selecting status, a cache hit on an old local artifact,
+**Runtime capture.** The runtime's `capture-ticket` takes the complete original notion-fetch
+exchange from the host transcript, by page (or the actual host tool-call ID when the host
+exposes it); never reconstruct it from this operation's normalized return. Before a
+merge-boundary read, begin refresh-ticket, then fetch the exact bound page. Capture only after
+the call returns. A query selecting status, a cache hit on an old local artifact,
 an incomplete response or a failed read cannot serve as the full-source refresh receipt.
 
 `id` may arrive as a **Notion page id / URL** (e.g. `383fdf83c4178177beebd41a69bf47bc`, a dashed UUID, or a full `notion.so` / `notion.com` page URL) or as a **logical key** (`STO-285`, `STO285`, `285`). Resolve the page accordingly:

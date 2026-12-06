@@ -1,6 +1,6 @@
 ---
 name: local-code-review
-description: This skill should be used as the fallback review rubric when the Codex review bot is unavailable during the review-and-merge flow, or as the develop flow's local-mode reviewer — applied by a fresh independent-context reviewer agent to a pull-request or branch diff. Produces severity-graded findings and a machine-parseable VERDICT line. Repo-agnostic; applies only the review axes that fit the reviewed change.
+description: This skill should be used as the fallback review rubric when the Codex review bot is unavailable during the review-and-merge flow, or as a local-mode reviewer — applied by a fresh independent-context reviewer agent to a pull-request or branch diff. Produces severity-graded findings and a machine-parseable VERDICT line. Repo-agnostic; applies only the review axes that fit the reviewed change.
 ---
 
 # Local Code Review (Codex Fallback)

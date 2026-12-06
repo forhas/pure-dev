@@ -54,7 +54,6 @@ been flushed to the host log, wait for that existing delivery and retry capture,
 Unsupported/missing host evidence stops explicitly. Load the intake protocol with
 `workflow.py guide --stage intake` (the Requirements and evidence / Actual host captures
 sections of runtime.md and boundaries.md); their review/record sections wait for those stages.
-Existing schema-4 runs keep `ticket-source --response <capture.json> --config <primary-config>`.
 
 Use already-retrieved ticket-scoped context if available, otherwise knowledge
 `retrieve(<epic-id>, <ticket-title>, <ticket-key>)` once AFTER selecting the ticket. A scheduling
