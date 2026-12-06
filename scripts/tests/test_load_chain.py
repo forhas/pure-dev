@@ -167,8 +167,9 @@ class LoadChain(unittest.TestCase):
             "Use router `fetchTicket` with the key.",
             "Report why it read `false` and see `references/pastread.md`.",
             "The flag read `true` in `references/pastread2.md`.",
+            "Earlier they read the list in `references/pastread3.md`.",
             "", "| read | `tableread.md` |", ""]))
-        for name in ("also", "follow", "per", "tableread", "pastread", "pastread2"):
+        for name in ("also", "follow", "per", "tableread", "pastread", "pastread2", "pastread3"):
             self.write("references/" + name + ".md", name + "\n")
         for skill in ("epic-update", "ticket-system", "issue-log", "review-and-merge", "knowledge", "epic-doc"):
             self.write("skills/" + skill + "/SKILL.md", skill + "\n")
@@ -185,7 +186,7 @@ class LoadChain(unittest.TestCase):
             self.assertIn(name, result["sizes"])
         for name in ("skills/router/references/rnote.md", "skills/review-and-merge/SKILL.md",
                      "references/tableread.md", "skills/issue-log/SKILL.md", "skills/knowledge/SKILL.md",
-                     "references/pastread.md", "references/pastread2.md"):
+                     "references/pastread.md", "references/pastread2.md", "references/pastread3.md"):
             self.assertNotIn(name, result["sizes"])
         # recording an issue-log signature is a failure branch, not the routine path
         self.assertIn("skills/issue-log/SKILL.md", result["conditional"])
