@@ -143,8 +143,8 @@ not automatically the whole branch. Never overwrite reviewed evidence or waive r
 
 ## 4. Final gates and merge
 
-Run the completion pass of `notion-dev:session-closeout` plus caller `--pre-merge-check` and
-configured `git.preMergeChecks`. Consume current evidence; a phase change alone needs no new
+Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md` and run its
+completion pass, plus caller `--pre-merge-check` and configured `git.preMergeChecks`. Consume current evidence; a phase change alone needs no new
 suite. Any check that changes source/claims invalidates relevant evidence and returns
 through review.
 

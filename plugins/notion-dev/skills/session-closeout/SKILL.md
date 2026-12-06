@@ -9,6 +9,9 @@ A **tail** is an actionable item a session leaves behind that it could have fini
 resolved, not reported. This skill runs **before** the final report is written, because a tail
 discovered while writing the report is one that gets written down instead of fixed.
 
+The phase sessions (ticket, finalize, review-and-merge) apply these rules from
+`references/phase-closeout.md`, which states each without its rationale. Change a rule in both.
+
 ## The rule
 
 **Every tail ends in exactly one of three states. There is no fourth.**

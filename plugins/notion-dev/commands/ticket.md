@@ -120,7 +120,8 @@ After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and run
 routine **inline** (finalize's too); no generic record agent, no reloaded investigation history.
 Carry the technical knowledge delta already learned.
 
-Run the workspace pass of `notion-dev:session-closeout` over owned artifacts and the draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
+Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md` and run its workspace pass over owned artifacts and the
+draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
 keep evidence outside disposable worktrees. `OUTCOME: resolved` only then.

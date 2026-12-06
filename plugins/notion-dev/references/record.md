@@ -229,7 +229,7 @@ failed operations and recovery command. Only fully reconciled required record op
 `OUTCOME: resolved`; best-effort knowledge/brief failures remain explicit in their outcome fields,
 never hidden by that label. Do not load old code-review history to make the final report longer.
 
-After workspace closeout, run `workflow.py complete --state "$RUNTIME_STATE" --marker
+After the workspace pass of `phase-closeout.md`, run `workflow.py complete --state "$RUNTIME_STATE" --marker
 "$RUN_MARKER"`: it checks recording outcomes, worker accounting, ownership and this run's lock
 release, then sets BOTH phase and state to complete. Do not use a phase-only marker update or
 disable the Stop hook. A stopped run must be explicitly resumed first. Foreign locks are never released by this helper.

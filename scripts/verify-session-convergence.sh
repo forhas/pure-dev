@@ -304,6 +304,113 @@ for f in $CLOSEOUT_DOCS; do
   fi
 done
 
+echo "== phase closeout: the same rules, loaded by every phase session =="
+
+# A phase session (ticket, finalize, review-and-merge) reads this short reference instead of the
+# whole skill (scripts/verify-load-budget.sh measures why). It restates each rule of the SKILL
+# above without its rationale, so every rule the SKILL's assertions pin is pinned here too.
+PC=$ND/skills/session-closeout/references/phase-closeout.md
+if [ ! -f "$PC" ]; then
+  bad "$PC is missing"
+else
+  n=$(total_lines "$PC")
+  assert_order "$PC: the three states are defined in order, and there is no fourth" \
+    "$PC" 1 "$n" \
+    "no fourth"        '^## States — exactly one each, there is no fourth$' \
+    "resolved"         '[|] .resolved. [|]' \
+    "tracked: <url>"   '[|] .tracked: <url>. [|]' \
+    "blocked: <cause>" '[|] .blocked: <cause>. [|]'
+  assert_present "$PC: tracked requires a ticket that exists now" "$PC" 1 "$n" 'ticket that exists right now'
+  assert_present "$PC: blocked is external causes only" "$PC" 1 "$n" '^[*][*].blocked. is for external causes only[*][*]'
+  assert_present "$PC: time is explicitly not a blocker" "$PC" 1 "$n" '[*][*]Time is not a blocker[.][*][*]'
+  assert_order "$PC: defines a completion pass before the merge and a workspace pass after" \
+    "$PC" 1 "$n" \
+    "completion pass"  '^- [*][*]Completion pass — before the merge[*][*]' \
+    "--pre-merge-check" 'as its .--pre-merge-check. requirement' \
+    "workspace pass"   '^- [*][*]Workspace pass — after cleanup[*][*]'
+  assert_present "$PC: the completion list excludes the draft report" "$PC" 1 "$n" '[*][*]Source 8 is not here[*][*]'
+  enum=$(find_line "$PC" 1 "$n" '^## 1[.] Enumerate — query, never recall$')
+  phrase=$(find_line "$PC" 1 "$n" '^## 2[.] Phrase check')
+  if [ -z "$enum" ] || [ -z "$phrase" ]; then
+    bad "$PC: missing the enumerate or phrase-check section"
+  else
+    assert_present "$PC: sources 1-4 and 6 come from one \`closeout.py\` \`sources\` call" \
+      "$PC" "$enum" "$phrase" '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/closeout\.py" sources --project <worktree> --state "\$RUNTIME_STATE" --owned <branch>$'
+    assert_present "$PC: a source named in \`errors\` was not read, never empty" \
+      "$PC" "$enum" "$phrase" 'A source named in `errors` was$'
+    assert_present "$PC: pre-existing dirty state and unowned worktrees are excluded, and reported" \
+      "$PC" "$enum" "$phrase" "pre-existing [(]lean intake's .preexisting_status.[)] and skip worktrees with .owned: false."
+    assert_present "$PC: a \`behind\` branch is observed, not judged a tail" \
+      "$PC" "$enum" "$phrase" '`behind` is observed, NOT a tail'
+    assert_present "$PC: a \`diverged\` branch is a tail a plain push must not resolve" \
+      "$PC" "$enum" "$phrase" '`diverged` is a tail no plain push$'
+    assert_present "$PC: unpushed work is judged only for owned worktrees" \
+      "$PC" "$enum" "$phrase" '^   only owned worktrees; report the rest as observed-and-not-judged'
+    assert_present "$PC: with no remote, nothing is judged under the unpushed source" \
+      "$PC" "$enum" "$phrase" 'no remote — nothing to push to'
+    assert_present "$PC: only MERGED means the work landed" "$PC" "$enum" "$phrase" 'Only .MERGED. means the work landed'
+    assert_present "$PC: a closed-unmerged branch is never deleted" \
+      "$PC" "$enum" "$phrase" 'resolved by a decision, never a deletion'
+    assert_present "$PC: open PRs are correlated to \`--owned\`, never listed wholesale" \
+      "$PC" "$enum" "$phrase" 'only PRs whose head is an .--owned. branch, never a bare open-PR'
+    assert_present "$PC: FILED items are carried forward before the merge" \
+      "$PC" "$enum" "$phrase" '^   Completion: every .FILED. item is carried forward'
+    assert_present "$PC: a \`Deferred:\` trailer counts as the durable record" \
+      "$PC" "$enum" "$phrase" '[(]a .Deferred:. trailer, the PR.s comment record[)]'
+    assert_present "$PC: the \`BLOCKED\` list passes straight through, no URL demanded" \
+      "$PC" "$enum" "$phrase" '^   report.s .BLOCKED. list is not this source'
+    assert_present "$PC: verification reuses receipts through \`workflow.py verify\`" \
+      "$PC" "$enum" "$phrase" 'With RUNTIME_STATE use .workflow[.]py verify.'
+    assert_order "$PC: enumerates uncommitted, unpushed, worktrees, PRs, filed items, deferred, verification, and the draft" \
+      "$PC" "$enum" "$phrase" \
+      "uncommitted"  '^1[.] [*][(]completion[)][*] .uncommitted.' \
+      "unpushed"     '^2[.] [*][(]completion[)][*] .unpushed.' \
+      "worktrees"    '^3[.] [*][(]workspace[)][*] .worktrees.' \
+      "PRs"          '^4[.] [*][(]workspace[)][*] .open_prs.' \
+      "filed items"  '^5[.] [*][(]completion, then workspace[)][*] [*][*]Filed items[*][*]' \
+      "deferred"     '^6[.] [*][(]completion[)][*] .deferred.' \
+      "verification" '^7[.] [*][(]completion[)][*] [*][*]Verification[*][*]' \
+      "the draft"    '^8[.] [*][(]workspace[)][*] [*][*]The finished draft report[*][*]'
+    assert_present "$PC: the draft is inspected only once it is finished" \
+      "$PC" "$enum" "$phrase" 'then run this source and step 2 over it, then send'
+    for p in 'one thing left' 'one honest note' 'worth flagging' 'remaining open' \
+             'the only remaining item' 'for a follow-up' 'should probably' 'left for later' \
+             'in a future session' 'not addressed' 'nice to have' 'TODO'; do
+      assert_present "$PC: the phrase check lists \"$p\"" "$PC" "$phrase" "$n" "\"$p\""
+    done
+    assert_present "$PC: rewording instead of resolving is named as the failure" \
+      "$PC" "$phrase" "$n" 'Do not soften the sentence'
+  fi
+  assert_present "$PC: resolved is the default disposition" "$PC" 1 "$n" '^.resolved. is the default'
+  assert_present "$PC: the retry bound is counted per lifecycle pass" "$PC" 1 "$n" 'Each lifecycle pass runs at most twice'
+  assert_present "$PC: the retry bound is not a budget the two passes share" "$PC" 1 "$n" 'not a budget the two passes'
+  assert_present "$PC: the closeout must not start new scope" "$PC" 1 "$n" 'Do not start new scope'
+  cl=$(find_line "$PC" 1 "$n" '^CLOSEOUT:$')
+  if [ -z "$cl" ]; then
+    bad "$PC: no CLOSEOUT report block"
+  else
+    assert_order "$PC: CLOSEOUT block carries all five keys" \
+      "$PC" "$cl" $((cl + 6)) \
+      "TAILS-FOUND" '^TAILS-FOUND: ' \
+      "RESOLVED"    '^RESOLVED: ' \
+      "TRACKED"     '^TRACKED: ' \
+      "BLOCKED"     '^BLOCKED: ' \
+      "PASSES"      '^PASSES: '
+  fi
+fi
+
+# Each phase worker reads the reference and runs its own pass of it; none loads the whole skill.
+for pair in "$ND/commands/ticket.md workspace" "$ND/commands/finalize.md workspace" \
+            "$ND/skills/review-and-merge/SKILL.md completion"; do
+  f=${pair% *}; pass=${pair#* }
+  n=$(total_lines "$f")
+  assert_present "$f: reads \`phase-closeout.md\`" "$f" 1 "$n" \
+    '^(7[.] [(]`--phase record[|]all`[)] )?Read `\$\{CLAUDE_PLUGIN_ROOT\}/skills/session-closeout/references/phase-closeout[.]md`'
+  assert_present "$f: runs its $pass pass" "$f" 1 "$n" "(and run its $pass pass|^$pass pass, plus caller)"
+  assert_absent "$f: does not run a pass of the whole \`notion-dev:session-closeout\` skill" "$f" 1 "$n" \
+    'pass of `notion-dev:session-closeout`'
+done
+
 # The callers that invoked the closeout before reporting -- quick-dev's develop
 # Phase 6, its pre-merge wiring and its Phase 3 one-PR rule -- were retired with
 # quick-dev in 2.0.0. notion-dev's lean flow is pinned by verify-lean-workflow.sh.
