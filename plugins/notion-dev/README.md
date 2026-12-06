@@ -48,7 +48,9 @@ python3 scripts/analysis/release-metrics.py --transcripts '~/.claude/projects/<p
 ```
 
 It prints input tokens, Opus share, requests, peak context, review rounds, later-round findings
-(a proxy for fix-induced ones) and PRs merged without a ticket.
+(an upper-bound proxy for fix-induced ones: the ledger cannot tell them apart) and PRs merged
+without a ticket. A session counts under the ticket of its result file, its subagents with it;
+ticket keys need the config's `project.key` prefix (`--key-prefix` overrides).
 
 ### Upgrading from 1.x
 
