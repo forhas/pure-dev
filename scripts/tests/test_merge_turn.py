@@ -156,8 +156,7 @@ class MergeTurnTests(RepoBase):
         self.assertTrue(merge_turn.take(self.project, "s-2", "STO-2")["held"])
         merge_turn.release(self.project, "s-2")
         confirmed = merge_turn.confirm(self.project, "s-1")
-        self.assertFalse(confirmed["held"])
-        self.assertIsNone(confirmed["owner"])
+        self.assertEqual((confirmed["held"], confirmed["owner"], confirmed["stale"]), (False, None, False))
         self.assertFalse(self.lock().exists())                          # confirm never creates a turn
         merge_turn.take(self.project, "s-2", "STO-2")
         self.assertEqual(merge_turn.confirm(self.project, "s-1")["owner"]["session"], "s-2")
@@ -171,7 +170,8 @@ class MergeTurnTests(RepoBase):
         self.assertTrue(confirmed["held"])
         self.assertLess(merge_turn.age_seconds(confirmed["owner"], self.lock()), 60)
         self.stale()                                                     # past 60 min: breakable, so not held
-        self.assertFalse(merge_turn.confirm(self.project, "s-1")["held"])
+        own = merge_turn.confirm(self.project, "s-1")
+        self.assertEqual((own["held"], own["stale"], own["owner"]["session"]), (False, True, "s-1"))
         self.assertEqual(merge_turn.read_owner(self.lock())["session"], "s-1")   # and left alone
 
     def test_a_broken_holder_does_not_hold_before_its_merge(self):
@@ -394,29 +394,56 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "success")
         self.assertEqual(self.world()["calls"][0][2:4], ["--branch", "main"])
 
+    def commit(self, message="ci"):
+        self.git("add", "-A")
+        self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", message)
+        return subprocess.run(["git", "-C", str(self.project), "rev-parse", "HEAD"], check=True, capture_output=True,
+                              encoding="utf-8").stdout.strip()
+
     def test_no_runs_is_none_only_without_a_push_workflow(self):
         self.world({"runs": []})
-        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")       # no workflows
+        bare = self.commit("no workflows")
+        self.assertEqual(workflow.await_ci(self.project, bare, seconds=0)["state"], "none")
         self.workflow_file("pr.yml", "name: pr\non:\n  pull_request:\n    branches: [main]\njobs: {}\n")
-        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "none")       # no push trigger
+        pr_only = self.commit("pull_request only")
+        self.assertEqual(workflow.await_ci(self.project, pr_only, seconds=0)["state"], "none")
         self.workflow_file("verify.yml", "name: verify\non: [push, pull_request]\njobs: {}\n")
-        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0)["state"], "pending")    # not listed yet
+        pushes = self.commit("push workflow")
+        self.assertEqual(workflow.await_ci(self.project, pushes, seconds=0)["state"], "pending")      # not listed yet
         began = time.monotonic()
-        self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=0.3)["state"], "pending")  # time alone never none
+        self.assertEqual(workflow.await_ci(self.project, pushes, seconds=0.3)["state"], "pending")    # time alone never none
         self.assertGreaterEqual(time.monotonic() - began, 0.3)
+        self.assertEqual(workflow.await_ci(self.project, "f" * 40, seconds=0)["state"], "pending")    # not available here
+
+    def test_the_workflows_come_from_the_awaited_ref_not_the_working_tree(self):
+        self.world({"runs": []})
+        self.workflow_file("verify.yml", "on:\n  push:\n")
+        adds = self.commit("the ticket adds the first push workflow")
+        self.git("rm", "-q", "-r", ".github")
+        bare = self.commit("the primary's tree has none")
+        self.assertFalse((self.project / ".github").exists())
+        self.assertEqual(workflow.await_ci(self.project, adds, seconds=0)["state"], "pending")
+        self.assertTrue(workflow.push_ci_configured(self.project, adds))
+        self.assertFalse(workflow.push_ci_configured(self.project, bare))
+        self.workflow_file("verify.yml", "on:\n  push:\n")                # the working tree alone proves nothing
+        self.assertFalse(workflow.push_ci_configured(self.project, bare))
 
     def test_push_triggers_are_read_conservatively(self):
         cases = {"on: push\n": True, "'on':\n  push:\n    branches: [main]\n": True,
                  "on:\n  - pull_request\n  - push\n": True, "on:\n  workflow_dispatch:\n  pull_request:\n": False,
                  "on: [pull_request]\n": False, "true:\n  push:\n": True, "name: x\njobs: {}\n": True,
-                 "on: ${{ weird }}\n": True, "on:\n": True, "on: pull_request # not push\n": False}
+                 "on: ${{ weird }}\n": True, "on:\n": True, "on: pull_request # not push\n": False,
+                 "on:\n  pull_request:\n# ci also on push\n  push:\n": True,
+                 "on:\n  pull_request:\n    # indented comment\n  push:\n": True,
+                 "# on: push\non:\n  pull_request:\n": False}
         for text, pushes in cases.items():
             self.assertEqual(workflow.triggers_on_push(text), pushes, text)
-        self.assertFalse(workflow.push_ci_configured(self.project))
+        bare = self.commit("none")
+        self.assertFalse(workflow.push_ci_configured(self.project, bare))
         self.workflow_file("notes.txt", "on: push\n")                    # not a workflow file
-        self.assertFalse(workflow.push_ci_configured(self.project))
+        self.assertFalse(workflow.push_ci_configured(self.project, self.commit("notes")))
         self.workflow_file("ci.yaml", "on:\n  push:\n")
-        self.assertTrue(workflow.push_ci_configured(self.project))
+        self.assertTrue(workflow.push_ci_configured(self.project, self.commit("ci")))
 
     def test_await_ci_failed_read_is_never_green(self):
         self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})

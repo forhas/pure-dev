@@ -9,7 +9,7 @@ and `since`. It resolves the primary itself, so it runs the same from the PR wor
 | call | prints | exit |
 |---|---|---|
 | `merge-turn take --ticket <key>` | `{"held", "owner"}`; waits for a held turn inside the script, up to `--seconds` (default and most 540, inside the Bash tool's 600 s) | 0 held; 1 not yet: take again |
-| `merge-turn confirm` | `{"held", "owner"}`; held only when the existing turn is this session's and not stale (renews `since`); never creates a turn | 0 held; 1 anything else: stop |
+| `merge-turn confirm` | `{"held", "owner"}`, plus `stale` when not held; held only when the existing turn is this session's and not stale (renews `since`); never creates a turn | 0 held; 1 anything else: stop |
 | `merge-turn release` | `{"released", "owner"}`; a free turn is `released: false` (idempotent) | 0; 2 when another session holds it |
 | `merge-turn status` | `{"owner", "stale"}` | 0 |
 
@@ -18,8 +18,14 @@ rule of `knowledge.py lock` — so a long recheck can lose it. Once another sess
 merged and released it, a `take` would make a fresh turn on a base that moved under this
 session's rebase. So step 6 runs `merge-turn confirm` immediately before `gh pr merge`, never a
 `take`: anything but `held: true`
-for this session stops the merge, naming the holder (nothing of yours to release); never merge
-on an earlier take. A `take` or `confirm` by the holder renews it (`since` becomes now).
+for this session stops the merge; never merge on an earlier take. Which stop it is:
+
+- `stale: true` with `owner` naming this session: still your turn, only older than 60 minutes.
+  Release it (or take it again), then rebase and re-verify again before any merge.
+- `owner` naming another session, or no turn at all: not yours, so nothing of yours to release.
+  Stop and name the holder; a later attempt takes the turn and rebases from the start.
+
+A `take` or `confirm` by the holder renews it (`since` becomes now).
 
 A turn left by an earlier session of the same ticket is adopted only when that
 ticket's run marker names the caller (`claude_session`); otherwise it waits for the stale rule.

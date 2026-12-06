@@ -182,14 +182,14 @@ def confirm(project, session):
     require(session, "NOTION_DEV_SESSION_ID missing; the SessionStart hook publishes it")
     directory = lock_dir(project)
     if not directory.is_dir():
-        return {"held": False, "owner": None}
+        return {"held": False, "owner": None, "stale": False}
     owner = read_owner(directory)
     if owner.get("session") != session or age_seconds(owner, directory) > STALE_SECONDS:
         return {"held": False, "owner": owner or None, "stale": age_seconds(owner, directory) > STALE_SECONDS}
     renewed = rewrite(directory, owner, session, owner.get("ticket"))
     if renewed or read_owner(directory) == owner:
         return {"held": True, "owner": renewed or owner}
-    return {"held": False, "owner": read_owner(directory) or None}
+    return {"held": False, "owner": read_owner(directory) or None, "stale": False}
 
 
 def release(project, session):

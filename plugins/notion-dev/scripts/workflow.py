@@ -1405,7 +1405,8 @@ EVENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 def triggers_on_push(text):
     """Whether a workflow file may run on `push`. Fail closed: anything not read with certainty
     (no top-level `on:`, an expression, an empty block, an unfamiliar shape) counts as push."""
-    lines = [re.sub(r"\s+#.*$", "", line.rstrip()) for line in text.splitlines()]
+    # A whole-line comment, at any indent, is blank: it never ends the `on:` block it sits in.
+    lines = ["" if re.match(r"^\s*#", line) else re.sub(r"\s+#.*$", "", line.rstrip()) for line in text.splitlines()]
     top = [i for i, line in enumerate(lines) if re.match(r"""^(on|"on"|'on'|true)\s*:""", line)]
     if len(top) != 1:
         return True
@@ -1431,16 +1432,56 @@ def triggers_on_push(text):
     return not all(EVENT.match(n) for n in names) or "push" in names
 
 
-def push_ci_configured(project):
-    """Whether any workflow under `.github/workflows/` may run on push (`triggers_on_push`)."""
-    directory = Path(project) / ".github" / "workflows"
-    files = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml")) if directory.is_dir() else []
-    for path in files:
+def git_within(project, args, budget_end, cap=30):
+    """One git call whose timeout is the time left in the caller's budget (at most `cap`)."""
+    left = budget_end - time.monotonic()
+    require(left > 0, "no time left for git " + " ".join(args[:2]))
+    return subprocess.run(["git", "-C", str(project), *args], capture_output=True, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=min(cap, left))
+
+
+def ref_commit(project, ref, budget_end):
+    """The commit `ref` names here, fetching it from origin first (best effort); None when it is
+    not available locally. A branch prefers its `origin/` copy, the tree the push ran on."""
+    run = lambda *args: git_within(project, list(args), budget_end)
+    try:
+        run("fetch", "--quiet", "origin", ref)
+    except (Invalid, OSError, subprocess.SubprocessError):
+        pass
+    for name in ([ref] if re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) else ["origin/" + ref, ref]):
         try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, ValueError):
+            found = run("rev-parse", "--verify", "--quiet", name + "^{commit}")
+        except (Invalid, OSError, subprocess.SubprocessError):
+            continue
+        if found.returncode == 0 and found.stdout.strip():
+            return found.stdout.decode("utf-8", "replace").strip()
+    return None
+
+
+def push_ci_configured(project, ref, budget_end=None):
+    """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
+
+    The CI that runs is the ref's, not the primary checkout's working tree: a ticket can add the
+    first push workflow. A ref not available locally, or any unreadable file, counts as configured.
+    """
+    budget_end = time.monotonic() + AWAIT_MAX_SECONDS if budget_end is None else budget_end
+    commit = ref_commit(project, ref, budget_end)
+    if commit is None:
+        return True
+    try:
+        listed = git_within(project, ["ls-tree", "-r", "--name-only", "-z", commit, "--", ".github/workflows"], budget_end)
+    except (Invalid, OSError, subprocess.SubprocessError):
+        return True
+    if listed.returncode != 0:
+        return True
+    names = [n for n in listed.stdout.decode("utf-8", "replace").split("\0")
+             if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", n)]
+    for name in sorted(names):
+        try:
+            shown = git_within(project, ["show", commit + ":" + name], budget_end)
+        except (Invalid, OSError, subprocess.SubprocessError):
             return True
-        if triggers_on_push(text):
+        if shown.returncode != 0 or triggers_on_push(shown.stdout.decode("utf-8", "replace")):
             return True
     return False
 
@@ -1451,8 +1492,8 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
 
     `state`: `failure` as soon as any run concluded otherwise than success/skipped/neutral;
     `success` once every run did; `pending` while any runs, or while none is listed yet in a
-    repository with a push workflow; `none` only when no run is listed and the repository has no
-    workflow that runs on push (`push_ci_configured`), never because time passed. A failed read
+    repository with a push workflow; `none` only when no run is listed and the ref's own tree has
+    no workflow that runs on push (`push_ci_configured`), never because time passed. A failed read
     is retried, then raises: never green.
     """
     require(ref and not str(ref).startswith("-"), "--ref names a commit sha or a branch")
@@ -1469,11 +1510,13 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
         failed = [r.get("name") for r in runs if r.get("status") == "completed" and r.get("conclusion") not in CI_GREEN]
         pending = [r.get("name") for r in runs if r.get("status") != "completed"]
         if not runs:
-            state = "pending" if configured else "none"
+            if "configured" not in known:           # read once per call, inside its budget
+                known["configured"] = push_ci_configured(project, ref, budget_end)
+            state = "pending" if known["configured"] else "none"
         else:
             state = "failure" if failed else "pending" if pending else "success"
         return {"state": state, "runs": len(runs), "failed": failed, "pending": pending}
-    configured = push_ci_configured(project)
+    known = {}
     return await_poll(seconds, read, lambda value, _: value["state"] != "pending")
 
 

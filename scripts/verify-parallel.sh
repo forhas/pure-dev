@@ -116,7 +116,15 @@ assert_present "merge-turn.md: anything but \`held: true\` at the confirm..." "$
 assert_present "merge-turn.md: \`merge-turn confirm\` never creates a turn" "$MT" 1 "$LM" \
   '^\| `merge-turn confirm` \| .*never creates a turn \| 0 held; 1 anything else: stop \|$'
 assert_present "merge-turn.md: ...for this session stops the merge; never merge on an earlier take" "$MT" 1 "$LM" \
-  '^for this session stops the merge, naming the holder \(nothing of yours to release\); never merge$'
+  '^for this session stops the merge; never merge on an earlier take\. Which stop it is:$'
+assert_present "merge-turn.md: a failed confirm on this session's own \`stale: true\` turn is still its turn" "$MT" 1 "$LM" \
+  '^- `stale: true` with `owner` naming this session: still your turn, only older than 60 minutes\.$'
+assert_present "merge-turn.md: ...so release it (or take it again), then rebase and re-verify again" "$MT" 1 "$LM" \
+  '^  Release it \(or take it again\), then rebase and re-verify again before any merge\.$'
+assert_present "merge-turn.md: nothing to release only for a turn another session owns (\`owner\`)" "$MT" 1 "$LM" \
+  '^- `owner` naming another session, or no turn at all: not yours, so nothing of yours to release\.$'
+assert_present "merge-turn.md: the confirm row documents its \`stale\` key" "$MT" 1 "$LM" \
+  '^\| `merge-turn confirm` \| `\{"held", "owner"\}`, plus `stale` when not held;'
 assert_present "merge-turn.md: adoption only when the run marker names the caller (\`claude_session\`)" "$MT" 1 "$LM" \
   'ticket.s run marker names the caller \(`claude_session`\); otherwise it waits for the stale rule'
 assert_present "merge-turn.md: a refused release is never retried; \`take\` again before any merge" "$MT" 1 "$LM" \
