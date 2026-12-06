@@ -191,9 +191,21 @@ class ValidationTests(Repo):
         with self.assertRaisesRegex(Invalid, "url"):
             self.record(where="https://x.example/ticket")
 
+    def test_scheme_less_urls_are_refused(self):
+        for value in ("page notion.so/abc123 not found", "see github.com/org/repo/pull/5",
+                      "fetched api.notion.com/v1/pages"):
+            with self.subTest(value=value):
+                self.assertIn("url", self.refused("observed", value))
+
     def test_routine_text_passes(self):
         self.record(evidence=dict(EVIDENCE, observed="object_not_found: requested resource not found; see `## Tasks`, present/absent"))
         self.assertTrue(self.log.exists())
+
+    def test_plugin_relative_paths_pass(self):
+        for value in ("read skills/x/y.md first", "ran ${CLAUDE_PLUGIN_ROOT}/scripts/issue_log.py",
+                      "wrote .claude/notion-dev/notion-dev-issues.md", "references/config.md and workflow.py verify"):
+            with self.subTest(value=value):
+                self.record(evidence=dict(EVIDENCE, effect=value))
 
     def test_closed_vocabularies(self):
         with self.assertRaisesRegex(Invalid, "kind"):

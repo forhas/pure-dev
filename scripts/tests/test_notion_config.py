@@ -117,7 +117,24 @@ class ResolveTests(Repo):
     def test_a_relation_without_target_is_left_for_the_reader(self):
         live = dict(SCHEMA, **{"Parent task": {"type": "relation"}})
         parent = notion_config.resolve(self.project, self.schema({"schema": live}))["schema"]["parentTaskProperty"]
-        self.assertEqual((parent["usable"], parent["self_referential"]), (True, None))
+        self.assertEqual((parent["usable"], parent["self_referential"]), (None, None))
+        self.assertNotIn("signature", parent)
+
+    def test_a_target_kind_the_config_lacks_is_unknown_not_wrong_type(self):
+        self.config({"databaseId": DB})                     # no dataSourceId
+        live = dict(SCHEMA, **{"Parent task": {"type": "relation", "relation": {"data_source_id": "ds-1"}}})
+        parent = notion_config.resolve(self.project, self.schema(live))["schema"]["parentTaskProperty"]
+        self.assertEqual((parent["state"], parent["usable"], parent["self_referential"]), ("present", None, None))
+        self.assertNotIn("signature", parent)
+
+    def test_a_database_target_compares_with_database_id(self):
+        self.config({"databaseId": DB})
+        live = dict(SCHEMA, **{"Parent task": {"type": "relation", "relation": {"database_id": DB.replace("-", "")}}})
+        parent = notion_config.resolve(self.project, self.schema(live))["schema"]["parentTaskProperty"]
+        self.assertEqual((parent["usable"], parent["self_referential"]), (True, True))
+        live["Parent task"]["relation"]["database_id"] = "0" * 32
+        parent = notion_config.resolve(self.project, self.schema(live))["schema"]["parentTaskProperty"]
+        self.assertEqual((parent["usable"], parent["signature"]), (False, "wrong-type:parentTaskProperty"))
 
     def test_flat_type_strings_and_a_missing_title(self):
         with self.assertRaisesRegex(Invalid, "title"):

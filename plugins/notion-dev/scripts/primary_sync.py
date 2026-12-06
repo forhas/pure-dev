@@ -94,6 +94,8 @@ def take(project, session, section, branch=None, wait=600, checkout="auto", sync
     require(session, "--session (the run id carried through this run's take and release) is required")
     require(checkout in CHECKOUT, "--checkout must be one of " + "/".join(CHECKOUT))
     root = primary(project)
+    if sync:
+        branch = branch or epic_branch(root)        # before the lock: a config error never holds it
     result = {"taken": False, "lock": None, "branch": None, "head": None, "broke": None, "released": False}
     if held:
         result["lock"] = "held-by-caller"
@@ -106,15 +108,20 @@ def take(project, session, section, branch=None, wait=600, checkout="auto", sync
             result["cause"] = "primary lock " + (lines[-1] if lines else "take failed")
             return result
         result["lock"] = lines[-1] if lines else "taken"
-    if sync:
-        result["branch"] = branch = branch or epic_branch(root)
-        cause = sync_primary(root, branch, checkout, note_branch)
-        if cause:
-            result["cause"] = cause
-            if result["lock"] == "taken":
-                result["released"] = release(root, session)["released"]
-            return result
-        result["head"] = git(root, "rev-parse", "HEAD")[1]
+    try:
+        if sync:
+            result["branch"] = branch
+            cause = sync_primary(root, branch, checkout, note_branch)
+            if cause:
+                result["cause"] = cause
+                if result["lock"] == "taken":
+                    result["released"] = release(root, session)["released"]
+                return result
+            result["head"] = git(root, "rev-parse", "HEAD")[1]
+    except BaseException:
+        if result["lock"] == "taken":                # any error after this call's own take releases it
+            release(root, session)
+        raise
     result["taken"] = True
     return result
 

@@ -6,6 +6,8 @@ before `merge-turn confirm` -> `gh pr merge`. It passes only when every one of t
 
 - the PR is open and not a draft, and its live head is the reviewed head (`--head`, default the
   worktree's HEAD) and its live base the reviewed base (`--base`, when given; never retargeted);
+- its live body equals the frozen rendered body (`--body-file`, when given; CRLF read as LF, no
+  other normalisation);
 - the base is current: `origin/<base>`, freshly fetched, is contained in the head;
 - `gh pr checks --required`: every required check passed or was skipped, none pending; and no
   check at all failed (a pending optional check alone does not block). "No checks reported" is
@@ -18,12 +20,16 @@ ticket re-fetch and `runtime.py merge-gate` stay with the model and the runtime.
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 from runtime import Invalid, require
 
 GREEN = {"pass", "skipping"}
+# gh 2.97: "no checks reported on the '<b>' branch", and with --required
+# "no required checks reported on the '<b>' branch" (both exit 1): zero checks, not a failure.
+NO_CHECKS = re.compile(r"no (required )?checks reported")
 FAILED = {"fail", "cancel"}
 THREADS_QUERY = """query($owner:String!,$repo:String!,$pr:Int!,$cursor:String){
   repository(owner:$owner,name:$repo){
@@ -51,7 +57,7 @@ def git(project, *args):
 
 
 def pr_facts(project, pr):
-    code, out, err = gh(project, "pr", "view", str(pr), "--json", "headRefOid,baseRefName,state,isDraft")
+    code, out, err = gh(project, "pr", "view", str(pr), "--json", "headRefOid,baseRefName,state,isDraft,body")
     require(code == 0, "gh pr view failed (exit " + str(code) + "): " + err[-200:])
     try:
         facts = json.loads(out)
@@ -62,7 +68,7 @@ def pr_facts(project, pr):
 
 
 def checks(project, pr, required):
-    """The checks `gh pr checks` lists; [] only for gh's own "no checks reported"."""
+    """The checks `gh pr checks` lists; [] only for gh's own "no (required) checks reported"."""
     args = ["pr", "checks", str(pr)] + (["--required"] if required else []) + ["--json", "name,bucket,state"]
     code, out, err = gh(project, *args)
     try:
@@ -71,7 +77,7 @@ def checks(project, pr, required):
         listed = None
     if isinstance(listed, list):
         return [check for check in listed if isinstance(check, dict)]
-    if "no checks reported" in err:
+    if NO_CHECKS.search(err):
         return []
     raise Invalid("gh pr checks failed (exit " + str(code) + "): " + err[-200:])
 
@@ -100,11 +106,16 @@ def thread_counts(project, pr):
     raise Invalid("more than " + str(MAX_PAGES) + " reviewThreads pages")
 
 
-def check(project, pr, head=None, base=None):
+def lf(text):
+    return str(text or "").replace("\r\n", "\n")
+
+
+def check(project, pr, head=None, base=None, body_file=None):
     project = Path(project)
     reasons = []
     result = {"passed": False, "reasons": reasons, "head": None, "base": None, "required_checks": None, "threads": None}
     head = head or git(project, "rev-parse", "HEAD")[1]
+    body = lf(Path(body_file).read_bytes().decode("utf-8")) if body_file else None
     result["head"] = head
     try:
         facts = pr_facts(project, pr)
@@ -119,6 +130,8 @@ def check(project, pr, head=None, base=None):
             reasons.append("PR is a draft")
         if facts.get("headRefOid") != head:
             reasons.append("live PR head " + str(facts.get("headRefOid")) + " is not the reviewed head " + head)
+        if body is not None and lf(facts.get("body")) != body:
+            reasons.append("live PR body differs from the reviewed body in " + str(body_file))
         if base and live_base != base:
             reasons.append("PR base is " + str(live_base) + ", not the reviewed base " + base + "; never retarget")
         if live_base:
@@ -163,8 +176,9 @@ def main():
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--head", help="the reviewed head SHA (default: the worktree's HEAD)")
     p.add_argument("--base", help="the reviewed base branch; a different live base fails")
+    p.add_argument("--body-file", help="the frozen rendered PR body; any difference in the live body fails")
     args = parser.parse_args()
-    result = check(args.project, args.pr, args.head, args.base)
+    result = check(args.project, args.pr, args.head, args.base, args.body_file)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result["passed"] else 1
 

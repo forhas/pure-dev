@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
@@ -164,6 +165,24 @@ class TakeTests(Repo):
         self.assertEqual((result["taken"], result["broke"]), (True, "old"))
 
 
+    def test_missing_branch_config_takes_no_lock(self):
+        (self.project / ".claude/notion-dev.config.json").write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(Invalid, "no branch"):
+            self.take()
+        self.assertEqual(self.owner(), "free")
+
+    def test_an_error_after_the_take_releases_it(self):
+        with patch.object(primary_sync, "sync_primary", side_effect=OSError("disk gone")):
+            with self.assertRaises(OSError):
+                self.take()
+        self.assertEqual(self.owner(), "free")
+        self.take("run-1", sync=False)
+        with patch.object(primary_sync, "sync_primary", side_effect=OSError("disk gone")):
+            with self.assertRaises(OSError):
+                self.take("run-1")                   # re-entrant: the enclosing lock stays
+        self.assertIn("held by run-1", self.owner())
+
+
 class ReleaseTests(Repo):
     def test_release_is_idempotent(self):
         self.take(sync=False)
@@ -194,6 +213,13 @@ class CliTests(Repo):
         self.assertEqual(json.loads(self.cli("release", "--session", "run-1").stdout)["released"], True)
         again = self.cli("release", "--session", "run-1")
         self.assertEqual((again.returncode, json.loads(again.stdout)["released"]), (0, False))
+
+    def test_cli_missing_branch_config_exits_2_without_a_lock(self):
+        (self.project / ".claude/notion-dev.config.json").write_text("{}", encoding="utf-8")
+        done = self.cli("take", "--session", "run-1", "--section", "capture", "--wait", "0")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("no branch", json.loads(done.stderr)["error"])
+        self.assertEqual(self.owner(), "free")
 
     def test_cli_failed_take_exits_1(self):
         self.cli("take", "--session", "run-1", "--section", "capture", "--wait", "0", "--lock-only")

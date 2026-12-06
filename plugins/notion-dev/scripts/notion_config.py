@@ -40,13 +40,26 @@ def identity(value):
     return re.sub(r"[^0-9a-z]", "", text.split("?")[0].rstrip("/").split("/")[-1])
 
 
+TARGET_KINDS = {"data_source_id": "dataSourceId", "dataSourceId": "dataSourceId", "dataSourceUrl": "dataSourceId",
+                "data_source_url": "dataSourceId", "database_id": "databaseId", "databaseId": "databaseId"}
+
+
 def relation_targets(spec):
-    found = []
+    """{config key of the id kind: {ids}} the relation names: a data source or a database."""
+    found = {}
     for holder in (spec, spec.get("relation") if isinstance(spec.get("relation"), dict) else {}):
-        for key in ("data_source_id", "database_id", "dataSourceId", "databaseId", "dataSourceUrl", "data_source_url"):
+        for key, kind in TARGET_KINDS.items():
             if holder.get(key):
-                found.append(identity(holder[key]))
+                found.setdefault(kind, set()).add(identity(holder[key]))
     return found
+
+
+def self_referential(ticket_system, spec):
+    """True/False when the relation's target can be compared with an id of the same kind in the
+    config; None (unknown) when the schema names no target, or only a kind the config lacks."""
+    comparable = [(identity(ticket_system.get(kind)), ids) for kind, ids in relation_targets(spec).items()
+                  if identity(ticket_system.get(kind))]
+    return any(own in ids for own, ids in comparable) if comparable else None
 
 
 def live_properties(schema):
@@ -62,7 +75,6 @@ def usability(ticket_system, names, schema):
     live = live_properties(schema)
     titles = [name for name, spec in live.items() if spec.get("type") == "title"]
     require(len(titles) == 1, "the live schema has " + str(len(titles)) + " title properties; Notion has exactly one")
-    own = {identity(ticket_system.get("databaseId")), identity(ticket_system.get("dataSourceId"))} - {""}
     result = {}
     for key, name in names.items():
         spec = live.get(name)
@@ -71,13 +83,12 @@ def usability(ticket_system, names, schema):
                  "present" if kind in USABLE_TYPES[key] else "wrong-type", "type": kind}
         usable = entry["state"] == "present"
         if key == "parentTaskProperty" and usable:
-            targets = relation_targets(spec)
-            entry["self_referential"] = (bool(set(targets) & own)) if targets else None
-            usable = entry["self_referential"] is not False
-            if not usable:
+            entry["self_referential"] = self_referential(ticket_system, spec)
+            usable = entry["self_referential"]          # None: unknown, never a guessed wrong-type
+            if usable is False:
                 entry["state"] = "wrong-type"
         entry["usable"] = usable
-        if not usable:
+        if usable is False:
             entry["signature"] = ("missing-property:" if entry["state"] == "absent" else "wrong-type:") + key
         result[key] = entry
     return titles[0], result

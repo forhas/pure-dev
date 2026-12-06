@@ -13,7 +13,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notion_config.py" resolve --project "$REP
 (`python3` = `knowledge.python`; `--schema`: the live schema, saved outside the tree.) It prints
 each key below with its default applied, both maps filled, `resolvedSet`, `title`, and per key
 `state` (`present`/`absent`/`wrong-type`), `usable` and the `signature` an unusable one records;
-a parent relation with `self_referential: null` named no target, so check it. Recording stays
+`usable: null` on the parent relation means its target is not comparable: check it. Recording stays
 with the operation that observes it (below).
 
 ## Configuration

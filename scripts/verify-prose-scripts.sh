@@ -29,6 +29,7 @@ assert_present "issue-log makes the one \`issue_log.py\` \`record\` call with \`
   'scripts/issue_log\.py" record --project "\$REPO_ROOT" --signature .* --kind .* --where .* --evidence-file <file>'
 assert_present "issue-log routes a recurrence note through \`--note-file\`" "$IL" 1 "$(total_lines "$IL")" 'goes in `--note-file` on the same call'
 assert_absent "issue-log no longer spells out the dedup steps" "$IL" 1 "$(total_lines "$IL")" 'Search for a line matching exactly'
+assert_present "the url pattern also refuses a scheme-less host with a TLD and a slash" "$ILPY" 1 "$(total_lines "$ILPY")" '^ +r"\\b\(\?:\[A-Za-z0-9-\]\+\\\.\)\+\[A-Za-z\]\{2,\}/"\)\),$'
 assert_present "the script writes \`notion-dev-issues.md\`" "$ILPY" 1 "$(total_lines "$ILPY")" '^LOG_NAME = "notion-dev-issues\.md"$'
 assert_present "the script refuses a field that is not \`one line\`" "$ILPY" 1 "$(total_lines "$ILPY")" 'field \+ " must be one line'
 assert_present "the script dedups on the last matching heading, \`starts[-1]\`" "$ILPY" 1 "$(total_lines "$ILPY")" 'start = starts\[-1\]$'
@@ -46,7 +47,10 @@ for site in commands/knowledge.md:3 commands/new-info.md:1 commands/create-task.
 done
 assert_present "the take is knowledge.py's primary \`lock\` \`take\` under \`--run\` <run id>" "$PS" 1 "$(total_lines "$PS")" 'code, lines = lock\(root, "take", "--run", session, "--section", section'
 assert_present "the base is fast-forwarded with \`--ff-only\`" "$PS" 1 "$(total_lines "$PS")" 'git\(root, "pull", "-q", "--ff-only", "origin", branch\)'
-assert_present "a failed take releases only a lock it \`taken\` itself" "$PS" 1 "$(total_lines "$PS")" 'if result\["lock"\] == "taken":'
+assert_order "the branch is resolved before the lock is taken, so a config error never holds it" "$PS" 1 "$(total_lines "$PS")" \
+  branch 'branch = branch or epic_branch\(root\)' lock 'code, lines = lock\(root, "take"'
+assert_present "any error after this call's own take releases it (\`except BaseException\`)" "$PS" 1 "$(total_lines "$PS")" '^    except BaseException:$'
+assert_count "a failed or erroring take releases only a lock it \`taken\` itself (twice: the cause path and the error path)" "$PS" 1 "$(total_lines "$PS")" 'if result\["lock"\] == "taken":' 2
 
 echo "== pr_gate.py =="
 PG=$ND/scripts/pr_gate.py
@@ -54,15 +58,16 @@ RM=$ND/skills/review-and-merge/SKILL.md
 GA=$ND/skills/review-and-merge/references/github-api.md
 unit test_pr_gate "head and base, base contained, required and failing checks, every GraphQL thread page, failed reads never pass, CLI"
 # The order in the turn (take, rebase, verify, pr-gate, confirm, merge, release) is verify-parallel.sh's.
-assert_count "review-and-merge makes the one \`pr_gate.py\` \`check\` call with \`--head <reviewed-head>\`" "$RM" 1 "$(total_lines "$RM")" \
-  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>' 1
+assert_count "review-and-merge makes the one \`pr_gate.py\` \`check\` call with \`--head <reviewed-head>\` and \`--body-file\`" "$RM" 1 "$(total_lines "$RM")" \
+  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body\.md>' 1
 assert_present "github-api's merge gate is the \`pr_gate.py\` \`check\` call" "$GA" 1 "$(total_lines "$GA")" \
-  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>'
+  'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body\.md>'
 assert_absent "review-and-merge no longer re-queries the thread pages by hand" "$RM" 1 "$(total_lines "$RM")" 'Re-query ALL GraphQL thread pages'
 assert_absent "github-api no longer lists the hand-run gate commands" "$GA" 1 "$(total_lines "$GA")" '^gh pr checks <pr> --required  '
 assert_present "the gate reads checks with \`--required\`" "$PG" 1 "$(total_lines "$PG")" '\["pr", "checks", str\(pr\)\] \+ \(\["--required"\] if required else \[\]\)'
 assert_present "the gate follows \`endCursor\` to the next page" "$PG" 1 "$(total_lines "$PG")" 'cursor = info\.get\("endCursor"\)'
-assert_present "the gate tells \`no checks reported\` from a failed read" "$PG" 1 "$(total_lines "$PG")" 'if "no checks reported" in err:'
+assert_present "the gate compares the live \`body\` with the frozen body file, CRLF as LF only" "$PG" 1 "$(total_lines "$PG")" 'if body is not None and lf\(facts\.get\("body"\)\) != body:'
+assert_present "the gate tells \`no (required )?checks reported\` from a failed read" "$PG" 1 "$(total_lines "$PG")" '^NO_CHECKS = re\.compile\(r"no \(required \)\?checks reported"\)$'
 
 echo "== closeout.py =="
 CO=$ND/scripts/closeout.py
@@ -87,6 +92,8 @@ assert_present "ticket-system resolves its config through \`notion_config.py\` \
   'Resolve the configuration with `notion_config\.py resolve`'
 assert_absent "config.md no longer spells out the statusMap defaults" "$TCFG" 1 "$(total_lines "$TCFG")" '^inProgress  → "In Progress"$'
 assert_present "the resolved set is \`implemented\`, \`done\`, \`cancelled\`" "$NC" 1 "$(total_lines "$NC")" '^RESOLVED = \("implemented", "done", "cancelled"\)$'
+assert_present "an unknown parent relation target is usable null, never a guessed \`wrong-type\`" "$NC" 1 "$(total_lines "$NC")" \
+  '^            usable = entry\["self_referential"\]          # None: unknown, never a guessed wrong-type$'
 assert_present "an unusable property carries its \`missing-property:\` or \`wrong-type:\` signature" "$NC" 1 "$(total_lines "$NC")" \
   'entry\["signature"\] = \("missing-property:" if entry\["state"\] == "absent" else "wrong-type:"\) \+ key'
 

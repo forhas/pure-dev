@@ -48,7 +48,10 @@ OCCURRENCES = re.compile(r"(\*\*Kind\*\*: .* · \*\*Occurrences\*\*: )(\d+)(\s*)
 LAST_SEEN = re.compile(r"(\*\*Last seen\*\*: )(.*?)(\s*)")
 FORBIDDEN = (
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
-    ("url", re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.[A-Za-z0-9-]+\.")),
+    # A scheme, `www.`, or a scheme-less host with a TLD followed by `/` (`notion.so/abc`,
+    # `github.com/org/repo`). A file name is never followed by `/`, so `skills/x/y.md` passes.
+    ("url", re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.[A-Za-z0-9-]+\.|"
+                       r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/")),
     ("absolute-path", re.compile(r"(?:^|[\s(\[`'\"=:])~?(?:/[^\s/`'\")\]]+){2,}")),
     ("windows-path", re.compile(r"\b[A-Za-z]:[\\/]|\\\\[^\\\s]+\\")),
     ("uuid", re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b")),

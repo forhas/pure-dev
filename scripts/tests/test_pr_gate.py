@@ -42,7 +42,11 @@ class Gate(unittest.TestCase):
         self.git(self.tree, "checkout", "-q", "-b", "feature")
         self.head = self.commit(self.tree, "change")
         self.world_path = base / "world.json"
-        self.world = {"pr": {"headRefOid": self.head, "baseRefName": "main", "state": "OPEN", "isDraft": False},
+        self.body = "## Summary\nchange\n"
+        self.body_file = base / "pr-body.md"
+        self.body_file.write_bytes(self.body.encode("utf-8"))
+        self.world = {"pr": {"headRefOid": self.head, "baseRefName": "main", "state": "OPEN", "isDraft": False,
+                             "body": self.body},
                       "checks_required": [{"name": "verify", "bucket": "pass", "state": "SUCCESS"}],
                       "checks_all": [{"name": "verify", "bucket": "pass", "state": "SUCCESS"},
                                      {"name": "lint", "bucket": "skipping", "state": "SKIPPED"}],
@@ -86,6 +90,16 @@ class GateTests(Gate):
         cursors = [next((a for a in call if a.startswith("cursor=")), None) for call in self.calls() if call[:2] == ["api", "graphql"]]
         self.assertEqual(cursors, [None, "cursor=c1", "cursor=c2"])
 
+    def test_body_must_equal_the_frozen_body(self):
+        self.assertTrue(self.check(body_file=self.body_file)["passed"])
+        self.world["pr"]["body"] = self.body.replace("\n", "\r\n")          # CRLF alone is no difference
+        self.assertTrue(self.check(body_file=self.body_file)["passed"])
+        for edited in (self.body + "edited by hand\n", self.body.rstrip("\n"), " " + self.body):
+            self.world["pr"]["body"] = edited
+            result = self.check(body_file=self.body_file)
+            self.assertFalse(result["passed"], repr(edited))
+            self.assertIn("live PR body differs", " ".join(result["reasons"]))
+
     def test_head_moved_since_review(self):
         result = self.check(head="0" * 40)
         self.assertFalse(result["passed"])
@@ -121,10 +135,15 @@ class GateTests(Gate):
         self.assertIn("check failed: e2e", self.check()["reasons"])
 
     def test_no_checks_reported_satisfies_the_gate(self):
-        none = {"exit": 1, "stderr": "no checks reported on the 'feature' branch\n"}
-        self.world["checks_required"] = none
-        self.world["checks_all"] = none
+        # gh 2.97's real texts: `--required` names "required checks"; the plain call does not.
+        self.world["checks_required"] = {"exit": 1, "stderr": "no required checks reported on the 'feature' branch\n"}
+        self.world["checks_all"] = {"exit": 1, "stderr": "no checks reported on the 'feature' branch\n"}
         self.assertTrue(self.check()["passed"])
+
+    def test_no_required_checks_beside_real_optional_checks(self):
+        self.world["checks_required"] = {"exit": 1, "stderr": "no required checks reported on the 'feature' branch\n"}
+        self.assertTrue(self.check()["passed"])
+        self.assertEqual(self.check()["required_checks"], 0)
 
     def test_a_failed_read_never_passes(self):
         self.world["checks_required"] = {"exit": 1, "stderr": "HTTP 502: bad gateway\n"}
@@ -154,7 +173,7 @@ class CliTests(Gate):
                               capture_output=True, encoding="utf-8")
 
     def test_cli_exit_codes(self):
-        done = self.cli("--head", self.head)
+        done = self.cli("--head", self.head, "--body-file", str(self.body_file))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(json.loads(done.stdout)["passed"])
         self.world["thread_pages"] = [[thread(False)]]

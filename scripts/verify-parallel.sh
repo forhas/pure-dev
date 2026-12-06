@@ -86,7 +86,7 @@ assert_order "review-and-merge: \`merge-turn take\`, rebase onto \`origin/<base>
   take '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn take --ticket <key>$' \
   rebase '^git fetch origin <base> && git rebase origin/<base>$' \
   verify '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" verify --project "\$REPO_ROOT" --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"$' \
-  pr-gate '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base>$' \
+  pr-gate '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --body-file <pr-body\.md>$' \
   confirm '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn confirm$' \
   merge '^   gh pr merge <pr> --<strategy> --match-head-commit <reviewed-head>$' \
   release '^   python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" merge-turn release$'
