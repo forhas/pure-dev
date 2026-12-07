@@ -102,6 +102,12 @@ class ResolveTests(Repo):
         with self.assertRaisesRegex(ValueError, "project scope"):
             build("scopeProperties")
 
+    def test_the_config_schema_declares_every_resolved_key(self):
+        schema = json.loads((ROOT / "plugins/notion-dev/schema/notion-dev.config.schema.json").read_text(encoding="utf-8"))
+        declared = schema["properties"]["ticketSystem"]["properties"]
+        for key in ("databaseId", "staticProperties", "scopeProperties", "defaultAssignee"):
+            self.assertIn(key, declared)
+
     def test_missing_config_tells_the_user_to_run_init(self):
         (self.project / ".claude/notion-dev.config.json").unlink()
         with self.assertRaisesRegex(Invalid, "/notion-dev:init"):

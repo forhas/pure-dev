@@ -64,7 +64,12 @@
         "staticProperties": {
           "type": "object",
           "additionalProperties": { "type": "string" },
-          "description": "Extra Notion properties to set on every new ticket. Keyed by property name; value is the option name (for Select/Status) or text value. Set once at ticket creation; never modified by updateTicket or upsertSection."
+          "description": "Extra Notion properties to set on every new ticket. Keyed by property name; value is the option name (for Select/Status) or text value. Set once at ticket creation; never modified by updateTicket or upsertSection. A default only: never filters or refuses a page."
+        },
+        "scopeProperties": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "The project pin for a database shared by several projects. Keyed by property name. Set on every new ticket; a fetched page with another value is refused and epic search filters by it. {} means nothing pins the project."
         },
         "epicProperty": {
           "type": "string",
