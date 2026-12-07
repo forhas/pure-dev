@@ -44,7 +44,7 @@ never an already-applied one (`routed — applied`). `epic` is the single epic t
 Every `tracked:` item of the closeout is a `followups` entry (`key` is its ticket key, or its URL when
 it has none), so `followups` is never shorter than `closeout.tracked`.
 
-`new-info` writes `resolved` when every epic of every fact was updated or skipped with a reason,
+`new-info` writes `resolved` when every epic of every fact was updated or skipped with a reason and no bundle-only save failed,
 else `stopped`. `next-task` copies every field of the ticket run's result except `command`
 (`pr`, `merge_sha`, `followups`, `questions`, `approvals_needed` included) and writes
 `none-selected` or `epic-complete` when it picked nothing.
