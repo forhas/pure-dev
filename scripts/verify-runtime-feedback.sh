@@ -401,7 +401,7 @@ done
 # on the id column returned five unrelated rows of the SAME database with
 # `has_more: true` and no error, while SQL mode with a bound parameter returned
 # the one intended row each time. The project-scoping guardrail cannot catch it —
-# those rows carry the same pinned staticProperties, being the same project's
+# those rows carry the same pinned scopeProperties, being the same project's
 # tickets — so verifying the resolved id is the only thing standing in the way.
 TS=$(instruction_view ticket-system)
 TSREAD=$(instruction_view ticket-reads)

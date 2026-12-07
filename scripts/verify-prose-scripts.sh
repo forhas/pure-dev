@@ -95,6 +95,14 @@ assert_present "config.md makes the one \`notion_config.py\` \`resolve\` call wi
   '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/notion_config\.py" resolve --project "\$REPO_ROOT" --schema <file>$'
 assert_present "ticket-system resolves its config through \`notion_config.py\` \`resolve\`" "$TSK" 1 "$(total_lines "$TSK")" \
   'Resolve the configuration with `notion_config\.py resolve`'
+RT=$ND/scripts/runtime.py
+FE=$ND/skills/ticket-system/references/find-epics.md
+assert_present "ticket source binding refuses on \`scopeProperties\`" "$RT" 1 "$(total_lines "$RT")" 'settings\.get\("scopeProperties"'
+assert_present "findEpics filters by \`scopeProperties\`" "$FE" 1 "$(total_lines "$FE")" 'When `scopeProperties` is configured, add each'
+assert_absent "findEpics never filters by \`staticProperties\`" "$FE" 1 "$(total_lines "$FE")" 'staticProperties'
+FT=$ND/skills/ticket-system/references/fetch-ticket.md
+assert_present "fetchTicket aborts on pinned \`scopeProperties\`" "$FT" 1 "$(total_lines "$FT")" 'abort here if any pinned `scopeProperties`'
+assert_absent "fetchTicket never aborts on \`staticProperties\`" "$FT" 1 "$(total_lines "$FT")" 'staticProperties'
 assert_absent "config.md no longer spells out the statusMap defaults" "$TCFG" 1 "$(total_lines "$TCFG")" '^inProgress  → "In Progress"$'
 # The call applies the property-name defaults and every usability check (test_notion_config); the
 # reference says to use its output and keeps only the rules the call cannot apply, each pinned here.

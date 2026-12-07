@@ -177,7 +177,7 @@ Notion is the plugin's ticket backend — no selection to make.
 
     Either way, leave any live `Depends on` column alone — do not bind it, warn about it, or offer to delete it; its contents may predate the plugin.
 - **Detect the Creation Date property** — **in reconfigure mode, apply the general reconfigure rule ("Re-configuration behavior" below) before any name-based detection**: take the existing config's effective `creationDateProperty` (the written override if present, else the default `"Creation Date"`) and check whether it still resolves live to a property of type `date` or `created_time`. If it does, bind it and skip name-based detection below — the same fix applied to `parentTaskProperty` above, for the same reason: a reconfigure must not silently rebind a bound custom property onto a same-named default column that happens to also exist live. Only fall back to detection when the previously configured property no longer resolves live, or on a fresh run with no existing config. Otherwise, prefer a property named `"Creation Date"` (case-insensitive) of type `date` or `created_time`. If missing under that name, scan for a single `created_time` property and offer it. If still unresolved, ask `AskUserQuestion`: **Add `Creation Date` (Date)** / **Bind to `<found>`** (only when a candidate exists) / **Skip** (creation-date writes are skipped at runtime with a warning). Record `creationDateProperty` only when the resolved live name differs from the default.
-- **Detect extra Select/Status/Multi-Select properties** (for `staticProperties`) — anything other than the resolved `idProperty` / `statusProperty` / `typeProperty` / `epicProperty` / `phaseProperty`. For each such property, ask `AskUserQuestion`: *"Set a fixed value on `<prop>` for every new ticket?"* Options = the property's live option list, plus "Leave unset". When the user picks a concrete option, record it in `ticketSystem.staticProperties` as `<prop>: <option>`. Skip this whole step silently if no extra properties exist. Example use case: a `Project` property distinguishing multiple apps that share one DB.
+- **Detect extra Select/Status/Multi-Select properties** (for `scopeProperties` / `staticProperties`) — anything other than the resolved `idProperty` / `statusProperty` / `typeProperty` / `epicProperty` / `phaseProperty`. For each such property, ask `AskUserQuestion`: *"Set a fixed value on `<prop>` for every new ticket?"* Options = the property's live option list, plus "Leave unset". For each concrete option, ask a second `AskUserQuestion`: *"Is `<prop>`=`<option>` what marks a page as belonging to this project?"* **No, just a default** → record `<prop>: <option>` in `ticketSystem.staticProperties`. **Yes, only these pages are ours** → record it in `ticketSystem.scopeProperties`: fetching a page with another value is then refused, and epic search hides epics without it. On a reconfigure, put an existing `staticProperties` entry through the second question. Skip this whole step silently if no extra properties exist. Example use case: a `Project` property distinguishing multiple apps that share one DB.
 
 #### 3a-iii. Populate config
 
@@ -208,15 +208,19 @@ Populate `ticketSystem` with the collected IDs:
 - Similarly, only write `typeMap` / `statusMap` when one or more entries differ from the defaults (`STATUS_MAP` / `TYPE_MAP` in `scripts/notion_config.py`).
 - When the user chose **Skip** for the PR property, write the config without `prProperty` — the adapter's absence-tolerant path kicks in.
 
-If the user bound any `staticProperties` in step 3a-ii, include them:
+If the user bound any value in step 3a-ii, include it:
 
 ```json
 "staticProperties": {
+  "Priority": "Medium"
+},
+"scopeProperties": {
   "Project": "BTC-Gateway"
 }
 ```
 
-Omit the key entirely when empty.
+Omit `staticProperties` when empty. Write `scopeProperties` whenever `staticProperties` is written,
+as `{}` when nothing pins the project; omit both when neither has an entry.
 
 ### 3b. Default assignee
 

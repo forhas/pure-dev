@@ -3,6 +3,14 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.0.0
+
+Breaking. `ticketSystem.staticProperties` now only sets values on new tickets. It no longer
+filters epic search or refuses pages: a project that shares its database moves that entry to the
+new `ticketSystem.scopeProperties`. While a config has `staticProperties` and no such key (`{}` is an answer),
+`notion_config.py resolve` returns a warning. Also: a bundle-only fact with nothing to cite uses
+`<knowledge.dir>/log.md`, and a refused knowledge commit reports what the hook printed.
+
 ## 2.1.0
 
 `new-info` saves a fact that no epic takes to the knowledge bundle (`references/bundle-only.md`):

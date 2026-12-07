@@ -78,6 +78,36 @@ class ResolveTests(Repo):
                          ("Defect", "Chore", "Feature"))
         self.assertEqual((result["staticProperties"], result["defaultAssignee"]), ({"Project": "X"}, ""))
 
+    def test_scope_is_separate_from_static_defaults(self):
+        self.config({"databaseId": DB, "staticProperties": {"Priority": "Medium"}, "scopeProperties": {"Project": "X"}})
+        result = notion_config.resolve(self.project)
+        self.assertEqual((result["staticProperties"], result["scopeProperties"]), ({"Priority": "Medium"}, {"Project": "X"}))
+        self.assertEqual(result["warnings"], [])
+
+    def test_static_without_a_scope_decision_warns_once(self):
+        self.config({"databaseId": DB, "staticProperties": {"Project": "X"}})
+        result = notion_config.resolve(self.project)
+        self.assertEqual(result["scopeProperties"], {})
+        self.assertEqual(len(result["warnings"]), 1)
+        self.assertIn("scopeProperties", result["warnings"][0])
+        for decided in ({"staticProperties": {"Priority": "M"}, "scopeProperties": {}}, {}):
+            self.config(dict(decided, databaseId=DB))
+            self.assertEqual(notion_config.resolve(self.project)["warnings"], [])
+
+    def test_recording_refuses_on_scope_only(self):
+        import recording
+        page = {"page": recording.page_id("a" * 32), "properties": {"Status": "Backlog", "Priority": "High"}, "content": "", "url": "u"}
+        build = lambda key: recording.build_writes("ticket-status", "a" * 32, {}, {"ticketSystem": {key: {"Priority": "Medium"}}}, page, {})
+        build("staticProperties")
+        with self.assertRaisesRegex(ValueError, "project scope"):
+            build("scopeProperties")
+
+    def test_the_config_schema_declares_every_resolved_key(self):
+        schema = json.loads((ROOT / "plugins/notion-dev/schema/notion-dev.config.schema.json").read_text(encoding="utf-8"))
+        declared = schema["properties"]["ticketSystem"]["properties"]
+        for key in ("databaseId", "staticProperties", "scopeProperties", "defaultAssignee"):
+            self.assertIn(key, declared)
+
     def test_missing_config_tells_the_user_to_run_init(self):
         (self.project / ".claude/notion-dev.config.json").unlink()
         with self.assertRaisesRegex(Invalid, "/notion-dev:init"):

@@ -13,7 +13,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notion_config.py" resolve --project "$REP
 (`python3` = `knowledge.python`; `--schema`: the live schema, saved outside the tree.) It reads
 `ticketSystem` from the primary checkout's config and prints every configured property name
 with its default applied, `statusMap` and `typeMap` with missing keys filled, `resolvedSet`,
-`staticProperties`, `defaultAssignee` and, from the schema, the live `title` property plus per
+`staticProperties`, `scopeProperties`, `warnings` (report each), `defaultAssignee` and, from the schema, the live `title` property plus per
 key `state` (`present`/`absent`/`wrong-type`), `type`, `usable` and the `signature` an unusable
 one records. Use these values; never re-derive a default, a map entry or a property's usability
 by hand. `usable: null` on the parent relation means its target is not comparable: check it.
@@ -25,7 +25,8 @@ Config (from `.claude/notion-dev.config.json` → `ticketSystem`):
 - `databaseId` — the Notion database
 - `dataSourceId` — optional, preferred for queries when set
 - `defaultAssignee` — a Notion user id, email, or display name, resolved via `resolveAssignee` at create time. Empty string or absent → `/notion-dev:create-task` prompts interactively. `/notion-dev:init` writes it explicitly (including `""`).
-- `staticProperties` — extra properties set on every new ticket (e.g. `{ "Project": "BTC-Gateway" }`). Set once at creation; never modified by `updateTicket` or `upsertSection`. On a fetch they are the "Project scoping guardrail" in `../SKILL.md`.
+- `staticProperties` — creation defaults, never a filter.
+- `scopeProperties` — set on create too; pins the project ("Project scoping guardrail", `../SKILL.md`).
 - `parentTaskProperty` — the self-referential Relation linking a ticket to its Epic container page. **The only relation property this plugin configures**; it expresses containment and nothing else (blocking order is a `## Blocked by` body section, never a relation). Unusable — absent, or present but **not a self-referential Relation** — degrades identically: `fetchTicket` returns `""`, containment falls back to Epic-select tagging, and no operation ever writes to or filters on it. The operation that observes it records the call's `signature` (`missing-property:` or `wrong-type:parentTaskProperty`, per `notion-dev:issue-log`).
 - `epicMarkerProperty` — the Checkbox that is the **sole** signal identifying a page as an Epic container; an `epicProperty` Select value is display metadata, not identity. Unusable (absent, or not a Checkbox) → epics cannot be identified at all: `findEpics` returns `null`, every guard treats the page as not an epic rather than guess from shape, and **no operation queries the property**. The full contract, including which operation records which signature, is the "Marker usability rule" under "Epic containers" in `create-ops.md`.
 - PR, Assignee, Epic, Phase, Step and Creation Date are absence-tolerant: an unusable one skips its write with the warning and signature its entry below, or `config-write.md`, names — never an abort.

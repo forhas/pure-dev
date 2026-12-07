@@ -58,6 +58,14 @@ def tree_digest(directory):
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def commit_or_explain(root, *args):
+    """`git commit --only`; a refusal (usually the project's own hook) carries what it printed."""
+    proc = subprocess.run(["git", "-C", str(root), "commit", "--only", *args], stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    require(proc.returncode == 0, "git commit refused (exit %d); nothing was committed:\n%s"
+            % (proc.returncode, proc.stdout.strip()[-2000:]))
+
+
 def knowledge_commit(project, branch, run, message, recorded=()):
     """Check and commit in one process; filtering stdout cannot authorize a commit.
 
@@ -103,10 +111,10 @@ def knowledge_commit(project, branch, run, message, recorded=()):
             return {**receipt, "passed": True, "commit": None}
         # Trailer-only: without it catch-up re-lists every merge a capture-free record saw.
         # `--only` with no path commits HEAD's tree, never unrelated staged work.
-        git(root, "commit", "--only", "--allow-empty", "-m", message)
+        commit_or_explain(root, "--allow-empty", "-m", message)
     else:
         git(root, "add", "--", relative)
-        git(root, "commit", "--only", "-m", message, "--", relative)
+        commit_or_explain(root, "-m", message, "--", relative)
     require(tree_digest(directory) == before, "commit hook changed validated knowledge; do not push; inspect and recheck")
     require(not git(root, "status", "--porcelain", "--", relative), "knowledge changed during commit; do not push")
     return {**receipt, "passed": True, "commit": git(root, "rev-parse", "HEAD"),
