@@ -7,7 +7,7 @@ plugin got there. Newest first.
 
 Breaking. `ticketSystem.staticProperties` now only sets values on new tickets. It no longer
 filters epic search or refuses pages: a project that shares its database moves that entry to the
-new `ticketSystem.scopeProperties`. Until a config has that key (`{}` is an answer),
+new `ticketSystem.scopeProperties`. While a config has `staticProperties` and no such key (`{}` is an answer),
 `notion_config.py resolve` returns a warning. Also: a bundle-only fact with nothing to cite uses
 `<knowledge.dir>/log.md`, and a refused knowledge commit reports what the hook printed.
 
