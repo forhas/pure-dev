@@ -113,7 +113,13 @@ def resolve(project, schema_file=None):
               "statusMap": status_map, "typeMap": type_map,
               "resolvedSet": [status_map[key] for key in RESOLVED],
               "staticProperties": ticket_system.get("staticProperties") or {},
-              "defaultAssignee": ticket_system.get("defaultAssignee")}
+              "scopeProperties": ticket_system.get("scopeProperties") or {},
+              "defaultAssignee": ticket_system.get("defaultAssignee"), "warnings": []}
+    # Before 3.0.0 `staticProperties` also pinned the project. A config that never decided gets told.
+    if result["staticProperties"] and "scopeProperties" not in ticket_system:
+        result["warnings"].append(
+            "staticProperties no longer scopes this project (3.0.0): move a project pin to "
+            "ticketSystem.scopeProperties, or set scopeProperties to {} (/notion-dev:init)")
     if schema_file:
         schema = json.loads(Path(schema_file).read_text(encoding="utf-8"))
         require(isinstance(schema, dict), "--schema must be a JSON object")

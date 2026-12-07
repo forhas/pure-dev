@@ -99,6 +99,16 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn('A  unrelated.txt', runtime.git(self.repo, 'status', '--porcelain'))
         self.assertEqual(runtime.git(self.repo, 'show', '--format=', '--name-only', 'HEAD'), 'knowledge/concept.md')
 
+    def test_a_refusing_commit_hook_is_named_with_its_output(self):
+        _, branch = self.knowledge_setup(); before = runtime.git(self.repo, 'rev-parse', 'HEAD')
+        hook = self.repo / '.git/hooks/pre-commit'
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_bytes(b'#!/bin/sh\necho "source is not a tracked file"\nexit 1\n'); hook.chmod(0o755)
+        with self.checker(0):
+            with self.assertRaisesRegex(ValueError, 'source is not a tracked file'):
+                execution.knowledge_commit(self.repo, branch, 'fixture', 'docs: hooked')
+        self.assertEqual(runtime.git(self.repo, 'rev-parse', 'HEAD'), before)
+
     def test_recorded_trailers_end_the_commit_message(self):
         _, branch = self.knowledge_setup()
         sha = 'a' * 40

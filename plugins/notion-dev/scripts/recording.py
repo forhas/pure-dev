@@ -309,7 +309,7 @@ def build_writes(kind, target, data, config, page, spec, inventory=None, review=
     """Return exact host_call objects for the existing journal's child protocol."""
     require(isinstance(spec, dict), "builder spec must be an object")
     require(page["page"] == page_id(target), "recording snapshot belongs to another target")
-    for prop, expected in config.get("ticketSystem", {}).get("staticProperties", {}).items():
+    for prop, expected in config.get("ticketSystem", {}).get("scopeProperties", {}).items():
         require(prop not in page["properties"] or page["properties"][prop] == expected, "recording page violates project scope")
     calls = []
     if kind == "ticket-status":

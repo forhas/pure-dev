@@ -42,7 +42,9 @@ This is an Apply for the lock and for `--pr`; no lock is held at the gate.
    - Commit subject: `docs(knowledge): note — <short fact>`.
    - The concept and its `log.md` line name no ticket or epic.
    - `sources[]` needs an entry. It cites what the fact names (under `--route`, the citation).
-     A fact naming nothing citable gets `{ id: new-info, resource: "<run id>" }`; never invent one.
+     A fact naming nothing citable gets `{ id: new-info, resource: <knowledge.dir>/log.md }`, the
+     tracked file whose line records it; a repo check may refuse anything but a tracked file or URL.
+     Never invent one.
    - Preconditions are `capture.md`'s lines 1, 3 and 4, or its `--branch` checks. The
      `knowledge-commit` gate takes `--branch` = the branch checked out and no `--recorded`.
    - A fact the Filter drops writes nothing: `KNOWLEDGE: empty`, `COMMIT: none`.

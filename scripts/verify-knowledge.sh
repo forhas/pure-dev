@@ -146,7 +146,9 @@ if [ -f "$KS" ]; then
     assert_has "capture helper stages only the knowledge path" \
       "$ND/scripts/execution.py" 'git(root, "add", "--", relative)'
     assert_has "capture helper commits only the knowledge path" \
-      "$ND/scripts/execution.py" 'git(root, "commit", "--only", "-m", message, "--", relative)'
+      "$ND/scripts/execution.py" 'commit_or_explain(root, "-m", message, "--", relative)'
+    assert_has "capture helper: every commit is \`--only\`" \
+      "$ND/scripts/execution.py" '["git", "-C", str(root), "commit", "--only", *args]'
     assert_present "capture: output block states all four \`KNOWLEDGE:\` values" \
       "$KS" "$C0" "$U0" '^KNOWLEDGE: captured \| empty \| failed \| unavailable'
     assert_present "capture: output block's \`COMMIT: <sha> | none\` line" \

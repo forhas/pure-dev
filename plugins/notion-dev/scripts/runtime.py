@@ -674,7 +674,7 @@ class Runtime:
             number = re.fullmatch(r"(?:[A-Za-z][A-Za-z0-9_-]*-)?([0-9]+)", str(value))
             require(number and int(number[1]) == int(state["ticket"].rsplit("-", 1)[-1]),
                     "provider page ID property does not match the invocation ticket")
-            for name, expected in settings.get("staticProperties", {}).items():
+            for name, expected in settings.get("scopeProperties", {}).items():
                 require(name not in props or props[name] == expected, "provider page violates configured project scope: " + name)
             require(not old or old["page"] == page, "cannot change the invocation's ticket page")
             require(not any(not w["terminated"] and not w.get("accepted") for w in state["workers"].values()),

@@ -59,14 +59,14 @@ no-op there.
 
 ## Project scoping guardrail
 
-When `staticProperties` is configured, those same properties act as a **fetch-side scope check**: a DB shared across projects will have tickets from other projects, and every per-ID operation starts from `fetchTicket`. After resolving a page, compare each `[name, expected]` in `staticProperties` against the fetched page's value for that property:
+When `scopeProperties` is configured, those properties act as a **fetch-side scope check**: a DB shared across projects will have tickets from other projects, and every per-ID operation starts from `fetchTicket`. After resolving a page, compare each `[name, expected]` in `scopeProperties` against the fetched page's value for that property:
 
 - **Match** (or property absent from the live DB) → proceed silently.
 - **Mismatch** → abort with: *"`<PREFIX>-<id>` has `<prop>`=`<actual>`; this project is pinned to `<prop>`=`<expected>`. Refusing to operate on a ticket from a different project."* When it aborts, record `abort:project-scope` per `notion-dev:issue-log`.
 
 This is a hard abort — crossing project boundaries is always a user error in a multi-project DB setup. The guardrail applies to `fetchTicket` (and therefore to every operation that reaches a page through it: `updateTicket`, `updateStatus`, `setPullRequest`, `upsertSection`, `postComment`). `createTicket` is unaffected — it sets the pinned values, it doesn't verify them.
 
-When `staticProperties` is empty or absent, the check is skipped — single-project DBs behave as before.
+When `scopeProperties` is empty or absent, the check is skipped — single-project DBs behave as before.
 
 ## MCP unavailability
 

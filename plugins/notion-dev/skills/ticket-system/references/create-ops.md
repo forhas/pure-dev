@@ -94,7 +94,7 @@ Never writes config or the database. When `mcp__notion__notion-get-users` is una
    - Parent = configured database / data source.
    - Properties: `idProperty` = new id (omit when `unique_id`), the **title-typed property** (discovered from the live schema — see Property type handling above), `statusProperty` = `"Backlog"` (or the first option if Backlog not present). The title value depends on the ID column type — see the retitle rule in step 3.
    - If the live DB has `typeProperty` AND `type` was provided, set it: translate the logical key through `typeMap` to the Notion option label, then write it as a scalar (Select) or single-item list (Multi-Select) depending on the live property type.
-   - For each `[name, value]` in `staticProperties` (if configured), set that property on the page. Property type is inferred from the live database schema (Select/Status → option name match; Multi-Select → single-item list unless the value is already a list; text → verbatim). Skip silently with a warning if the property doesn't exist on the DB.
+   - For each `[name, value]` in `staticProperties` and `scopeProperties` (if configured; scope wins), set that property on the page. Property type is inferred from the live database schema (Select/Status → option name match; Multi-Select → single-item list unless the value is already a list; text → verbatim). Skip silently with a warning if the property doesn't exist on the DB.
    - **Assignee** (absence-tolerant): if `assignee` (a resolved user id) is provided AND the live DB has the `assigneeProperty` column AND it is a `people` type, set it to a single-item people list `[{ id: assignee }]`. If the column is absent or not People-typed, skip with the one-time warning from "Property type handling". `assignee` absent → set nothing.
    - **Creation Date** (absence-tolerant): if the live DB has the `creationDateProperty` column AND it is a `date` type, set it to the current UTC timestamp in ISO 8601 with time (e.g. `2026-08-01T14:32:00Z`). When it is a `created_time` type, set nothing — Notion fills it. When absent or any other type, skip with the one-time warning from "Property type handling". Record `missing-property:creationDateProperty` when the property is absent, or `wrong-type:creationDateProperty` when it exists but is neither `date` nor `created_time`, per `notion-dev:issue-log`.
    - **Mission metadata** (absence-tolerant, independent of each other):
@@ -116,7 +116,7 @@ Never writes config or the database. When `mcp__notion__notion-get-users` is una
 
 **`dependsOn` is never set here.** Mission callers run a second pass with `setDependencies` once all pages exist and their IDs are known — it renders a `## Blocked by` body section rather than writing any relation property.
 
-`staticProperties` are **creation-only**. `updateTicket` and `upsertSection` must not touch them — they're user-owned after the ticket exists.
+`staticProperties` and `scopeProperties` are **creation-only** writes. `updateTicket` and `upsertSection` must not touch them — they're user-owned after the ticket exists.
 
 ## setDependencies(id, references)
 

@@ -28,7 +28,7 @@ Read alongside `../SKILL.md`, which owns the grammar, the entry format, the reda
 | `mcp-unavailable:notion` | failed | `ticket-system` | the Notion MCP is unreachable | per occurrence |
 | `mcp-unavailable:notion-get-users` | failed | `ticket-system` | `resolveAssignee` cannot run | per occurrence |
 | `mcp-error:<tool>-<error-class>` | unexpected | any — layer-1 vocabulary, no dedicated call site | an MCP call was reached and returned an error; `<error-class>` (see note below) distinguishes different failure modes of the same tool | per occurrence |
-| `abort:project-scope` | failed | `ticket-system` | pinned `staticProperties` mismatch; refused to operate across projects | per occurrence |
+| `abort:project-scope` | failed | `ticket-system` | pinned `scopeProperties` mismatch; refused to operate across projects | per occurrence |
 | `fallback:local-code-review` | degraded | `review-and-merge` | the configured reviewer was unavailable; the internal-review agent (`notion-dev:reviewer` or `reviewer-light`) was the fallback, so no cross-model review validated the PR | once/run |
 | `retry-exhausted:verify` | failed | `ticket.md` | the verify step never passed after its retries | per occurrence |
 | `unexpected:completeness-verifier-contract-invalid` | unexpected | `review-and-merge` | the completeness verifier ran and returned output failing the contract check on both the initial dispatch and its one permitted retry. Distinct from a verifier that never ran (no output at all), which is an external dispatch failure: this one means the gate could not parse a verifier that did respond, so the defect is in the prompt, the contract, or the parse — a plugin defect, never a verdict about the work | once/run |
