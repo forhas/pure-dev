@@ -28,7 +28,7 @@ assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe record
   "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
 assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
   "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
-for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md skills/knowledge/references/common.md skills/epic-doc/references/refresh.md; do
+for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md skills/epic-doc/references/refresh.md; do
   n=$(total_lines "$ND/$f")
   case "$f" in commands/ticket.md|commands/next-task.md|commands/finalize.md)
     assert_has "$f: interpreter comes from configuration" "$ND/$f" 'knowledge.python'
