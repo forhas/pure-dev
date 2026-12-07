@@ -301,11 +301,32 @@ fi
 assert_has "signature registry has the \`partial:fact-routing\` row" "$SIG" '| `partial:fact-routing` |'
 
 # ---------------------------------------------------------------------------
+echo "== bundle-only fallback =="
+# ---------------------------------------------------------------------------
+BO=$ND/references/bundle-only.md
+assert_has "new-info: a fact no epic takes goes to \`references/bundle-only.md\`" "$NI" '`${CLAUDE_PLUGIN_ROOT}/references/bundle-only.md`'
+assert_has "new-info: a \`failed\` bundle-only save is not a resolved run" "$NI" 'no bundle-only save reads `failed`'
+if [ -f "$BO" ]; then
+  assert_has "bundle-only: triggers on \`unaffected\`" "$BO" '`unaffected`, `epic closed` or `not an epic`'
+  assert_has "bundle-only: a user Skip suppresses it" "$BO" 'the user chose **Skip**'
+  assert_has "bundle-only: interactive asks **Save** / **Skip**" "$BO" '`AskUserQuestion` — **Save** (default) / **Skip**'
+  assert_has "bundle-only: \`--non-interactive\` and \`gate: false\` save unasked" "$BO" '`--non-interactive`, and `--route` with `gate: false`'
+  assert_has "bundle-only: takes the lock with \`--section apply\`" "$BO" '--section apply --wait 600'
+  assert_has "bundle-only: releases the lock with \`release\`" "$BO" 'primary_sync.py" release'
+  assert_has "bundle-only: commit subject \`docs(knowledge): note — <short fact>\`" "$BO" '`docs(knowledge): note — <short fact>`'
+  assert_has "bundle-only: creates \`<noteBranch>\` when none exists" "$BO" 'checkout -b <noteBranch> origin/<epicBranch>'
+  assert_has "bundle-only: a rejected push stops the run" "$BO" 'rejected push stops the run'
+else
+  bad "missing: $BO"
+fi
+
+# ---------------------------------------------------------------------------
 echo "== README and release =="
 # ---------------------------------------------------------------------------
 assert_has "README documents \`/notion-dev:new-info\`"        "$README" '| `/notion-dev:new-info'
 assert_has "README Epic docs has the \`New information\` bullet" "$README" '- **New information.**'
 assert_version_above "notion-dev version bumped above the pre-change 0.22.0" "$MANIFEST" 0.22.0
+assert_has "CHANGELOG records the bundle-only release" "$ND/CHANGELOG.md" '## 2.1.0'
 
 echo
 if [ "$fails" -eq 0 ]; then

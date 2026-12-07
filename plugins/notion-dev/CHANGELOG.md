@@ -3,6 +3,12 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 2.1.0
+
+`new-info` saves a fact that no epic takes to the knowledge bundle (`references/bundle-only.md`):
+asked **Save** / **Skip** interactively, saved unasked under `--non-interactive` and for checked
+routed facts. Before, such a fact was dropped.
+
 ## 2.0.0
 
 Breaking. Legacy flows, schema 1-4 runs (`workflow.py legacy-runs` lists the unfinished ones to

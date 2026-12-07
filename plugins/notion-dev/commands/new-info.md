@@ -120,6 +120,10 @@ For each key in the apply block's `UNBLOCKED`, and for each `AC-IMPACT` ticket t
 
 Best-effort; a failed comment is named in the report and records `partial:new-info`. No ticket section is ever replaced or rewritten from here.
 
+## Bundle only
+
+When a fact's last epic is done and every one ended `unaffected`, `epic closed` or `not an epic`, or its scope was empty, read `${CLAUDE_PLUGIN_ROOT}/references/bundle-only.md` and run it for that fact before the next one starts.
+
 ## `--pr`
 
 Same scope, proposal, and gate; only the landing differs:
@@ -144,7 +148,7 @@ The one model-initiated form, run only from `references/fact-routing.md` step 4,
 ## Report
 
 Print, in this order — after the run's one `OUTCOME:` line, the first three items once per fact, in order, under a `Fact <i>/<n>: <short fact>` heading when there are several:
-- `OUTCOME: resolved` when every epic of every fact reads `updated`, `created+updated`, `closed` or `skipped — <reason>` and every `notion:` line reads `ok`; otherwise `OUTCOME: partial — <the failed epics and steps>`. A run that stopped before any epic reads `OUTCOME: stopped — <cause>`.
+- `OUTCOME: resolved` when every epic of every fact reads `updated`, `created+updated`, `closed` or `skipped — <reason>` every `notion:` line reads `ok` and no bundle-only save reads `failed`; otherwise `OUTCOME: partial — <the failed epics and steps>`. A run that stopped before any epic reads `OUTCOME: stopped — <cause>`.
 - The fact, `<short fact>`, and the scope: `N briefs, M open epics without a brief`, or the `--epic` list.
 - One line per epic in scope: `[<KEY>-<n>] <title> — updated | created+updated | closed | skipped — <REASON> · knowledge: <captured|empty|failed|unavailable>`, then indented `cleared:` / `added:` / `replaced:` / `next:` / `unblocked:` / `commented:` / `notion: ok | failed` / `AC-impact:` lines, each only when non-empty. The ` · knowledge: …` suffix is present for every epic whose `note --apply` outcome was not `failed` (Apply's `capture` call, above) and omitted for a `skipped` or `failed` epic, which never reached it. A failed epic carries its `CAUSE:`.
 - When scope step 2's `findEpics` returned `null`: `epic discovery unavailable — <signature recorded>; scope limited to briefs on disk`.
