@@ -28,7 +28,7 @@ Root causes found (evidence in §3):
 
 ## 2. Goals, non-goals, anti-goals
 
-**Goals.** One entry point (Carlos) for all work on a project; one owner per kind of information;
+**Goals.** One entry point (Carlos) for all work on a project, including noticing new facts and getting them into the bundle on the owner's yes; one owner per kind of information;
 process proportional to what a change touches; every unit of work in a fresh, focused session that
 returns a small structured result; the cheapest model that holds quality per role; a bundle that
 stays current and small without manual cleanup; project specifics as data and declared extensions,
@@ -138,13 +138,26 @@ Authority:
 
 | Freely | With the owner's yes | Never |
 |---|---|---|
-| read every allowlisted source; keep state; draft messages; propose tickets; create internal/product tickets via create-task after a `file` judgment; launch one unit of work | launch a batch; send a message to a stakeholder; relay an approval into a running session | edit code/config/tests; change a Notion Status itself; write `knowledge/` except through the write path; implement work in his own context |
+| read every allowlisted source; keep state; draft messages; propose tickets; create internal/product tickets via create-task after a `file` judgment; launch one unit of work; propose a fact | launch a batch; send a message to a stakeholder; relay an approval into a running session; apply a proposed fact | edit code/config/tests; change a Notion Status itself; write `knowledge/` except through the write path; implement work in his own context |
 
 Write guard: plugin `hooks/hooks.json` PreToolUse keyed on `agent_type == carlos` (frontmatter
 hooks are ignored for plugin agents) — writes limited to his state dir and drafts dir.
 State: `MEMORY.md` (BTC's sections: Follow-ups, Waiting on, Open items, Open questions, Cursors,
 Last report) on a `carlos-state` branch worktree, synced by a stdlib script replacing
 `karlos-state.js`; a SessionStart hook prints due follow-ups (replacing `karlos-due.js`).
+
+New information (2026-12-09, owner's decision). Carlos is the one agent that identifies new facts
+(a reply from a stakeholder, a deployment, a decision) while he reads his sources, so he writes them
+into the bundle, but never by himself. For each fact he shows the owner the sentence, its source
+(permalink, message id or commit) and the epics it probably touches, and asks. On a yes he launches
+one fresh background session whose prompt is the `/notion-dev:new-info "<fact>" [--epic <id>]…`
+line, which is exactly the `run-epic` path `new-info` already allows (the command stays
+user-invoked; the owner's yes in front of the shown fact is the confirmation), and reads that run's
+result. Several facts go in one prompt, as `new-info` already takes. The per-epic Apply / Skip /
+Revise gate still runs, and so does the bundle-only save when no epic takes the fact. He never
+launches it with `--non-interactive`, and never from a fact he inferred rather than found in a
+source. This makes `new-info` the only writer, as 5.2 requires; Carlos holds the proposal until
+the yes and records only a pointer to it in his state.
 
 Dispatch: Carlos absorbs `run-epic`'s coordinator (`scripts/coordinator.py`: shim resolution on
 Windows, `claude --bg` launch, resume-by-id after stop+rm, settle detection). Judgment between
@@ -345,7 +358,7 @@ work bypasses the plugin, and makes "PRs merged without a ticket" a counted, vis
 | **1.0.1** | retrieve fix (§5.7 first bullet) | ships alone: live client bug |
 | **2.0.0** | lanes, phase sessions, checked handoff, escalation, JSON result, script waits, parallel safety, models by role, review agents, slimming, retirements | dry-run on LAST, then BTC field test |
 | **2.1.0** | knowledge lifecycle incl. retroactive migration | dry-run LAST, then BTC |
-| **2.2.0** | Carlos, connectors, onboarding, dispatch/judgment (run-epic folded in) | dry-run LAST, then BTC |
+| **2.2.0** | Carlos (incl. proposing facts, applied on the owner's yes), connectors, onboarding, dispatch/judgment (run-epic folded in) | dry-run LAST, then BTC |
 
 Each release is measured against §3 on the pilot: input per ticket, Opus share, review rounds,
 fix-induced findings, truncated retrieves, PRs merged without a ticket. Estimates in this document
