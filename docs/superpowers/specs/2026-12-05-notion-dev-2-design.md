@@ -150,14 +150,15 @@ New information (2026-12-09, owner's decision). Carlos is the one agent that ide
 (a reply from a stakeholder, a deployment, a decision) while he reads his sources, so he writes them
 into the bundle, but never by himself. For each fact he shows the owner the sentence, its source
 (permalink, message id or commit) and the epics it probably touches, and asks. On a yes he launches
-one fresh background session whose prompt is the `/notion-dev:new-info "<fact>" [--epic <id>]…`
-line, which is exactly the `run-epic` path `new-info` already allows (the command stays
-user-invoked; the owner's yes in front of the shown fact is the confirmation), and reads that run's
-result. Several facts go in one prompt, as `new-info` already takes. The per-epic Apply / Skip /
-Revise gate still runs, and so does the bundle-only save when no epic takes the fact. He never
-launches it with `--non-interactive`, and never from a fact he inferred rather than found in a
-source. This makes `new-info` the only writer, as 5.2 requires; Carlos holds the proposal until
-the yes and records only a pointer to it in his state.
+one fresh background session whose prompt is the `/notion-dev:new-info "<fact>" --epic <id>…`
+line, plus `--non-interactive`: exactly the launch `run-epic` already makes, where the owner's yes
+in front of the shown fact and source is the confirmation (`new-info`'s own Apply / Skip / Revise
+gate does not run, so Carlos names the epics with `--epic` and the owner sees that scope in the
+proposal). The command stays user-invoked. Several facts go in one prompt, as `new-info` already
+takes. When no epic takes a fact, the bundle-only save keeps it. Carlos never proposes a fact he
+inferred rather than found in a source, and he reads the run's result. `new-info` stays the write
+path 5.2 names, so Carlos writes nothing to `knowledge/` himself; he holds the proposal until the
+yes and records only a pointer to it in his state.
 
 Dispatch: Carlos absorbs `run-epic`'s coordinator (`scripts/coordinator.py`: shim resolution on
 Windows, `claude --bg` launch, resume-by-id after stop+rm, settle detection). Judgment between
