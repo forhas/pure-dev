@@ -1,7 +1,7 @@
 {
   "name": "notion-dev",
   "description": "Opinionated development workflow: create-task → ticket → finalize with Notion-backed tickets and pluggable input sources.",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "author": {
     "name": "Forhas",
     "email": "forhas@gmail.com"

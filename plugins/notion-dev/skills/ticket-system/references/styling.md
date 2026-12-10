@@ -24,7 +24,9 @@ Tickets are first-class user-facing documents. The adapter applies a fixed visua
 | `Resolution Log` | epic update (same) | `purple` | — | — |
 | `Notes` | `/notion-dev:new-info` | `gray` | — | — |
 
-Unknown section names (including user-added ones) render with no color and no callout — the plugin only styles sections it owns. Match section names case-insensitively on base text; don't restyle sections a user has manually recolored (see "Heading attribute preservation" below).
+Write headings as `<h2 color="blue">Tasks</h2>`; a `{color="blue"}` suffix on `##` is stored as text.
+
+Unknown section names (including user-added ones) render with no color and no callout: the plugin styles only sections it owns. Match names case-insensitively on base text; don't restyle a manually recolored section (see "Heading attribute preservation").
 
 The last four sections appear on **epic pages only**. None takes an intro callout — they are self-explanatory, and a callout on every one would be noise. `Tasks` renders as to-do blocks (same convention as `Acceptance Criteria`). The zone-divider rule below applies to `Implementation` / `Merged` on ticket pages only; epic pages use the per-entry divider described under `appendToSection`.
 
@@ -96,5 +98,5 @@ After the callout (if any), render section body:
 
 ### Heading attribute preservation
 
-When `updateTicket`'s body merge re-writes an existing section, **read the existing heading's trailing attribute block** (e.g. `{color="orange"}`) and preserve it verbatim in the rewritten heading. Do not override a user's manual color choice. Only when the existing heading has no attribute should the adapter apply the canonical palette color from the table above.
+When `updateTicket`'s body merge re-writes an existing section, **read the existing heading's trailing attribute block** (e.g. `{color="orange"}`) and preserve it verbatim in the rewritten heading. Never override a user's color; apply the palette color only to a heading with no attribute.
 

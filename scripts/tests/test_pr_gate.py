@@ -192,5 +192,18 @@ class CliTests(Gate):
         self.assertFalse(json.loads(done.stdout)["passed"])
 
 
+
+class AttributionTests(unittest.TestCase):
+    LINK = "https://claude.ai/code/session_01AbCdEf"
+
+    def test_only_a_trailing_session_link_is_adopted(self):
+        import review_inputs
+        body = "## Summary\n\nOne change.\n"
+        for live in (body + "\n" + self.LINK, body + self.LINK + "\n", body.rstrip() + "\r\n\r\n" + self.LINK):
+            self.assertTrue(review_inputs.attribution_only(body, live), live)
+        for live in (body, body + "extra line", body + "\n" + self.LINK + "\nmore", body.replace("One", "Two") + self.LINK,
+                     "intro\n" + body + self.LINK, body + "https://example.com/session_x", body + self.LINK + "x y"):
+            self.assertFalse(review_inputs.attribution_only(body, live), live)
+
 if __name__ == "__main__":
     unittest.main()

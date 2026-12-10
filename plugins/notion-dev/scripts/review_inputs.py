@@ -38,6 +38,24 @@ def save(directory, value):
     return str(path)
 
 
+SESSION_LINK = re.compile(r"https://claude\.ai/code/session_\S+")
+
+
+def attribution_only(frozen, live):
+    """Whether `live` is the rendered body `frozen` plus only host session-attribution lines.
+
+    The host appends one such line to a PR body the build posts, so the live body can never equal
+    the render: pr_gate --state binds the frozen file and review-check binds the reviewed body, and
+    removing the line fails the second. Nothing else may differ: not a word, not a changed line.
+    """
+    frozen, live = (str(text).replace("\r\n", "\n") for text in (frozen, live))
+    head = frozen.rstrip("\n")
+    if not live.startswith(head):
+        return False
+    lines = [line.strip() for line in live[len(head):].split("\n") if line.strip()]
+    return bool(lines) and all(SESSION_LINK.fullmatch(line) for line in lines)
+
+
 def prepare(state, worktree, pr, sources=None):
     identity = read_json(state)
     current = revision(worktree)
@@ -55,10 +73,13 @@ def prepare(state, worktree, pr, sources=None):
     marker = frozen.with_name(frozen.name + ".recovered")    # sha of the body this step froze
     ours = frozen.exists() and marker.exists() and \
         marker.read_text(encoding="utf-8").strip() == hashlib.sha256(frozen.read_bytes()).hexdigest()
-    if not frozen.exists() or ours:
+    attributed = frozen.exists() and not ours and \
+        attribution_only(frozen.read_bytes().decode("utf-8"), observed["body"])
+    if not frozen.exists() or ours or attributed:
         # No build rendered one (finalize's existing-PR recovery): the reviewed live body is the
         # frozen body pr_gate --state compares with, refreshed when a reviewed correction changes
-        # it. A body anything else wrote (the build's render) no longer matches the marker: kept.
+        # it. A body anything else wrote (the build's render) no longer matches the marker: kept,
+        # unless the live body is that render plus the host's session-attribution line (`attributed`).
         data = observed["body"].encode("utf-8")
         fd, temporary = tempfile.mkstemp(dir=str(frozen.parent), prefix=".pr-body-")
         with os.fdopen(fd, "wb") as stream: stream.write(data)

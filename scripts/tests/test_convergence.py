@@ -178,6 +178,26 @@ class ConvergenceTests(unittest.TestCase):
         workflow.record_outcome(self.state, operation, 'confirmed', 'checkbox readback')
         self.assertEqual(len(log.read_text(encoding='utf-8').splitlines()), 4)
 
+    def test_create_with_host_default_false_binds_its_receipt(self):
+        # The dry run: the host added allow_async=false to a frozen create call and no receipt bound.
+        _, _, plan = self.record()
+        args = {'parent': {'page_id': 'a' * 32}, 'pages': [{'properties': {'title': 'Follow-up'}, 'content': 'Body\n'}]}
+        expected = {'name': 'mcp__notion__notion-create-pages', 'input': args}
+        operation = self.child(plan['ticket-resolution']['operation'], {'host_call': expected})
+        workflow.record_input(self.state, operation, begin=True)
+        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        log = self.log({'pages': [{'id': 'b' * 32}]}, 'write', name=expected['name'], args={**args, 'allow_async': False}, offset=0)
+        workflow.record_receipt(self.state, operation, log, 'fixture-session', 'write')
+        workflow.record_outcome(self.state, operation, 'confirmed', 'created page read back')
+
+    def test_create_equivalence_stays_narrow(self):
+        args = {'parent': {'page_id': 'a' * 32}, 'pages': [{'properties': {'title': 'T'}, 'content': 'B'}]}
+        expected = {'name': 'mcp__notion__notion-create-pages', 'input': args}
+        self.assertTrue(recording.equivalent_write(expected, {**expected, 'input': {**args, 'allow_async': False}}))
+        for change in ({'allow_async': True}, {'parent': {'page_id': 'b' * 32}},
+                       {'pages': [{'properties': {'title': 'T'}, 'content': 'B\n'}]}):
+            self.assertFalse(recording.equivalent_write(expected, {**expected, 'input': {**args, **change}}), change)
+
     def test_duplicate_or_missing_effect_stays_unknown(self):
         for body in ('absent', 'Merged café → facts\nMerged café → facts'):
             with self.subTest(body=body):

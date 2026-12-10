@@ -129,6 +129,26 @@ assert_present "an unknown parent relation target is usable null, never a guesse
 assert_present "an unusable property carries its \`missing-property:\` or \`wrong-type:\` signature" "$NC" 1 "$(total_lines "$NC")" \
   'entry\["signature"\] = \("missing-property:" if entry\["state"\] == "absent" else "wrong-type:"\) \+ key'
 
+# Dry-run findings (LAST, notion-dev 3.0.0): each guard names the mechanism, not the prose around it.
+DRY_ND=plugins/notion-dev
+DRY_INIT=$DRY_ND/commands/init.md
+DRY_STY=$DRY_ND/skills/ticket-system/references/styling.md
+DRY_RI=$DRY_ND/scripts/review_inputs.py
+DRY_REC=$DRY_ND/scripts/recording.py
+DRY_WF=$DRY_ND/scripts/workflow.py
+assert_present "init stages \`.mcp.json\` only when \`git check-ignore\` says it is not ignored" "$DRY_INIT" 1 "$(total_lines "$DRY_INIT")" \
+  '^git check-ignore -q \.mcp\.json [|][|] git add \.mcp\.json'
+assert_present "styling writes a colored heading as an \`<h2 color\` block tag" "$DRY_STY" 1 "$(total_lines "$DRY_STY")" \
+  '^Write headings as `<h2 color="blue">Tasks</h2>`'
+assert_present "review-inputs adopts the live body when only the host session link differs (\`attribution_only\`)" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
+  '^        attribution_only[(]frozen[.]read_bytes'
+assert_present "review-inputs freezes the live body in the branch that tests \`attributed\`" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
+  '^    if not frozen[.]exists[(][)] or ours or attributed:$'
+assert_present "the accepted write tools name create-pages" "$DRY_REC" 1 "$(total_lines "$DRY_REC")" \
+  '^WRITE_TOOLS = .*notion-create-pages'
+assert_present "record-receipt binds a create-pages call through \`equivalent_write\`" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
+  '^ +and equivalent_write[(]expected, actual[)]\),$'
+
 echo
 if [ "$fails" -eq 0 ]; then
   echo "All checks passed."

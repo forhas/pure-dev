@@ -861,7 +861,11 @@ def record_receipt(state, operation, transcript, session, call_id=None, readback
                     "adapter verdict must bind this exact intent/call/readback and explain the complete matched effect")
             observed["reconciliation"]["adapter_verdict"] = verdict
     else:
-        require(actual == expected, "host tool/arguments differ from frozen operation; use record-reconcile with fresh readback, never undo/replay")
+        # A create call has no page to read back before it ran, and an `allow_async` the host adds as false
+        # is its own default: equivalent_write accepts that alone for create-pages, every other call stays exact.
+        require(actual == expected or (expected.get("name") == "mcp__notion__notion-create-pages"
+                                       and equivalent_write(expected, actual)),
+                "host tool/arguments differ from frozen operation; use record-reconcile with fresh readback, never undo/replay")
     rt = Runtime(state)
     with rt.transaction() as data:
         require(data.get("host_session") == session, "foreign host session")
