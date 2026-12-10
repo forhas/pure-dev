@@ -377,7 +377,8 @@ The scaffolded `<knowledge.dir>/` is part of this commit: `/notion-dev:ticket`'s
 Ask `AskUserQuestion`: "Commit the new config files?" If yes:
 
 ```
-git add .claude/notion-dev.config.json .mcp.json <knowledge.dir>
+git add .claude/notion-dev.config.json <knowledge.dir>
+git check-ignore -q .mcp.json || git add .mcp.json   # a repo may gitignore it; a refused add commits nothing
 git commit -m "chore: initialize notion-dev plugin"
 ```
 

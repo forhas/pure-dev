@@ -3,6 +3,13 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.0.1
+
+Fixes from the LAST dry run. A PR body that is the build's render plus the host's session link is
+adopted as the frozen body, so the merge gate and the review check no longer disagree. A create call
+the host sends with `allow_async` false binds its receipt. Headings are written as `<h2 color>` block
+tags. `init` adds `.mcp.json` to its commit only when git does not ignore it.
+
 ## 3.0.0
 
 Breaking. `ticketSystem.staticProperties` now only sets values on new tickets. It no longer

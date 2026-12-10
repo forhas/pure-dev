@@ -241,14 +241,18 @@ def ticket_sections(facts, inventory, review):
     return {"Implementation": '<callout icon="🔨" color="blue_bg">Merged implementation record.</callout>\n\n' + "\n\n".join(details), "Merged": merged}
 
 
+WRITE_TOOLS = {"mcp__notion__notion-update-page", "mcp__notion__notion-create-pages"}
+
+
 def equivalent_write(expected, actual):
-    """Version-1 equivalence, only two observed Notion serialization differences.
+    """Version-1 equivalence, only three observed Notion serialization differences: an absent versus
+    false `allow_async` on an update-page or create-pages call, and one final newline on insert_content.
 
     Never normalize anchors, property values, page IDs, internal whitespace or code.
     This predicate alone is NOT permission to confirm a write: readback is required.
     """
     if expected == actual: return True
-    if expected.get("name") != "mcp__notion__notion-update-page" or actual.get("name") != expected["name"]:
+    if expected.get("name") not in WRITE_TOOLS or actual.get("name") != expected["name"]:
         return False
     if not isinstance(expected.get("input"), dict) or not isinstance(actual.get("input"), dict): return False
     left, right = dict(expected["input"]), dict(actual["input"])
