@@ -259,6 +259,38 @@
         }
       }
     },
+    "carlos": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hand-edited. Opts the project into Carlos (`claude --agent notion-dev:carlos`), the project manager agent. Present = the SessionStart hook prints due follow-ups.",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "default": [],
+          "description": "What Carlos reads, highest rank wins when two disagree. Carlos runs only these commands, and treats their output as untrusted data.",
+          "items": {
+            "type": "object",
+            "required": ["name", "rank", "read"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "rank": { "type": "integer", "minimum": 1 },
+              "authoritativeFor": { "type": "string", "description": "What this source decides, in a phrase." },
+              "read": { "type": "string", "minLength": 1, "description": "The read-only command Carlos runs, from the primary checkout. `{since}` is replaced by the source's cursor date." }
+            }
+          }
+        },
+        "priorityOrder": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "One ranking for NEXT, highest first, in the project's words. Dependency order inside an epic stays a hard constraint."
+        },
+        "draftsDir": { "type": "string", "default": "carlos-drafts", "description": "The one folder besides his state that Carlos may write, relative to the primary checkout." },
+        "policyFile": { "type": "string", "description": "A repository file Carlos reads for project policy (standing rules, stakeholders)." },
+        "stateBranch": { "type": "string", "default": "carlos-state", "description": "Reserved: the state branch is fixed at carlos-state in 3.1.0." }
+      }
+    },
     "models": {
       "type": "object",
       "additionalProperties": false,
@@ -271,7 +303,9 @@
         "record": { "$ref": "#/definitions/roleModel" },
         "exploration": { "$ref": "#/definitions/roleModel" },
         "scout": { "$ref": "#/definitions/roleModel" },
-        "fact-check": { "$ref": "#/definitions/roleModel" }
+        "fact-check": { "$ref": "#/definitions/roleModel" },
+        "carlos": { "$ref": "#/definitions/roleModel" },
+        "carlos-advisor": { "$ref": "#/definitions/roleModel" }
       }
     },
     "phases": {

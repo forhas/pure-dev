@@ -1,5 +1,5 @@
 {
-  "description": "notion-dev: publish the session id, and keep a --non-interactive run from ending its turn mid-run.",
+  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, and run Carlos's due-follow-ups and write guard.",
   "hooks": {
     "Stop": [
       {
@@ -20,6 +20,28 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-env.sh\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/carlos-hook.sh\" due",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/carlos-hook.sh\" guard",
             "timeout": 10
           }
         ]

@@ -67,6 +67,40 @@ ticket keys need the config's `project.key` prefix (`--key-prefix` overrides).
 5. Delete the client's copies of what the plugin now does (scope and decomposition prose,
    local mirrors of the knowledge scripts).
 
+## Carlos, the project manager (3.1.0)
+
+`claude --agent notion-dev:carlos` starts the project manager: a status report (DUE / WAITING ON /
+CHANGED / NEXT / INCONSISTENCIES, every line tagged `[fact]`, `[inferred]` or `[rec]`), reminders,
+commitments owed in either direction, and what to do next. He reads; he does not write code, run
+releases or change a ticket's Status.
+
+- **Opt in** with a `carlos` block in `.claude/notion-dev.config.json`: `sources[]` (name, `rank`,
+  `authoritativeFor`, a read-only `read` command with `{since}`), `priorityOrder[]`, `draftsDir`,
+  `policyFile`. Carlos runs only those commands and treats their output as data. Roles:
+  `models.carlos` (Sonnet, medium) and `models.carlos-advisor` (Opus, high).
+- **State** is one file on the orphan branch `carlos-state`, checked out at
+  `.claude/agent-memory/carlos/`, hidden from `git status` through `.git/info/exclude`. It syncs
+  between machines through origin: no commits on the base branch, no CI run, no dirty tree.
+  `carlos.py state setup|pull|push|status`; `state adopt-karlos` carries a project's earlier
+  `karlos` state over once.
+- **Permission.** Carlos runs `carlos.py` through Bash, and the session-start hook tells him the
+  exact command. Approve it once with "don't ask again", or add a rule such as
+  `Bash(*/python3 */notion-dev/scripts/carlos.py *)` (the interpreter is `python` on Windows).
+  Verified with a real `claude --agent notion-dev:carlos` session: the guard blocked a write
+  outside his folders, allowed one in the drafts folder, and state setup, edit and push ran.
+- **Follow-ups** (`- [ ] YYYY-MM-DD · what · src: …`) surface at session start through a hook
+  (`NOTION_DEV_CARLOS_DUE=off` silences it), with no model call.
+- **A write guard** (a plugin `PreToolUse` hook keyed on `agent_type`) limits his file writes to
+  his state folder and `draftsDir`; other sessions are never affected. Bash writes are bounded by
+  his instructions, not by the hook.
+- **New facts** reach the bundle only through `/notion-dev:new-info`, which stays user-invoked:
+  Carlos shows the owner the sentence, its source and the epics, and only on a yes builds the
+  line (`carlos.py new-info-prompt`) and launches it as a background session (`carlos.py launch`,
+  non-interactive, never a bypass flag, only `/notion-dev:` prompts).
+- **Dispatch** is one unit per yes through the existing commands (`run-epic`, `ticket`); a batch
+  needs the owner to name it. Folding the coordinator's settle and judgment loop into Carlos is
+  not part of this release.
+
 ## Epic retrieve never returns an empty context (1.0.1)
 
 The epic-root knowledge retrieve passed `--lexical "<ticket title>"` together with the root key;

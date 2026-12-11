@@ -124,6 +124,12 @@ result; the record step writes them.
 
 ### 5.3 Carlos (D3, D8)
 
+*Status (2026-12-11): shipped as notion-dev 3.1.0 (the "2.2" of D11 became 3.1 after 2.1 and 3.0
+took other contents). In 3.1.0: the agent, state, due hook, write guard, `carlos.sources[]`
+config, new-info proposals and one-unit launches. Not in 3.1.0: absorbing the coordinator's settle
+and judgment loop, batch approval and the Opus-advisor delegation as code (the agent asks an
+Opus subagent in prose). Project sources are config-declared read commands, not per-source skills.*
+
 Ships as plugin agent `notion-dev:carlos`, run with `claude --agent notion-dev:carlos` (the
 project may set it as the default `agent`). Model Sonnet, effort medium; an Opus advisor subagent
 (effort high) for prioritisation trade-offs, outcome judgment when a deterministic check fails,
