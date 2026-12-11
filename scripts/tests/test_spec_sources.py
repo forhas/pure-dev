@@ -178,6 +178,18 @@ class SpecSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "knowledge.python"):
             spec_module.argv(source, "A", self.repo, None)
 
+    def test_a_relative_worktree_still_resolves_the_spec_path(self):
+        import os
+        import specs as spec_module
+        self.opt_in()
+        source = workflow.spec_config(self.repo)["sources"][0]
+        previous = os.getcwd()
+        self.addCleanup(os.chdir, previous)
+        os.chdir(self.root)
+        values, summary = spec_module.snapshot([source], "HMAC", Path(self.repo.name), sys.executable)
+        self.assertEqual(values["specsource-tree"]["sections"][0]["text"], "HMAC: every request is signed.\n")
+        self.assertEqual(summary["tree"]["ids"], ["HMAC"])
+
     def test_a_bumped_spec_pin_makes_the_inputs_stale(self):
         observed = self.opt_in()
         result = self.prepared(observed, workflow.spec_config(self.repo))

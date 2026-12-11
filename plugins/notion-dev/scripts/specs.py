@@ -106,6 +106,7 @@ def snapshot(configured, ticket_text, worktree, python):
     A source whose citation matches nothing contributes no input and is reported with empty
     ids, so the author sees the miss instead of a silent skip.
     """
+    worktree = Path(worktree).resolve()    # {path} is substituted for a command that runs with cwd=worktree
     inputs, summary, total = {}, {}, 0
     for source in configured:
         ids = cited(source, ticket_text)
