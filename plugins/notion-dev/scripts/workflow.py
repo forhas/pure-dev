@@ -233,6 +233,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                 "schema-5 takeover needs the actual host session in preflight --session")
         # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
+        submodules = ""
         if not old:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
             # The branch the PR will actually target, which is what the implementation
@@ -244,6 +245,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
             git(root, "fetch", "origin")
             git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
+            submodules = init_submodules(worktree)
         else:
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; use finalize if a PR exists")
@@ -256,8 +258,26 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             state.pop("record_recovery", None)
         atomic_json(marker, body)
         preflight_marker.unlink()
-    return {"marker": str(marker), "worktree": str(worktree), "branch": branch,
-            "runtime": str(runtime_path), "resumed": bool(old)}
+    result = {"marker": str(marker), "worktree": str(worktree), "branch": branch,
+              "runtime": str(runtime_path), "resumed": bool(old)}
+    if submodules: result["submodules"] = submodules
+    return result
+
+
+def init_submodules(worktree):
+    """A fresh worktree has empty submodule directories; populate them, bounded and never fatal.
+
+    Returns "" when there is nothing to do or it worked, else a warning the run must report so
+    the user can initialise them from local clones instead of the network.
+    """
+    if not (Path(worktree) / ".gitmodules").exists(): return ""
+    try:
+        done = subprocess.run(["git", "-C", str(worktree), "submodule", "update", "--init", "--recursive"],
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return "submodules not initialised in the worktree; initialise them before building"
+    return "" if done.returncode == 0 else "submodules not initialised in the worktree; initialise them before building"
 
 
 def remove_worktree(project, worktree):

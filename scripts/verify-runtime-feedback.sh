@@ -440,8 +440,8 @@ if [ -f "$TS" ]; then
   # The operation has its own reference since 2.0 (record loads it without the creation manual).
   TSREFRESH=plugins/notion-dev/skills/ticket-system/references/refresh-tasks.md
 
-  assert_present "ticket-system: refreshEpicTasks returns without writing when there is no ## Tasks section" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'If the epic page has no `## Tasks` section, warn once and return without writing one'
+  assert_present "ticket-system: refreshEpicTasks returns without writing when there is no or a duplicate ## Tasks section" \
+    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'If the epic page has no `## Tasks` section, or two, warn once and return without writing[.]'
 
   assert_present "ticket-system: upsertSection creating an absent section is the mechanism being guarded" \
     "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'which \*creates\* a section that is absent'

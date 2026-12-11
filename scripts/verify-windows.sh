@@ -222,5 +222,11 @@ assert_has "merge_turn.py: \`since\` is parsed with \`strptime\` and \`TIME_FORM
 assert_has "the merge-turn fixtures resolve the temp root, so no path is a short name" \
   scripts/tests/test_merge_turn.py 'self.dir = Path(self.temp.name).resolve()'
 
+LI=$ND/references/lean-intake.md
+assert_present "lean-intake: the claim command runs under \`MSYS_NO_PATHCONV=1\` so a title starting with / is never rewritten to a path" "$LI" 1 "$(total_lines "$LI")" \
+  '^MSYS_NO_PATHCONV=1 python3 .*workflow[.]py" claim --project'
+assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
+  '^Write `knowledge[.]python` as `PYTHON_CMD`'
+
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

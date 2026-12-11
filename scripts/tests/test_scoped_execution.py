@@ -278,7 +278,7 @@ class ScopedExecutionTests(unittest.TestCase):
         self.assertIn('Human approval still required', update['new_str'])
         self.assertIn('four outcomes, not three', update['new_str'])
         self.assertNotIn('## Notes', update['old_str'])
-        self.assertIn('## Merged', writes[1]['data']['host_call']['input']['content'])
+        self.assertIn('<h2 color="green">Merged</h2>', writes[1]['data']['host_call']['input']['content'])
 
     def test_acceptance_ticks_only_exact_source_text_and_never_swallows_human_sections(self):
         inventory = {'items': [{'id': 'AC1', 'kind': 'acceptance', 'text': 'Exact criterion.'}]}

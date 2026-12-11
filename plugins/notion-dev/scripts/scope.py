@@ -213,14 +213,15 @@ def fold_declarations(target, pages):
     return found
 
 
-PREMISES_HEADING_RE = re.compile(r"^#{1,4}\s+Premises to verify\b", re.I)
+PREMISES_HEADING_RE = re.compile(r"^(?:#{1,4}\s+|<h[1-4]\b[^>]*>\s*)Premises to verify\b", re.I)
+HEADING_LINE_RE = re.compile(r"^(?:#{1,6}\s|<h[1-6]\b[^>]*>)")   # a markdown heading or a Notion block-tag heading
 
 
 def premise_items(ticket_text):
     """Bullets under a ticket's `Premises to verify` heading, verbatim."""
     items, inside = [], False
     for line in ticket_text.replace("\r\n", "\n").split("\n"):
-        if re.match(r"^#{1,6}\s", line):
+        if HEADING_LINE_RE.match(line):
             inside = bool(PREMISES_HEADING_RE.match(line))
             continue
         if inside:

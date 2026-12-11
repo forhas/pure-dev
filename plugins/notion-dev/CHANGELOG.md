@@ -3,6 +3,17 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.0.2
+
+Fixes from the 3.0.1 field test and the first triage of the older client logs. `claim` runs under
+`MSYS_NO_PATHCONV=1`, so a ticket title starting with `/` no longer reaches the branch slug as a path,
+and initialises submodules in a new worktree (a failure is a warning, never fatal). `init` records
+`knowledge.python` when `python3` is not the usable interpreter. The record builder accepts inline
+`<code>` spans, writes colored headings as `<h2 color>` block tags and finds them again. Premises under
+a block-tag heading are read and end at the next one. A page with two `Tasks` headings is not refreshed.
+The budget approval prompt asks for the phrase as the whole message. `release-metrics.py` takes
+`--workflow`.
+
 ## 3.0.1
 
 Fixes from the LAST dry run. A PR body that is the build's render plus the host's session link is

@@ -1309,7 +1309,7 @@ class Runtime:
                                      ". Start with workflow.py resume-view, preserve evidence/history/budgets, adopt ownership safely, "
                                      "and issue a NEW approval challenge for this session. Do not replay the phrase below."},
                 "instruction": "If approval may wait, offer the fresh-conversation resume prompt FIRST to avoid reloading this large history. "
-                               "Show reason, scope, head and removed_inputs; ask the user to send this exact phrase only if they authorize this scope in THIS session. "
+                               "Show reason, scope, head and removed_inputs; ask the user to send this exact phrase, alone as the whole message, only if they authorize this scope in THIS session. "
                                "Then budget-extend captures that actual user message. No automatic approval or budget reset."}
 
     def budget_extend(self, request_id, transcript, session, message_id, worktree):
