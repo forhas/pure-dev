@@ -122,8 +122,8 @@ checks the diff against the cited text. **Off by default; nothing changes unless
 - `citation`: a regex over the ticket text; group 1 is the ID.
 - `resolve`: an argv array run from the worktree root, never a shell string. It prints the text of
   one ID. `{id}` and `{path}` are substituted inside an element; an element that is exactly
-  `{python}` is your `knowledge.python`. Output is capped at 64 KB per section, 512 KB in all,
-  30 s per call.
+  `{python}` is your `knowledge.python`. A section over 64 KB, cited sections over 512 KB in
+  all, or a call over 30 s stops `review-inputs`; nothing is truncated.
 - The key is read from the worktree's **committed** config, so commit it like the rest of the file.
 
 Write requirements that cite and state the obligation (`Implement [S_WITHDRAW]: refuse above the

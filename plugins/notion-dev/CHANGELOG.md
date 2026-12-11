@@ -18,8 +18,8 @@ contract then carries `spec_rules`: check the diff against every cited section a
 requirement the diff does not implement, code that contradicts a section, and behaviour no cited
 section covers. A cited ID that does not resolve stops `review-inputs`. Setup is in the README.
 
-Deferred: recording the cited IDs in the requirements inventory at intake, and detecting that the
-spec moved under open epics (a re-scope trigger).
+Deferred: recording the cited IDs in the requirements inventory at intake (tracked in #120), and
+detecting that the spec moved under open epics, a re-scope trigger (tracked in #121).
 
 ## 3.1.1
 
