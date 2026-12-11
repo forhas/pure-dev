@@ -1,0 +1,23 @@
+{
+  "project": {
+    "key": "TEST",
+    "name": "Example"
+  },
+  "ticketSystem": {
+    "databaseId": "fixture-db",
+    "epicProperty": "Epic",
+    "parentTaskProperty": "Parent task",
+    "epicMarkerProperty": "Is Epic"
+  },
+  "git": {
+    "baseBranch": "main"
+  },
+  "verify": {
+    "steps": [
+      {
+        "name": "check",
+        "cmd": "printf checked"
+      }
+    ]
+  }
+}

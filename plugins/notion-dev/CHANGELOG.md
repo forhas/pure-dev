@@ -3,6 +3,24 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.2.0
+
+`specSources`: an opt-in way to review a diff against an external specification (an RFC, an API
+contract, a protocol spec in a submodule). **No behavior change unless `specSources` is set**: a
+project without the key runs no new code, command, prompt, input or packet field, and its
+`review-inputs` output, manifest and review packet keep their exact shapes (pinned by
+`scripts/tests/test_spec_sources.py` and `scripts/verify-spec-sources.sh`).
+
+With the key, `workflow.py review-inputs` finds the IDs the ticket cites (the `citation` regex),
+resolves each through the project's own `resolve` command (an argv array, no shell), and freezes the
+text with the spec's pinned revision as the review input `specsource-<name>`. The reviewer's result
+contract then carries `spec_rules`: check the diff against every cited section and report a
+requirement the diff does not implement, code that contradicts a section, and behaviour no cited
+section covers. A cited ID that does not resolve stops `review-inputs`. Setup is in the README.
+
+Deferred: recording the cited IDs in the requirements inventory at intake (tracked in #120), and
+detecting that the spec moved under open epics, a re-scope trigger (tracked in #121).
+
 ## 3.1.1
 
 Fix: a git read that fails inside `carlos.py` (for example git refusing a repository it does not

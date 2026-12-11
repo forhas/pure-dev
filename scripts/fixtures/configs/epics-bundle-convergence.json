@@ -1,0 +1,32 @@
+{
+  "project": {
+    "key": "TEST",
+    "name": "Example"
+  },
+  "ticketSystem": {
+    "databaseId": "fixture-db",
+    "epicProperty": "Epic",
+    "parentTaskProperty": "Parent task",
+    "epicMarkerProperty": "Is Epic"
+  },
+  "git": {
+    "baseBranch": "main"
+  },
+  "verify": {
+    "steps": [
+      {
+        "name": "check",
+        "cmd": "printf checked"
+      }
+    ]
+  },
+  "knowledge": {
+    "dir": "knowledge",
+    "retrieveBudget": 8000,
+    "python": "python3"
+  },
+  "convergence": {
+    "nonGoalDestination": "backlog",
+    "rateWindow": 3
+  }
+}

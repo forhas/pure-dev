@@ -1,0 +1,20 @@
+{
+  "project": {
+    "key": "TEST",
+    "name": "Example"
+  },
+  "ticketSystem": {
+    "databaseId": "fixture-db"
+  },
+  "git": {
+    "baseBranch": "main"
+  },
+  "verify": {
+    "steps": [
+      {
+        "name": "check",
+        "cmd": "printf checked"
+      }
+    ]
+  }
+}
