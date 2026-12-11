@@ -3,6 +3,7 @@
 `carlos.py` is the mechanism half of the project-manager agent; the judgment half is
 `agents/carlos.md`. State runs against a throwaway repo with a bare `origin`.
 """
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,16 @@ class DueTests(unittest.TestCase):
             note = carlos.due({"cwd": str(opted)})
             self.assertIn("not set up", note["systemMessage"])
             self.assertIsNone(carlos.due({"cwd": str(opted)}, env={"NOTION_DEV_CARLOS_DUE": "off"}))
+
+    def test_an_empty_carlos_block_is_an_opt_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp)
+            (repo / ".claude/notion-dev.config.json").write_text('{"carlos": {}}', encoding="utf-8")
+            self.assertIn("not set up", carlos.due({"cwd": str(repo)})["systemMessage"])
+            carlos.setup(repo)
+            (carlos.state_dir(repo) / "MEMORY.md").write_text(DueTests.MEMORY, encoding="utf-8")
+            out = carlos.due({"cwd": str(repo)}, now=datetime(2026, 12, 10))
+            self.assertIn("2 follow-ups due", out["systemMessage"])
 
     def test_a_carlos_session_is_told_how_to_run_the_script(self):
         with tempfile.TemporaryDirectory() as tmp:

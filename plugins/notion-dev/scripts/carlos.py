@@ -87,6 +87,11 @@ def carlos_config(root):
     return block if isinstance(block, dict) else {}
 
 
+def opted_in(root):
+    """The block's presence is the opt-in; `"carlos": {}` is a valid, all-defaults configuration."""
+    return isinstance(config(root).get("carlos"), dict)
+
+
 def state_dir(root):
     return Path(root) / REL_DIR
 
@@ -294,7 +299,7 @@ def due_report(payload, env=None, now=None):
     if env.get("NOTION_DEV_CARLOS_DUE", "").lower() == "off":
         return None
     root = main_root((payload or {}).get("cwd") or os.getcwd())
-    if root is None or not carlos_config(root):
+    if root is None or not opted_in(root):
         return None
     directory = state_dir(root)
     if not is_set_up(directory):
