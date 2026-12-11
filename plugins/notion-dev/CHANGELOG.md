@@ -3,6 +3,12 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.1.1
+
+Fix: a git read that fails inside `carlos.py` (for example git refusing a repository it does not
+trust) is no longer reported as an unresolved sync conflict. Only unmerged files found by a read
+that succeeded count as one (#117).
+
 ## 3.1.0
 
 Carlos, the project manager agent (`claude --agent notion-dev:carlos`; design in the notion-dev 2

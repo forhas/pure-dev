@@ -200,6 +200,13 @@ class StateTests(unittest.TestCase):
         self.assertEqual(carlos.push(self.repo), 0)
         self.assertEqual(carlos.pull(self.repo), 0)
 
+    def test_a_failing_git_read_is_not_reported_as_a_conflict(self):
+        carlos.setup(self.repo)
+        directory = carlos.state_dir(self.repo)
+        with patch.object(carlos, "git", return_value=(False, "", "fatal: detected dubious ownership")):
+            self.assertFalse(carlos.conflicted(directory))
+        self.assertFalse(carlos.conflicted(directory))        # a clean worktree is no conflict either
+
     def test_commands_report_exit_3_when_not_set_up(self):
         for command in (carlos.pull, carlos.push, carlos.status):
             self.assertEqual(command(self.repo), 3)
