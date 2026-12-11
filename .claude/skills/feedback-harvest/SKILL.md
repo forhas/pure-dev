@@ -104,10 +104,13 @@ deciding a section unchanged — a free-form recurrence or correction can be app
 touching either `Occurrences` or `Last seen`.
 
 **Reconcile the heading list before triage.** Print every `## ` heading of every source and
-count them. That count is the harvest's inventory: each heading is a section to triage or a
-legacy block to report, and the archive's totals must add up to it. A section nobody listed is
-how one gets left untriaged without anyone deciding to leave it (a laptop copy once carried a
-section the dev-box copy did not; only the heading list shows that).
+**classify each one**: a signature section (Phase 8's token test), a legacy block, or a prose line
+that merely starts with `## ` and is no boundary. Then account for every signature section and
+legacy block as one triage item, one deduplicated group, or one explicit `unread` note. Raw heading
+counts never have to equal the archive's totals — identical copies collapse and one legacy block can
+name several signatures — but no classified heading may be left without an item. A section nobody
+listed is how one gets left untriaged without anyone deciding to leave it (a laptop copy once carried
+a section the dev-box copy did not; only the heading list shows that).
 
 **Legacy blocks.** Older logs hold pre-structured dated blocks (`## 2026-09-15 — run …`) whose
 bullets name signatures in prose. They are not signature sections and Phase 8's boundary test
