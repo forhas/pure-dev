@@ -128,11 +128,26 @@ def exclude_state(root):
                         encoding="utf-8", newline="\n")
 
 
+def ensure_upstream(directory, remote):
+    """Finish an initialisation whose first push failed: a state branch without an upstream cannot pull or push."""
+    if git(["rev-parse", "--symbolic-full-name", "@{upstream}"], directory)[0]:
+        return True, ""
+    if git(["ls-remote", "--exit-code", "--heads", remote, BRANCH], directory)[0]:
+        git(["fetch", "--quiet", remote, BRANCH + ":refs/remotes/" + remote + "/" + BRANCH], directory)
+        ok, _, err = git(["branch", "--set-upstream-to", remote + "/" + BRANCH], directory)
+    else:
+        ok, _, err = git(["push", "--quiet", "-u", remote, BRANCH], directory)
+    return ok, err
+
+
 def setup(root, remote="origin"):
     exclude_state(root)
     directory = state_dir(root)
     if is_set_up(directory):
         print("already set up: " + str(directory))
+        ok, err = ensure_upstream(directory, remote)
+        if not ok:
+            return fail("the state branch has no upstream and publishing it failed: " + err)
         return pull(root)
     if directory.exists() and any(directory.iterdir()):
         return fail(str(directory) + " exists and is not a worktree; move its contents away, then run setup again")

@@ -188,6 +188,18 @@ class StateTests(unittest.TestCase):
         self.assertIn("unresolved sync conflict", out["systemMessage"])
         self.assertNotIn("follow-up", out["systemMessage"].split("conflict")[0])
 
+    def test_a_setup_whose_first_push_failed_finishes_on_retry(self):
+        origin = Path(run("remote", "get-url", "origin", cwd=self.repo).stdout.strip())
+        hook = origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        with patch("sys.stderr"):
+            self.assertEqual(carlos.setup(self.repo), 1)
+        hook.unlink()
+        self.assertEqual(carlos.setup(self.repo), 0)
+        self.assertEqual(carlos.push(self.repo), 0)
+        self.assertEqual(carlos.pull(self.repo), 0)
+
     def test_commands_report_exit_3_when_not_set_up(self):
         for command in (carlos.pull, carlos.push, carlos.status):
             self.assertEqual(command(self.repo), 3)
