@@ -140,9 +140,9 @@ def _run(cmd, cwd=None):
         return 1, str(exc)
 
 
-def ticketless(project, since, key_re):
+def ticketless(project, since, key_re, workflow=None):
     lines, notes = [], []
-    code, out = _run([sys.executable, str(WORKFLOW), "catch-up", "--project", str(project)])
+    code, out = _run([sys.executable, str(workflow or WORKFLOW), "catch-up", "--project", str(project)])
     if code:
         notes.append("catch-up unavailable")
     else:
@@ -186,13 +186,14 @@ def main(argv=None):
     ap.add_argument("--project", required=True, help="repo root holding .claude/notion-dev")
     ap.add_argument("--since", required=True, help="YYYY-MM-DD")
     ap.add_argument("--key-prefix", help="ticket key prefix (default: the config's project.key)")
+    ap.add_argument("--workflow", help="path to the plugin's scripts/workflow.py, for the ticketless-merge catch-up when this script is run outside a full checkout")
     args = ap.parse_args(argv)
     prefix = args.key_prefix or configured_prefix(args.project)
     if not prefix:
         ap.error("no project.key in " + args.project + "/.claude/notion-dev.config.json; pass --key-prefix")
     key_re = key_pattern(prefix)
     usage = ticket_usage(sorted(glob.glob(os.path.expanduser(args.transcripts))), args.since, key_re, args.project)
-    merged, notes = ticketless(args.project, args.since, key_re)
+    merged, notes = ticketless(args.project, args.since, key_re, args.workflow)
     sys.stdout.write(render(usage, ledger_rounds(args.project, args.since), merged, notes))
     return 0
 

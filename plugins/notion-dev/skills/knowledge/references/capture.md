@@ -81,7 +81,7 @@ nothing and return the same `empty` block with `COMMIT: none`, so recovery runs 
 
 **2. Verify before citing.** A specific claim — a count, an order, a location — is checked against
 the file it names before it is written. `sources[]` cites the PR and the ticket by URL and any
-code path by relative path; `applies_to` carries the globs a later merge should re-read this
+code path by relative path (a refused ticket URL: cite the PR only, never `--no-verify`); `applies_to` carries the globs a later merge should re-read this
 concept against.
 
 **3. Collide.** Dedupe against `KNOWLEDGE_CONTEXT` first, then one call per surviving candidate:

@@ -115,9 +115,10 @@ Fresh runs initialize the returned runtime with `init --run <invocation> --ticke
 After readiness, claim with:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --project "$REPO_ROOT" --preflight "$RUN_MARKER" --ticket <key> --title <title> --state "$RUNTIME_STATE"
+MSYS_NO_PATHCONV=1 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --project "$REPO_ROOT" --preflight "$RUN_MARKER" --ticket <key> --title <title> --state "$RUNTIME_STATE"
 ```
 
+`MSYS_NO_PATHCONV=1` keeps Git Bash from rewriting a title that starts with `/` into a path.
 On an explicitly resolved lean resume add `--resume`. The helper serializes the claim with a
 kernel lock, checks ownership again, creates the worktree on a fresh branch, writes
 the ticket marker and retires the preflight marker. Save its returned paths, especially the

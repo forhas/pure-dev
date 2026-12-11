@@ -179,7 +179,8 @@ def section_edits(body, sections):
             updates.append({"old_str": old, "new_str": old.rstrip() + "\n\n" + content.rstrip() + "\n\n"})
         else:
             color = {"Implementation": "blue", "Merged": "green", "Resolution Log": "purple", "Tasks": "blue"}.get(name)
-            heading = "## " + name + (' {color="' + color + '"}' if color else "")
+            # A `{color}` suffix written through insert_content is stored as literal text; the block tag applies.
+            heading = '<h2 color="' + color + '">' + name + "</h2>" if color else "## " + name
             additions.append(("---\n\n" if name in {"Implementation", "Merged"} else "") + heading + "\n\n" + content.rstrip())
     calls = []
     if updates: calls.append({"command": "update_content", "content_updates": updates})
@@ -189,7 +190,9 @@ def section_edits(body, sections):
 
 def section_headings(body):
     """A heading quoted in a fenced example is not a page section."""
-    require(not re.search(r"<code\b", body, re.I), "HTML code blocks require adapter parsing")
+    # An inline `<code>x</code>` span on one line hides no heading; only an unclosed or multi-line block does.
+    require(not re.search(r"<code\b", re.sub(r"<code\b[^>\n]*>[^\n]*?</code>", "", body, flags=re.I), re.I),
+            "HTML code blocks require adapter parsing")
     headings, fence = [], None
     for line in re.finditer(r"^.*(?:\n|$)", body, re.M):
         marker = re.match(r"[ \t]*(`{3,}|~{3,})", line[0])
@@ -199,7 +202,7 @@ def section_headings(body):
             elif token[0] == fence[0] and len(token) >= len(fence) and not line[0][marker.end():].strip(): fence = None
             continue
         if fence is None:
-            h = re.compile(r"## ([^\n]+)\n?").match(body, line.start())
+            h = re.compile(r"(?:## |<h2\b[^>]*>)([^\n]+?)(?:</h2>)?(?=\n|$)\n?").match(body, line.start())
             if h: headings.append(h)
     require(fence is None, "unclosed code fence; reconcile content before writing")
     return headings

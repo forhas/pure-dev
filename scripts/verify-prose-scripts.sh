@@ -149,6 +149,22 @@ assert_present "the accepted write tools name create-pages" "$DRY_REC" 1 "$(tota
 assert_present "record-receipt binds a create-pages call through \`equivalent_write\`" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
   '^ +and equivalent_write[(]expected, actual[)]\),$'
 
+# 3.0.2 field-test fixes: one mechanism each, anchored on one line.
+assert_present "the budget approval instruction asks for the phrase alone as the whole message" "$DRY_ND/scripts/runtime.py" 1 "$(total_lines "$DRY_ND/scripts/runtime.py")" \
+  'send this exact phrase, alone as the whole message,'
+assert_present "review-accounting asks for the phrase alone as the whole message" "$DRY_ND/references/review-accounting.md" 1 "$(total_lines "$DRY_ND/references/review-accounting.md")" \
+  '^phrase, alone as the whole message, only if they authorize it'
+assert_present "capture cites the PR only for a refused source, never \`--no-verify\`" "$DRY_ND/skills/knowledge/references/capture.md" 1 "$(total_lines "$DRY_ND/skills/knowledge/references/capture.md")" \
+  'cite the PR only, never `--no-verify`'
+assert_present "create-ops: a bare file name ending in \`.md\` is written as inline code" "$DRY_ND/skills/ticket-system/references/create-ops.md" 1 "$(total_lines "$DRY_ND/skills/ticket-system/references/create-ops.md")" \
+  'bare file name ending in `[.]md`'
+assert_present "claim initialises submodules through \`init_submodules\`" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
+  '^            submodules = init_submodules[(]worktree[)]$'
+assert_present "release-metrics takes \`--workflow\` for the catch-up script" "scripts/analysis/release-metrics.py" 1 "$(total_lines scripts/analysis/release-metrics.py)" \
+  'add_argument[(]"--workflow"'
+assert_present "scope reads a block-tag heading (\`<h\`) as a section boundary through \`HEADING_LINE_RE\`" "$DRY_ND/scripts/scope.py" 1 "$(total_lines "$DRY_ND/scripts/scope.py")" \
+  '^HEADING_LINE_RE = .*<h'
+
 echo
 if [ "$fails" -eq 0 ]; then
   echo "All checks passed."
