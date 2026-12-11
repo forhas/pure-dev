@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugins/notion-dev/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import carlos
-from runtime import Invalid
+from runtime import Invalid, bash_exe
 
 HOOK = ROOT / "plugins/notion-dev/hooks/carlos-hook.sh"
 
@@ -138,11 +138,11 @@ class GuardTests(unittest.TestCase):
         payload = {"agent_type": "notion-dev:carlos", "tool_name": "Write", "cwd": str(self.repo),
                    "tool_input": {"file_path": str(self.repo / "src.py")}}
         def hook(data):
-            return subprocess.run(["bash", str(HOOK), "guard"], input=json.dumps(data), encoding="utf-8",
+            return subprocess.run([bash_exe(), str(HOOK), "guard"], input=json.dumps(data), encoding="utf-8",
                                   capture_output=True).returncode
         self.assertEqual(hook(payload), 2)
         self.assertEqual(hook({**payload, "agent_type": "other"}), 0)
-        self.assertEqual(subprocess.run(["bash", str(HOOK), "nonsense"], input="{}", encoding="utf-8").returncode, 0)
+        self.assertEqual(subprocess.run([bash_exe(), str(HOOK), "nonsense"], input="{}", encoding="utf-8").returncode, 0)
 
 
 class StateTests(unittest.TestCase):
