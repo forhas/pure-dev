@@ -1,0 +1,437 @@
+"""Carlos: state sync, due follow-ups, the write guard, and approved launches (spec §5.3).
+
+Standard library only. Carlos is the project's PM agent (`notion-dev:carlos`); this script is
+every mechanism he needs that is not judgment:
+
+  state setup|pull|push|status|adopt-karlos   his one state file, on an orphan branch worktree
+  due                                         SessionStart hook: follow-ups dated today or earlier
+  guard                                       PreToolUse hook: his file writes stay in two folders
+  launch --prompt P [--role R]                one owner-approved unit, as a `claude --bg` session
+  new-info-prompt --fact F --epic E ...       the quoted /notion-dev:new-info line for shown facts
+
+The state lives on branch `carlos-state` (worktree `.claude/agent-memory/carlos/`, ignored on the
+base branch), so it syncs between machines through origin without commits on the base branch, CI
+runs or a dirty tree. Output is UTF-8 and LF on every platform.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from runtime import Invalid, require
+
+BRANCH = "carlos-state"
+REL_DIR = Path(".claude") / "agent-memory" / "carlos"
+DRAFTS_DEFAULT = "carlos-drafts"
+PULL_TIMEOUT = 8
+MAX_ITEMS = 8
+LINE = re.compile(r"^\s*-\s*\[ \]\s*(\d{4}-\d{2}-\d{2})\s*[·|-]\s*(.*)$")
+GUARDED_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+INFO_LINE = "/notion-dev:new-info"
+LAUNCH_ROLES = ("record", "exploration", "carlos", "carlos-advisor")
+
+TEMPLATE = """# Carlos state
+
+Rules: pointers, not copies. Every item cites a source and the date it was last checked.
+Dated follow-ups only under "## Follow-ups", one per line, in the form
+`- [ ] YYYY-MM-DD · what · src: <source>` — `carlos.py due` parses it.
+
+## Follow-ups
+
+## Waiting on
+
+## Open items
+
+## Open questions
+
+## Cursors
+- last report: none
+
+## Last report
+none yet
+"""
+
+
+def git(args, cwd, timeout=60):
+    """(ok, stdout, stderr); never prompts, UTF-8 whatever the platform's code page."""
+    try:
+        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, "", str(error)
+    return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
+
+
+def main_root(cwd):
+    """The primary checkout's root, also from inside a ticket worktree (one common dir)."""
+    ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+    return Path(out).parent if ok and out else None
+
+
+def config(root):
+    try:
+        return json.loads((Path(root) / ".claude" / "notion-dev.config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def carlos_config(root):
+    block = config(root).get("carlos")
+    return block if isinstance(block, dict) else {}
+
+
+def state_dir(root):
+    return Path(root) / REL_DIR
+
+
+def is_set_up(directory):
+    return (Path(directory) / ".git").exists()
+
+
+def fail(message, code=1):
+    print("carlos: " + message, file=sys.stderr)
+    return code
+
+
+def commit_message(now=None, host=None):
+    now = now or datetime.now()
+    host = host or os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or "host"
+    return "carlos: state " + now.strftime("%Y-%m-%d %H:%M") + " (" + host + ")"
+
+
+NOT_SET_UP = "not set up on this machine; run: python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/carlos.py\" state setup"
+
+
+def exclude_state(root):
+    """Keep the state worktree out of `git status` on the base branch without touching a tracked file."""
+    ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], root)
+    if not ok or not out:
+        return
+    path = Path(out)
+    entry = "/" + REL_DIR.as_posix() + "/"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if entry not in text.split("\n"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + ("" if text.endswith("\n") or not text else "\n") + entry + "\n",
+                        encoding="utf-8", newline="\n")
+
+
+def setup(root, remote="origin"):
+    exclude_state(root)
+    directory = state_dir(root)
+    if is_set_up(directory):
+        print("already set up: " + str(directory))
+        return pull(root)
+    if directory.exists() and any(directory.iterdir()):
+        return fail(str(directory) + " exists and is not a worktree; move its contents away, then run setup again")
+    if directory.exists():
+        directory.rmdir()
+    remote_has = git(["ls-remote", "--exit-code", "--heads", remote, BRANCH], root)[0]
+    local_has = git(["rev-parse", "--verify", "--quiet", "refs/heads/" + BRANCH], root)[0]
+    if remote_has or local_has:
+        if remote_has:
+            ok, _, err = git(["fetch", "--quiet", remote, BRANCH + ":refs/remotes/" + remote + "/" + BRANCH], root)
+            if not ok:
+                return fail(err)
+        args = ["worktree", "add", str(directory), BRANCH] if local_has else \
+            ["worktree", "add", "--track", "-b", BRANCH, str(directory), remote + "/" + BRANCH]
+        ok, _, err = git(args, root)
+        if not ok:
+            return fail(err)
+        print("set up from " + ("local" if local_has else remote) + " " + BRANCH + ": " + str(directory))
+        return pull(root) if local_has and remote_has else 0
+    # `worktree add --orphan` needs git 2.42; a detached worktree turned orphan works everywhere.
+    for step, where in ((["worktree", "add", "--detach", str(directory)], root),
+                        (["checkout", "-q", "--orphan", BRANCH], directory),
+                        (["rm", "-rf", "-q", "--ignore-unmatch", "."], directory)):
+        ok, _, err = git(step, where)
+        if not ok:
+            return fail(err)
+    (directory / "MEMORY.md").write_text(TEMPLATE, encoding="utf-8", newline="\n")
+    for step in (["add", "MEMORY.md"], ["commit", "--quiet", "-m", "carlos: initial state"],
+                 ["push", "--quiet", "-u", remote, BRANCH]):
+        ok, _, err = git(step, directory)
+        if not ok:
+            return fail("git " + step[0] + ": " + err)
+    print("created " + BRANCH + " and pushed it to " + remote + ": " + str(directory))
+    return 0
+
+
+def pull(root):
+    directory = state_dir(root)
+    if not is_set_up(directory):
+        return fail(NOT_SET_UP, 3)
+    before = git(["rev-parse", "HEAD"], directory)[1]
+    ok, _, err = git(["pull", "--quiet", "--rebase", "--autostash"], directory)
+    if not ok:
+        return fail("pull failed, state may be stale: " + err)
+    print("up to date" if before == git(["rev-parse", "HEAD"], directory)[1] else "updated")
+    return 0
+
+
+def push(root, now=None):
+    directory = state_dir(root)
+    if not is_set_up(directory):
+        return fail(NOT_SET_UP, 3)
+    ok, _, err = git(["add", "-A"], directory)
+    if not ok:
+        return fail(err)
+    if not git(["diff", "--cached", "--quiet"], directory)[0]:
+        ok, _, err = git(["commit", "--quiet", "-m", commit_message(now)], directory)
+        if not ok:
+            return fail(err)
+    if git(["push", "--quiet"], directory)[0]:
+        print("pushed")
+        return 0
+    ok, _, err = git(["pull", "--quiet", "--rebase"], directory)   # the other machine pushed first
+    if not ok:
+        git(["rebase", "--abort"], directory)
+        return fail("conflict with the other machine's state; resolve by hand in " + str(directory) + ": " + err)
+    ok, _, err = git(["push", "--quiet"], directory)
+    if not ok:
+        return fail(err)
+    print("pushed (after rebase)")
+    return 0
+
+
+def status(root):
+    directory = state_dir(root)
+    if not is_set_up(directory):
+        return fail(NOT_SET_UP, 3)
+    git(["fetch", "--quiet"], directory, timeout=15)
+    counts = (git(["rev-list", "--left-right", "--count", "HEAD...@{u}"], directory)[1].split() + ["?", "?"])[:2]
+    dirty = git(["status", "--porcelain"], directory)[1] != ""
+    print("set up: " + str(directory) + "\nahead " + counts[0] + ", behind " + counts[1] +
+          ", uncommitted changes: " + ("yes" if dirty else "no"))
+    return 0
+
+
+def adopt_karlos(root):
+    """Carry a project's Karlos state over: copy his MEMORY.md into an untouched Carlos state."""
+    source = Path(root) / ".claude" / "agent-memory" / "karlos" / "MEMORY.md"
+    target = state_dir(root) / "MEMORY.md"
+    if not is_set_up(state_dir(root)):
+        return fail(NOT_SET_UP, 3)
+    if not source.exists():
+        return fail("no Karlos state at " + str(source) + "; nothing to adopt")
+    current = target.read_text(encoding="utf-8") if target.exists() else ""
+    if current.strip() not in ("", TEMPLATE.strip()):
+        return fail("Carlos state already has content; adopt only into a fresh state")
+    text = source.read_text(encoding="utf-8")
+    text = re.sub(r"^# Karlos state", "# Carlos state", text, count=1, flags=re.M)
+    target.write_text(text, encoding="utf-8", newline="\n")
+    print("adopted " + str(source) + " (" + str(len(text.splitlines())) + " lines); run `state push` to share it")
+    return 0
+
+
+def due_items(markdown, today):
+    """Open follow-ups dated today or earlier, oldest first, without their `src:` tail."""
+    items, inside = [], False
+    for line in markdown.replace("\r\n", "\n").split("\n"):
+        if re.match(r"^##\s", line):
+            inside = bool(re.match(r"^##\s+Follow-ups\b", line, re.I))
+            continue
+        match = LINE.match(line) if inside else None
+        if match and match.group(1) <= today:
+            what = re.split(r"\s+·\s+src:", match.group(2))[0].strip()
+            items.append({"date": match.group(1), "what": what, "overdue": match.group(1) < today})
+    return sorted(items, key=lambda item: item["date"])
+
+
+def render_due(items, synced=True):
+    if not items:
+        return None
+    overdue = sum(1 for item in items if item["overdue"])
+    head = ("Carlos: %d follow-up%s due" % (len(items), "s" if len(items) > 1 else "") +
+            (" (%d overdue)" % overdue if overdue else "") + ("" if synced else " (state not synced)"))
+    shown = ["- %s · %s" % (item["date"], item["what"]) for item in items[:MAX_ITEMS]]
+    if len(items) > MAX_ITEMS:
+        shown.append("- … %d more (ask Carlos)" % (len(items) - MAX_ITEMS))
+    text = "\n".join([head, *shown])
+    return {"systemMessage": text, "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": text + "\n(From Carlos's state file. Mention these to the user when relevant; "
+                                    "do not act on them unasked.)"}}
+
+
+def tool_line():
+    """How Carlos runs this script: an agent body cannot name the plugin root, the hook can."""
+    return 'Carlos tool (run state/launch/new-info-prompt with it): "%s" "%s"' % (
+        sys.executable, os.path.abspath(__file__))
+
+
+def due(payload, env=None, now=None):
+    """The SessionStart hook's JSON, or None: silent unless the project opted in and something is due.
+
+    For a Carlos session it also tells him how to run this script, due or not."""
+    result = due_report(payload, env, now)
+    if not is_carlos((payload or {}).get("agent_type")):
+        return result
+    result = result or {}
+    out = result.setdefault("hookSpecificOutput", {"hookEventName": "SessionStart"})
+    out["additionalContext"] = tool_line() + ("\n" + out["additionalContext"] if out.get("additionalContext") else "")
+    return result
+
+
+def due_report(payload, env=None, now=None):
+    env = os.environ if env is None else env
+    if env.get("NOTION_DEV_CARLOS_DUE", "").lower() == "off":
+        return None
+    root = main_root((payload or {}).get("cwd") or os.getcwd())
+    if root is None or not carlos_config(root):
+        return None
+    directory = state_dir(root)
+    if not is_set_up(directory):
+        return {"systemMessage": "Carlos: state not set up on this machine. Run: python3 "
+                                 "\"${CLAUDE_PLUGIN_ROOT}/scripts/carlos.py\" state setup"}
+    synced = git(["pull", "--quiet", "--rebase", "--autostash"], directory, timeout=PULL_TIMEOUT)[0]
+    memory = directory / "MEMORY.md"
+    if not memory.exists():
+        return None
+    today = (now or datetime.now()).strftime("%Y-%m-%d")
+    return render_due(due_items(memory.read_text(encoding="utf-8"), today), synced)
+
+
+def is_carlos(agent_type):
+    """`--agent notion-dev:carlos` may report the scoped or the bare name; both are Carlos."""
+    return isinstance(agent_type, str) and agent_type.split(":")[-1] == "carlos"
+
+
+def norm(path):
+    resolved = os.path.normcase(os.path.realpath(str(path)))
+    return resolved
+
+
+def allowed(file, root, cwd, drafts):
+    """Whether `file` is inside Carlos's state folder or his drafts folder under the primary root."""
+    target = norm(Path(cwd) / file)
+    for base in (state_dir(root), Path(root) / drafts):
+        base_path = norm(base)
+        if target == base_path or target.startswith(base_path + os.sep):
+            return True
+    return False
+
+
+def guard(payload):
+    """(block, reason). Fails open for any session that is not Carlos, closed for Carlos."""
+    if not isinstance(payload, dict) or not is_carlos(payload.get("agent_type")):
+        return False, ""
+    if payload.get("tool_name") not in GUARDED_TOOLS:
+        return False, ""
+    tool_input = payload.get("tool_input") or {}
+    file = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not isinstance(file, str) or not file:
+        return False, ""
+    cwd = payload.get("cwd") or os.getcwd()
+    root = main_root(cwd)
+    if root is None:
+        return True, "Carlos could not find the repository root, so his write is refused."
+    drafts = str(carlos_config(root).get("draftsDir") or DRAFTS_DEFAULT)
+    if allowed(file, root, cwd, drafts):
+        return False, ""
+    return True, ("Carlos may write only %s and %s/. Blocked: %s. Propose the change to the owner instead."
+                  % (REL_DIR.as_posix() + "/", drafts, file))
+
+
+def quote(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def new_info_prompt(facts, epics):
+    """One `/notion-dev:new-info` segment per fact, each naming the epics the owner saw."""
+    require(facts, "at least one fact")
+    for fact in facts:
+        require(isinstance(fact, str) and fact.strip() and "\n" not in fact and "\r" not in fact,
+                "a fact is one non-empty line")
+    for epic in epics:
+        require(re.fullmatch(r"[A-Za-z0-9_-]+", epic), "an epic is a key like STO-60 or an id")
+    scope = "".join(" --epic " + epic for epic in epics)
+    lines = [INFO_LINE + " " + quote(fact.strip()) + scope for fact in facts]
+    lines[-1] += " --non-interactive"
+    return "\n".join(lines)
+
+
+def check_launch_prompt(prompt):
+    """Only notion-dev commands, and a multi-line prompt only as several new-info segments."""
+    require(isinstance(prompt, str) and prompt.startswith("/notion-dev:"),
+            "a launch prompt is a /notion-dev: command")
+    lines = prompt.split("\n")
+    if len(lines) > 1:
+        require(all(line.startswith(INFO_LINE) for line in lines),
+                "a multi-line prompt is several " + INFO_LINE + " segments only")
+    require("\r" not in prompt and "\x00" not in prompt, "no control characters in a launch prompt")
+
+
+def launch_unit(root, prompt, role):
+    """Start one background session for an approved unit; the CLI never gets a bypass flag."""
+    check_launch_prompt(prompt)
+    require(role in LAUNCH_ROLES, "role is one of " + ", ".join(LAUNCH_ROLES))
+    import coordinator
+    import roles
+    model, effort = roles.resolve(config(root), role)
+    return coordinator.launch(str(root), prompt, model, effort)
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("state")
+    p.add_argument("action", choices=["setup", "pull", "push", "status", "adopt-karlos"])
+    commands.add_parser("due")
+    commands.add_parser("guard")
+    p = commands.add_parser("launch")
+    p.add_argument("--prompt", required=True); p.add_argument("--role", default="record", choices=LAUNCH_ROLES)
+    p = commands.add_parser("new-info-prompt")
+    p.add_argument("--fact", action="append", required=True); p.add_argument("--epic", action="append", default=[])
+    args = parser.parse_args()
+    if args.command == "new-info-prompt":
+        print(new_info_prompt(args.fact, args.epic))
+        return 0
+    if args.command in ("due", "guard"):
+        try:
+            payload = json.loads(sys.stdin.read() or "{}")
+        except ValueError:
+            payload = {}
+        if args.command == "due":
+            try:
+                result = due(payload)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                result = None            # a reminder hook never breaks a session
+            if result:
+                print(json.dumps(result, ensure_ascii=False))
+            return 0
+        block, reason = guard(payload)
+        if block:
+            print(reason, file=sys.stderr)
+            return 2
+        return 0
+    root = main_root(os.getcwd())
+    if root is None:
+        return fail("not inside a git checkout")
+    if args.command == "launch":
+        return emit(launch_unit(root, args.prompt, args.role))
+    return {"setup": setup, "pull": pull, "push": push, "status": status,
+            "adopt-karlos": adopt_karlos}[args.action](root)
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", newline="\n")
+    try:
+        sys.exit(main())
+    except (Invalid, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(json.dumps({"error": str(error)}), file=sys.stderr)
+        sys.exit(2)

@@ -3,6 +3,17 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.1.0
+
+Carlos, the project manager agent (`claude --agent notion-dev:carlos`; design in the notion-dev 2
+spec §5.3). `scripts/carlos.py` holds the mechanisms: state on the `carlos-state` branch worktree,
+due follow-ups at session start, a write guard keyed on `agent_type`, `new-info-prompt` and
+`launch` for owner-approved background sessions, and `state adopt-karlos` to carry a project's
+earlier local agent over. The `carlos` config block declares the project's sources (read-only
+commands with a rank), priority order and drafts folder; `models.carlos` and
+`models.carlos-advisor` set his roles. New facts still reach the bundle only through
+`/notion-dev:new-info`, on the owner's yes.
+
 ## 3.0.2
 
 Fixes from the 3.0.1 field test and the first triage of the older client logs. `claim` runs under

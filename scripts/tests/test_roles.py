@@ -18,7 +18,8 @@ class DefaultTests(unittest.TestCase):
             "build-product": ("opus", "high"), "build-internal": ("sonnet", "high"),
             "review-product": ("opus", "high"), "review-internal": ("sonnet", "high"),
             "record": ("sonnet", "medium"), "exploration": ("opus", "high"),
-            "scout": ("haiku", None), "fact-check": ("sonnet", None)})
+            "scout": ("haiku", None), "fact-check": ("sonnet", None),
+            "carlos": ("sonnet", "medium"), "carlos-advisor": ("opus", "high")})
 
     def test_fable_is_never_a_default(self):
         self.assertNotIn("fable", [model for model, _ in roles.DEFAULTS.values()])
@@ -45,9 +46,9 @@ class OverrideTests(unittest.TestCase):
 
     def test_an_unknown_role_is_refused(self):
         with self.assertRaisesRegex(Invalid, "role"):
-            roles.resolve({}, "carlos")
+            roles.resolve({}, "karlos")
         with self.assertRaisesRegex(Invalid, "role"):
-            roles.resolve({"models": {"carlos": {"model": "opus"}}}, "carlos")
+            roles.resolve({"models": {"karlos": {"model": "opus"}}}, "karlos")
 
 
 class EscalationTests(unittest.TestCase):
