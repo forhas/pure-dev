@@ -234,6 +234,10 @@ assert_has "carlos.py: the state file is written LF, so a CRLF checkout never ch
   "$ND/scripts/carlos.py" 'write_lf(directory / "MEMORY.md", TEMPLATE)'
 assert_has "the Carlos hook wrapper skips a python3 that is the Windows Store stub" \
   "$ND/hooks/carlos-hook.sh" "sys.version_info[0] == 3"
+assert_has "specs.py: a resolver's output is decoded as UTF-8 and CRLF is folded to LF, whatever the code page" \
+  "$ND/scripts/specs.py" 'text = text.replace("\r\n", "\n")'
+assert_has "specs.py: knowledge.python that names an existing file is one executable, so a Windows path with spaces survives" \
+  "$ND/scripts/specs.py" 'out.extend([python] if os.path.exists(python) else python.split())'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

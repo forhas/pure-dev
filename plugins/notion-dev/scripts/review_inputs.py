@@ -56,7 +56,7 @@ def attribution_only(frozen, live):
     return bool(lines) and all(SESSION_LINK.fullmatch(line) for line in lines)
 
 
-def prepare(state, worktree, pr, sources=None):
+def prepare(state, worktree, pr, sources=None, specs=None):
     identity = read_json(state)
     current = revision(worktree)
     require(current["clean"], "commit changes before preparing review inputs")
@@ -104,6 +104,11 @@ def prepare(state, worktree, pr, sources=None):
     require(ticket and digest(ticket["source"]) == ticket["source_sha256"], "capture authoritative ticket before preparing review inputs")
     files["ticket"] = ticket["source"]
     files["inventory"] = save(directory, identity["requirements"])
+    cited = None
+    if specs:    # opt-in only: a project without `specSources` never reaches this branch or imports specs.py
+        from specs import snapshot
+        values, cited = snapshot(specs["sources"], Path(ticket["source"]).read_text(encoding="utf-8"), worktree, specs["python"])
+        files.update({label: save(directory, value) for label, value in values.items()})
     manifest = {"version": 1, "pr": pr, "revision": current, "base": base,
                 "sources": provenance, "files": {k: {"path": v, "sha256": digest(v)} for k, v in files.items()}}
     path = save(directory, manifest)
@@ -112,8 +117,10 @@ def prepare(state, worktree, pr, sources=None):
         data["review_inputs"] = {"path": path, "sha256": digest(path), "revision": current,
                                  "session": data.get("host_session"), "captures": captures}
         data.pop("review_input_check", None)
-    return {"inputs": path, "files": sorted(files), "head": current["head"],
-            "instruction": "Pass --inputs to review-prepare. Before any extra-review approval, prepare these inputs first; authorization binds this exact scope."}
+    result = {"inputs": path, "files": sorted(files), "head": current["head"],
+              "instruction": "Pass --inputs to review-prepare. Before any extra-review approval, prepare these inputs first; authorization binds this exact scope."}
+    if cited is not None: result["specs"] = cited
+    return result
 
 
 def validate(state, worktree, path, live=False):

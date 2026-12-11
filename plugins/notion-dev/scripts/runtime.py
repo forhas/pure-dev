@@ -145,6 +145,15 @@ def audits_pass(result):
                for name in AUDIT_FIELDS)
 
 
+# specs.LABEL_PREFIX, repeated here so a project without `specSources` never imports specs.py.
+SPEC_INPUT_PREFIX = "specsource-"
+SPEC_RULES = ("The packet carries spec sections the ticket cites, frozen at the revision each names. They are "
+              "authoritative for what the code must do. Check the diff against every cited section and report in "
+              "code_review.findings: a requirement the diff does not implement (missing), code that contradicts a "
+              "section (contradicted), and changed behaviour no cited section covers (uncovered). Missing and "
+              "contradicted are mandatory findings; uncovered is advisory.")
+
+
 def result_contract(role, items):
     """One machine-readable contract, supplied to the worker and checked at publication."""
     contract = {"version": RESULT_CONTRACT_VERSION, "required": {"report": "nonempty summary string; do not duplicate structured fields"}}
@@ -997,6 +1006,8 @@ class Runtime:
                 packet["facts"] = facts
             packet["result_contract"] = result_contract(role, facts if facts is not None else
                                                         (state["requirements"] or {}).get("items", []))
+            if role == "completeness" and any(name.startswith(SPEC_INPUT_PREFIX) for name in snapshots):
+                packet["result_contract"]["spec_rules"] = SPEC_RULES
             if baseline is not None:
                 delta_path = directory / "delta.json"
                 # `indent=None`: this one file is budgeted, and `bound_index` measured

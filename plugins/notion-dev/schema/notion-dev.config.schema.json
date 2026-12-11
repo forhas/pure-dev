@@ -259,6 +259,22 @@
         }
       }
     },
+    "specSources": {
+      "type": "array",
+      "default": [],
+      "description": "Hand-edited, opt-in. External specification the code must implement, cited from tickets by ID. Each ticket's cited IDs are resolved through `resolve` and frozen, with the pinned revision, into the review packet; the reviewer checks the diff against them. Read from the worktree's committed config. Absent = nothing changes.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "citation", "resolve"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$", "description": "Unique label; the packet input is `specsource-<name>`." },
+          "path": { "type": "string", "minLength": 1, "description": "Where the pinned spec lives, relative to the repository (a submodule or a folder). Its `git rev-parse HEAD` is the recorded revision." },
+          "citation": { "type": "string", "minLength": 1, "description": "Regex that finds a spec ID in the ticket; group 1 is the ID (the whole match when there is no group)." },
+          "resolve": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "argv, never a shell string, run from the worktree root: prints the text of one ID on stdout. `{id}` and `{path}` are substituted inside an element; an element that is exactly `{python}` expands to the knowledge.python interpreter." }
+        }
+      }
+    },
     "carlos": {
       "type": "object",
       "additionalProperties": false,

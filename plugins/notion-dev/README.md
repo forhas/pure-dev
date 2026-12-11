@@ -101,6 +101,39 @@ releases or change a ticket's Status.
   needs the owner to name it. Folding the coordinator's settle and judgment loop into Carlos is
   not part of this release.
 
+## Review against an external spec: `specSources` (3.2.0)
+
+For a project whose rules live in a spec the code must implement exactly (a protocol, an RFC, an
+API contract), keep the spec out of the ticket: the ticket **cites** it by ID and the reviewer
+checks the diff against the cited text. **Off by default; nothing changes unless the key is set.**
+
+```json
+"specSources": [{
+  "name": "tree",
+  "path": "spec/last-tree",
+  "citation": "\\[([A-Z][A-Z0-9_]+)\\]",
+  "resolve": ["{python}", "tools/tree_graph.py", "show", "{id}", "--root", "{path}"]
+}]
+```
+
+- `path`: where the pinned spec lives, relative to the repository (a submodule or a folder). Its
+  `git rev-parse HEAD` is recorded with the sections. A submodule is initialised in the ticket
+  worktree by `claim`.
+- `citation`: a regex over the ticket text; group 1 is the ID.
+- `resolve`: an argv array run from the worktree root, never a shell string. It prints the text of
+  one ID. `{id}` and `{path}` are substituted inside an element; an element that is exactly
+  `{python}` is your `knowledge.python`. Output is capped at 64 KB per section, 512 KB in all,
+  30 s per call.
+- The key is read from the worktree's **committed** config, so commit it like the rest of the file.
+
+Write requirements that cite and state the obligation (`Implement [S_WITHDRAW]: refuse above the
+daily limit`), with acceptance criteria as named tests. At review time `workflow.py review-inputs`
+prints `specs` (the IDs found per source, and the revision); an empty `ids` means the citation
+matched nothing. A cited ID that does not resolve stops it. The reviewer then reports, in its
+code review, requirements the diff misses, code that contradicts a section, and behaviour no
+cited section covers. Bumping the spec pin changes the head, so earlier review inputs go stale and
+the next review re-resolves.
+
 ## Epic retrieve never returns an empty context (1.0.1)
 
 The epic-root knowledge retrieve passed `--lexical "<ticket title>"` together with the root key;
@@ -638,6 +671,7 @@ Key fields:
 - `phases.splitReview` — hand-edited; `true` (default): a `product` build ends at the open PR and a fresh session reviews and merges it; `false`: the build session reviews and merges too.
 - `models.<role>` — hand-edited `{model, effort}` per run-epic session role (`build-product`, `build-internal`, `review-product`, `review-internal`, `record`, `exploration`, `scout`, `fact-check`); a missing role keeps the default in `scripts/roles.py`.
 - `parallel.{maxConcurrent, hotFiles}` — hand-edited `run-epic --parallel` limits: at most `maxConcurrent` (default 2) live phase sessions, and two tickets whose surfaces both reach a `hotFiles` glob (lockfiles, manifests) never run together. Merges stay serialized by the merge turn.
+- `specSources` — hand-edited, optional: external specs cited from tickets and checked by the reviewer; see [Review against an external spec](#review-against-an-external-spec-specsources-320).
 - `catchup.{days, commits}` — hand-edited window the record step scans for merges no record saw: first-parent merges within `days` (default 30) and the newest `commits` (default 200), whichever is fewer.
 - `convergence` — hand-edited epic-convergence knobs, preserved by init like `reviewsCap`: `nonGoalDestination` (`backlog` default, `related`, or `epic:<KEY>-<n>`), `rateWindow` (3) and `rateThreshold` (1.0) for the follow-up circuit breaker, `fileThresholdLines` (800) for filing criterion 3, `briefBudget` (150 lines) and `prBodyBudget` (3000 characters); since 0.45.0 also `failureModeClasses` / `failureModeReference`, `figureUnits`, `generatedPaths`, `destinations` (label → destination rules), `metaDestination` (backlog) and `briefRetrieveShare` (0.5 of `knowledge.retrieveBudget`). See [scope](references/scope.md).
 

@@ -77,6 +77,20 @@ def primary(project):
     return Path(lines[0][9:]).resolve()
 
 
+def spec_config(worktree):
+    """The `specSources` settings of the worktree's committed config, or None.
+
+    One tolerant file read, no git and no import: absent, unreadable or keyless means not opted in.
+    """
+    try:
+        config = json.loads((Path(worktree) / ".claude/notion-dev.config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(config, dict) or not config.get("specSources"): return None
+    from specs import sources
+    return {"sources": sources(config), "python": (config.get("knowledge") or {}).get("python")}
+
+
 def same_path(a, b):
     """Windows paths compare case-insensitively; resolve() alone does not fold case."""
     return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
@@ -1722,7 +1736,7 @@ def main():
             name, sep, path = entry.partition("=")
             require(sep and name and path and name not in sources, "--source requires unique name=capture-path")
             sources[name] = path
-        result = prepare(args.state, args.worktree, args.pr, sources)
+        result = prepare(args.state, args.worktree, args.pr, sources, spec_config(args.worktree))
     elif args.command == "review-check":
         from review_inputs import check
         result = check(args.state, args.worktree, args.worker)
