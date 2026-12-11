@@ -109,6 +109,10 @@ def prepare(state, worktree, pr, sources=None, specs=None):
         from specs import snapshot
         values, cited = snapshot(specs["sources"], Path(ticket["source"]).read_text(encoding="utf-8"), worktree, specs["python"])
         files.update({label: save(directory, value) for label, value in values.items()})
+        # Registered like a captured source, so a later delta that no longer produces one must say so
+        # explicitly (workflow.review_prepare) instead of silently inheriting the obsolete sections.
+        provenance.update({label: {"kind": "spec-source", "name": value["name"], "revision": value["revision"]}
+                           for label, value in values.items()})
     manifest = {"version": 1, "pr": pr, "revision": current, "base": base,
                 "sources": provenance, "files": {k: {"path": v, "sha256": digest(v)} for k, v in files.items()}}
     path = save(directory, manifest)

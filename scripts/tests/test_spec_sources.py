@@ -178,6 +178,28 @@ class SpecSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "knowledge.python"):
             spec_module.argv(source, "A", self.repo, None)
 
+    reviewed = lifecycle.LifecycleTests.reviewed
+
+    def test_a_dropped_spec_input_must_be_removed_explicitly_from_a_delta_review(self):
+        observed = self.opt_in()
+        first = self.prepared(observed, workflow.spec_config(self.repo))
+        self.assertEqual(runtime.read_json(first["inputs"])["sources"]["specsource-tree"]["kind"], "spec-source")
+        key = self.rt.prepare("completeness", review_inputs.validate(self.state, self.repo, first["inputs"]), self.repo)["worker"]
+        self.rt.attach(key, "agent-" + key); self.rt.publish(key, self.result()); self.rt.consume(key)
+        self.rt.accept(key); self.resolve(key)
+        path = self.repo / ".claude/notion-dev.config.json"
+        config = runtime.read_json(path)
+        del config["specSources"]
+        runtime.atomic_json(path, config)
+        self.run_git("commit", "-qam", "stop citing the spec")
+        head = runtime.git(self.repo, "rev-parse", "HEAD")
+        now = {**observed, "headRefOid": head, "baseRefOid": head}
+        second = self.prepared(now, workflow.spec_config(self.repo))
+        self.assertNotIn("specs", second)
+        with patch.object(review_inputs, "github", return_value=now), \
+                self.assertRaisesRegex(ValueError, "explicitly remove previous typed sources"):
+            workflow.review_prepare(self.state, self.repo, self.repo, {}, previous=key, inputs_file=second["inputs"])
+
     def test_an_omitted_knowledge_python_means_the_schema_default(self):
         self.opt_in()
         path = self.repo / ".claude/notion-dev.config.json"
