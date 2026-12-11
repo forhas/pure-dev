@@ -298,6 +298,7 @@ def render_due(items, synced=True):
 
 def shell_word(text):
     """Quoted only when it must be, so a permission rule can match the plain command."""
+    text = text.replace("\\", "/")           # Git Bash eats backslashes; C:/Python313/python.exe works there
     return text if re.fullmatch(r"[A-Za-z0-9_./:\\-]+", text) else '"' + text.replace('"', '\\"') + '"'
 
 

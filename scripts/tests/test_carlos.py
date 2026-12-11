@@ -246,6 +246,13 @@ class PromptTests(unittest.TestCase):
         carlos.check_launch_prompt("/notion-dev:run-epic STO-60 --non-interactive")
 
 
+class ToolCommandTests(unittest.TestCase):
+    def test_windows_paths_reach_bash_with_forward_slashes(self):
+        self.assertEqual(carlos.shell_word("C:\\Python313\\python.exe"), "C:/Python313/python.exe")
+        self.assertEqual(carlos.shell_word("C:\\Program Files\\Python\\python.exe"), '"C:/Program Files/Python/python.exe"')
+        self.assertEqual(carlos.shell_word("/usr/bin/python3"), "/usr/bin/python3")
+
+
 class LaunchTests(unittest.TestCase):
     def test_launch_uses_the_roles_model_and_effort_and_never_a_bypass_flag(self):
         with tempfile.TemporaryDirectory() as tmp, patch("coordinator.launch", return_value={"id": "ab12cd34", "session": "s"}) as launch:
