@@ -30,6 +30,7 @@ assert_present "review_inputs enters the spec path only when specs were passed" 
   '^    if specs:    # opt-in only'
 assert_present "specs.py is imported lazily, inside that branch" "$RI" 1 "$(total_lines "$RI")" '^        from specs import snapshot$'
 assert_absent "no module imports specs.py at the top level" "$RI" 1 "$(total_lines "$RI")" '^(import specs|from specs import)'
+assert_absent "workflow.py never imports specs.py at the top level" "$WF" 1 "$(total_lines "$WF")" '^(import specs|from specs import)'
 assert_absent "runtime.py never imports specs.py (the packet charge keys off a repeated prefix)" "$RT" 1 "$(total_lines "$RT")" '(import specs|from specs import)'
 assert_present "workflow.py reads the key through one tolerant helper" "$WF" 1 "$(total_lines "$WF")" '^def spec_config\(worktree\):$'
 assert_present "the helper imports specs.py only after the key is found" "$WF" 1 "$(total_lines "$WF")" '^    from specs import sources$'
