@@ -45,11 +45,31 @@ absolute path per line, `#` for comments. `.gitignore` ignores `.claude/*` and r
 `!.claude/skills/`, so the file stays out of git while the paths inside it are machine-specific
 and this repo is public.
 
+- A line may instead name a **remote copy** of a client's log, as
+  `ssm:<profile>:<region>:<instance-id>:<path-to-notion-dev-issues.md>` — a machine this laptop
+  cannot open as a directory (a Windows dev box reached through AWS SSM). It is a source like any
+  other and is harvested **and reset** like any other; the remote rules below govern how.
 - Explicit paths passed as arguments override the file entirely.
 - No file and no arguments → ask for the paths, and offer to write the file.
 - A path that is not a directory, or holds no `.claude/notion-dev/notion-dev-issues.md`, is
   **reported and skipped** — never silently dropped. A client that quietly stops being
   harvested is the failure this skill was built to end.
+
+**Remote copies.** Read with `aws ssm send-command --document-name AWS-RunPowerShellScript`
+(PowerShell on a Windows box; `AWS-RunShellScript` elsewhere), polling `get-command-invocation`.
+The first command is **read-only**; it prints the file, or the heading list and the section
+text you need. Any later write needs the owner's explicit OK **for that write**, once per
+harvest — a read approval does not cover it. The box may be stopped by an idle guard; a failed
+send is reported, not skipped.
+
+**One client, several copies.** A client's log can exist on more than one machine (a laptop and
+a dev box). Treat each copy as its own source, then **group by signature across copies** exactly
+as Phase 2 groups across clients. Copies are often identical for older entries, so hash them and
+count an identical section once, noting which copies carry it. Every copy is reset in Phase 8.
+
+**A scoped harvest is allowed and must say so.** When the owner limits a harvest to one run or
+one client, the archive's opening names what was **not read**, with disposition `drop` for this
+harvest (as 2026-10-24 and 2026-12-10 did). Never let an unread section look triaged.
 
 ### Phase 1 — Read prior harvests
 
@@ -82,6 +102,26 @@ merely starts with `## ` is not a boundary, and Phase 8 states the test. Phase 8
 digest, not just two fields, before
 deciding a section unchanged — a free-form recurrence or correction can be appended without
 touching either `Occurrences` or `Last seen`.
+
+**Reconcile the heading list before triage.** Print every `## ` heading of every source and
+count them. That count is the harvest's inventory: each heading is a section to triage or a
+legacy block to report, and the archive's totals must add up to it. A section nobody listed is
+how one gets left untriaged without anyone deciding to leave it (a laptop copy once carried a
+section the dev-box copy did not; only the heading list shows that).
+
+**Legacy blocks.** Older logs hold pre-structured dated blocks (`## 2026-09-15 — run …`) whose
+bullets name signatures in prose. They are not signature sections and Phase 8's boundary test
+does not match them. Triage each **named signature** as its own item, say in the archive that
+the block itself stays in the log, and remove it by hand in Phase 8 only if every bullet in it
+was dispositioned.
+
+**Old sections need re-derivation, and it parallelises.** For a log of more than a few sections
+whose `First seen` versions are far behind the plugin, hand each source to a fresh read-only
+agent with: the section list, the rules of Phase 3 (a stated cause is evidence; an old version
+is only a `stale` candidate; a recurrence outranks the original), the instruction to cite
+`file:line` for every `stale`, and a request for a table plus a paragraph per `apply`. Verify
+any `apply` against the code yourself before building it — one proposed fix here changed no
+behaviour at all.
 
 Group across clients by signature, then **confirm or split** by reading both `Observed` fields.
 `issue-log` dedups per repo, so the same signature in two logs may be one condition or two.
@@ -310,6 +350,13 @@ are, at this point, sitting as uncommitted or unpushed changes on the local bran
 The reset runs **only after the merge has landed**. Before it, the client log is the only copy
 of this feedback, and a pull request that does not land would take it with it.
 
+Reset **every copy** Phase 2 read, remote ones included (after the owner's OK for the remote
+write). A remote reset runs **one guarded command**: re-read the heading list, **abort if the
+count or names differ from what Phase 2 recorded**, copy the file to a `.bak` beside it, write
+the result as UTF-8 without a BOM and LF line endings, and print how many sections it removed.
+A copy that changed since the harvest is left alone and reported, exactly like a local
+mismatch. Never truncate a remote file blind.
+
 Removal is surgical, matched on the section's **complete text** as harvested:
 
 1. Locate `## <signature>` in the client log. Recompute the digest of its complete section —
@@ -345,7 +392,7 @@ there: the reset is a plain file edit, with no commit and no push into a client 
 ## Closeout
 
 Invoke `session-closeout` before reporting the harvest finished. Its workspace pass has one
-addition here: confirm the reset ran for **every** client this harvest read. A harvest that
+addition here: confirm the reset ran for **every** client **and every copy of a client's log** this harvest read. A harvest that
 merged its pull request and left a client log untouched has silently guaranteed that the next
 harvest re-triages everything it just decided — the exact waste this skill exists to end,
 reintroduced at the last step.
