@@ -169,6 +169,12 @@ def setup(root, remote="origin"):
     return 0
 
 
+def conflicted(directory):
+    """True when the state worktree has unmerged files, e.g. an autostash pop that collided."""
+    ok, out, _ = git(["diff", "--name-only", "--diff-filter=U"], directory)
+    return not ok or bool(out.strip())
+
+
 def pull(root):
     directory = state_dir(root)
     if not is_set_up(directory):
@@ -177,6 +183,9 @@ def pull(root):
     ok, _, err = git(["pull", "--quiet", "--rebase", "--autostash"], directory)
     if not ok:
         return fail("pull failed, state may be stale: " + err)
+    if conflicted(directory):
+        return fail("the other machine's state collided with local edits; resolve the conflict markers in "
+                    + str(directory / "MEMORY.md") + " and run state push", 4)
     print("up to date" if before == git(["rev-parse", "HEAD"], directory)[1] else "updated")
     return 0
 
@@ -305,6 +314,9 @@ def due_report(payload, env=None, now=None):
     if not is_set_up(directory):
         return {"systemMessage": "Carlos: state not set up on this machine. Run: " + tool_command() + " state setup"}
     synced = git(["pull", "--quiet", "--rebase", "--autostash"], directory, timeout=PULL_TIMEOUT)[0]
+    if conflicted(directory):
+        return {"systemMessage": "Carlos: state has an unresolved sync conflict in " + str(directory / "MEMORY.md")
+                                 + "; follow-ups are not read until it is resolved"}
     memory = directory / "MEMORY.md"
     if not memory.exists():
         return None

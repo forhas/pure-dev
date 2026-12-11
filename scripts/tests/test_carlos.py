@@ -175,6 +175,19 @@ class StateTests(unittest.TestCase):
         exclude = (self.repo / ".git/info/exclude").read_text(encoding="utf-8")
         self.assertEqual(exclude.count(".claude/agent-memory/carlos/"), 1)
 
+    def test_an_autostash_collision_is_reported_not_read_as_state(self):
+        carlos.setup(self.repo)
+        second = make_clone(self.temp.name, self.repo)
+        carlos.setup(second)
+        mine, theirs = (carlos.state_dir(r) / "MEMORY.md" for r in (self.repo, second))
+        theirs.write_text(theirs.read_text(encoding="utf-8").replace("## Follow-ups", "## Follow-ups\n- [ ] 2026-12-01 · theirs"), encoding="utf-8")
+        carlos.push(second)
+        mine.write_text(mine.read_text(encoding="utf-8").replace("## Follow-ups", "## Follow-ups\n- [ ] 2026-12-01 · mine"), encoding="utf-8")
+        self.assertEqual(carlos.pull(self.repo), 4)
+        out = carlos.due({"cwd": str(self.repo)}, now=datetime(2026, 12, 10))
+        self.assertIn("unresolved sync conflict", out["systemMessage"])
+        self.assertNotIn("follow-up", out["systemMessage"].split("conflict")[0])
+
     def test_commands_report_exit_3_when_not_set_up(self):
         for command in (carlos.pull, carlos.push, carlos.status):
             self.assertEqual(command(self.repo), 3)
