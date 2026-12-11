@@ -66,6 +66,7 @@ assert_present "a launch prompt must be a \`/notion-dev:\` command" "$SC" 1 "$LS
 assert_present "the state branch is \`carlos-state\`" "$SC" 1 "$LS" '^BRANCH = "carlos-state"$'
 assert_present "the orphan branch is built by a checkout of BRANCH with orphan" "$SC" 1 "$LS" \
   '"checkout", "-q", "--orphan", BRANCH'
+assert_absent "carlos.py never uses \`write_text\` with \`newline=\` (Python 3.10; the floor is 3.8)" "$SC" 1 "$LS" 'write_text[(].*newline='
 assert_absent "carlos.py never passes a permission-bypass flag" "$SC" 1 "$LS" 'dangerously|bypassPermissions'
 assert_present "the schema has a \`carlos\` block" "$SCHEMA" 1 "$(total_lines "$SCHEMA")" '^    "carlos": \{$'
 assert_present "the schema gives Carlos a role" "$SCHEMA" 1 "$(total_lines "$SCHEMA")" '^        "carlos": \{ "\$ref"'

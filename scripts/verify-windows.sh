@@ -231,7 +231,7 @@ assert_present "init: writes \`knowledge.python\` from the probe whenever it is 
 assert_has "carlos.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/carlos.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 assert_has "carlos.py: the state file is written LF, so a CRLF checkout never changes its bytes" \
-  "$ND/scripts/carlos.py" 'write_text(TEMPLATE, encoding="utf-8", newline="\n")'
+  "$ND/scripts/carlos.py" 'write_lf(directory / "MEMORY.md", TEMPLATE)'
 assert_has "the Carlos hook wrapper skips a python3 that is the Windows Store stub" \
   "$ND/hooks/carlos-hook.sh" "sys.version_info[0] == 3"
 

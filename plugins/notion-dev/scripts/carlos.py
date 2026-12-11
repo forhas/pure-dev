@@ -114,6 +114,12 @@ def commit_message(now=None, host=None):
 NOT_SET_UP = "not set up on this machine; run: carlos.py state setup (the Carlos tool command, with `state setup`)"
 
 
+def write_lf(path, text):
+    """UTF-8 with LF on every platform; the Path method for this needs Python 3.10, the floor is 3.8."""
+    with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
 def exclude_state(root):
     """Keep the state worktree out of `git status` on the base branch without touching a tracked file."""
     ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], root)
@@ -124,8 +130,7 @@ def exclude_state(root):
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     if entry not in text.split("\n"):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text + ("" if text.endswith("\n") or not text else "\n") + entry + "\n",
-                        encoding="utf-8", newline="\n")
+        write_lf(path, text + ("" if text.endswith("\n") or not text else "\n") + entry + "\n")
 
 
 def ensure_upstream(directory, remote):
@@ -174,7 +179,7 @@ def setup(root, remote="origin"):
         ok, _, err = git(step, where)
         if not ok:
             return fail(err)
-    (directory / "MEMORY.md").write_text(TEMPLATE, encoding="utf-8", newline="\n")
+    write_lf(directory / "MEMORY.md", TEMPLATE)
     for step in (["add", "MEMORY.md"], ["commit", "--quiet", "-m", "carlos: initial state"],
                  ["push", "--quiet", "-u", remote, BRANCH]):
         ok, _, err = git(step, directory)
@@ -256,7 +261,7 @@ def adopt_karlos(root):
         return fail("Carlos state already has content; adopt only into a fresh state")
     text = source.read_text(encoding="utf-8")
     text = re.sub(r"^# Karlos state", "# Carlos state", text, count=1, flags=re.M)
-    target.write_text(text, encoding="utf-8", newline="\n")
+    write_lf(target, text)
     print("adopted " + str(source) + " (" + str(len(text.splitlines())) + " lines); run `state push` to share it")
     return 0
 
