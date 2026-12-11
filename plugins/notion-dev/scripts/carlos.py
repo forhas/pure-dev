@@ -106,7 +106,7 @@ def commit_message(now=None, host=None):
     return "carlos: state " + now.strftime("%Y-%m-%d %H:%M") + " (" + host + ")"
 
 
-NOT_SET_UP = "not set up on this machine; run: python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/carlos.py\" state setup"
+NOT_SET_UP = "not set up on this machine; run: carlos.py state setup (the Carlos tool command, with `state setup`)"
 
 
 def exclude_state(root):
@@ -193,7 +193,8 @@ def push(root, now=None):
     ok, _, err = git(["pull", "--quiet", "--rebase"], directory)   # the other machine pushed first
     if not ok:
         git(["rebase", "--abort"], directory)
-        return fail("conflict with the other machine's state; resolve by hand in " + str(directory) + ": " + err)
+        return fail("push was refused and pulling the other machine's state failed too; if it is a conflict, "
+                    "resolve it by hand in " + str(directory) + ": " + err)
     ok, _, err = git(["push", "--quiet"], directory)
     if not ok:
         return fail(err)
@@ -261,10 +262,18 @@ def render_due(items, synced=True):
                                     "do not act on them unasked.)"}}
 
 
+def shell_word(text):
+    """Quoted only when it must be, so a permission rule can match the plain command."""
+    return text if re.fullmatch(r"[A-Za-z0-9_./:\\-]+", text) else '"' + text.replace('"', '\\"') + '"'
+
+
+def tool_command():
+    """How to run this script: an agent body cannot name the plugin root, the hook can."""
+    return shell_word(sys.executable) + " " + shell_word(os.path.abspath(__file__))
+
+
 def tool_line():
-    """How Carlos runs this script: an agent body cannot name the plugin root, the hook can."""
-    return 'Carlos tool (run state/launch/new-info-prompt with it): "%s" "%s"' % (
-        sys.executable, os.path.abspath(__file__))
+    return "Carlos tool (run state/launch/new-info-prompt with it): " + tool_command()
 
 
 def due(payload, env=None, now=None):
@@ -289,8 +298,7 @@ def due_report(payload, env=None, now=None):
         return None
     directory = state_dir(root)
     if not is_set_up(directory):
-        return {"systemMessage": "Carlos: state not set up on this machine. Run: python3 "
-                                 "\"${CLAUDE_PLUGIN_ROOT}/scripts/carlos.py\" state setup"}
+        return {"systemMessage": "Carlos: state not set up on this machine. Run: " + tool_command() + " state setup"}
     synced = git(["pull", "--quiet", "--rebase", "--autostash"], directory, timeout=PULL_TIMEOUT)[0]
     memory = directory / "MEMORY.md"
     if not memory.exists():

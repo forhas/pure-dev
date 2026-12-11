@@ -83,6 +83,11 @@ releases or change a ticket's Status.
   between machines through origin: no commits on the base branch, no CI run, no dirty tree.
   `carlos.py state setup|pull|push|status`; `state adopt-karlos` carries a project's earlier
   `karlos` state over once.
+- **Permission.** Carlos runs `carlos.py` through Bash, and the session-start hook tells him the
+  exact command. Approve it once with "don't ask again", or add a rule such as
+  `Bash(*/python3 */notion-dev/scripts/carlos.py *)` (the interpreter is `python` on Windows).
+  Verified with a real `claude --agent notion-dev:carlos` session: the guard blocked a write
+  outside his folders, allowed one in the drafts folder, and state setup, edit and push ran.
 - **Follow-ups** (`- [ ] YYYY-MM-DD · what · src: …`) surface at session start through a hook
   (`NOTION_DEV_CARLOS_DUE=off` silences it), with no model call.
 - **A write guard** (a plugin `PreToolUse` hook keyed on `agent_type`) limits his file writes to
