@@ -178,6 +178,15 @@ class SpecSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "knowledge.python"):
             spec_module.argv(source, "A", self.repo, None)
 
+    def test_an_omitted_knowledge_python_means_the_schema_default(self):
+        self.opt_in()
+        path = self.repo / ".claude/notion-dev.config.json"
+        config = runtime.read_json(path)
+        self.assertEqual(workflow.spec_config(self.repo)["python"], sys.executable)
+        del config["knowledge"]
+        runtime.atomic_json(path, config)
+        self.assertEqual(workflow.spec_config(self.repo)["python"], "python3")
+
     def test_a_relative_worktree_still_resolves_the_spec_path(self):
         import os
         import specs as spec_module

@@ -88,7 +88,7 @@ def spec_config(worktree):
         return None
     if not isinstance(config, dict) or not config.get("specSources"): return None
     from specs import sources
-    return {"sources": sources(config), "python": (config.get("knowledge") or {}).get("python")}
+    return {"sources": sources(config), "python": (config.get("knowledge") or {}).get("python") or "python3"}    # the schema default
 
 
 def same_path(a, b):
