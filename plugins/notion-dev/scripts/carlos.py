@@ -190,9 +190,11 @@ def setup(root, remote="origin"):
 
 
 def conflicted(directory):
-    """True when the state worktree has unmerged files, e.g. an autostash pop that collided."""
+    """True when the state worktree has unmerged files, e.g. an autostash pop that collided.
+
+    A git read that itself fails (an ownership refusal, a missing git) is unknown, not a conflict."""
     ok, out, _ = git(["diff", "--name-only", "--diff-filter=U"], directory)
-    return not ok or bool(out.strip())
+    return ok and bool(out.strip())
 
 
 def pull(root):
