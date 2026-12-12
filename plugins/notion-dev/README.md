@@ -188,7 +188,7 @@ launches and resumes the two sessions that write there, a **record** phase and a
 session, with `--settings '{"worktree": {"bgIsolation": "none"}}'`; no project setting changes.
 One you start yourself with `claude --bg` is not covered: pass the same `--settings`. Neither is
 `run-epic`'s follow-up session, a whole ticket run that records itself (#112). Measured under
-WSL 2 (Claude Code 2.1.346, the script's `iso` checks); not yet measured on Windows.
+WSL 2 (Claude Code 2.1.346) and from Git Bash on Windows (the script's `iso` checks).
 
 ## Parallel tabs stay on their own branch (0.51.0)
 
