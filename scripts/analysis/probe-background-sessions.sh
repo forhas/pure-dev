@@ -6,9 +6,9 @@
 #
 # <trusted-dir> is a folder Claude Code already trusts (a client checkout you work in);
 # `claude --bg` refuses any other. Prints one `PASS|FAIL <check>` line per check and exits
-# non-zero on any FAIL (9 checks; a second argument `9` runs only check 9). `iso` runs only the
-# three worktree-isolation checks (10-12), which need <trusted-dir> to be a git primary checkout
-# and write one `notion-dev-probe-*.txt` there, removed on exit. It starts real
+# non-zero on any FAIL (12 checks, or 9 when <trusted-dir> is not a git primary checkout; `9` runs
+# only check 9). `iso` runs only the three worktree-isolation checks (10-12), which need that
+# checkout and write `notion-dev-probe-*.txt` files there, removed on exit. It starts real
 # sessions, so it spends a little usage and needs a logged-in CLI; that is why it is not part
 # of scripts/run-verifications.sh. Every session
 # it starts is stopped and removed on exit, also on failure. Runs unchanged from WSL and
@@ -119,7 +119,7 @@ elif cmd == "model":          # model <short> <session>: the model as listed, el
                 model = r.get("message", {}).get("model") if r.get("type") == "assistant" else None
                 if model and model not in seen: seen.append(model)
         print("transcript:" + ",".join(seen) if seen else "none")
-elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: as coordinator launches a record session
+elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the settings run-epic gives a record session
     extra = ["--resume", sys.argv[4]] if len(sys.argv) > 4 else []
     out = subprocess.run(command() + ["--bg", *extra, "--model", "haiku", "--permission-mode", "acceptEdits",
                                       *(["--settings", sys.argv[2]] if sys.argv[2] else []), sys.argv[3]],
