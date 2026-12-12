@@ -723,6 +723,16 @@ class PhaseTests(ProjectBase):
         for call in (self.fresh_launches()[-1], self.resumes()[-1]):
             self.assertEqual(json.loads(call[call.index("--settings") + 1]), {"worktree": {"bgIsolation": "none"}})
 
+    def test_a_followup_session_may_edit_the_primary_checkout(self):
+        # #112: a follow-up is a whole ticket run that records itself in the primary checkout.
+        self.begin()
+        parent = self.phase("build", "build-product")
+        follow = coordinator.record_launch(self.state, "followup", "/notion-dev:ticket STO-9 --non-interactive",
+                                           "STO-9", parent["session"], role="build-product")
+        coordinator.remediate(self.state, follow["session"], "continue this run from its runtime", relay=True)
+        for call in (self.fresh_launches()[-1], self.resumes()[-1]):
+            self.assertEqual(json.loads(call[call.index("--settings") + 1]), {"worktree": {"bgIsolation": "none"}})
+
     def test_launch_passes_model_and_effort(self):
         self.begin()
         build = self.phase("build", "build-product")
