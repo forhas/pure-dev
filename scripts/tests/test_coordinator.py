@@ -698,6 +698,21 @@ class PhaseTests(ProjectBase):
             stream.write(json.dumps(value) + "\n")
         return value["uuid"]
 
+    def test_only_a_record_session_may_edit_the_primary_checkout(self):
+        # #112: recording writes in the primary checkout, which a --bg session may not by default.
+        self.config({"parallel": {"maxConcurrent": 3}})
+        self.begin()
+        def settings(call):
+            return [json.loads(call[i + 1]) for i, a in enumerate(call) if a == "--settings"]
+        unlocked = [{"worktree": {"bgIsolation": "none"}}]
+        launched = {}
+        for phase, role in (("build", "build-product"), ("review", "review-product"), ("record", "record")):
+            launched[phase] = self.phase(phase, role)
+        self.assertEqual([settings(c) for c in self.fresh_launches()], [[], [], unlocked])
+        for phase in ("review", "record"):
+            coordinator.remediate(self.state, launched[phase]["session"], "continue this run", relay=True)
+        self.assertEqual([settings(c) for c in self.resumes()], [[], unlocked])
+
     def test_launch_passes_model_and_effort(self):
         self.begin()
         build = self.phase("build", "build-product")
@@ -714,7 +729,7 @@ class PhaseTests(ProjectBase):
         self.config({"models": {"record": {"model": "haiku", "effort": "low"}}})
         coordinator.record_launch(self.state, "phase", "/notion-dev:finalize 41 --non-interactive --phase record",
                                   "STO-7", build["session"], phase="record", role="record")
-        self.assertEqual(self.fresh_launches()[-1][1:5], ["--model", "haiku", "--effort", "low"])
+        self.assertEqual(self.fresh_launches()[-1][3:7], ["--model", "haiku", "--effort", "low"])   # after --settings
         self.config({"models": {"scout": {"model": "haiku"}}})
         coordinator.record_launch(self.state, "phase", "/notion-dev:ticket STO-8 --non-interactive --phase build",
                                   "STO-8", None, phase="build", role="scout")

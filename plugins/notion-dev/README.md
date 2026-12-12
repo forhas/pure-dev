@@ -183,6 +183,12 @@ The background-session behaviour this rests on was measured on Claude Code 2.1.3
 `scripts/analysis/probe-background-sessions.sh` in the plugin's repository — 8 of 8 checks under
 WSL 2, and 8 of 8 from Git Bash on Windows (Claude Code 2.1.306, npm install).
 
+Claude Code refuses a `--bg` session's edits in the primary checkout, which is where recording
+writes. `run-epic` therefore launches and resumes a **record** session, and only that one, with
+`--settings '{"worktree": {"bgIsolation": "none"}}'`; no project setting changes. A record session
+you start yourself with `claude --bg` is not covered: pass the same `--settings`. Measured under
+WSL 2 (Claude Code 2.1.346, the script's `iso` checks); not yet measured on Windows.
+
 ## Parallel tabs stay on their own branch (0.51.0)
 
 Several tabs can each run a ticket against one checkout. Each run now moves its session into

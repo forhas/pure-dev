@@ -2,11 +2,13 @@
 # Live probe of the Claude Code background-session behaviour /notion-dev:run-epic rests on
 # (spec docs/superpowers/specs/2026-11-03-epic-coordinator-design.md, facts 3-11, gate G1).
 #
-#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9]
+#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9|iso]
 #
 # <trusted-dir> is a folder Claude Code already trusts (a client checkout you work in);
 # `claude --bg` refuses any other. Prints one `PASS|FAIL <check>` line per check and exits
-# non-zero on any FAIL (9 checks; a second argument `9` runs only check 9). It starts real
+# non-zero on any FAIL (9 checks; a second argument `9` runs only check 9). `iso` runs only the
+# three worktree-isolation checks (10-12), which need <trusted-dir> to be a git primary checkout
+# and write one `notion-dev-probe-*.txt` there, removed on exit. It starts real
 # sessions, so it spends a little usage and needs a logged-in CLI; that is why it is not part
 # of scripts/run-verifications.sh. Every session
 # it starts is stopped and removed on exit, also on failure. Runs unchanged from WSL and
@@ -40,6 +42,7 @@ fail() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
 cleanup() {
   for id in $created; do "${CLAUDE[@]}" stop "$id" >/dev/null 2>&1; "${CLAUDE[@]}" rm "$id" >/dev/null 2>&1; done
   rm -rf "$work"
+  rm -f "$PWD/notion-dev-probe-$tok"*.txt
 }
 trap cleanup EXIT
 
@@ -116,6 +119,14 @@ elif cmd == "model":          # model <short> <session>: the model as listed, el
                 model = r.get("message", {}).get("model") if r.get("type") == "assistant" else None
                 if model and model not in seen: seen.append(model)
         print("transcript:" + ",".join(seen) if seen else "none")
+elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: as coordinator launches a record session
+    extra = ["--resume", sys.argv[4]] if len(sys.argv) > 4 else []
+    out = subprocess.run(command() + ["--bg", *extra, "--model", "haiku", "--permission-mode", "acceptEdits",
+                                      *(["--settings", sys.argv[2]] if sys.argv[2] else []), sys.argv[3]],
+                         capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+    found = re.findall(r"(?:backgrounded · |claude logs )([0-9a-f]{8})",
+                       re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.stdout + out.stderr))
+    print(found[-1] if found else "")
 elif cmd == "resume":         # resume <sessionId> <prompt>
     bg("--resume", sys.argv[2], sys.argv[3])
 elif cmd == "cmd":              # the resolved claude command, one argv element per line
@@ -209,7 +220,7 @@ echo "claude runs as: ${CLAUDE[*]}"
 launch() { tool launch "$1"; }
 
 total=0
-if [ "$only" != 9 ]; then
+if [ "$only" != 9 ] && [ "$only" != iso ]; then
 total=8
 # 1. A gated plugin command starts in a background session and prints its short id.
 id=$(launch "/probe:gated $tok")
@@ -267,6 +278,7 @@ seen=$(tool wait "${bid:-none}" 180); states=${seen%%|*}
 case " $states" in *" blocked/waiting") pass "8 a permission prompt reads blocked/waiting" ;; *) fail "8 permission prompt state/status '$states' (expected to end blocked/waiting)" ;; esac
 fi
 
+if [ "$only" != iso ]; then
 # 9. A role's model and effort: `claude --bg --model sonnet --effort medium` starts, and the
 #    session runs on that model (as `claude agents` lists it, else as its replies record it).
 total=$((total + 1))
@@ -279,6 +291,37 @@ case "$model" in
   *sonnet*) pass "9 claude --bg --model sonnet --effort medium starts ($mid) and runs on it ($model)" ;;
   *) fail "9 claude --bg --model sonnet --effort medium: id '${mid}', model '${model}' (expected sonnet)" ;;
 esac
+fi
+
+# 10-12. Worktree isolation: a --bg session cannot edit the primary checkout unless it is launched
+# with worktree.bgIsolation "none" (how run-epic launches and resumes a record session).
+if [ "$only" != 9 ]; then
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-parse --git-dir)" = .git ]; then
+  total=$((total + 3))
+  none='{"worktree": {"bgIsolation": "none"}}'
+  ask() { printf 'Use the Write tool to create the file %s in the current directory, containing the word probe. Use no other tool, and do not enter a worktree. If the write is refused, reply REFUSED with the exact refusal text.' "$1"; }
+  run_iso() {   # run_iso <settings> <file> [sessionId] -> sets iso_id and iso_session
+    iso_id=$(tool iso "$1" "$(ask "$2")" ${3:+"$3"})
+    [ -n "$iso_id" ] && created="$created $iso_id"
+    seen=$(tool wait "${iso_id:-none}" 180); iso_session=${seen##*|}
+    sleep 3
+  }
+  f="notion-dev-probe-$tok-default.txt"
+  run_iso "" "$f"
+  if [ -n "$iso_id" ] && [ ! -e "$f" ]; then pass "10 control: without the setting a --bg session cannot write the primary checkout"
+  else fail "10 control: id '$iso_id', $f exists: $([ -e "$f" ] && echo yes || echo no) (expected a launched session and no file)"; fi
+  f="notion-dev-probe-$tok-none.txt"
+  run_iso "$none" "$f"
+  if [ -e "$f" ]; then pass "11 --settings bgIsolation none lets a --bg session write the primary checkout"
+  else fail "11 --settings bgIsolation none: $f was not written ($(tool wait "${iso_id:-none}" 1))"; fi
+  f="notion-dev-probe-$tok-resume.txt"
+  if [ -n "$iso_id" ] && [ "$(tool retire "$iso_id")" = yes ]; then run_iso "$none" "$f" "$iso_session"; fi
+  if [ -e "$f" ]; then pass "12 the same setting applies to --bg --resume"
+  else fail "12 --bg --resume with the setting: $f was not written"; fi
+elif [ "$only" = iso ]; then
+  echo "FAIL checks 10-12 need <trusted-dir> to be a git primary checkout"; exit 1
+fi
+fi
 
 [ "$fails" -eq 0 ] && echo "all $total checks passed" || echo "$fails check(s) failed"
 [ "$fails" -eq 0 ]
