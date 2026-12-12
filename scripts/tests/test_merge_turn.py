@@ -519,9 +519,13 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual(state(ignored), "none")
         self.assertEqual(state(self.changed("docs/d.md", "lib/x", message="mixed")), "pending")
         # a branch head may be a multi-commit push: its one commit cannot decide the filter
-        self.assertFalse(workflow.push_ci_configured(self.project, ignored))
-        self.git("branch", "side", ignored)
-        self.assertTrue(workflow.push_ci_configured(self.project, "side"))
+        origin = self.dir / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True, capture_output=True)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "-q", "origin", ignored + ":refs/heads/side")
+        self.assertEqual(state("side"), "pending")
+        self.assertTrue(workflow.push_ci_configured(self.project, ignored))
+        self.assertFalse(workflow.push_ci_configured(self.project, ignored, merge_commit=True))
 
     def test_unreadable_path_filters_count_as_configured(self):
         self.commit("base2")
@@ -539,6 +543,25 @@ class AwaitReviewTests(RepoBase):
         self.assertTrue(workflow.triggers_on_push(readable, ["docs/a.md"] * 300 + ["src/a"]))
         self.assertIsNone(workflow.pushed_files(self.project, "f" * 40, time.monotonic() + 30))
         self.assertEqual(workflow.pushed_files(self.project, docs, time.monotonic() + 30), ["docs/a.md"])
+
+    def test_await_ci_reads_the_workflows_at_the_head_whose_runs_it_queried(self):
+        origin = self.dir / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True, capture_output=True)
+        self.workflow_file("verify.yml", "on:\n  push:\n")
+        self.commit("push workflow")
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.world({"runs": []})
+        real = workflow.branch_head
+
+        def then_the_branch_moves(project, branch, budget_end):
+            head = real(project, branch, budget_end)
+            self.git("rm", "-q", "-r", ".github")
+            self.commit("the next push drops the workflow")
+            self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+            return head
+        with patch.object(workflow, "branch_head", side_effect=then_the_branch_moves):
+            self.assertEqual(workflow.await_ci(self.project, "main", seconds=0)["state"], "pending")
 
     def test_await_ci_failed_read_is_never_green(self):
         self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})

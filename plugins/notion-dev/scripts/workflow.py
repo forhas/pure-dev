@@ -1603,10 +1603,10 @@ def one_commit_merges(project):
         return False
 
 
-def push_ci_configured(project, ref, budget_end=None):
+def push_ci_configured(project, ref, budget_end=None, merge_commit=False):
     """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
 
-    Path filters apply only to a `ref` named by sha, taken as the merge commit, and only when
+    Path filters apply only when the caller says `ref` is the `merge_commit`, and only when
     `one_commit_merges`: a branch head or a rebase merge may end a push of several commits, so one
     commit's diff cannot decide them.
 
@@ -1625,8 +1625,7 @@ def push_ci_configured(project, ref, budget_end=None):
         return True
     names = [n for n in listed.stdout.decode("utf-8", "replace").split("\0")
              if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", n)]
-    by_commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) is not None
-    changed = pushed_files(project, commit, budget_end) if by_commit and one_commit_merges(project) else None
+    changed = pushed_files(project, commit, budget_end) if merge_commit and one_commit_merges(project) else None
     for name in sorted(names):
         try:
             shown = git_within(project, ["show", commit + ":" + name], budget_end)
@@ -1663,7 +1662,7 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
         pending = [r.get("name") for r in runs if r.get("status") != "completed"]
         if not runs:
             if "configured" not in known:           # read once per call, inside its budget
-                known["configured"] = push_ci_configured(project, head if by_commit else ref, budget_end)
+                known["configured"] = push_ci_configured(project, head, budget_end, merge_commit=by_commit)
             state = "pending" if known["configured"] else "none"
         else:
             # `cancelled` alone means a later push superseded the run (cancel-in-progress), not red.
