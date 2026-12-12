@@ -17,6 +17,14 @@ from test_lean_workflow import account_findings
 from test_runtime import typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
 
 
+def after_begin(test):
+    """Put fixture host timestamps just after the latest durable begin. A second wall-clock read can
+    land before it (WSL steps the clock); 2 us clears the microsecond rounding."""
+    journal = runtime.read_json(test.state)["record_journal"]
+    began = [e["wall"] for e in journal if e["outcome"] == "attempted"][-1]
+    test.clock.seconds = began - 1790000000 + 0.000002
+
+
 class BoundaryTests(unittest.TestCase):
     setUp = handoffs.HandoffTests.setUp
     config = handoffs.HandoffTests.config

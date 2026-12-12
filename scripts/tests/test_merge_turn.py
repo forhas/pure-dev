@@ -388,10 +388,8 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual((result["state"], result["failed"]), ("failure", ["verify", "lint"]))
 
     def test_await_ci_polls_until_green(self):
-        self.world({"runs": [self.ci_run("verify", "queued", None)]})
-        timer = threading.Timer(0.3, lambda: self.world({**self.world(), "runs": [self.ci_run("verify")]}))
-        timer.start()
-        self.addCleanup(timer.join)
+        self.world({"runs": [self.ci_run("verify", "queued", None)],
+                    "then": {"runs": [self.ci_run("verify")]}, "stage_after": 1})
         self.assertEqual(workflow.await_ci(self.project, "a" * 40, seconds=10)["state"], "success")
         self.assertGreater(len(self.world()["calls"]), 1)
 
@@ -477,6 +475,49 @@ class AwaitReviewTests(RepoBase):
         self.assertFalse(workflow.push_ci_configured(self.project, self.commit("notes")))
         self.workflow_file("ci.yaml", "on:\n  push:\n")
         self.assertTrue(workflow.push_ci_configured(self.project, self.commit("ci")))
+
+    def changed(self, *paths, message="change"):
+        for path in paths:
+            target = self.project / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(message, encoding="utf-8")
+        return self.commit(message)
+
+    def test_push_path_filter_that_excludes_the_commit_means_no_ci(self):
+        self.world({"runs": []})
+        state = lambda ref: workflow.await_ci(self.project, ref, seconds=0)["state"]
+        self.workflow_file("v.yml", "on:\n  push:\n    branches: [main]\n    paths:\n      - 'src/**'\n"
+                                    "      - \"*.py\"\njobs: {}\n")
+        self.commit("filtered workflow")
+        self.assertEqual(state(self.changed("docs/a.md", "docs/b.py", message="docs")), "none")
+        self.assertEqual(state(self.changed("src/deep/a.c", message="src")), "pending")
+        self.assertEqual(state(self.changed("top.py", message="top")), "pending")
+        self.workflow_file("v.yml", "on:\n  push:\n    paths-ignore: ['docs/**', README.md]\njobs: {}\n")
+        self.commit("ignoring workflow")
+        ignored = self.changed("docs/c.md", "README.md", message="ignored")
+        self.assertEqual(state(ignored), "none")
+        self.assertEqual(state(self.changed("docs/d.md", "lib/x", message="mixed")), "pending")
+        # a branch head may be a multi-commit push: its one commit cannot decide the filter
+        self.assertFalse(workflow.push_ci_configured(self.project, ignored))
+        self.git("branch", "side", ignored)
+        self.assertTrue(workflow.push_ci_configured(self.project, "side"))
+
+    def test_unreadable_path_filters_count_as_configured(self):
+        self.commit("base2")
+        docs = self.changed("docs/a.md", message="docs")
+        cannot = ["paths: ['src/**', '!src/x']", "paths: ['src/?.py']", "paths: ['src/[ab]']", "paths: *anchor",
+                  "paths: ['${{ x }}']", "paths: []", "paths:", "paths: ['src/**']\n    paths-ignore: [docs]"]
+        for block in cannot:
+            text = "on:\n  push:\n    " + block + "\n"
+            self.assertTrue(workflow.triggers_on_push(text, ["docs/a.md"]), block)
+        flow = "on:\n  push: {paths: ['src/**']}\n"
+        self.assertTrue(workflow.triggers_on_push(flow, ["docs/a.md"]))
+        readable = "on:\n  pull_request:\n    paths: [docs]\n  push:\n    paths:\n    - src/**\n"
+        self.assertFalse(workflow.triggers_on_push(readable, ["docs/a.md"]))
+        self.assertTrue(workflow.triggers_on_push(readable, None))
+        self.assertTrue(workflow.triggers_on_push(readable, ["docs/a.md"] * 300 + ["src/a"]))
+        self.assertIsNone(workflow.pushed_files(self.project, "f" * 40, time.monotonic() + 30))
+        self.assertEqual(workflow.pushed_files(self.project, docs, time.monotonic() + 30), ["docs/a.md"])
 
     def test_await_ci_failed_read_is_never_green(self):
         self.world({"fail_next": 100, "runs": [self.ci_run("verify")]})

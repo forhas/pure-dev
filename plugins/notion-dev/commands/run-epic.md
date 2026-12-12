@@ -171,7 +171,7 @@ Check each from its source, never from the result's own claims:
 2. `gh pr view <pr> --json state,mergeCommit` reads `MERGED`, and the merge commit's checks on
    the base are green, or none are configured. The script waits, not you (Bash timeout 600000 ms):
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-ci --project . --ref <sha> --seconds 540`
-   prints one line: `state` `success`, `none` (the repository has no workflow that runs on push)
+   prints one line: `state` `success`, `none` (no workflow runs on a push of those files)
    or `failure` (§6's red-base row); `pending` (exit 1, including runs not listed yet) means run it
    again. `superseded` (a later push `cancelled` the runs) means run it with `--ref <base branch>`;
    only that can be red. Still `pending` or `superseded` after 20 minutes is an escalation.

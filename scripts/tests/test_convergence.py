@@ -155,9 +155,9 @@ class ConvergenceTests(unittest.TestCase):
         actual = copy.deepcopy(args)
         if difference == 'newline': actual['content'] = actual['content'][:-1]
         elif difference == 'default': actual['allow_async'] = False
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        boundaries.after_begin(self)
         log = self.log({'page_id': 'a' * 32}, 'write', name=expected['name'], args=actual, offset=0)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        boundaries.after_begin(self)
         response = runtime.read_json(self.fetch(body=body if body is not None else actual.get('content', '- [x] verified')))
         readback = self.log(response, 'readback', offset=0)
         log.write_bytes(log.read_bytes() + readback.read_bytes())
@@ -185,7 +185,7 @@ class ConvergenceTests(unittest.TestCase):
         expected = {'name': 'mcp__notion__notion-create-pages', 'input': args}
         operation = self.child(plan['ticket-resolution']['operation'], {'host_call': expected})
         workflow.record_input(self.state, operation, begin=True)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        boundaries.after_begin(self)
         log = self.log({'pages': [{'id': 'b' * 32}]}, 'write', name=expected['name'], args={**args, 'allow_async': False}, offset=0)
         workflow.record_receipt(self.state, operation, log, 'fixture-session', 'write')
         workflow.record_outcome(self.state, operation, 'confirmed', 'created page read back')

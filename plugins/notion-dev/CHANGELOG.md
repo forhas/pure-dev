@@ -3,6 +3,14 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.2.1
+
+- `await-ci` reports `none` for a merge commit whose files every push workflow's `paths` /
+  `paths-ignore` filter excludes, instead of `pending` until the coordinator escalates. Only literal
+  globs with `*` and `**` are evaluated, and only for a commit sha; anything else counts as CI (#107).
+- A title read back from Notion compares equal to the written one despite markdown escaping
+  (`Foo.\_bar`, `\[KEY-1\]`), in `update_properties` readback and `record-discrepancy` (#109).
+
 ## 3.2.0
 
 `specSources`: an opt-in way to review a diff against an external specification (an RFC, an API

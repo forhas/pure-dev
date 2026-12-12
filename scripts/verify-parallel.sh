@@ -142,8 +142,8 @@ assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops befo
 assert_present "run-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
   '^   `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-ci --project \. --ref <sha> --seconds 540`$'
 assert_lacks "run-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
-assert_present "run-epic: \`none\` only for a repository without a push workflow" "$RE" 1 "$LE" \
-  '`none` \(the repository has no workflow that runs on push\)$'
+assert_present "run-epic: \`none\` only when no workflow runs on the push" "$RE" 1 "$LE" \
+  '`none` \(no workflow runs on a push of those files\)$'
 assert_present "run-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
   '`pending` \(exit 1, including runs not listed yet\) means run it$'
 assert_present "run-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \

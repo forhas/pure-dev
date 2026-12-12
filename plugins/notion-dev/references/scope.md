@@ -110,7 +110,7 @@ next-task before it selects anything (resuming owned unfinished work still comes
   reports the overlap and runs the candidate alone unless a declared dependency or unresolved
   required fold blocks it. The intake scan above preserves approval and inventory boundaries.
   A single run over several ticket ids is not
-  supported (#86): merge first, or run them one at a time.
+  supported: merge first, or run them one at a time.
 
 ## Bookkeeping
 

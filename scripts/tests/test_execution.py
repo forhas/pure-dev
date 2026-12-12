@@ -10,11 +10,12 @@ import unittest
 from unittest.mock import patch
 
 import test_convergence as convergence
-from test_boundaries import typed_fixture
+from test_boundaries import after_begin, typed_fixture
 from test_lean_workflow import runtime, workflow, account_findings
 import corrections
 import execution
 import record_recovery
+import recording
 
 
 class ExecutionTests(unittest.TestCase):
@@ -259,7 +260,7 @@ class ExecutionTests(unittest.TestCase):
         operation = self.child(plan['epic-record']['operation'], {'host_call': {
             'name': 'mcp__notion__notion-create-pages', 'input': expected}})
         workflow.record_input(self.state, operation, begin=True)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)
         actual = copy.deepcopy(expected); actual['pages'][0]['content'] = 'Correct — text'
         transcript = self.log({'pages': [{'id': 'c' * 32}]}, 'create',
             name='mcp__notion__notion-create-pages', args=actual, offset=0)
@@ -306,7 +307,7 @@ class ExecutionTests(unittest.TestCase):
         operation = self.child(plan['epic-record']['operation'], {'host_call': {
             'name': 'mcp__notion__notion-create-pages', 'input': expected}})
         workflow.record_input(self.state, operation, begin=True)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)
         actual = copy.deepcopy(expected); actual['pages'][0]['content'] = 'other text'
         transcript = self.log({'error': 'rejected'}, 'create', name='mcp__notion__notion-create-pages',
                               args=actual, offset=0, error=True)
@@ -368,6 +369,17 @@ class ExecutionTests(unittest.TestCase):
         rows[-1]['sessionId'] = 'new-owner'
         current.write_bytes(b''.join((json.dumps(r) + '\n').encode('utf-8') for r in rows))
         self.assertTrue(record_recovery.approve(self.state, operation, current, 'new-owner')['passed'])
+
+    def test_readback_title_compares_without_notions_markdown_escaping(self):
+        # Field data: the title property reads back as `\[STO-1\] Lib.\_replace`; the page title is plain.
+        title = '[STO-1] Lib._replace'
+        page = {'page': 'a' * 32, 'properties': {'title': r'\[STO-1\] Lib.\_replace'}, 'content': ''}
+        args = {'page_id': 'a' * 32, 'command': 'update_properties', 'properties': {'title': title}}
+        self.assertTrue(recording.write_effect_present(args, page))
+        for other in ('[STO-1] Lib.replace', r'[STO-1] Lib.\\_replace', '[STO-2] Lib._replace'):
+            self.assertFalse(recording.write_effect_present({**args, 'properties': {'title': other}}, page), other)
+        self.assertTrue(recording.same_property(r'a\_b', r'a\_b'))
+        self.assertFalse(recording.same_property(None, 'a'))
 
     def test_text_recovery_does_not_waive_different_readback_properties(self):
         operation, transcript, _ = self.discrepancy_setup()
