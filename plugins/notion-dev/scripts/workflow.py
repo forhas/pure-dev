@@ -1721,6 +1721,7 @@ def main():
     p = commands.add_parser("knowledge-commit"); p.add_argument("--project", required=True)
     p.add_argument("--branch", required=True); p.add_argument("--run", required=True); p.add_argument("--message", required=True)
     p.add_argument("--recorded", action="append", default=[], help="merge sha or ticket this commit records; repeatable")
+    p.add_argument("--epic-root", help="warn when this commit pushes a document out of the epic root's retrieve")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
@@ -1848,7 +1849,7 @@ def main():
         result = mutation_baseline(args.worktree)
     elif args.command == "knowledge-commit":
         from execution import knowledge_commit
-        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded)
+        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded, args.epic_root)
     elif args.command == "guide":
         from execution import guide
         print(guide(args.stage))

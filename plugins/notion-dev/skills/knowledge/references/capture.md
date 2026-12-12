@@ -36,15 +36,11 @@ git -C $REPO_ROOT status --porcelain -- <knowledge.dir>          # must be empty
 ```
 
 `<baseRefName>` is the hook contract's name for `<epicBranch>` (see **Branch** above), and
-`<merge-sha>` is its `<merge-commit>`; the lines are quoted in `/notion-dev:ticket`'s form so
-the two cannot drift apart silently. **Line 2 belongs to the hook form only.** The direct
+`<merge-sha>` is its `<merge-commit>`. **Line 2 belongs to the hook form only.** The direct
 `capture --fact <fact> <epic-id>` call `/notion-dev:new-info` makes has no merge commit, so it
 asserts lines 1, 3 and 4 and nothing stands in for the second — there is nothing to assert.
 
-Line 1 puts the write on the branch the merge landed on rather than a worktree or a leftover
-ticket branch; line 2 proves the merge this capture reads is present whatever a stale
-remote-tracking ref says; line 4 keeps a revert of this operation's own writes from discarding
-someone's uncommitted edit. Any failure → write nothing and return `KNOWLEDGE: failed` naming the
+Any failure → write nothing and return `KNOWLEDGE: failed` naming the
 assertion that failed.
 
 **Line 3 is not optional here, because this operation pushes.** A primary carrying local-only
@@ -52,7 +48,7 @@ commits satisfies lines 1 and 2 — right branch, merge present — and `git pus
 not a subset, so the capture commit would carry every unreviewed local commit onto the epic branch
 with it. Ordinary drift is answered by re-running the operation by hand after a successful
 checkout and fast-forward pull, never by loosening the assertion; the report names the re-run
-command so nobody has to reconstruct it.
+command.
 
 **Accepted-delta fast path (lean record caller):** when supplied the final accepted review's
 `recording.technical_delta`, claim corrections and release obligations, these are the candidate
@@ -119,8 +115,9 @@ moved, or marked; `log.md` gets one dated entry for this capture, naming the tic
 
 With the existing primary lock held, run the combined gate (configured knowledge.python):
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>" --recorded <merge-sha> [--recorded <caught-up-sha> ...]
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" knowledge-commit --project "$REPO_ROOT" --branch <epicBranch> --run <lock-owner-run> --message "docs(knowledge): capture <KEY>-<n>" --recorded <merge-sha> [--recorded <caught-up-sha> ...] [--epic-root epic/<KEY>-<n>-<slug>]
 ```
+Pass `--epic-root` when there is an epic; a returned `warning` is reported, never acted on.
 For `--fact` use subject `docs(knowledge): note <KEY>-<n> — <short fact>` instead.
 It runs `knowledge.py check` using the project's config (including extraTypes/warnBytes),
 captures the actual producer exit code and full log, binds the checked knowledge bytes,
@@ -154,4 +151,5 @@ KNOWLEDGE: captured | empty | failed | unavailable
 CREATED: <paths> · UPDATED: <paths> · SUPERSEDED: <old → new> · UNTOUCHED: <n>
 COMMIT: <sha> | none
 CAUSE: <the failed assertion, the check's first finding, or git's rejection>   (only on failed)
+WARNING: <knowledge-commit's warning>   (only when returned)
 ```

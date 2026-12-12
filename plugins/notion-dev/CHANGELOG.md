@@ -3,6 +3,17 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.3.0
+
+- A capture that pushes a concept out of the epic root's budgeted retrieve now says which
+  (`knowledge-commit --epic-root`). A warning only: nothing is blocked or pruned (#113).
+- `knowledge.py retrieve` no longer returns `deprecated` or `draft` concepts. The documented
+  `status: stable` filter narrowed the seed only, so reference expansion pulled them back in.
+- An `internal`-lane ticket that has an epic now updates that epic's brief; it still writes no
+  epic-page entry (#108).
+- `run-epic` launches and resumes record sessions with `worktree.bgIsolation: "none"`, so a
+  background record session can write the primary checkout (#112).
+
 ## 3.2.1
 
 - `await-ci` reports `none` for a merge commit whose files every push workflow's `paths` /
