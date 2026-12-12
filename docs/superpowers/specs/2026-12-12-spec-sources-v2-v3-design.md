@@ -1,6 +1,6 @@
 # specSources v2 and v3 (#120, #121)
 
-Status: awaiting approval. One pull request, notion-dev 3.4.0, v2 committed before v3.
+Status: approved 2026-12-12. One pull request, notion-dev 3.4.0, v2 committed before v3.
 
 ## Intent
 
@@ -39,8 +39,8 @@ A mode of `new-info`, so its scope reading, per-epic gate, lock, commit, `--pr`,
 `--non-interactive`, Notion note and ticket comments are reused. It takes no fact text.
 
 1. Collect the unresolved tickets of every open epic.
-2. A script (`specs.py drift`) compares each cited ID: old revision is `--since`, else the
-   stored one; new revision is what `origin/<epicBranch>` pins. Both trees are extracted to
+2. A script (`specs.py drift`) compares each cited ID: old pin is the one this repository had
+   at `--since`, else at the stored commit; new pin is what `origin/<epicBranch>` has. Both trees are extracted to
    temporary folders with `git archive` and passed as `{path}`, so the checkout's state does not
    matter. A source whose `resolve` has no `{path}` is refused.
 3. A section counts as changed when its text differs, or it resolves at only one revision. An ID
@@ -49,7 +49,7 @@ A mode of `new-info`, so its scope reading, per-epic gate, lock, commit, `--pr`,
 4. Each affected epic gets one generated fact naming the sections and tickets. It goes through
    the normal per-epic flow and always adds the `Re-scope pending` thread, which `epic-goal`
    already acts on. `epic-goal` itself is unchanged.
-5. The stored revision (`.claude/notion-dev.spec-checked.json`, per source, committed) advances
+5. The stored commit (`.claude/notion-dev.spec-checked.json`, one for all sources, committed) advances
    only when no affected epic failed. An epic the user skips at the gate counts as handled.
 6. With no stored revision and no `--since`, record the current one and say nothing was compared.
 
