@@ -150,12 +150,12 @@ code/docs/PR claims; do not invent new rationale during recording.
    ambiguous page structures use the ticket-system adapter with the same complete child
    journal, not a guessed replacement.
 3. **epic-record:** invoke epic-update with retained ticket/epic identity, REVIEW_REPORT,
-   approved FILING_DECISIONS, REPO_ROOT and LOCK_HELD. With no FILED items, take its short
-   resolution-only path; do not load follow-up interview/creation instructions. Capture
-   EPIC_REPORT and actual created ticket URLs. Missing epic is an explicit no-op (always on the
-   `internal` lane). Complete approved findings use its `approved-followup.md` builder path, not
-   the general create-task command or another interview. Preserve dedup, exact provenance,
-   journaling and readback. Unknown answers or historical failures use the existing recovery path.
+   approved FILING_DECISIONS, REPO_ROOT and LOCK_HELD; its Route section picks the path. Capture
+   EPIC_REPORT and actual created ticket URLs. Missing epic is an explicit no-op. On the
+   `internal` lane with no approved FILED items, do not invoke it: confirm the operation as
+   `no epic-page entry (internal lane)`. When the ticket's parent passes epic-update step 1,
+   step 7's EPIC_REPORT is then
+   `EPIC-UPDATE: skipped (internal lane)` plus `EPIC: [<KEY>-<n>] <name> · <url>`, else `none`.
 4. **cleanup:** first confirm MERGED and check the exact owned worktree/branch. Preserve a
    surviving PLAN/context artifact outside it. Do not force-remove dirty work or another
    session's checkout. From outside it (after `ExitWorktree` keep), remove the owned clean
@@ -175,7 +175,7 @@ code/docs/PR claims; do not invent new rationale during recording.
    configures the knowledge hook: invoke notion-dev:knowledge capture once with that delta;
    validate it against the merge and affected concepts, without synthesizing it again. An
    arbitrary hook with unknown external outcome must not be rerun automatically.
-7. **epic-brief:** invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
+7. **epic-brief:** on both lanes, invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
    completion-closeout and a small facts-based DRAFT_REPORT, LOCK_HELD, base and merge SHA.
    Pass every required name explicitly, including absent/unknown signals. It owns the brief,
    live child/dependency refresh, concurrency-safe commit/push and meaningful NEXT output.

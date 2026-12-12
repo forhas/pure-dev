@@ -580,7 +580,8 @@ def record_plan(state, facts_file, review_worker=None):
         check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
                            "requires_children": name in {"ticket-status", "ticket-resolution"}
-                           or (name == "epic-record" and bool(facts.get("epic") or facts.get("followups")))
+                           or (name == "epic-record" and bool(facts.get("followups")
+                               or (facts.get("epic") and identity.get("lane") != "internal")))
                            or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}

@@ -58,10 +58,18 @@ assert_present "finalize: \`--phase review\` stops after a confirmed merge with 
 assert_present "finalize: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
 # The rule is hard-wrapped over two lines: one anchor per line, in order, so each clause is pinned.
-assert_order "finalize: on the \`internal\` lane recording writes no epic, and captures knowledge only when the session learned something" \
+assert_order "finalize: on the \`internal\` lane recording writes no epic-page entry, and captures knowledge only when the session learned something" \
   "$FIN" 1 "$(total_lines "$FIN")" \
   lane 'On the `internal` lane \(runtime `lane`\)$' \
-  rule '^   write no epic and capture knowledge only when the session learned something'
+  rule '^   write no epic-page entry .*capture knowledge only when the session learned something'
+# #108: an internal child of an epic still updates that epic's brief. epic-doc stops only on
+# `EPIC-UPDATE: none`, so the internal lane must hand it `skipped` with the epic's identity.
+REC=$ND/references/record.md
+assert_present "record: the internal lane hands the brief \`EPIC-UPDATE: skipped (internal lane)\` and an \`EPIC:\` line" \
+  "$REC" 1 "$(total_lines "$REC")" '`EPIC-UPDATE: skipped \(internal lane\)` plus `EPIC:'
+assert_present "epic-doc record stops for a missing epic on \`EPIC-UPDATE: none\` alone" \
+  "$ND/skills/epic-doc/references/record.md" 1 "$(total_lines "$ND/skills/epic-doc/references/record.md")" \
+  '`EPIC-UPDATE: none` → return `EPIC-DOC: none` and stop'
 
 echo "== phases.md: ends, handoff, owner questions =="
 PL=$(total_lines "$PHASES")
