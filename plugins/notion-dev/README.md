@@ -134,6 +134,17 @@ code review, requirements the diff misses, code that contradicts a section, and 
 cited section covers. Bumping the spec pin changes the head, so earlier review inputs go stale and
 the next review re-resolves.
 
+**A bad citation stops early (3.4.0).** When a ticket is claimed, every ID it cites is resolved
+before anything is built; one that does not resolve stops the run and leaves no worktree.
+
+**After you update the spec (3.4.0).** Run `/notion-dev:new-info --spec-drift`. It compares each
+section cited by an open epic's tickets between the last checked version and the one on your
+target branch, and marks every affected epic `Re-scope pending`, with the usual per-epic
+approval. The first run only records the current version; pass `--since <rev>` (a commit of your
+repository) to compare from there. Both versions are read from git, so `resolve` must read the
+spec from `{path}`. Tickets outside an epic are not checked. The checked commit is kept in
+`.claude/notion-dev.spec-checked.json`, committed by the command.
+
 ## Epic retrieve never returns an empty context (1.0.1)
 
 The epic-root knowledge retrieve passed `--lexical "<ticket title>"` together with the root key;

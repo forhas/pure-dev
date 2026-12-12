@@ -25,6 +25,26 @@ else
   bad "specSources: no-key shapes, opt-in freeze, failures contained, client config shapes"
 fi
 
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_spec_drift; then
+  ok "specSources drift: folder and submodule pins, one fact per epic, broken commands stop"
+else
+  bad "specSources drift: folder and submodule pins, one fact per epic, broken commands stop"
+fi
+
+NI=$ND/commands/new-info.md; SD=$ND/references/spec-drift.md; NOTE=$ND/skills/epic-doc/references/note.md
+
+echo "== claim checks citations (#120) =="
+assert_present "claim imports specs.py only when the worktree opted in" "$WF" 1 "$(total_lines "$WF")" '^                    from specs import digests$'
+assert_present "a claim that fails the check removes the worktree it created" "$WF" 1 "$(total_lines "$WF")" 'git[(]root, "worktree", "remove", "--force", str[(]worktree[)][)]'
+
+echo "== new-info --spec-drift (#121) =="
+assert_present "new-info names the flag and reads the reference" "$NI" 1 "$(total_lines "$NI")" '^- `--spec-drift`: .*references/spec-drift[.]md'
+assert_present "the reference runs specs.py drift" "$SD" 1 "$(total_lines "$SD")" 'specs[.]py" drift --project "\$REPO_ROOT"'
+assert_present "the reference records the checked commit with specs.py mark" "$SD" 1 "$(total_lines "$SD")" 'specs[.]py" mark --project "\$REPO_ROOT"'
+assert_present "the mark waits for every affected epic" "$SD" 1 "$(total_lines "$SD")" 'only when no affected epic failed'
+assert_present "an incomplete ticket read stops before comparing" "$SD" 1 "$(total_lines "$SD")" 'A ticket that cannot be read stops the run'
+assert_present "a drift fact always adds the Re-scope pending thread" "$NOTE" 1 "$(total_lines "$NOTE")" '`Spec change in` fact .*always fires'
+
 echo "== default off: the feature is reached only through the key =="
 assert_present "review_inputs enters the spec path only when specs were passed" "$RI" 1 "$(total_lines "$RI")" \
   '^    if specs:    # opt-in only'

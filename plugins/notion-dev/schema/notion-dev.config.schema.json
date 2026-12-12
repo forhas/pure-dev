@@ -262,7 +262,7 @@
     "specSources": {
       "type": "array",
       "default": [],
-      "description": "Hand-edited, opt-in. External specification the code must implement, cited from tickets by ID. Each ticket's cited IDs are resolved through `resolve` and frozen, with the pinned revision, into the review packet; the reviewer checks the diff against them. Read from the worktree's committed config. Absent = nothing changes.",
+      "description": "Hand-edited, opt-in. External specification the code must implement, cited from tickets by ID. Each ticket's cited IDs are resolved through `resolve` and frozen, with the pinned revision, into the review packet; the reviewer checks the diff against them. A claim also resolves them, and `new-info --spec-drift` compares them between spec versions (needs `{path}` in `resolve`). Read from the worktree's committed config. Absent = nothing changes.",
       "items": {
         "type": "object",
         "required": ["name", "path", "citation", "resolve"],
