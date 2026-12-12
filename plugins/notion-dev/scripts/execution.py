@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 from runtime import atomic_json, digest, git, read_json, require, revision
 
@@ -66,7 +67,38 @@ def commit_or_explain(root, *args):
             % (proc.returncode, proc.stdout.strip()[-2000:]))
 
 
-def knowledge_commit(project, branch, run, message, recorded=()):
+def retrieve_keys(project, ref, epic_root, budget, folder):
+    """(exit code, {"kept", "reachable"} or None, cause) of one budgeted epic-root retrieve."""
+    keys = Path(folder) / "keys.json"
+    proc = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("knowledge.py")), "retrieve", "--project", str(project),
+         "--ref", ref, "--root", epic_root, "--budget", str(budget),
+         "--output", str(Path(folder) / "retrieved.md"), "--keys", str(keys)],
+        capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONUTF8": "1"})
+    if proc.returncode == 0: return 0, read_json(keys), None
+    return proc.returncode, None, (proc.stdout.strip() or proc.stderr.strip())[-500:]
+
+
+def retrieval_dropped(project, before, after, epic_root, budget):
+    """What the epic root's retrieve held at `before` and no longer fits at `after`.
+
+    A warning, never a gate. A concept the capture superseded is no longer reachable, so it
+    is not a drop; a retrieve that cannot be compared says so instead of looking clean.
+    """
+    with tempfile.TemporaryDirectory(prefix="notion-dev-dropped-") as folder:
+        code, new, cause = retrieve_keys(project, after, epic_root, budget, folder)
+        if code == 0:
+            code, old, cause = retrieve_keys(project, before, epic_root, budget, folder)
+            if code == 3: return {"retrieveDropped": []}     # no root before this commit
+        if code != 0:
+            return {"retrieveDropped": [], "warning": "retrieve of %s not compared: %s" % (epic_root, cause)}
+    dropped = [k for k in old["kept"] if k not in new["kept"] and k in new["reachable"]]
+    if not dropped: return {"retrieveDropped": []}
+    return {"retrieveDropped": dropped, "warning": "retrieve of %s no longer fits %d tokens, dropped: %s"
+            % (epic_root, budget, ", ".join(dropped))}
+
+
+def knowledge_commit(project, branch, run, message, recorded=(), epic_root=None):
     """Check and commit in one process; filtering stdout cannot authorize a commit.
 
     Caller still owns the existing primary lock, initial clean-bundle assertion,
@@ -117,7 +149,10 @@ def knowledge_commit(project, branch, run, message, recorded=()):
         commit_or_explain(root, "-m", message, "--", relative)
     require(tree_digest(directory) == before, "commit hook changed validated knowledge; do not push; inspect and recheck")
     require(not git(root, "status", "--porcelain", "--", relative), "knowledge changed during commit; do not push")
-    return {**receipt, "passed": True, "commit": git(root, "rev-parse", "HEAD"),
+    commit = git(root, "rev-parse", "HEAD")
+    budget = config.get("knowledge", {}).get("retrieveBudget", 8000)
+    warning = retrieval_dropped(root, before_head, commit, epic_root, budget) if epic_root else {}
+    return {**receipt, **warning, "passed": True, "commit": commit,
             "instruction": "Push only through the existing owned epic write-path after its branch/ancestry checks."}
 
 

@@ -580,7 +580,8 @@ def record_plan(state, facts_file, review_worker=None):
         check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
                            "requires_children": name in {"ticket-status", "ticket-resolution"}
-                           or (name == "epic-record" and bool(facts.get("epic") or facts.get("followups")))
+                           or (name == "epic-record" and bool(facts.get("followups")
+                               or (facts.get("epic") and identity.get("lane") != "internal")))
                            or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}
@@ -1720,6 +1721,7 @@ def main():
     p = commands.add_parser("knowledge-commit"); p.add_argument("--project", required=True)
     p.add_argument("--branch", required=True); p.add_argument("--run", required=True); p.add_argument("--message", required=True)
     p.add_argument("--recorded", action="append", default=[], help="merge sha or ticket this commit records; repeatable")
+    p.add_argument("--epic-root", help="warn when this commit pushes a document out of the epic root's retrieve")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
@@ -1847,7 +1849,7 @@ def main():
         result = mutation_baseline(args.worktree)
     elif args.command == "knowledge-commit":
         from execution import knowledge_commit
-        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded)
+        result = knowledge_commit(args.project, args.branch, args.run, args.message, args.recorded, args.epic_root)
     elif args.command == "guide":
         from execution import guide
         print(guide(args.stage))

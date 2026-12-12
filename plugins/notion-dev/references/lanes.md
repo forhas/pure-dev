@@ -21,6 +21,12 @@ never overrides a high-risk path and never turns a non-internal ticket internal.
 records the lane in the runtime, where a fresh phase session reads it (`resume-view` prints
 `lane`); a recorded `product` is never lowered by a later call. Results carry it in `lane`.
 
+## Recording
+
+An `internal` ticket writes no epic-page entry unless it has approved follow-ups to file, which
+go through `epic-update` as on any lane. When it has an epic, that
+epic's brief is still updated by the normal `epic-doc record` step (record.md step 7).
+
 ## Matching rules (fail closed)
 
 Every rule can only add matches, so it can only send work to the heavier lane. `**` crosses

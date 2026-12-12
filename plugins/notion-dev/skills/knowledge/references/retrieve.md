@@ -41,7 +41,7 @@ Read-only. It writes nothing and runs before any worktree exists.
    retrieved markdown is in `<tmp-file>`. The root is named by key, never found by a
    search: no search seed is ever passed, so no ticket title can empty the result, and the
    call takes none (`<ticket-title>` is accepted by this operation and unused). `deprecated`
-   and `draft` concepts are excluded by the filter, as are `index`, `log` and backlinks, and
+   and `draft` concepts are excluded by key, as are `index`, `log` and backlinks, and
    reference expansion is the only expansion requested, so a concept is never pulled in whole
    by another. The root is the first document; the periphery is trimmed first.
 

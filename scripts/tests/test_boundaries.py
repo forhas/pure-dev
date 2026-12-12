@@ -279,6 +279,27 @@ class BoundaryTests(unittest.TestCase):
         plan = workflow.record_plan(self.state, path, key)
         return key, path, {p['kind']: p for p in plan['operations']}
 
+    def epic_plan(self, lane, **extra):
+        key = self.reviewed(); path = self.facts()
+        runtime.atomic_json(path, {**runtime.read_json(path), 'epic': 'epic-page', **extra})
+        with self.rt.transaction() as data:
+            data['lane'] = lane
+        return {p['kind']: p for p in workflow.record_plan(self.state, path, key)['operations']}
+
+    def test_internal_lane_epic_record_needs_no_write_and_keeps_the_brief(self):
+        plan = self.epic_plan('internal')
+        epic = plan['epic-record']
+        self.assertFalse(epic['requires_children'])
+        self.assertEqual(plan['epic-brief']['target'], 'epic-page')
+        workflow.record_input(self.state, epic['operation'], begin=True)
+        workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic-page entry (internal lane)')
+
+    def test_product_lane_epic_record_still_plans_its_writes(self):
+        self.assertTrue(self.epic_plan('product')['epic-record']['requires_children'])
+
+    def test_internal_lane_followups_still_plan_their_writes(self):
+        self.assertTrue(self.epic_plan('internal', followups=[{'title': 'x'}])['epic-record']['requires_children'])
+
     def child(self, parent, data):
         manifest = self.root / 'writes.json'
         runtime.atomic_json(manifest, [{'name': 'one', 'target': 'fixture-target', 'data': data}])

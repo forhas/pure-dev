@@ -2189,6 +2189,18 @@ def cmd_retrieve(a):
             _retrieve_report("empty", cause="%s is not in %s at %s" % (a.root, kdir, a.ref))
         base = ["retrieve", "-k", a.root, "--expand-references", "1", "--filter", "status: stable",
                 "--backlinks", "false", "-e", "index", "-e", "log"]
+        # `--filter` narrows the seed only: reference expansion pulls a retired concept back in.
+        # It is removed from this temporary export, not excluded with `-e`: one flag per retired
+        # concept outgrows cmd.exe's line limit behind npm's `iwe.cmd` on Windows.
+        retired = _retrieve_iwe(["find", "--filter", "status: {$in: [deprecated, draft]}", "-f", "keys"], bundle)
+        if retired is None:
+            _retrieve_report("unavailable", cause="iwe is not on PATH")
+        if retired[0] != 0:
+            _retrieve_report("unavailable", cause="iwe find failed (exit %d): %s" % (retired[0], retired[2]))
+        for key in retired[1].replace("\r", "").split("\n"):
+            path = os.path.join(bundle, *(key.strip() + ".md").split("/"))
+            if key.strip() and key.strip() != a.root and os.path.isfile(path):
+                os.remove(path)
         calls = {}
         for label, extra in (("text", ["--max-tokens", str(a.budget), "-f", "markdown"]),
                              ("kept", ["--max-tokens", str(a.budget), "-f", "keys"]),
@@ -2205,6 +2217,9 @@ def cmd_retrieve(a):
             _retrieve_report("empty", cause="iwe returned no documents for %s" % a.root)
         keys = lambda out: [k for k in out.replace("\r", "").split("\n") if k.strip()]
         documents, reachable = len(keys(calls["kept"])), len(keys(calls["all"]))
+        if a.keys:   # `workflow.py knowledge-commit` compares these across a capture
+            with open(a.keys, "w", encoding="utf-8", newline="\n") as f:
+                json.dump({"kept": keys(calls["kept"]), "reachable": keys(calls["all"])}, f)
         data = text.encode("utf-8")
         with open(a.output, "wb") as f:
             f.write(data)
@@ -2336,6 +2351,7 @@ def main():
     p_retr.add_argument("--root", required=True, help="epic root key, e.g. epic/<KEY>-<n>-<slug>")
     p_retr.add_argument("--budget", type=int, default=RETRIEVE_BUDGET, help="knowledge.retrieveBudget (tokens)")
     p_retr.add_argument("--output", required=True, help="file the retrieved markdown is written to")
+    p_retr.add_argument("--keys", help="also write the kept and reachable document keys, as JSON")
     p_retr.set_defaults(func=cmd_retrieve)
 
     args = parser.parse_args()

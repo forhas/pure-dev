@@ -135,6 +135,8 @@ if [ -f "$KS" ]; then
       "$KS" 1 "$L" 'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/knowledge\.py" check' 2
     assert_present "capture: combined \`knowledge-commit\` binds producer status before commit" \
       "$KS" "$C0" "$U0" 'workflow\.py" knowledge-commit .*--run <lock-owner-run>'
+    assert_present "capture: \`knowledge-commit\` is given \`--epic-root\`, so it can warn of an evicted document" \
+      "$KS" "$C0" "$U0" 'workflow\.py" knowledge-commit .*\[--epic-root epic/<KEY>-<n>-<slug>\]'
     assert_has "capture helper refuses failed producer before git commit" \
       "$ND/scripts/execution.py" 'if proc.returncode: return receipt'
     assert_present "capture: records \`partial:knowledge-capture\` on check failure or push rejection" \

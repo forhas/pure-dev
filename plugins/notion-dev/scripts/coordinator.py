@@ -3,8 +3,9 @@
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
-bypass), keeps the coordinator's state file and its per-epic exclusivity marker, waits on a
-session, locates its outcome, reads its JSON result and relays a user-given approval.
+bypass; the one setting it passes is `isolation_args`, for a record session), keeps the
+coordinator's state file and its per-epic exclusivity marker, waits on a session, locates its
+outcome, reads its JSON result and relays a user-given approval.
 
 The background-session facts it rests on are measured, not assumed — spec
 docs/superpowers/specs/2026-11-03-epic-coordinator-design.md facts 3-13, re-checked live by
@@ -172,8 +173,14 @@ def model_args(model=None, effort=None):
     return (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 
 
-def launch(cwd, prompt, model=None, effort=None):
-    done = claude("--bg", *model_args(model, effort), prompt, cwd=cwd)
+def isolation_args(phase):
+    """A --bg session may not edit the primary checkout, where recording writes, so a record
+    session alone is launched and resumed with that guard off (`probe-background-sessions.sh iso`)."""
+    return ["--settings", json.dumps({"worktree": {"bgIsolation": "none"}})] if phase == "record" else []
+
+
+def launch(cwd, prompt, model=None, effort=None, phase=None):
+    done = claude("--bg", *isolation_args(phase), *model_args(model, effort), prompt, cwd=cwd)
     short = printed_id(done.stdout + "\n" + done.stderr)
     require(short, "`claude --bg` printed no session id (exit " + str(done.returncode) + "): " +
             ANSI.sub("", (done.stderr or done.stdout).strip())[-300:])
@@ -212,7 +219,7 @@ def remove(short_id):
         time.sleep(0.5)
 
 
-def resume(cwd, session, prompt, model=None, effort=None):
+def resume(cwd, session, prompt, model=None, effort=None, phase=None):
     """Continue a session under its own id: stop -> exit -> rm -> `--bg --resume` (facts 10, 13).
 
     Any other id is a forked copy holding the whole run's context: it is stopped and removed
@@ -224,7 +231,7 @@ def resume(cwd, session, prompt, model=None, effort=None):
     if short_entry(short):
         stop(short)
         remove(short)
-    done = claude("--bg", "--resume", session, *model_args(model, effort), prompt, cwd=cwd)
+    done = claude("--bg", "--resume", session, *isolation_args(phase), *model_args(model, effort), prompt, cwd=cwd)
     got = printed_id(done.stdout + "\n" + done.stderr)
     require(got, "`claude --bg --resume` printed no session id (exit " + str(done.returncode) + ")")
     if got != short:
@@ -453,7 +460,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
     now = stamp()                       # before the spawn, as the resume paths do: a fast session
-    launched = launch(state["root"], prompt, model, effort)   # may save its result before launch() returns
+    launched = launch(state["root"], prompt, model, effort, phase)   # may save its result before launch() returns
     record = {"id": launched["id"], "session": launched["session"], "kind": kind, "prompt": prompt,
               "ticket": ticket, "parent": parent, "launched": now, "since": now, "verdict": None, "notes": [],
               "relays": [], "remediations": [], "retired": False}
@@ -497,7 +504,7 @@ def remediate(state_path, session, prompt, relay=False):
     require(tier is not None, "no higher tier: escalate to the owner (" + session + " already runs " +
             str(target.get("model")) + "/" + str(target.get("effort")) + "); --relay keeps it for a non-failure")
     model, effort = tier
-    resume(state["root"], session, prompt, model, effort)
+    resume(state["root"], session, prompt, model, effort, target.get("phase"))
 
     def change(current):
         launch = find_launch(current, session)
@@ -1054,7 +1061,7 @@ def relay(state_path, session, phrase, transcript, coordinator_session, asked_at
             "composed approval")
     sent = phrase if question is None else answer["text"]
     since = stamp()
-    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"))
+    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"), launch.get("phase"))
 
     def change(current):
         find_launch(current, session)["since"] = since
