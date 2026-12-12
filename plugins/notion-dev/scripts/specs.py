@@ -1,4 +1,5 @@
-"""Cited spec sections for the review packet (`specSources`, opt-in; spec in the README).
+"""Cited spec sections (`specSources`, opt-in; spec in the README): the review packet, the claim
+check, and `drift`, which compares cited sections between two pins of the spec.
 
 Imported only when the config declares `specSources`: a project without the key never loads
 this module. For each source it finds the IDs the ticket cites, resolves each through the
@@ -6,13 +7,19 @@ project's own command and freezes the text with the pinned revision into one rev
 Any failure is an `Invalid` stop, and only reachable by a project that opted in.
 Standard library only; run with knowledge.python. No shell: `resolve` is an argv array.
 """
+import argparse
 import hashlib
+import io
+import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import sys
+import tarfile
+import tempfile
 
-from runtime import Invalid, git, require
+from runtime import Invalid, atomic_json, git, read_json, require
 
 LABEL_PREFIX = "specsource-"
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -23,6 +30,11 @@ MAX_SECTION = 64 * 1024
 MAX_TOTAL = 512 * 1024
 MAX_TICKET = 512 * 1024
 TIMEOUT = 30
+CHECKED = ".claude/notion-dev.spec-checked.json"    # the commit `drift` last checked; committed
+
+
+class Unresolved(Invalid):
+    """The command ran and has no text for this ID; anything else is a broken command."""
 
 
 def sources(config):
@@ -67,7 +79,7 @@ def cited(source, ticket_text):
     return sorted(found)
 
 
-def argv(source, identifier, worktree, python):
+def argv(source, identifier, worktree, python, tree=None):
     """The resolve command with {id}, {path} and {python} substituted; `{python}` alone expands
     to the configured interpreter, which may be several words on Windows (`py -3`)."""
     out = []
@@ -78,24 +90,26 @@ def argv(source, identifier, worktree, python):
             # anything else is words, e.g. `py -3`.
             out.extend([python] if os.path.exists(python) else python.split())
         else:
-            out.append(part.replace("{id}", identifier).replace("{path}", str(Path(worktree) / source["path"])))
+            out.append(part.replace("{id}", identifier).replace("{path}", str(tree or Path(worktree) / source["path"])))
     return out
 
 
-def run(source, identifier, worktree, python):
-    command = argv(source, identifier, worktree, python)
+def run(source, identifier, worktree, python, tree=None):
+    command = argv(source, identifier, worktree, python, tree)
     try:
         done = subprocess.run(command, cwd=str(worktree), capture_output=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Invalid("specSources %s: resolve failed for %s: %s" % (source["name"], identifier, error))
-    require(done.returncode == 0, "specSources %s: %s does not resolve (exit %d): %s"
-            % (source["name"], identifier, done.returncode, done.stderr.decode("utf-8", "replace").strip()[:300]))
+    if done.returncode != 0:
+        raise Unresolved("specSources %s: %s does not resolve (exit %d): %s"
+                         % (source["name"], identifier, done.returncode, done.stderr.decode("utf-8", "replace").strip()[:300]))
     try:
         text = done.stdout.decode("utf-8")
     except UnicodeDecodeError:
         raise Invalid("specSources %s: resolve output for %s is not UTF-8" % (source["name"], identifier))
     text = text.replace("\r\n", "\n")
-    require(text.strip(), "specSources %s: %s resolved to nothing" % (source["name"], identifier))
+    if not text.strip():
+        raise Unresolved("specSources %s: %s resolved to nothing" % (source["name"], identifier))
     require(len(text.encode("utf-8")) <= MAX_SECTION,
             "specSources %s: section %s exceeds %d bytes" % (source["name"], identifier, MAX_SECTION))
     return text
@@ -143,3 +157,167 @@ def snapshot(configured, ticket_text, worktree, python):
             "citation": source["citation"], "sections": sections}
         summary[source["name"]]["revision"] = revision
     return inputs, summary
+
+
+# ---- drift: which cited sections changed between two pins of the spec -------------------------
+
+def commit_of(root, value):
+    try:
+        return git(root, "rev-parse", "--verify", "--quiet", value + "^{commit}")
+    except subprocess.CalledProcessError:
+        return None
+
+
+def pin(root, commit, path):
+    """(object id, is_submodule) of the spec as `commit` records it, or None when it has none."""
+    entry = git(root, "ls-tree", commit, "--", PurePosixPath(path.replace("\\", "/")).as_posix())
+    if not entry:
+        return None
+    mode, _, identifier = entry.split("\t", 1)[0].split()
+    return identifier, mode == "160000"
+
+
+def extract(root, path, found, destination):
+    """Write the pinned spec tree into `destination`, whatever the checkout currently holds."""
+    identifier, submodule = found
+    repository = Path(root) / path if submodule else Path(root)
+    if submodule:
+        hint = "run `git submodule update --init %s` in the primary checkout" % path
+        require((repository / ".git").exists(), "spec submodule %s is not initialised; %s" % (path, hint))
+        if not commit_of(repository, identifier):
+            subprocess.run(["git", "-C", str(repository), "fetch", "-q", "origin"], capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            require(commit_of(repository, identifier), "spec commit %s is not in %s; %s" % (identifier[:7], path, hint))
+    done = subprocess.run(["git", "-C", str(repository), "archive", "--format=tar", identifier + "^{tree}"],
+                          capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    require(done.returncode == 0, "cannot read spec %s at %s: %s"
+            % (path, identifier[:7], done.stderr.decode("utf-8", "replace").strip()[:300]))
+    destination.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:
+        for member in archive.getmembers():
+            name = PurePosixPath(member.name)
+            require(not name.is_absolute() and ".." not in name.parts and (member.isdir() or member.isfile()),
+                    "spec %s holds a link or an unsafe name: %s" % (path, member.name))
+            target = destination.joinpath(*name.parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.extractfile(member).read())
+
+
+def natural(key):
+    return [int(part) if part.isdigit() else part for part in re.split(r"([0-9]+)", key)]
+
+
+def settings(root):
+    config = read_json(Path(root) / ".claude/notion-dev.config.json")
+    configured = sources(config)
+    require(configured, "specSources is not set in this project's config; there is nothing to compare")
+    for source in configured:
+        require(any("{path}" in part for part in source["resolve"]),
+                "specSources %s: comparing two versions needs `resolve` to read from {path}" % source["name"])
+    return configured, (config.get("knowledge") or {}).get("python") or "python3"
+
+
+def drift(root, ref, tickets, since=None):
+    """Cited IDs whose text differs between the pin `since` had (default: the stored commit) and `ref`'s.
+
+    `tickets` is [{"key", "epic", "file"}]. One generated fact per affected epic.
+    """
+    root = Path(root).resolve()
+    configured, python = settings(root)
+    new_commit = commit_of(root, ref)
+    require(new_commit, "no such revision: " + ref)
+    result = {"revision": new_commit, "since": None, "baseline": False,
+              "changed": [], "missing": [], "unchecked": [], "epics": []}
+    checked = root / CHECKED
+    base = since or (read_json(checked).get("revision") if checked.exists() else None)
+    if not base:
+        return {**result, "baseline": True}
+    old_commit = commit_of(root, base)
+    require(old_commit, "revision %s is not in this repository; pass --since <rev>" % base)
+    result["since"] = old_commit
+    texts = {t["key"]: Path(t["file"]).read_text(encoding="utf-8") for t in tickets}
+    epic_of = {t["key"]: t["epic"] for t in tickets}
+    segments = {}    # epic -> one sentence part per source
+    with tempfile.TemporaryDirectory(prefix="spec-drift-") as temporary:
+        for source in configured:
+            name, path = source["name"], source["path"]
+            citing = {}
+            for key in sorted(texts, key=natural):
+                for identifier in cited(source, texts[key]):
+                    citing.setdefault(identifier, []).append(key)
+            if not citing:
+                continue
+            new, old = pin(root, new_commit, path), pin(root, old_commit, path)
+            require(new, "specSources %s: %s does not exist at %s" % (name, path, ref))
+            if old is None:
+                result["unchecked"].append(name)
+                continue
+            if old == new:
+                continue
+            trees = {side: Path(temporary) / name / side for side in ("old", "new")}
+            extract(root, path, old, trees["old"])
+            extract(root, path, new, trees["new"])
+            found, reason = {}, None
+            for identifier in sorted(citing):
+                for side, tree in trees.items():
+                    try:
+                        found[identifier, side] = run(source, identifier, root, python, tree)
+                    except Unresolved as error:
+                        found[identifier, side], reason = None, str(error)
+            for side in trees:
+                require(len(citing) < 2 or any(found[i, side] is not None for i in citing),
+                        "specSources %s: no cited ID resolves at the %s pin; the command looks broken: %s"
+                        % (name, side, reason))
+            statuses = {}
+            for identifier in sorted(citing):
+                before, after = found[identifier, "old"], found[identifier, "new"]
+                entry = {"source": name, "id": identifier, "tickets": citing[identifier]}
+                if before is None and after is None:
+                    result["missing"].append(entry)
+                elif before != after:
+                    statuses[identifier] = "added" if before is None else "removed" if after is None else "changed"
+                    result["changed"].append({**entry, "status": statuses[identifier]})
+            # A submodule is named by its own commits, a folder by this repository's.
+            labels = [(o[0] if o[1] else c)[:7] for o, c in ((old, old_commit), (new, new_commit))]
+            for epic in {epic_of[k] for i in statuses for k in citing[i]}:
+                ids = [i for i in statuses if any(epic_of[k] == epic for k in citing[i])]
+                keys = sorted({k for i in ids for k in citing[i] if epic_of[k] == epic}, key=natural)
+                segments.setdefault(epic, []).append("Spec change in %s (%s to %s): %s; cited by %s" % (
+                    name, labels[0], labels[1], ", ".join("%s (%s)" % (i, statuses[i]) for i in ids), ", ".join(keys)))
+    result["epics"] = [{"epic": epic, "fact": " | ".join(segments[epic])
+                        + ". These open tickets have not been re-checked against the new text."}
+                       for epic in sorted(segments, key=natural)]
+    return result
+
+
+def mark(root, revision):
+    atomic_json(Path(root) / CHECKED, {"revision": revision})
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", newline="\n")
+    parser = argparse.ArgumentParser(description="Compare cited spec sections between two pins")
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("drift")
+    p.add_argument("--project", required=True); p.add_argument("--ref", required=True)
+    p.add_argument("--tickets", required=True); p.add_argument("--since")
+    p = commands.add_parser("mark")
+    p.add_argument("--project", required=True); p.add_argument("--revision", required=True)
+    args = parser.parse_args()
+    try:
+        if args.command == "mark":
+            mark(args.project, args.revision)
+        else:
+            print(json.dumps(drift(args.project, args.ref, read_json(args.tickets), args.since), ensure_ascii=False, indent=2))
+    except (Invalid, OSError, ValueError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
