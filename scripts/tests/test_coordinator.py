@@ -713,6 +713,16 @@ class PhaseTests(ProjectBase):
             coordinator.remediate(self.state, launched[phase]["session"], "continue this run", relay=True)
         self.assertEqual([settings(c) for c in self.resumes()], [[], unlocked])
 
+    def test_a_new_info_session_may_edit_the_primary_checkout(self):
+        # #112: it records the fact in the primary checkout, at launch and on a remediation.
+        self.begin()
+        parent = self.phase("build", "build-product")
+        fact = coordinator.record_launch(self.state, "new-info", '/notion-dev:new-info "x" --non-interactive', None,
+                                         parent["session"])
+        coordinator.remediate(self.state, fact["session"], "continue this new-info run to its result")
+        for call in (self.fresh_launches()[-1], self.resumes()[-1]):
+            self.assertEqual(json.loads(call[call.index("--settings") + 1]), {"worktree": {"bgIsolation": "none"}})
+
     def test_launch_passes_model_and_effort(self):
         self.begin()
         build = self.phase("build", "build-product")

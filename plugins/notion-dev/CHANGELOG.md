@@ -3,6 +3,11 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.3.1
+
+- `run-epic` also launches and resumes `new-info` sessions with `worktree.bgIsolation: "none"`:
+  they record the confirmed fact in the primary checkout (#112).
+
 ## 3.3.0
 
 - A capture that pushes a concept out of the epic root's budgeted retrieve now says which
