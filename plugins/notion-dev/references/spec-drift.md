@@ -5,7 +5,7 @@ Read only for `/notion-dev:new-info --spec-drift [--since <rev>]`. It builds `FA
 per-epic gate, commit, `--pr`, report and closeout. `python3` is `knowledge.python`.
 
 `--since <rev>` is a revision of this repository: compare against the spec it pinned. Without it
-the commit stored in `.claude/notion-dev.spec-checked.json` is used.
+the commit stored in `.claude/notion-dev.spec-checked.json` on `origin/<epicBranch>` is used.
 
 ## 1. Tickets
 
@@ -39,13 +39,17 @@ thread for each.
 
 ## 4. Record what was checked
 
-Record `revision` only when no affected epic failed: every one reads `updated`, `closed`,
+If `## Scope` step 2's `findEpics` returned `null`, record nothing and say why: open epics without a
+brief went unchecked. Otherwise record `revision` only when no affected epic failed: every one reads `updated`, `closed`,
 `created+updated`, `skipped — epic closed`, `skipped — not an epic` or was skipped by the user at
 the gate. A lock timeout, a rejected push, a conflicting rebase or a `failed` apply leaves the
 stored commit unchanged, so the next run compares the same change again.
 
 Inside a new `apply` section (take, work, release as `### Apply` does; under `--pr`, on
-`<noteBranch>`, creating it as `## \`--pr\`` step 1 does when no epic did):
+`<noteBranch>`, creating it as `## \`--pr\`` step 1 does when no epic did). A run with no facts has
+no `<short fact>`: its `<noteBranch>` is `notes/new-info-<YYYYMMDD>-spec-checked`, its pull request
+title `docs(spec): spec checked at <revision, 7 chars>`, and the body lists the `changed` and
+`missing` entries, or says there were none.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/specs.py" mark --project "$REPO_ROOT" --revision <revision>

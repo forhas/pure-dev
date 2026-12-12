@@ -274,6 +274,25 @@ class SpecSourceTests(unittest.TestCase):
         self.run_git("add", "spec"); self.run_git("commit", "-qm", "fix"); self.run_git("push", "-q", "origin", "main")
         self.assertFalse(self.claim(pending)["resumed"])    # the same preflight retries cleanly
 
+    def test_an_uninitialised_spec_submodule_is_a_warning_not_a_bad_citation(self):
+        pending = self.claimable()
+        git_file = ["-c", "protocol.file.allow=always"]
+        upstream = self.root / "upstream"
+        upstream.mkdir()
+        for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
+            subprocess.run(["git", "-C", str(upstream), *args], check=True, capture_output=True)
+        (upstream / "HMAC.md").write_text("x\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(upstream), "add", "-A"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(upstream), "commit", "-qm", "seed"], check=True, capture_output=True)
+        self.run_git("rm", "-rq", "spec")
+        self.run_git(*git_file, "submodule", "add", "-q", str(upstream), "spec")
+        self.run_git("commit", "-qm", "spec as a submodule"); self.run_git("push", "-q", "origin", "main")
+        with patch.object(workflow, "init_submodules", return_value="submodules not initialised in the worktree"):
+            claimed = self.claim(pending)
+        self.assertIn("not checked", claimed["submodules"])
+        self.assertTrue(Path(claimed["worktree"]).is_dir())
+        self.assertNotIn("spec_citations", runtime.read_json(self.state))
+
     def test_claim_without_the_key_records_nothing_and_loads_nothing(self):
         self.config(); self.capture()
         self.run_git("add", "."); self.run_git("commit", "-qm", "config"); self.run_git("branch", "-M", "main")

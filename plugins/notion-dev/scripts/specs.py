@@ -37,6 +37,10 @@ class Unresolved(Invalid):
     """The command ran and has no text for this ID; anything else is a broken command."""
 
 
+class Uninitialised(Invalid):
+    """The spec sits in a submodule that was never checked out, so nothing in it can be read."""
+
+
 def sources(config):
     """The validated `specSources` list, or None when the project did not opt in."""
     value = config.get("specSources")
@@ -142,6 +146,10 @@ def snapshot(configured, ticket_text, worktree, python):
         require((Path(worktree) / source["path"]).is_dir(),
                 "specSources %s: path %s is not a directory in the worktree (submodule not initialised?)"
                 % (source["name"], source["path"]))
+        found = locate(worktree, "HEAD", source["path"])
+        if found and found[1] and not (worktree / found[1] / ".git").exists():
+            raise Uninitialised("specSources %s: spec submodule %s is not initialised; run `git submodule update --init %s`"
+                                % (source["name"], found[1], found[1]))
         try:
             revision = git(Path(worktree) / source["path"], "rev-parse", "HEAD")
         except (OSError, subprocess.SubprocessError) as error:
@@ -168,37 +176,65 @@ def commit_of(root, value):
         return None
 
 
-def pin(root, commit, path):
-    """(object id, is_submodule) of the spec as `commit` records it, or None when it has none."""
-    entry = git(root, "ls-tree", commit, "--", PurePosixPath(path.replace("\\", "/")).as_posix())
-    if not entry:
+def locate(root, commit, path):
+    """Where `commit` has `path`: (object id, submodule path or None, path inside it), or None.
+
+    A tree or folder gives its own object id. A submodule, or a folder inside one, gives the
+    submodule's pinned commit, its path here and the rest of `path` within it.
+    """
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if not parts:    # the repository itself
+        return git(root, "rev-parse", commit + "^{tree}"), None, ""
+    for end in range(1, len(parts) + 1):
+        entry = git(root, "ls-tree", commit, "--", "/".join(parts[:end]))
+        if not entry:
+            return None
+        mode, _, identifier = entry.split("\t", 1)[0].split()
+        if mode == "160000":
+            return identifier, "/".join(parts[:end]), "/".join(parts[end:])
+    return identifier, None, ""
+
+
+def spec_tree(root, found):
+    """(repository, tree-ish) holding the located spec, or None when that submodule commit lacks it."""
+    identifier, submodule, inside = found
+    if not submodule:
+        return Path(root), identifier
+    repository = Path(root) / submodule
+    hint = "run `git submodule update --init %s` in the primary checkout" % submodule
+    if not (repository / ".git").exists():
+        raise Uninitialised("spec submodule %s is not initialised; %s" % (submodule, hint))
+    if not commit_of(repository, identifier):
+        subprocess.run(["git", "-C", str(repository), "fetch", "-q", "origin"], capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        require(commit_of(repository, identifier), "spec commit %s is not in %s; %s" % (identifier[:7], submodule, hint))
+    if not inside:
+        return repository, identifier + "^{tree}"
+    if not git(repository, "ls-tree", "-d", identifier, "--", inside):
         return None
-    mode, _, identifier = entry.split("\t", 1)[0].split()
-    return identifier, mode == "160000"
+    return repository, identifier + ":" + inside
 
 
-def extract(root, path, found, destination):
+def unsafe(name):
+    """A tar member name that could land outside the target folder, on either platform."""
+    parts = PurePosixPath(name).parts
+    return ("\\" in name or PurePosixPath(name).is_absolute() or ".." in parts
+            or any(re.match(r"[A-Za-z]:", part) for part in parts))
+
+
+def extract(tree, path, destination):
     """Write the pinned spec tree into `destination`, whatever the checkout currently holds."""
-    identifier, submodule = found
-    repository = Path(root) / path if submodule else Path(root)
-    if submodule:
-        hint = "run `git submodule update --init %s` in the primary checkout" % path
-        require((repository / ".git").exists(), "spec submodule %s is not initialised; %s" % (path, hint))
-        if not commit_of(repository, identifier):
-            subprocess.run(["git", "-C", str(repository), "fetch", "-q", "origin"], capture_output=True,
-                           stdin=subprocess.DEVNULL, timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-            require(commit_of(repository, identifier), "spec commit %s is not in %s; %s" % (identifier[:7], path, hint))
-    done = subprocess.run(["git", "-C", str(repository), "archive", "--format=tar", identifier + "^{tree}"],
+    repository, treeish = tree
+    done = subprocess.run(["git", "-C", str(repository), "archive", "--format=tar", treeish],
                           capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
     require(done.returncode == 0, "cannot read spec %s at %s: %s"
-            % (path, identifier[:7], done.stderr.decode("utf-8", "replace").strip()[:300]))
+            % (path, treeish[:7], done.stderr.decode("utf-8", "replace").strip()[:300]))
     destination.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:
         for member in archive.getmembers():
-            name = PurePosixPath(member.name)
-            require(not name.is_absolute() and ".." not in name.parts and (member.isdir() or member.isfile()),
+            require(not unsafe(member.name) and (member.isdir() or member.isfile()),
                     "spec %s holds a link or an unsafe name: %s" % (path, member.name))
-            target = destination.joinpath(*name.parts)
+            target = destination.joinpath(*PurePosixPath(member.name).parts)
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
             else:
@@ -221,7 +257,7 @@ def settings(root):
 
 
 def drift(root, ref, tickets, since=None):
-    """Cited IDs whose text differs between the pin `since` had (default: the stored commit) and `ref`'s.
+    """Cited IDs whose text differs between the pin `since` had (default: the commit stored on `ref`) and `ref`'s.
 
     `tickets` is [{"key", "epic", "file"}]. One generated fact per affected epic.
     """
@@ -231,8 +267,9 @@ def drift(root, ref, tickets, since=None):
     require(new_commit, "no such revision: " + ref)
     result = {"revision": new_commit, "since": None, "baseline": False,
               "changed": [], "missing": [], "unchecked": [], "epics": []}
-    checked = root / CHECKED
-    base = since or (read_json(checked).get("revision") if checked.exists() else None)
+    base = since
+    if not base and git(root, "ls-tree", new_commit, "--", CHECKED):    # from the ref, never the checkout
+        base = json.loads(git(root, "show", new_commit + ":" + CHECKED)).get("revision")
     if not base:
         return {**result, "baseline": True}
     old_commit = commit_of(root, base)
@@ -250,16 +287,19 @@ def drift(root, ref, tickets, since=None):
                     citing.setdefault(identifier, []).append(key)
             if not citing:
                 continue
-            new, old = pin(root, new_commit, path), pin(root, old_commit, path)
+            new, old = locate(root, new_commit, path), locate(root, old_commit, path)
             require(new, "specSources %s: %s does not exist at %s" % (name, path, ref))
-            if old is None:
-                result["unchecked"].append(name)
-                continue
             if old == new:
                 continue
+            new_tree = spec_tree(root, new)
+            require(new_tree, "specSources %s: %s does not exist at %s" % (name, path, ref))
+            old_tree = spec_tree(root, old) if old else None
+            if old_tree is None:
+                result["unchecked"].append(name)
+                continue
             trees = {side: Path(temporary) / name / side for side in ("old", "new")}
-            extract(root, path, old, trees["old"])
-            extract(root, path, new, trees["new"])
+            extract(old_tree, path, trees["old"])
+            extract(new_tree, path, trees["new"])
             found, reason = {}, None
             for identifier in sorted(citing):
                 for side, tree in trees.items():
@@ -267,10 +307,14 @@ def drift(root, ref, tickets, since=None):
                         found[identifier, side] = run(source, identifier, root, python, tree)
                     except Unresolved as error:
                         found[identifier, side], reason = None, str(error)
+            require(any(value is not None for value in found.values()),
+                    "specSources %s: no cited ID resolves at either pin; the command looks broken, "
+                    "or the tickets cite IDs that never existed: %s" % (name, reason))
             for side in trees:
                 require(len(citing) < 2 or any(found[i, side] is not None for i in citing),
-                        "specSources %s: no cited ID resolves at the %s pin; the command looks broken: %s"
-                        % (name, side, reason))
+                        "specSources %s: no cited ID resolves at the %s pin; the command looks broken at that "
+                        "version, or every cited section is new or gone (check by hand, then pass a later "
+                        "--since): %s" % (name, side, reason))
             statuses = {}
             for identifier in sorted(citing):
                 before, after = found[identifier, "old"], found[identifier, "new"]

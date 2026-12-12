@@ -265,8 +265,12 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                 specs = spec_config(worktree)
                 if specs:    # opt-in only: a bad citation stops here, before anything is built
                     from specs import digests
+                    from specs import Uninitialised
                     text = Path(identity["requirements"]["source"]).read_text(encoding="utf-8")
-                    citations = digests(specs["sources"], text, worktree, specs["python"])
+                    try:
+                        citations = digests(specs["sources"], text, worktree, specs["python"])
+                    except Uninitialised as error:    # init_submodules is never fatal; review still checks
+                        submodules = "%s%scited spec IDs were not checked: %s" % (submodules, "; " if submodules else "", error)
             except (Invalid, OSError):
                 # Nothing points at these yet (no marker), so a retry would refuse them as unowned.
                 git(root, "worktree", "remove", "--force", str(worktree))
