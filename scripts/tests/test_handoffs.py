@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import test_lean_workflow as lean
 from test_lean_workflow import runtime, workflow, ROOT
+from test_runtime import after_begin
 
 
 class HandoffTests(unittest.TestCase):
@@ -233,8 +234,7 @@ class HandoffTests(unittest.TestCase):
     def host_receipt(self, operation):
         """Bind the begun operation to an actual host tool exchange made after its begin."""
         call = workflow.record_input(self.state, operation)["data"]["host_call"]
-        # workflow journals on the real clock; the host exchange happens after that begin.
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)                   # the host exchange happens after that begin
         transcript = self.log({"ok": True}, "write-" + hashlib.sha256(operation.encode("utf-8")).hexdigest()[:16], name=call["name"],
                               args=call["input"], offset=0)
         workflow.record_receipt(self.state, operation, transcript, "fixture-session")
