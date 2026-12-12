@@ -6,6 +6,7 @@ project's own command and freezes the text with the pinned revision into one rev
 Any failure is an `Invalid` stop, and only reachable by a project that opted in.
 Standard library only; run with knowledge.python. No shell: `resolve` is an argv array.
 """
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -98,6 +99,17 @@ def run(source, identifier, worktree, python):
     require(len(text.encode("utf-8")) <= MAX_SECTION,
             "specSources %s: section %s exceeds %d bytes" % (source["name"], identifier, MAX_SECTION))
     return text
+
+
+def digests(configured, ticket_text, worktree, python):
+    """What intake records: per source, the pinned revision and a digest of each cited section.
+
+    Raises on the first ID that does not resolve, so a bad citation stops before anything is built.
+    """
+    values, _ = snapshot(configured, ticket_text, worktree, python)
+    return {value["name"]: {"revision": value["revision"],
+                            "ids": {s["id"]: hashlib.sha256(s["text"].encode("utf-8")).hexdigest() for s in value["sections"]}}
+            for value in values.values()}
 
 
 def snapshot(configured, ticket_text, worktree, python):

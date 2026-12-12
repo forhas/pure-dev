@@ -3,8 +3,10 @@
 Synthetic repositories only. The no-key tests pin the exact shapes the review inputs, the packet and
 its contract had before the feature existed, and prove the new module is never imported.
 """
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -228,6 +230,59 @@ class SpecSourceTests(unittest.TestCase):
         self.run_git("commit", "-qam", "bump")
         with self.assertRaisesRegex(ValueError, "stale revision"):
             review_inputs.validate(self.state, self.repo, result["inputs"])
+
+    # ---- claim: a bad citation stops before anything is built (#120) ---------------------------
+
+    def claimable(self, **changes):
+        """A project with an origin that already holds the spec, ready for `workflow.claim`."""
+        self.opt_in(**changes)
+        self.run_git("branch", "-M", "main")
+        remote = self.root / "claim-origin.git"
+        subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
+        self.run_git("remote", "add", "origin", str(remote))
+        return workflow.preflight(self.repo, "host", True)
+
+    def claim(self, pending, resume=False):
+        return workflow.claim(self.repo, pending["marker"], "TEST-1", "A feature", self.state, resume)
+
+    def test_claim_records_each_cited_id_and_the_revision(self):
+        claimed = self.claim(self.claimable())
+        recorded = runtime.read_json(self.state)["spec_citations"]["tree"]
+        self.assertEqual(recorded["revision"], runtime.git(claimed["worktree"], "rev-parse", "HEAD"))
+        self.assertEqual(recorded["ids"]["HMAC"], hashlib.sha256(b"HMAC: every request is signed.\n").hexdigest())
+        self.assertEqual(sorted(recorded["ids"]), ["HMAC", "HTTP"])
+
+    def test_a_resume_does_not_check_citations_again(self):
+        claimed = self.claim(self.claimable())
+        (Path(claimed["worktree"]) / "spec/HTTP.md").unlink()
+        workflow.marker_update(claimed["marker"], "host", "implementation", "stopped", "handoff")
+        self.assertTrue(self.claim(workflow.preflight(self.repo, "second", True), True)["resumed"])
+
+    def test_claim_with_an_unresolvable_id_leaves_no_worktree_or_branch(self):
+        pending = self.claimable()
+        # The resolver litters the fresh worktree and knows no HTTP: the claim must still clean up.
+        (self.repo / "tools/show.py").write_text(
+            "from pathlib import Path\nPath('litter').write_text('x')\n" + SHOW, encoding="utf-8")
+        (self.repo / "spec/HTTP.md").unlink()
+        self.run_git("commit", "-qam", "break"); self.run_git("push", "-q", "origin", "main")
+        with self.assertRaisesRegex(ValueError, "HTTP does not resolve"):
+            self.claim(pending)
+        self.assertEqual(runtime.git(self.repo, "branch", "--list", "ticket/*"), "")
+        self.assertEqual(len(runtime.git(self.repo, "worktree", "list", "--porcelain").split("\n\n")), 1)
+        self.assertNotIn("spec_citations", runtime.read_json(self.state))
+        (self.repo / "spec/HTTP.md").write_text("HTTP: back.\n", encoding="utf-8")
+        self.run_git("add", "spec"); self.run_git("commit", "-qm", "fix"); self.run_git("push", "-q", "origin", "main")
+        self.assertFalse(self.claim(pending)["resumed"])    # the same preflight retries cleanly
+
+    def test_claim_without_the_key_records_nothing_and_loads_nothing(self):
+        self.config(); self.capture()
+        self.run_git("add", "."); self.run_git("commit", "-qm", "config"); self.run_git("branch", "-M", "main")
+        remote = self.root / "plain-origin.git"
+        subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
+        self.run_git("remote", "add", "origin", str(remote))
+        with patch.dict(sys.modules, {"specs": None}):
+            self.claim(workflow.preflight(self.repo, "host", True))
+        self.assertNotIn("spec_citations", runtime.read_json(self.state))
 
     # ---- the client config shapes in use -------------------------------------------------------
 
