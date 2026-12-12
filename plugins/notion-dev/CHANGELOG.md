@@ -7,7 +7,8 @@ plugin got there. Newest first.
 
 - `await-ci` reports `none` for a merge commit whose files every push workflow's `paths` /
   `paths-ignore` filter excludes, instead of `pending` until the coordinator escalates. Only literal
-  globs with `*` and `**` are evaluated, and only for a commit sha; anything else counts as CI (#107).
+  globs with `*` and `**` are evaluated, only for a commit sha and only when `git.mergeStrategy`
+  is squash or merge; anything else counts as CI (#107).
 - A title read back from Notion compares equal to the written one despite markdown escaping
   (`Foo.\_bar`, `\[KEY-1\]`), in `update_properties` readback and `record-discrepancy` (#109).
 

@@ -483,8 +483,29 @@ class AwaitReviewTests(RepoBase):
             target.write_text(message, encoding="utf-8")
         return self.commit(message)
 
+    def merge_strategy(self, value=None):
+        directory = self.project / ".claude"
+        directory.mkdir(exist_ok=True)
+        config = {"git": {"mergeStrategy": value}} if value else {}
+        (directory / "notion-dev.config.json").write_text(json.dumps(config), encoding="utf-8")
+
+    def test_path_filters_need_a_strategy_that_pushes_one_commit_per_merge(self):
+        self.world({"runs": []})
+        self.workflow_file("v.yml", "on:\n  push:\n    paths: ['src/**']\njobs: {}\n")
+        self.commit("filtered workflow")
+        self.changed("src/app.py", message="the first rebased commit")
+        head = self.changed("README.md", message="the second rebased commit")
+        state = lambda: workflow.await_ci(self.project, head, seconds=0)["state"]
+        self.assertEqual(state(), "pending")                       # no config: nothing is filtered
+        self.merge_strategy("rebase")
+        self.assertEqual(state(), "pending")
+        for value in (None, "squash", "merge"):                    # None: the key is absent, squash
+            self.merge_strategy(value)
+            self.assertEqual(state(), "none", value)
+
     def test_push_path_filter_that_excludes_the_commit_means_no_ci(self):
         self.world({"runs": []})
+        self.merge_strategy("squash")
         state = lambda ref: workflow.await_ci(self.project, ref, seconds=0)["state"]
         self.workflow_file("v.yml", "on:\n  push:\n    branches: [main]\n    paths:\n      - 'src/**'\n"
                                     "      - \"*.py\"\njobs: {}\n")

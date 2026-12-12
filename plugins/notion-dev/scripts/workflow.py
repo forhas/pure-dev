@@ -1593,11 +1593,22 @@ def pushed_files(project, commit, budget_end):
     return [n for n in done.stdout.decode("utf-8", "replace").split("\0") if n]
 
 
+def one_commit_merges(project):
+    """Whether a merged PR reaches the base as one commit whose first-parent diff is the whole push:
+    `git.mergeStrategy` squash or merge, never rebase. An unreadable config answers no."""
+    try:
+        config = read_json(primary(project) / ".claude/notion-dev.config.json")
+        return config.get("git", {}).get("mergeStrategy", "squash") in ("squash", "merge")
+    except (Invalid, OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return False
+
+
 def push_ci_configured(project, ref, budget_end=None):
     """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
 
-    Path filters apply only to a `ref` named by sha, taken as one pushed commit (the merge commit):
-    a branch head may end a push of several commits, so its own diff cannot decide them.
+    Path filters apply only to a `ref` named by sha, taken as the merge commit, and only when
+    `one_commit_merges`: a branch head or a rebase merge may end a push of several commits, so one
+    commit's diff cannot decide them.
 
     The CI that runs is the ref's, not the primary checkout's working tree: a ticket can add the
     first push workflow. A ref not available locally, or any unreadable file, counts as configured.
@@ -1615,7 +1626,7 @@ def push_ci_configured(project, ref, budget_end=None):
     names = [n for n in listed.stdout.decode("utf-8", "replace").split("\0")
              if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", n)]
     by_commit = re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) is not None
-    changed = pushed_files(project, commit, budget_end) if by_commit else None
+    changed = pushed_files(project, commit, budget_end) if by_commit and one_commit_merges(project) else None
     for name in sorted(names):
         try:
             shown = git_within(project, ["show", commit + ":" + name], budget_end)
