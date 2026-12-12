@@ -23,7 +23,8 @@ records the lane in the runtime, where a fresh phase session reads it (`resume-v
 
 ## Recording
 
-An `internal` ticket writes no epic-page entry (`epic-update`). When it has an epic, that
+An `internal` ticket writes no epic-page entry unless it has approved follow-ups to file, which
+go through `epic-update` as on any lane. When it has an epic, that
 epic's brief is still updated by the normal `epic-doc record` step (record.md step 7).
 
 ## Matching rules (fail closed)
