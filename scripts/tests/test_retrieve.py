@@ -1,4 +1,6 @@
 """knowledge.py retrieve: the epic-root call, run from a temporary export at a git ref."""
+import argparse
+import io
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "plugins/notion-dev/scripts/knowledge.py"
@@ -15,6 +18,7 @@ EPIC = "epic/STO-1-demo-epic"
 
 sys.path.insert(0, str(SCRIPT.parent))
 import execution
+import knowledge
 
 
 def git(repo, *args):
@@ -135,6 +139,23 @@ class RetrieveTests(unittest.TestCase):
     def test_deprecated_concept_is_not_retrieved(self):
         self.run_retrieve()
         self.assertIn("# The new trap", self.text())
+        self.assertNotIn("# The old trap", self.text())
+
+    def test_retired_concepts_never_reach_the_iwe_command_line(self):
+        # npm's `iwe.cmd` runs through cmd.exe, whose line limit a flag per retired concept outgrows.
+        calls, spawn = [], knowledge._retrieve_iwe
+
+        def record(args, cwd):
+            calls.append(args)
+            return spawn(args, cwd)
+
+        args = argparse.Namespace(project=str(self.repo), ref="main", root=EPIC, budget=8000,
+                                  output=str(self.out), keys=None)
+        with patch.object(knowledge, "_retrieve_iwe", record), patch.object(sys, "stdout", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                knowledge.cmd_retrieve(args)
+        for call in calls:
+            self.assertNotIn("gotcha/old-trap", call)
         self.assertNotIn("# The old trap", self.text())
 
     def test_no_backlinks_section(self):

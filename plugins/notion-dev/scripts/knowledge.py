@@ -2189,16 +2189,18 @@ def cmd_retrieve(a):
             _retrieve_report("empty", cause="%s is not in %s at %s" % (a.root, kdir, a.ref))
         base = ["retrieve", "-k", a.root, "--expand-references", "1", "--filter", "status: stable",
                 "--backlinks", "false", "-e", "index", "-e", "log"]
-        # `--filter` narrows the seed only: reference expansion pulls a retired concept back in
-        # unless it is excluded by key.
+        # `--filter` narrows the seed only: reference expansion pulls a retired concept back in.
+        # It is removed from this temporary export, not excluded with `-e`: one flag per retired
+        # concept outgrows cmd.exe's line limit behind npm's `iwe.cmd` on Windows.
         retired = _retrieve_iwe(["find", "--filter", "status: {$in: [deprecated, draft]}", "-f", "keys"], bundle)
         if retired is None:
             _retrieve_report("unavailable", cause="iwe is not on PATH")
         if retired[0] != 0:
             _retrieve_report("unavailable", cause="iwe find failed (exit %d): %s" % (retired[0], retired[2]))
         for key in retired[1].replace("\r", "").split("\n"):
-            if key.strip():
-                base += ["-e", key]
+            path = os.path.join(bundle, *(key.strip() + ".md").split("/"))
+            if key.strip() and key.strip() != a.root and os.path.isfile(path):
+                os.remove(path)
         calls = {}
         for label, extra in (("text", ["--max-tokens", str(a.budget), "-f", "markdown"]),
                              ("kept", ["--max-tokens", str(a.budget), "-f", "keys"]),
