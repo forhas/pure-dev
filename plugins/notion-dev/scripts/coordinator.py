@@ -3,7 +3,7 @@
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
-bypass; the one setting it passes is `isolation_args`, for record and new-info sessions), keeps the
+bypass; the one setting it passes is `isolation_args`, for record, new-info and follow-up sessions), keeps the
 coordinator's state file and its per-epic exclusivity marker, waits on a session, locates its
 outcome, reads its JSON result and relays a user-given approval.
 
@@ -174,10 +174,10 @@ def model_args(model=None, effort=None):
 
 
 def isolation_args(kind, phase):
-    """A --bg session may not edit the primary checkout, so the two that only write there, a
-    record phase and a new-info session, are launched and resumed with that guard off
-    (`probe-background-sessions.sh iso`)."""
-    unlocked = phase == "record" or kind == "new-info"
+    """A --bg session may not edit the primary checkout, so the sessions that record there, a
+    record phase, a new-info session and a follow-up (a whole ticket run), are launched and
+    resumed with that guard off (`probe-background-sessions.sh iso`)."""
+    unlocked = phase == "record" or kind in ("new-info", "followup")
     return ["--settings", json.dumps({"worktree": {"bgIsolation": "none"}})] if unlocked else []
 
 

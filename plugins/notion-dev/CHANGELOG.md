@@ -3,6 +3,11 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.3.2
+
+- `run-epic` also launches and resumes follow-up sessions with `worktree.bgIsolation: "none"`:
+  a whole ticket run records itself in the primary checkout (#112). Build sessions keep isolation.
+
 ## 3.3.1
 
 - `run-epic` also launches and resumes `new-info` sessions with `worktree.bgIsolation: "none"`:
