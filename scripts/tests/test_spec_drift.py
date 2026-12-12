@@ -45,8 +45,13 @@ class Folder(unittest.TestCase):
         self.make_spec()
         self.start = self.publish({"A": "a1", "B": "b1", "C": "c1"}, "one")
 
+    prefix = "spec/"    # where the spec sits inside the repository that holds it
+
     def make_spec(self):
         (self.repo / "spec").mkdir()
+
+    def commit_index(self):
+        run(self.repo, "commit", "-qm", "link")
 
     def config(self, resolve, extra=()):
         atomic_json(self.repo / ".claude/notion-dev.config.json", {
@@ -148,6 +153,16 @@ class Folder(unittest.TestCase):
         result = self.drift(self.tickets(T_2="[A] {A}"))
         self.assertEqual((result["changed"], result["unchecked"]), ([], ["other"]))
 
+    def test_a_link_in_the_spec_archive_is_refused(self):
+        specs.mark(self.repo, self.start)
+        # Added to the index directly, so it is a link on Windows too.
+        blob = subprocess.run(["git", "-C", str(self.spec_repo), "hash-object", "-w", "--stdin"], input=b"A.md",
+                              check=True, capture_output=True).stdout.decode().strip()
+        run(self.spec_repo, "update-index", "--add", "--cacheinfo", "120000,%s,%sL.md" % (blob, self.prefix))
+        self.commit_index()
+        with self.assertRaisesRegex(ValueError, "link"):
+            self.drift(self.tickets(T_2="[A]"))
+
     def test_the_command_line_reads_the_committed_config_and_prints_json(self):
         tickets = self.root / "tickets.json"
         atomic_json(tickets, self.tickets(T_2="[A]"))
@@ -165,6 +180,12 @@ class Folder(unittest.TestCase):
 class Submodule(Folder):
     """The spec is a submodule: the old pin is the gitlink the older commit recorded."""
 
+    prefix = ""
+
+    def commit_index(self):
+        run(self.spec_repo, "commit", "-qm", "link")
+        run(self.repo, "add", "spec"); run(self.repo, "commit", "-qm", "link")
+
     def make_spec(self):
         self.upstream = self.root / "upstream"
         self.upstream.mkdir()
@@ -172,6 +193,7 @@ class Submodule(Folder):
         (self.upstream / "A.md").write_text("seed\n", encoding="utf-8")
         run(self.upstream, "add", "-A"); run(self.upstream, "commit", "-qm", "seed")
         run(self.repo, "submodule", "add", "-q", str(self.upstream), "spec")
+        self.spec_repo = self.repo / "spec"
 
     def publish(self, sections, message, remove=()):
         for name, text in sections.items():
