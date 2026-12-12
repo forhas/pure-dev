@@ -119,7 +119,7 @@ elif cmd == "model":          # model <short> <session>: the model as listed, el
                 model = r.get("message", {}).get("model") if r.get("type") == "assistant" else None
                 if model and model not in seen: seen.append(model)
         print("transcript:" + ",".join(seen) if seen else "none")
-elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the settings run-epic gives a record session
+elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the settings run-epic gives a record or new-info session
     extra = ["--resume", sys.argv[4]] if len(sys.argv) > 4 else []
     out = subprocess.run(command() + ["--bg", *extra, "--model", "haiku", "--permission-mode", "acceptEdits",
                                       *(["--settings", sys.argv[2]] if sys.argv[2] else []), sys.argv[3]],
@@ -294,7 +294,7 @@ esac
 fi
 
 # 10-12. Worktree isolation: a --bg session cannot edit the primary checkout unless it is launched
-# with worktree.bgIsolation "none" (how run-epic launches and resumes a record session).
+# with worktree.bgIsolation "none" (how run-epic launches and resumes a record or new-info session).
 if [ "$only" != 9 ]; then
 if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-parse --git-dir)" = .git ]; then
   total=$((total + 3))
