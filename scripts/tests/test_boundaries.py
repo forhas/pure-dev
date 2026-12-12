@@ -14,7 +14,7 @@ import test_handoffs as handoffs
 from test_lean_workflow import runtime, workflow, ROOT
 import host_capture
 from test_lean_workflow import account_findings
-from test_runtime import typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
+from test_runtime import after_begin, typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
 
 
 class BoundaryTests(unittest.TestCase):
@@ -318,7 +318,7 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.Invalid, 'predates'): workflow.record_receipt(self.state, operation, before, 'fixture-session', 'actual-1')
         # Successful wrong-argument calls now quarantine the operation; that negative
         # path is isolated in test_execution rather than overwritten with a good log.
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)
         correct = self.log({'ok': True}, name='ProviderWrite', args=args, offset=0)
         workflow.record_receipt(self.state, operation, correct, 'fixture-session')
         workflow.record_outcome(self.state, operation, 'confirmed', 'provider-readback')
@@ -328,7 +328,7 @@ class BoundaryTests(unittest.TestCase):
         _, _, plan = self.record(); args = {'status': 'done'}
         operation = self.child(plan['ticket-status']['operation'], {'host_call': {'name': 'ProviderWrite', 'input': args}})
         workflow.record_input(self.state, operation, begin=True)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)
         first = self.log({'ok': None}, 'first', name='ProviderWrite', args=args, offset=0)
         second = self.log({'ok': True}, 'second', name='ProviderWrite', args=args, offset=0)
         first.write_bytes(first.read_bytes() + second.read_bytes())
@@ -361,7 +361,7 @@ class BoundaryTests(unittest.TestCase):
         _, _, plan = self.record(); args = {'status': 'done'}
         operation = self.child(plan['ticket-status']['operation'], {'host_call': {'name': 'ProviderWrite', 'input': args}})
         workflow.record_input(self.state, operation, begin=True)
-        self.clock.seconds = datetime.now(timezone.utc).timestamp() - 1790000000
+        after_begin(self)
         log = self.log({'ok': False}, name='ProviderWrite', args=args, offset=0)
         workflow.record_receipt(self.state, operation, log, 'fixture-session', 'actual-1')
         workflow.record_outcome(self.state, operation, 'failed', 'provider confirms no write')

@@ -10,7 +10,7 @@ import uuid
 
 from runtime import Runtime, atomic_json, digest, read_json, require
 from host_capture import calls_since, exchange, notion_fetch, timestamp, user_approval
-from recording import page_data, page_id
+from recording import page_data, page_id, same_property
 
 
 def created_page(result):
@@ -68,7 +68,7 @@ def request(state, operation, transcript, session, call_id, readback_id, explana
         before=rt.clock.stamp()["wall"])
     page = page_data(response)
     require(page["page"] == created_page(observed["result"]["item"]["content"]), "readback is not the created page")
-    require(all(page["properties"].get(k) == v for k, v in new["pages"][0]["properties"].items()),
+    require(all(same_property(page["properties"].get(k), v) for k, v in new["pages"][0]["properties"].items()),
             "readback properties differ or have unsupported representation; text-only recovery cannot waive them")
     body = {"expected": expected, "actual": actual, "call": observed, "readback": readback,
             "page": page, "explanation": explanation}

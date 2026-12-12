@@ -1452,9 +1452,63 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
 EVENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
-def triggers_on_push(text):
-    """Whether a workflow file may run on `push`. Fail closed: anything not read with certainty
-    (no top-level `on:`, an expression, an empty block, an unfamiliar shape) counts as push."""
+def path_filter(block):
+    """(`paths` | `paths-ignore`, regexes) from the lines under `push:`, or None when there is no
+    filter or it is not read with certainty: only literal globs with `*` and `**` are evaluated."""
+    keys = [i for i, line in enumerate(block) if re.match(r"\s+paths(-ignore)?\s*:", line)]
+    if len(keys) != 1:
+        return None
+    head = block[keys[0]]
+    name, _, value = head.strip().partition(":")
+    value = value.strip()
+    if value:
+        if not (value.startswith("[") and value.endswith("]")):
+            return None
+        items = [v.strip() for v in value[1:-1].split(",")]
+    else:
+        items = []
+        indent = len(head) - len(head.lstrip())
+        for line in block[keys[0] + 1:]:
+            if not line.strip():
+                continue
+            found = re.match(r"^\s*-\s+(.+)$", line)
+            if found and len(line) - len(line.lstrip()) >= indent:
+                items.append(found.group(1).strip())
+                continue
+            if len(line) - len(line.lstrip()) > indent:
+                return None
+            break
+    globs = []
+    for item in items:
+        quoted = re.fullmatch(r'\'([^\']*)\'|"([^"\\\\]*)"', item)
+        glob = (quoted.group(1) or quoted.group(2) or "") if quoted else item
+        # YAML reads an unquoted leading `*` as an alias, so it must be quoted.
+        if not re.fullmatch(r"[A-Za-z0-9._/*-]+", glob) or (not quoted and glob.startswith("*")) or "***" in glob:
+            return None
+        parts = re.split(r"(\*\*|\*)", glob)
+        # `**/` also matches no directory under `paths` (the wider reading); `paths-ignore` reads it
+        # literally (the narrower). Both err towards "CI may run".
+        globs.append("".join(".*" if p == "**" else "[^/]*" if p == "*" else re.escape(p) for p in parts))
+    return (name.strip(), globs) if globs else None
+
+
+def filtered_out(block, changed):
+    """Whether push's path filter certainly excludes every one of `changed`. GitHub reads only the
+    first 300 files of a diff, so a longer one is never decided here."""
+    found = path_filter(block) if changed and len(changed) <= 300 else None
+    if found is None:
+        return False
+    name, globs = found
+    if name == "paths":
+        globs = [g.replace(".*/", "(?:.*/)?") for g in globs]
+    hits = [any(re.fullmatch(g, path) for g in globs) for path in changed]
+    return not any(hits) if name == "paths" else all(hits)
+
+
+def triggers_on_push(text, changed=None):
+    """Whether a workflow file may run on `push` of the `changed` files (None: unknown). Fail closed:
+    anything not read with certainty (no top-level `on:`, an expression, an empty block, an unfamiliar
+    shape, a path filter `path_filter` cannot read) counts as push."""
     # A whole-line comment, at any indent, is blank: it never ends the `on:` block it sits in.
     lines = ["" if re.match(r"^\s*#", line) else re.sub(r"\s+#.*$", "", line.rstrip()) for line in text.splitlines()]
     top = [i for i, line in enumerate(lines) if re.match(r"""^(on|"on"|'on'|true)\s*:""", line)]
@@ -1465,7 +1519,7 @@ def triggers_on_push(text):
         inner = value[1:-1] if value.startswith("[") and value.endswith("]") else value
         events = [e.strip().strip("'\"") for e in inner.split(",")]
         return not all(EVENT.match(e) for e in events) or "push" in events
-    events = []
+    events, body = [], []
     for line in lines[top[0] + 1:]:
         if not line.strip():
             continue
@@ -1475,11 +1529,20 @@ def triggers_on_push(text):
         if found is None:
             return True
         events.append((len(found.group(1)), found.group(2)))
+        body.append(line)
     if not events:
         return True
     depth = min(indent for indent, _ in events)
     names = [name for indent, name in events if indent == depth]
-    return not all(EVENT.match(n) for n in names) or "push" in names
+    if not all(EVENT.match(n) for n in names):
+        return True
+    if "push" not in names:
+        return False
+    starts = [i for i, (indent, _) in enumerate(events) if indent == depth]
+    first = starts[names.index("push")]
+    end = next((i for i in starts if i > first), len(body))
+    # `push: {…}` and `push: *alias` carry their filter where this reader does not look.
+    return bool(body[first].split(":", 1)[-1].strip()) or not filtered_out(body[first + 1:end], changed)
 
 
 def git_within(project, args, budget_end, cap=30):
@@ -1519,8 +1582,33 @@ def branch_head(project, branch, budget_end):
     return words[0]
 
 
-def push_ci_configured(project, ref, budget_end=None):
+def pushed_files(project, commit, budget_end):
+    """What `commit` changed against its first parent, renames as both paths; None when unreadable."""
+    try:
+        done = git_within(project, ["diff", "--name-only", "--no-renames", "-z", commit + "^1", commit], budget_end)
+    except (Invalid, OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return [n for n in done.stdout.decode("utf-8", "replace").split("\0") if n]
+
+
+def one_commit_merges(project):
+    """Whether a merged PR reaches the base as one commit whose first-parent diff is the whole push:
+    `git.mergeStrategy` squash or merge, never rebase. An unreadable config answers no."""
+    try:
+        config = read_json(primary(project) / ".claude/notion-dev.config.json")
+        return config.get("git", {}).get("mergeStrategy", "squash") in ("squash", "merge")
+    except (Invalid, OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return False
+
+
+def push_ci_configured(project, ref, budget_end=None, merge_commit=False):
     """Whether any workflow in `.github/workflows/` AT `ref` may run on push (`triggers_on_push`).
+
+    Path filters apply only when the caller says `ref` is the `merge_commit`, and only when
+    `one_commit_merges`: a branch head or a rebase merge may end a push of several commits, so one
+    commit's diff cannot decide them.
 
     The CI that runs is the ref's, not the primary checkout's working tree: a ticket can add the
     first push workflow. A ref not available locally, or any unreadable file, counts as configured.
@@ -1537,12 +1625,13 @@ def push_ci_configured(project, ref, budget_end=None):
         return True
     names = [n for n in listed.stdout.decode("utf-8", "replace").split("\0")
              if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", n)]
+    changed = pushed_files(project, commit, budget_end) if merge_commit and one_commit_merges(project) else None
     for name in sorted(names):
         try:
             shown = git_within(project, ["show", commit + ":" + name], budget_end)
         except (Invalid, OSError, subprocess.SubprocessError):
             return True
-        if shown.returncode != 0 or triggers_on_push(shown.stdout.decode("utf-8", "replace")):
+        if shown.returncode != 0 or triggers_on_push(shown.stdout.decode("utf-8", "replace"), changed):
             return True
     return False
 
@@ -1573,7 +1662,7 @@ def await_ci(project, ref, seconds=AWAIT_MAX_SECONDS):
         pending = [r.get("name") for r in runs if r.get("status") != "completed"]
         if not runs:
             if "configured" not in known:           # read once per call, inside its budget
-                known["configured"] = push_ci_configured(project, head, budget_end)
+                known["configured"] = push_ci_configured(project, head, budget_end, merge_commit=by_commit)
             state = "pending" if known["configured"] else "none"
         else:
             # `cancelled` alone means a later push superseded the run (cancel-in-progress), not red.

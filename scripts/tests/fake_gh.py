@@ -7,7 +7,8 @@ Driven by a JSON world file named by $NOTION_DEV_FAKE_GH_WORLD:
   runs          what `gh run list` lists (newest first), as `--json` prints it
   delay         seconds every call sleeps before answering (a slow network)
   staged        {"reviews": [...], ...} appended to the lists once `stage_after` calls were made
-  stage_after   calls before `staged` appears (default 0: never staged)
+  then          {"runs": [...], ...} replacing those keys once `stage_after` calls were made
+  stage_after   calls before `staged` / `then` apply (default 0: never)
   fail_next     the next that many calls fail like a network error (exit 1, stderr)
   calls         every argv this fake received, appended in order
 pr_gate.py's reads:
@@ -46,9 +47,10 @@ if world.get("fail_next"):
     save()
     print("error connecting to api.github.com", file=sys.stderr)
     sys.exit(1)
-if world.get("stage_after") and len(world["calls"]) > world["stage_after"] and world.get("staged"):
-    for name, items in world.pop("staged").items():
+if world.get("stage_after") and len(world["calls"]) > world["stage_after"]:
+    for name, items in world.pop("staged", {}).items():
         world.setdefault(name, []).extend(items)
+    world.update(world.pop("then", {}))
 save()
 time.sleep(world.get("delay", 0))
 if argv[:2] == ["pr", "list"]:

@@ -268,13 +268,19 @@ def equivalent_write(expected, actual):
             and (a == b + "\n" or b == a + "\n"))
 
 
+def same_property(live, wanted):
+    """notion-fetch returns a title property markdown-escaped (`\_`, `\[`); the written value is plain."""
+    return live == wanted or (isinstance(live, str) and
+                              re.sub(r"\\([\\`*_{}\[\]()<>#+.!|~$^-])", r"\1", live) == wanted)
+
+
 def write_effect_present(arguments, page):
     """Conservative readback: unsupported provider reformatting remains unknown."""
     if page["page"] != page_id(arguments["page_id"]): return False
     command = arguments.get("command")
     if command == "update_properties":
         values = arguments.get("properties", {})
-        return bool(values) and all(page["properties"].get(k) == v for k, v in values.items())
+        return bool(values) and all(same_property(page["properties"].get(k), v) for k, v in values.items())
     body = page["content"]
     if command == "insert_content":
         content = arguments.get("content", "")
