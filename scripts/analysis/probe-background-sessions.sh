@@ -126,6 +126,9 @@ elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the se
                          capture_output=True, encoding="utf-8", errors="replace", timeout=90)
     found = re.findall(r"(?:backgrounded · |claude logs )([0-9a-f]{8})",
                        re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.stdout + out.stderr))
+    if not found:             # the cause (untrusted folder, not logged in) is only in this output
+        sys.stderr.write("claude --bg printed no session id (exit %d): %s\n"
+                         % (out.returncode, (out.stderr + out.stdout).strip().encode("ascii", "replace").decode()[-600:]))
     print(found[-1] if found else "")
 elif cmd == "resume":         # resume <sessionId> <prompt>
     bg("--resume", sys.argv[2], sys.argv[3])
@@ -302,8 +305,10 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-pars
   ask() { printf 'Use the Write tool to create the file %s in the current directory, containing the word probe. Use no other tool, and do not enter a worktree. If the write is refused, reply REFUSED with the exact refusal text.' "$1"; }
   run_iso() {   # run_iso <settings> <file> [sessionId] -> sets iso_id and iso_session
     iso_id=$(tool iso "$1" "$(ask "$2")" ${3:+"$3"})
-    [ -n "$iso_id" ] && created="$created $iso_id"
-    seen=$(tool wait "${iso_id:-none}" 180); iso_session=${seen##*|}
+    iso_session=
+    [ -n "$iso_id" ] || return 0    # nothing started: nothing to wait for
+    created="$created $iso_id"
+    seen=$(tool wait "$iso_id" 180); iso_session=${seen##*|}
     sleep 3
   }
   f="notion-dev-probe-$tok-default.txt"
