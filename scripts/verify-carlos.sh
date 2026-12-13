@@ -54,6 +54,13 @@ assert_present "a launch is one unit per yes and only a \`/notion-dev:\` command
   'never a prompt that is not a `/notion-dev:` command'
 assert_present "the advisor runs on Opus through a subagent" "$AG" 1 "$LA" 'started with `model: opus`'
 assert_absent "an agent file carries no \`hooks:\` frontmatter (plugin agents ignore it)" "$AG" 1 "$LA" '^hooks:'
+assert_present "a run starts with \`<tool> inflight\`" "$AG" 1 "$LA" '^2[.] `<tool> inflight`'
+assert_present "every NEXT line carries why, run and who" "$AG" 1 "$LA" '^1[.] <action> — why: .* — run: .* — who: '
+assert_present "the report has an IN FLIGHT section" "$AG" 1 "$LA" '^IN FLIGHT$'
+assert_present "the report has a BLOCKED ON YOU section" "$AG" 1 "$LA" '^BLOCKED ON YOU$'
+assert_present "a repo without a config is walked to \`/notion-dev:init\`" "$AG" 1 "$LA" '^2[.] Run `/notion-dev:init`'
+assert_present "a break of over 7 days triggers a full report" "$AG" 1 "$LA" 'any report older than 7 days'
+assert_present "the command map is its own section" "$AG" 1 "$LA" '^## Command map$'
 
 echo "== hook wiring =="
 assert_has "hooks.json registers a PreToolUse hook" "$HK" '"PreToolUse"'
