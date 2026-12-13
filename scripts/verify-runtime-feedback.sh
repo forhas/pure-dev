@@ -500,6 +500,9 @@ if [ -f "$RR" ] && [ -f "$INIT" ]; then
   assert_present "reviewer-recovery: for Codex that is the Codex GitHub app with access to this repository" \
     "$RR" 1 "$LRR" 'for Codex, the Codex GitHub app installed with access to this repository'
 
+  assert_present "reviewer-recovery: for Copilot that is Copilot code review enabled" \
+    "$RR" 1 "$LRR" 'for Copilot, Copilot code review enabled for the repo or org'
+
   assert_order "reviewer-recovery: the prerequisite rule follows the reason=timeout bound" \
     "$RR" 1 "$LRR" \
     "reason=timeout bound" 'At the bound, report reason=timeout' \

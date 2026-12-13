@@ -44,9 +44,10 @@ if fallback is authorized. Explicit quota/unavailability can take that fallback 
 Once on fallback, never retrigger the external reviewer in this run.
 
 The timeout report names the reviewer's repo-side prerequisite as the first thing to check:
-for Codex, the Codex GitHub app installed with access to this repository; for Copilot, Copilot
-code review enabled for the repo or org. A reviewer the repo cannot reach never answers and
-charges this full wait on every run; the report is where the owner learns to fix it once.
+for Codex, the Codex GitHub app installed with access to this repository;
+for Copilot, Copilot code review enabled for the repo or org. A reviewer the repo cannot
+reach never answers and charges this full wait on every run; the report is where the owner
+learns to fix it once.
 
 A required provider approval, branch-protection rule or explicit user requirement is never
 waived by fallback. If it remains unmet, stop before merge. If independent agents are prohibited
