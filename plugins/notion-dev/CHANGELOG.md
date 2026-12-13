@@ -6,8 +6,9 @@ plugin got there. Newest first.
 ## 3.4.0
 
 - A claim resolves every ID the ticket cites through `specSources`: a bad one stops before
-  anything is built, and the run records each section's digest (#120).
-- `/notion-dev:new-info --spec-drift` flags every open epic whose tickets cite a section that
+  anything is built, and the run records each section's digest (#120). A spec submodule that could
+  not be initialised gives a warning instead.
+- `/notion-dev:new-info --spec-drift` flags every open epic whose unresolved tickets cite a section that
   changed since the last checked version of the spec (#121).
 - A project without `specSources` behaves as before.
 

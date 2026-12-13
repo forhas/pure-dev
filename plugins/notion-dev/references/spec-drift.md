@@ -28,7 +28,8 @@ entry (source, ID, status, tickets), every `missing` one (a ticket cites an ID n
 and every `unchecked` source (the stored commit had no such path).
 
 - `baseline: true` — nothing is stored and no `--since` was given. Go to step 4 and report
-  `baseline recorded at <revision>; nothing was compared`.
+  `baseline recorded at <revision>; nothing was compared`, or, when step 4 records nothing,
+  `nothing was compared and no baseline was recorded`.
 - `epics` empty — go to step 4 and report that no open ticket cites a changed section.
 
 ## 3. Facts
@@ -43,7 +44,8 @@ If `## Scope` step 2's `findEpics` returned `null`, record nothing and say why: 
 brief went unchecked. Otherwise record `revision` only when no affected epic failed: every one reads `updated`, `closed`,
 `created+updated`, `skipped — epic closed`, `skipped — not an epic` or was skipped by the user at
 the gate. A lock timeout, a rejected push, a conflicting rebase or a `failed` apply leaves the
-stored commit unchanged, so the next run compares the same change again.
+stored commit unchanged, so the next run compares the same change again. A run started with
+`--since` must be repeated with the same `--since`: say so in the report.
 
 Inside a new `apply` section (take, work, release as `### Apply` does; under `--pr`, on
 `<noteBranch>`, creating it as `## \`--pr\`` step 1 does when no epic did). A run with no facts has

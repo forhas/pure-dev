@@ -135,10 +135,12 @@ cited section covers. Bumping the spec pin changes the head, so earlier review i
 the next review re-resolves.
 
 **A bad citation stops early (3.4.0).** When a ticket is claimed, every ID it cites is resolved
-before anything is built; one that does not resolve stops the run and leaves no worktree.
+before anything is built; one that does not resolve stops the run and leaves no worktree. If the
+spec submodule could not be initialised in that worktree, the claim warns that no citation was
+checked and continues; the review still checks them.
 
 **After you update the spec (3.4.0).** Run `/notion-dev:new-info --spec-drift`. It compares each
-section cited by an open epic's tickets between the last checked version and the one on your
+section cited by an open epic's unresolved tickets between the last checked version and the one on your
 target branch, and marks every affected epic `Re-scope pending`, with the usual per-epic
 approval. The first run only records the current version; pass `--since <rev>` (a commit of your
 repository) to compare from there. Both versions are read from git, so `resolve` must read the
