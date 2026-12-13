@@ -185,7 +185,7 @@ class Folder(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "Windows has no executable bit")
     def test_a_resolver_shipped_inside_the_spec_stays_executable(self):
         script = "#!/bin/sh\ncat \"$2/$1.md\"\n"
-        (self.repo / "spec/show").write_text(script, encoding="utf-8", newline="\n")
+        (self.repo / "spec/show").write_bytes(script.encode("utf-8"))
         (self.repo / "spec/show").chmod(0o755)
         self.config(["{path}/show", "{id}", "{path}"])
         before = self.publish({"show-marker": "x"}, "resolver")
