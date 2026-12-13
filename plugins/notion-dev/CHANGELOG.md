@@ -13,7 +13,8 @@ plugin got there. Newest first.
   flight, naming `claude --agent notion-dev:carlos`. Silent when nothing is, under
   `NOTION_DEV_CARLOS_DUE=off`, and in sessions the plugin launches: every `run-epic` and Carlos
   launch now passes `--settings` with `env.NOTION_DEV_LAUNCHED` (measured reaching a `--bg`
-  session's SessionStart hook under WSL 2, `probe-background-sessions.sh env`).
+  session's SessionStart hook under WSL 2 and from Git Bash on Windows,
+  `probe-background-sessions.sh env`).
 - Carlos guides: IN FLIGHT and BLOCKED ON YOU sections; every NEXT line carries why, the exact
   command and who acts; a full catch-up also after a break of over 7 days or with no state; a
   new-repo mode that walks to `/notion-dev:init`; "how do I …" answers from a command map; useful

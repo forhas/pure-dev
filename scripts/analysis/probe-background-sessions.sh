@@ -11,7 +11,7 @@
 # checkout and write `notion-dev-probe-*.txt` files there, removed on exit. `env` runs only check 13:
 # a `--settings` `env` value (how coordinator.launch marks NOTION_DEV_LAUNCHED) reaches a plugin
 # SessionStart hook of a --bg session, against a control launch without it (measured PASS under WSL 2,
-# Claude Code 2.1.346, 2026-12-13; Windows Git Bash not yet run). It starts real
+# Claude Code 2.1.346, and from Git Bash on Windows, npm install, both 2026-12-13). It starts real
 # sessions, so it spends a little usage and needs a logged-in CLI; that is why it is not part
 # of scripts/run-verifications.sh. Every session
 # it starts is stopped and removed on exit, also on failure. Runs unchanged from WSL and
