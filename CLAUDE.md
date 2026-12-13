@@ -8,6 +8,8 @@ alone do not validate agent lifecycle behavior.
 ## The test suite is `scripts/verify-*.sh`
 
 `.github/workflows/verify.yml` discovers them by glob, so a new harness needs no workflow edit.
+CI splits the Windows run into shards, balanced by `scripts/shard-weights.txt`; a new harness
+runs without an entry there.
 Run **all** of them before reporting any work as done:
 
 ```bash
