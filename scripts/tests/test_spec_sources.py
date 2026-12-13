@@ -275,17 +275,29 @@ class SpecSourceTests(unittest.TestCase):
         self.assertFalse(self.claim(pending)["resumed"])    # the same preflight retries cleanly
 
     def test_an_uninitialised_spec_submodule_is_a_warning_not_a_bad_citation(self):
+        self.uninitialised_spec_claim("spec", "spec")
+
+    def test_the_same_holds_for_a_folder_inside_the_submodule(self):
+        self.uninitialised_spec_claim("spec/docs", "docs")
+
+    def uninitialised_spec_claim(self, path, folder):
         pending = self.claimable()
+        config_file = self.repo / ".claude/notion-dev.config.json"
+        config = runtime.read_json(config_file)
+        config["specSources"][0]["path"] = path
+        runtime.atomic_json(config_file, config)
         git_file = ["-c", "protocol.file.allow=always"]
         upstream = self.root / "upstream"
         upstream.mkdir()
         for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
             subprocess.run(["git", "-C", str(upstream), *args], check=True, capture_output=True)
-        (upstream / "HMAC.md").write_text("x\n", encoding="utf-8")
+        (upstream / "docs").mkdir()
+        (upstream / "docs/HMAC.md").write_text("x\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(upstream), "add", "-A"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(upstream), "commit", "-qm", "seed"], check=True, capture_output=True)
         self.run_git("rm", "-rq", "spec")
         self.run_git(*git_file, "submodule", "add", "-q", str(upstream), "spec")
+        self.run_git("add", ".claude")
         self.run_git("commit", "-qm", "spec as a submodule"); self.run_git("push", "-q", "origin", "main")
         with patch.object(workflow, "init_submodules", return_value="submodules not initialised in the worktree"):
             claimed = self.claim(pending)

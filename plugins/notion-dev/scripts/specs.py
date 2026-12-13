@@ -143,13 +143,16 @@ def snapshot(configured, ticket_text, worktree, python):
         summary[source["name"]] = {"ids": ids}
         if not ids:
             continue
-        require((Path(worktree) / source["path"]).is_dir(),
-                "specSources %s: path %s is not a directory in the worktree (submodule not initialised?)"
-                % (source["name"], source["path"]))
-        found = locate(worktree, "HEAD", source["path"])
+        try:    # before the directory check: a folder inside an unpopulated submodule is absent, not wrong
+            found = locate(worktree, "HEAD", source["path"])
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Invalid("specSources %s: cannot read %s from the worktree: %s" % (source["name"], source["path"], error))
         if found and found[1] and not (worktree / found[1] / ".git").exists():
             raise Uninitialised("specSources %s: spec submodule %s is not initialised; run `git submodule update --init %s`"
                                 % (source["name"], found[1], found[1]))
+        require((Path(worktree) / source["path"]).is_dir(),
+                "specSources %s: path %s is not a directory in the worktree (submodule not initialised?)"
+                % (source["name"], source["path"]))
         try:
             revision = git(Path(worktree) / source["path"], "rev-parse", "HEAD")
         except (OSError, subprocess.SubprocessError) as error:
