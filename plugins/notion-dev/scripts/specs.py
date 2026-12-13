@@ -240,6 +240,8 @@ def extract(tree, path, destination):
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.extractfile(member).read())
+                if member.mode & 0o111:    # a resolver may live in the spec; a no-op on Windows
+                    target.chmod(target.stat().st_mode | (member.mode & 0o111))
 
 
 def natural(key):
