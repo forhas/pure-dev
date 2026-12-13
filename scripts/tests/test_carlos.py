@@ -160,7 +160,7 @@ class ReminderTests(unittest.TestCase):
         with patch.object(carlos, "inflight", side_effect=TypeError("boom")):
             done = carlos.due({"cwd": str(self.repo)})
         self.assertIsNone(done)
-        hook = subprocess.run(["bash", str(HOOK), "due"], input=json.dumps({"cwd": str(self.repo)}),
+        hook = subprocess.run([bash_exe(), str(HOOK), "due"], input=json.dumps({"cwd": str(self.repo)}),
                               capture_output=True, encoding="utf-8", cwd=str(self.repo))
         self.assertEqual(hook.returncode, 0, hook.stderr)
 
@@ -385,7 +385,7 @@ class InflightTests(unittest.TestCase):
     def marker(self, name, **body):
         self.runs.mkdir(parents=True, exist_ok=True)
         path = self.runs / (name + ".json")
-        path.write_text(json.dumps(body), encoding="utf-8", newline="\n")
+        path.write_text(json.dumps(body), encoding="utf-8")      # json.dumps writes no newline; Path.write_text(newline=) is 3.10+
         return path
 
     def worktree(self, ticket, slug="thing"):
