@@ -35,6 +35,10 @@ BYPASS = {"-p", "--print", "--dangerously-skip-permissions", "bypassPermissions"
           "--allow-dangerously-skip-permissions"}
 
 
+
+# Every launch and resume marks the session as plugin-launched (the reminder stays silent there).
+MARK = ["--settings", '{"env": {"NOTION_DEV_LAUNCHED": "1"}}']
+
 class CoordinatorBase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="notion-coordinator-")
@@ -65,7 +69,7 @@ class SessionLayerTests(CoordinatorBase):
         launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1 --non-interactive")
         self.assertRegex(launched["id"], r"^[0-9a-f]{8}$")
         self.assertTrue(launched["session"].startswith(launched["id"]))
-        self.assertEqual(self.calls()[0], ["--bg", "/notion-dev:next-task STO-1 --non-interactive"])
+        self.assertEqual(self.calls()[0], ["--bg", *MARK, "/notion-dev:next-task STO-1 --non-interactive"])
 
     def test_launch_parses_id_after_warning_lines(self):
         self.world({"prefix_lines": [
@@ -81,7 +85,7 @@ class SessionLayerTests(CoordinatorBase):
         tail = [c[0] if c[0] != "--bg" else " ".join(c[:2]) for c in self.calls() if c[0] != "agents"][1:]
         self.assertEqual(tail, ["stop", "rm", "--bg --resume"])
         resumed_call = [c for c in self.calls() if c[:2] == ["--bg", "--resume"]][-1]
-        self.assertEqual(resumed_call[2:], [launched["session"], "continue from the runtime"])
+        self.assertEqual(resumed_call[2:], [launched["session"], *MARK, "continue from the runtime"])
 
     def test_resume_that_forks_is_refused(self):
         launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
@@ -635,7 +639,7 @@ class RelayTests(ProjectBase):
         uuid = self.row("  " + self.PHRASE + "\n")
         self.relay()
         resumed = [c for c in self.calls() if c[:2] == ["--bg", "--resume"]]
-        self.assertEqual(resumed, [["--bg", "--resume", self.launched["session"], self.PHRASE]])
+        self.assertEqual(resumed, [["--bg", "--resume", self.launched["session"], *MARK, self.PHRASE]])
         relays = json.loads(Path(self.state).read_text(encoding="utf-8"))["launches"][0]["relays"]
         self.assertEqual(relays[0]["user_message"], uuid)
         self.assertEqual(relays[0]["phrase"], self.PHRASE)
@@ -704,14 +708,15 @@ class PhaseTests(ProjectBase):
         self.begin()
         def settings(call):
             return [json.loads(call[i + 1]) for i, a in enumerate(call) if a == "--settings"]
-        unlocked = [{"worktree": {"bgIsolation": "none"}}]
+        marked = [{"env": {"NOTION_DEV_LAUNCHED": "1"}}]
+        unlocked = [{"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}}]
         launched = {}
         for phase, role in (("build", "build-product"), ("review", "review-product"), ("record", "record")):
             launched[phase] = self.phase(phase, role)
-        self.assertEqual([settings(c) for c in self.fresh_launches()], [[], [], unlocked])
+        self.assertEqual([settings(c) for c in self.fresh_launches()], [marked, marked, unlocked])
         for phase in ("review", "record"):
             coordinator.remediate(self.state, launched[phase]["session"], "continue this run", relay=True)
-        self.assertEqual([settings(c) for c in self.resumes()], [[], unlocked])
+        self.assertEqual([settings(c) for c in self.resumes()], [marked, unlocked])
 
     def test_a_new_info_session_may_edit_the_primary_checkout(self):
         # #112: it records the fact in the primary checkout, at launch and on a remediation.
@@ -721,7 +726,8 @@ class PhaseTests(ProjectBase):
                                          parent["session"])
         coordinator.remediate(self.state, fact["session"], "continue this new-info run to its result")
         for call in (self.fresh_launches()[-1], self.resumes()[-1]):
-            self.assertEqual(json.loads(call[call.index("--settings") + 1]), {"worktree": {"bgIsolation": "none"}})
+            self.assertEqual(json.loads(call[call.index("--settings") + 1]),
+                             {"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})
 
     def test_a_followup_session_may_edit_the_primary_checkout(self):
         # #112: a follow-up is a whole ticket run that records itself in the primary checkout.
@@ -731,19 +737,20 @@ class PhaseTests(ProjectBase):
                                            "STO-9", parent["session"], role="build-product")
         coordinator.remediate(self.state, follow["session"], "continue this run from its runtime", relay=True)
         for call in (self.fresh_launches()[-1], self.resumes()[-1]):
-            self.assertEqual(json.loads(call[call.index("--settings") + 1]), {"worktree": {"bgIsolation": "none"}})
+            self.assertEqual(json.loads(call[call.index("--settings") + 1]),
+                             {"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})
 
     def test_launch_passes_model_and_effort(self):
         self.begin()
         build = self.phase("build", "build-product")
-        self.assertEqual(self.fresh_launches()[-1], ["--bg", "--model", "opus", "--effort", "high", self.BUILD])
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "--model", "opus", "--effort", "high", self.BUILD])
         launch = self.doc()["launches"][0]
         self.assertEqual((launch["kind"], launch["phase"], launch["role"], launch["model"], launch["effort"]),
                          ("phase", "build", "build-product", "opus", "high"))
         listed = next(s for s in self.world()["sessions"] if s.get("id") == build["id"])
         self.assertEqual((listed["model"], listed["effort"]), ("opus", "high"))
         coordinator.remediate(self.state, build["session"], "continue this run from its runtime", relay=True)
-        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", build["session"], "--model", "opus", "--effort",
+        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", build["session"], *MARK, "--model", "opus", "--effort",
                                               "high", "continue this run from its runtime"])
         coordinator.judge(self.state, build["session"], "accepted", "phase-done")   # frees its slot (maxConcurrent)
         self.config({"models": {"record": {"model": "haiku", "effort": "low"}}})
@@ -753,7 +760,7 @@ class PhaseTests(ProjectBase):
         self.config({"models": {"scout": {"model": "haiku"}}})
         coordinator.record_launch(self.state, "phase", "/notion-dev:ticket STO-8 --non-interactive --phase build",
                                   "STO-8", None, phase="build", role="scout")
-        self.assertEqual(self.fresh_launches()[-1], ["--bg", "--model", "haiku",
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "--model", "haiku",
                                                      "/notion-dev:ticket STO-8 --non-interactive --phase build"])
         before = len(self.fresh_launches())
         for phase, role, ticket in (("build", None, "STO-7"), ("build", "carlos", "STO-7"), ("deploy", "record", "STO-7"),
@@ -762,7 +769,7 @@ class PhaseTests(ProjectBase):
                 coordinator.record_launch(self.state, "phase", self.BUILD, ticket, None, phase=phase, role=role)
         self.assertEqual(len(self.fresh_launches()), before)          # refused before anything starts
         coordinator.record_launch(self.state, "next-task", "/notion-dev:next-task STO-1", None, None)
-        self.assertEqual(self.fresh_launches()[-1], ["--bg", "/notion-dev:next-task STO-1"])
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "/notion-dev:next-task STO-1"])
 
     def test_launch_refuses_over_concurrency(self):
         self.begin()
@@ -841,7 +848,7 @@ class PhaseTests(ProjectBase):
         self.begin()
         build = self.phase("build", "build-internal")
         relayed = coordinator.remediate(self.state, build["session"], "continue after the outage", relay=True)
-        self.assertEqual(self.resumes()[-1][3:7], ["--model", "sonnet", "--effort", "high"])   # a relay keeps the tier
+        self.assertEqual(self.resumes()[-1][5:9], ["--model", "sonnet", "--effort", "high"])   # a relay keeps the tier
         self.assertEqual((relayed["model"], relayed["effort"]), ("sonnet", "high"))
         self.assertTrue(self.doc()["launches"][0]["remediations"][0]["relay"])
         with patch.dict(coordinator.__dict__, {"REMEDIATION_BOUND": 3}):
@@ -852,7 +859,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual((after["action"], after["session_tier"], after["remediation_tier"]),
                          ("resume", {"model": "sonnet", "effort": "high"}, {"model": "opus", "effort": "high"}))
         done = coordinator.remediate(self.state, build["session"], "continue this run from its runtime")
-        self.assertEqual(self.resumes()[-1][:7], ["--bg", "--resume", build["session"], "--model", "opus", "--effort", "high"])
+        self.assertEqual(self.resumes()[-1][:9], ["--bg", "--resume", build["session"], *MARK, "--model", "opus", "--effort", "high"])
         self.assertEqual((done["model"], done["effort"]), ("opus", "high"))
         launch = self.doc()["launches"][0]
         self.assertEqual((launch["model"], launch["effort"]), ("opus", "high"))     # later resumes keep the tier
@@ -865,7 +872,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual(len(self.resumes()), resumed)                               # refused before resuming
         self.assertEqual(len(self.doc()["launches"][0]["remediations"]), 2)          # and spends nothing
         coordinator.remediate(self.state, build["session"], "the owner chose A", relay=True)
-        self.assertEqual(self.resumes()[-1][3:7], ["--model", "opus", "--effort", "high"])
+        self.assertEqual(self.resumes()[-1][5:9], ["--model", "opus", "--effort", "high"])
         with self.assertRaisesRegex(Invalid, "remediation bound"):
             coordinator.remediate(self.state, build["session"], "fourth", relay=True)
 
@@ -909,15 +916,15 @@ class PhaseTests(ProjectBase):
         first = coordinator.escalate(self.state, review["session"], build["session"], seconds=0, interval=0)
         self.assertEqual(first["stage"], "build")
         asked = self.resumes()[-1]
-        self.assertEqual(asked[:7], ["--bg", "--resume", build["session"], "--model", "opus", "--effort", "high"])
-        self.assertIn(question, asked[7])
+        self.assertEqual(asked[:9], ["--bg", "--resume", build["session"], *MARK, "--model", "opus", "--effort", "high"])
+        self.assertIn(question, asked[9])
         answer = "Tenants share no rows; a shared key would serve one tenant's data to another."
         self.result(build["session"], **dict(self.BUILD_DONE, notes=answer))
         again = coordinator.escalate(self.state, review["session"], build["session"], seconds=5, interval=0)
         self.assertEqual((again["stage"], again["answer"]), ("review", answer))
         told = self.resumes()[-1]
-        self.assertEqual(told[:7], ["--bg", "--resume", review["session"], "--model", "opus", "--effort", "high"])
-        self.assertIn(answer, told[7])
+        self.assertEqual(told[:9], ["--bg", "--resume", review["session"], *MARK, "--model", "opus", "--effort", "high"])
+        self.assertIn(answer, told[9])
         self.assertEqual(len(self.resumes()), 2)                      # build once, review once
         calls = self.calls()
         build_stop = max(i for i, c in enumerate(calls) if c[:2] == ["stop", build["id"]])
@@ -1059,7 +1066,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual(self.resumes(), [])
         sent = coordinator.relay(self.state, review["session"], None, self.transcript, "a", asked, question=question)
         self.assertEqual(sent["user_message"], uuid)
-        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", review["session"], "--model", "opus", "--effort", "high",
+        self.assertEqual(self.resumes()[-1], ["--bg", "--resume", review["session"], *MARK, "--model", "opus", "--effort", "high",
                                               "ISO 8601, always."])
         relays = next(l for l in self.doc()["launches"] if l["session"] == review["session"])["relays"]
         self.assertEqual((relays[0]["question"], relays[0]["user_message"], relays[0]["user_text"]),

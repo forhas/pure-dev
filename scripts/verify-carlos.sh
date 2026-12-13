@@ -27,6 +27,14 @@ else
   bad "carlos.py: due follow-ups, write guard, state sync, new-info prompts, launches"
 fi
 
+echo "== the in-flight reminder =="
+assert_present "the reminder line tells the owner to start Carlos with \`claude --agent notion-dev:carlos\`" "$SC" 1 "$(total_lines "$SC")" \
+  'claude --agent notion-dev:carlos to catch up'
+assert_present "a session the plugin launched gets no reminder (\`NOTION_DEV_LAUNCHED\`)" "$SC" 1 "$(total_lines "$SC")" \
+  'env[.]get[(]"NOTION_DEV_LAUNCHED"[)] == "1"'
+assert_present "every launch marks its session with \`NOTION_DEV_LAUNCHED\`" "$ND/scripts/coordinator.py" 1 \
+  "$(total_lines "$ND/scripts/coordinator.py")" 'settings = [{]"env": [{]"NOTION_DEV_LAUNCHED": "1"[}][}]'
+
 echo "== the agent =="
 assert_present "the agent's frontmatter names it \`carlos\`" "$AG" 1 "$LA" '^name: carlos$'
 assert_present "Carlos runs on Sonnet" "$AG" 1 "$LA" '^model: sonnet$'

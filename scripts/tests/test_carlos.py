@@ -90,6 +90,78 @@ class DueTests(unittest.TestCase):
             self.assertNotIn("hookSpecificOutput", carlos.due({"cwd": str(repo)}) or {})
 
 
+class ReminderTests(unittest.TestCase):
+    """The SessionStart reminder: one line when something is in flight, silent otherwise."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name, opted_in=False)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def stopped(self, *tickets):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True, exist_ok=True)
+        for ticket in tickets:
+            (runs / (ticket + ".json")).write_text(json.dumps({"state": "stopped", "phase": "implementation",
+                                                               "heartbeat": iso(5)}), encoding="utf-8")
+
+    def test_reminder_names_items_and_how_to_start_carlos(self):
+        self.stopped("STO-42")
+        out = carlos.due({"cwd": str(self.repo)})
+        self.assertIn("1 item in flight (STO-42 stopped)", out["systemMessage"])
+        self.assertIn("claude --agent notion-dev:carlos", out["systemMessage"])
+        self.assertIn("do not act on them unasked", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_reminder_silent_when_nothing_in_flight(self):
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+    def test_reminder_silent_without_notion_dev_config(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").unlink()
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+    def test_reminder_silent_when_launched_or_switched_off(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").write_text('{"carlos": {}}', encoding="utf-8")
+        carlos.setup(self.repo)
+        (carlos.state_dir(self.repo) / "MEMORY.md").write_text(DueTests.MEMORY, encoding="utf-8")
+        for env in ({"NOTION_DEV_LAUNCHED": "1"}, {"NOTION_DEV_CARLOS_DUE": "off"}):
+            self.assertIsNone(carlos.due({"cwd": str(self.repo)}, env=env, now=datetime(2026, 12, 10)), env)
+
+    def test_carlos_session_gets_no_reminder_line(self):
+        self.stopped("STO-42")
+        out = carlos.due({"cwd": str(self.repo), "agent_type": "notion-dev:carlos"})
+        self.assertNotIn("in flight", json.dumps(out))
+        self.assertIn("carlos.py", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_reminder_and_followups_share_one_message(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").write_text('{"carlos": {}}', encoding="utf-8")
+        carlos.setup(self.repo)
+        (carlos.state_dir(self.repo) / "MEMORY.md").write_text(DueTests.MEMORY, encoding="utf-8")
+        out = carlos.due({"cwd": str(self.repo)}, now=datetime(2026, 12, 10))
+        self.assertIn("2 follow-ups due", out["systemMessage"])
+        self.assertIn("1 item in flight", out["systemMessage"])
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"].count("do not act on them unasked"), 1)
+
+    def test_reminder_is_one_line_and_names_at_most_three(self):
+        self.stopped("STO-1", "STO-2", "STO-3", "STO-4", "STO-5")
+        line = carlos.render_inflight(carlos.inflight(self.repo))
+        self.assertIn("5 items in flight (STO-1 stopped, STO-2 stopped, STO-3 stopped, +2 more)", line)
+        self.assertNotIn("\n", line)
+
+    def test_leftover_worktrees_alone_stay_silent(self):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True)
+        (runs / "STO-50.json").write_text(json.dumps({"state": "complete"}), encoding="utf-8")
+        path = self.repo.parent / "repo-worktrees" / "repo-STO-50"
+        run("worktree", "add", "-q", "-b", "ticket/STO-50-x", str(path), cwd=self.repo)
+        self.assertIsNone(carlos.render_inflight(carlos.inflight(self.repo)))
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

@@ -3,7 +3,8 @@
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
-bypass; the one setting it passes is `isolation_args`, for record, new-info and follow-up sessions), keeps the
+bypass; the one setting it passes is `launch_settings`: the launched-session marker, and isolation off for record,
+new-info and follow-up sessions), keeps the
 coordinator's state file and its per-epic exclusivity marker, waits on a session, locates its
 outcome, reads its JSON result and relays a user-given approval.
 
@@ -173,16 +174,22 @@ def model_args(model=None, effort=None):
     return (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 
 
-def isolation_args(kind, phase):
-    """A --bg session may not edit the primary checkout, so the sessions that record there, a
-    record phase, a new-info session and a follow-up (a whole ticket run), are launched and
-    resumed with that guard off (`probe-background-sessions.sh iso`)."""
-    unlocked = phase == "record" or kind in ("new-info", "followup")
-    return ["--settings", json.dumps({"worktree": {"bgIsolation": "none"}})] if unlocked else []
+def launch_settings(kind, phase):
+    """`--settings` for every session the plugin launches or resumes.
+
+    `env.NOTION_DEV_LAUNCHED` marks the session as plugin-launched, so the SessionStart
+    reminder stays silent in it (`probe-background-sessions.sh env`). A --bg session may not
+    edit the primary checkout, so the sessions that record there, a record phase, a new-info
+    session and a follow-up (a whole ticket run), also get that guard off
+    (`probe-background-sessions.sh iso`)."""
+    settings = {"env": {"NOTION_DEV_LAUNCHED": "1"}}
+    if phase == "record" or kind in ("new-info", "followup"):
+        settings["worktree"] = {"bgIsolation": "none"}
+    return ["--settings", json.dumps(settings)]
 
 
 def launch(cwd, prompt, model=None, effort=None, phase=None, kind=None):
-    done = claude("--bg", *isolation_args(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+    done = claude("--bg", *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
     short = printed_id(done.stdout + "\n" + done.stderr)
     require(short, "`claude --bg` printed no session id (exit " + str(done.returncode) + "): " +
             ANSI.sub("", (done.stderr or done.stdout).strip())[-300:])
@@ -233,7 +240,7 @@ def resume(cwd, session, prompt, model=None, effort=None, phase=None, kind=None)
     if short_entry(short):
         stop(short)
         remove(short)
-    done = claude("--bg", "--resume", session, *isolation_args(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+    done = claude("--bg", "--resume", session, *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
     got = printed_id(done.stdout + "\n" + done.stderr)
     require(got, "`claude --bg --resume` printed no session id (exit " + str(done.returncode) + ")")
     if got != short:

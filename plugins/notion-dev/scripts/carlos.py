@@ -35,6 +35,7 @@ LINE = re.compile(r"^\s*-\s*\[ \]\s*(\d{4}-\d{2}-\d{2})\s*[·|-]\s*(.*)$")
 GUARDED_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 INFO_LINE = "/notion-dev:new-info"
 LAUNCH_ROLES = ("record", "exploration", "carlos", "carlos-advisor")
+RIDER = "Mention these to the user when relevant; do not act on them unasked."
 
 TEMPLATE = """# Carlos state
 
@@ -294,8 +295,7 @@ def render_due(items, synced=True):
     text = "\n".join([head, *shown])
     return {"systemMessage": text, "hookSpecificOutput": {
         "hookEventName": "SessionStart",
-        "additionalContext": text + "\n(From Carlos's state file. Mention these to the user when relevant; "
-                                    "do not act on them unasked.)"}}
+        "additionalContext": text + "\n(From Carlos's state file. " + RIDER + ")"}}
 
 
 def shell_word(text):
@@ -313,14 +313,52 @@ def tool_line():
     return "Carlos tool (run state/launch/new-info-prompt with it): " + tool_command()
 
 
-def due(payload, env=None, now=None):
-    """The SessionStart hook's JSON, or None: silent unless the project opted in and something is due.
+REMINDER_LABELS = 3
 
-    For a Carlos session it also tells him how to run this script, due or not."""
-    result = due_report(payload, env, now)
+
+def render_inflight(result):
+    """The reminder line, or None when nothing (leftover worktrees aside) is in flight."""
+    shown = [i for i in result.get("items", []) if i["kind"] != "leftover-worktree"]
+    if not shown:
+        return None
+    labels = [i["label"] for i in shown[:REMINDER_LABELS]]
+    if len(shown) > REMINDER_LABELS:
+        labels.append("+%d more" % (len(shown) - REMINDER_LABELS))
+    return ("notion-dev: %d item%s in flight (%s) — claude --agent notion-dev:carlos to catch up"
+            % (len(shown), "" if len(shown) == 1 else "s", ", ".join(labels)))
+
+
+def reminder(payload):
+    """The in-flight line for a repo with a notion-dev config, else None."""
+    root = main_root((payload or {}).get("cwd") or os.getcwd())
+    if root is None or not (Path(root) / ".claude" / "notion-dev.config.json").is_file():
+        return None
+    return render_inflight(inflight(root))
+
+
+def due(payload, env=None, now=None):
+    """The SessionStart hook's JSON, or None.
+
+    Follow-ups due (only where the project opted in) and one reminder line when work is in
+    flight (any repo with a notion-dev config). Silent in a session the plugin launched
+    (`NOTION_DEV_LAUNCHED=1`, set through the launch's --settings) and under
+    `NOTION_DEV_CARLOS_DUE=off`. A Carlos session gets no reminder (he runs `inflight`
+    himself) but is told how to run this script, due or not."""
+    env = os.environ if env is None else env
     if not is_carlos((payload or {}).get("agent_type")):
+        if env.get("NOTION_DEV_LAUNCHED") == "1" or env.get("NOTION_DEV_CARLOS_DUE", "").lower() == "off":
+            return None
+        result = due_report(payload, env, now)
+        line = reminder(payload)
+        if not line:
+            return result
+        result = result or {}
+        result["systemMessage"] = (result["systemMessage"] + "\n" if result.get("systemMessage") else "") + line
+        out = result.setdefault("hookSpecificOutput", {"hookEventName": "SessionStart"})
+        context = out.get("additionalContext")
+        out["additionalContext"] = line + "\n" + (context if context else "(" + RIDER + ")")
         return result
-    result = result or {}
+    result = due_report(payload, env, now) or {}
     out = result.setdefault("hookSpecificOutput", {"hookEventName": "SessionStart"})
     out["additionalContext"] = tool_line() + ("\n" + out["additionalContext"] if out.get("additionalContext") else "")
     return result
