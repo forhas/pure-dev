@@ -271,8 +271,12 @@ class ExecutionTests(unittest.TestCase):
         return operation, transcript, actual
 
     def recovery_approval(self, transcript, requested, role='user', content=None):
+        # Just after the request's own wall stamp, not a second clock read: datetime.now against
+        # time.time landed before the window's lower bound on Windows CI. 2 us clears the
+        # microsecond rounding of the ISO round-trip, as after_begin does.
+        when = requested['requested']['wall'] + 0.000002
         row = {'type': role, 'uuid': 'human-decision', 'sessionId': 'fixture-session',
-               'timestamp': datetime.now(timezone.utc).isoformat(),
+               'timestamp': datetime.fromtimestamp(when, timezone.utc).isoformat(),
                'message': {'role': role, 'content': content or requested['approval_phrase']}}
         transcript.write_bytes(transcript.read_bytes() + (json.dumps(row) + '\n').encode('utf-8'))
 

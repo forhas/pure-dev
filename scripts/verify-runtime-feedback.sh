@@ -479,6 +479,40 @@ if [ -f "$TS" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# A reviewer the repo cannot reach times out on every run
+# ---------------------------------------------------------------------------
+# Measured in a client: the reviewer was switched to Codex, the Codex app had no
+# access to that repository, and every trigger since went unanswered. Each run
+# paid the full 15-minute round bound before the designed local fallback, and
+# nothing in the timeout report pointed at the repo-side cause, so the next run
+# paid it again. The fix is the report naming the prerequisite, and init saying
+# what Codex needs the way it already says what Copilot needs.
+RR=plugins/notion-dev/references/reviewer-recovery.md
+INIT=plugins/notion-dev/commands/init.md
+if [ -f "$RR" ] && [ -f "$INIT" ]; then
+  echo "== notion-dev reviewer recovery — a timeout names the repo-side prerequisite =="
+  LRR=$(total_lines "$RR")
+  LINIT=$(total_lines "$INIT")
+
+  assert_present "reviewer-recovery: the timeout report names the reviewer's repo-side prerequisite" \
+    "$RR" 1 "$LRR" "timeout report names the reviewer's repo-side prerequisite"
+
+  assert_present "reviewer-recovery: for Codex that is the Codex GitHub app with access to this repository" \
+    "$RR" 1 "$LRR" 'for Codex, the Codex GitHub app installed with access to this repository'
+
+  assert_present "reviewer-recovery: for Copilot that is Copilot code review enabled" \
+    "$RR" 1 "$LRR" 'for Copilot, Copilot code review enabled for the repo or org'
+
+  assert_order "reviewer-recovery: the prerequisite rule follows the reason=timeout bound" \
+    "$RR" 1 "$LRR" \
+    "reason=timeout bound" 'At the bound, report reason=timeout' \
+    "prerequisite rule" "timeout report names the reviewer's repo-side prerequisite"
+
+  assert_present "init: the Codex choice states the Codex GitHub app must reach this repo" \
+    "$INIT" 1 "$LINIT" 'the Codex GitHub app must be installed with access to this repo'
+fi
+
+# ---------------------------------------------------------------------------
 # The issue log's own conformance rules
 # ---------------------------------------------------------------------------
 # Every rule here was forced by a live client log that violates it: two
