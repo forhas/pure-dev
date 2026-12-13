@@ -40,7 +40,8 @@ in tests or `scripts/lib/assert.sh`.
 5. Concurrency: cancel superseded **pull request** runs only. Each push run gets its own group
    (`github.run_id`): a shared group drops pending runs even without `cancel-in-progress`,
    which would lose a release tag.
-6. Windows shards set `TEMP`, `TMP` and `TMPDIR` to a directory on the workspace's drive.
+6. Windows shards set `TEMP`, `TMP` and `TMPDIR` to a directory on the workspace's drive, as
+   its 8.3 short path (like the default `RUNNER~1` temp), so short-path regressions still fail.
 7. Run `test_release_metrics.py` from a harness; today only the Linux 3.8 job runs it.
 8. A `ci-ok` job (`needs` all three verification jobs, `if: always()`) fails unless every one
    succeeded. It is the single check a `main` ruleset can require, so shard count and matrix

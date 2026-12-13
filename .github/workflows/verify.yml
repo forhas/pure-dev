@@ -152,17 +152,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
       # Temp on the workspace drive instead of C:, about 21% faster for the process-heavy
-      # harnesses. PowerShell because this runs before any harness and is CI-only.
+      # harnesses. It is handed over as an 8.3 short path, as the default temp (RUNNER~1) is:
+      # a test comparing a raw fixture path against a resolved one only fails that way. New
+      # volumes create no short names, hence fsutil before the directory is made.
+      # PowerShell because this runs before any harness and is CI-only.
       - name: Temp on the workspace drive
         shell: pwsh
         run: |
-          $t = Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) '\t'
-          New-Item -ItemType Directory -Force $t | Out-Null
+          $drive = Split-Path -Qualifier $env:GITHUB_WORKSPACE
+          fsutil 8dot3name set $drive 0
+          $long = Join-Path $drive '\verification-temp'
+          New-Item -ItemType Directory -Force $long | Out-Null
+          $t = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($long).ShortPath
+          if ($t -eq $long) { throw "no 8.3 short name for $long" }
           "TEMP=$t","TMP=$t","TMPDIR=$($t -replace '\\','/')" | Add-Content $env:GITHUB_ENV
 
       - name: Install iwe
@@ -189,9 +196,12 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
+          n=0
           for r in $RESULTS; do
             [ "$r" = success ] || { echo "a verification job ended: $r"; exit 1; }
+            n=$((n + 1))
           done
+          [ "$n" -eq 3 ] || { echo "expected 3 job results, got $n"; exit 1; }
 
   tag-notion-release:
     # Implicit success() plus needs: never publish from failed/skipped checks or PRs.

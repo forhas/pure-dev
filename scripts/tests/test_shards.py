@@ -1,4 +1,5 @@
 """run-verifications.sh sharding: every harness lands in exactly one shard."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -78,6 +79,35 @@ class ShardTests(unittest.TestCase):
         passed = self.run_runner("--shard", "1", "2")
         self.assertEqual(passed.returncode, 0, passed.stderr)
         self.assertIn("All 1 harness(es) passed", passed.stdout)
+
+    def test_a_failed_partition_fails_the_run(self):
+        # A sort that emits part of its input and fails must not leave a smaller, passing shard.
+        self.harnesses(*"abcd")
+        fake = self.scripts.parent / "bin"
+        fake.mkdir()
+        (fake / "sort").write_bytes(b'#!/bin/sh\nread -r line\necho "$line"\nexit 1\n')
+        (fake / "sort").chmod(0o755)
+        result = subprocess.run(
+            [runtime.bash_exe(), "-c", 'PATH="$(cd "$1" && pwd):$PATH"; exec bash "$2" --list --shard 0 2',
+             "_", fake.as_posix(), self.runner.as_posix()], capture_output=True, encoding="utf-8")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+
+
+class SummaryJobTests(unittest.TestCase):
+    def test_ci_ok_passes_only_when_all_three_jobs_succeeded(self):
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  ci-ok:\n", 1)[1]
+        block = job.split("        run: |\n", 1)[1].split("\n\n", 1)[0]
+        script = "\n".join(line[10:] for line in block.splitlines())
+        cases = {"success success success": 0, "": 1, "success success": 1,
+                 "success failure success": 1, "success skipped success": 1,
+                 "success cancelled success": 1}
+        for results, code in cases.items():
+            with self.subTest(results=results):
+                run = subprocess.run([runtime.bash_exe(), "-e", "-c", script],
+                                     env=dict(os.environ, RESULTS=results),
+                                     capture_output=True, encoding="utf-8")
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

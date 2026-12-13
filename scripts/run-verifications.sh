@@ -40,7 +40,7 @@ if [ "$total" -gt 1 ]; then
         { best = 0; for (i = 1; i < n; i++) if (load[i] + 0 < load[best] + 0) best = i
           load[best] += $1; if (best == index_wanted) print $2 }' |
       LC_ALL=C sort
-  )
+  ) || { echo "Could not compute shard $index of $total."; exit 1; }
   scripts=()
   while IFS= read -r harness; do
     [ -n "$harness" ] && scripts+=("$harness")

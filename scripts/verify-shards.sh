@@ -13,7 +13,7 @@ else
   bad "shard partition, argument and failure behaviour"
 fi
 
-# The real harness set with the real weights, at the workflow's shard count. Plain `sort`,
+# The real harness set with the real weights, at five shards, as the matrix pin below says. Plain `sort`,
 # not `sort -u`, so a harness listed twice shows.
 listed=$(for i in 0 1 2 3 4; do bash scripts/run-verifications.sh --list --shard "$i" 5; done | LC_ALL=C sort)
 globbed=$(printf '%s\n' scripts/verify-*.sh | LC_ALL=C sort)
@@ -38,4 +38,13 @@ assert_present "workflow: the summary job runs under \`if: always()\`" "$WF" 1 "
 assert_present "workflow: any result other than \`success\` fails the summary job" "$WF" 1 "$L" '\[ "\$r" = success \] [|][|] .*exit 1'
 assert_count "workflow: \`needs: [verify, verify-windows, verify-python-floor]\` on the summary and tag jobs" "$WF" 1 "$L" \
   '^    needs: \[verify, verify-windows, verify-python-floor\]$' 2
+assert_present "workflow: the Windows matrix is \`shard: [0, 1, 2, 3, 4]\`, named by runner index" "$WF" 1 "$L" \
+  '^        shard: \[0, 1, 2, 3, 4\]$'
+assert_present "workflow: superseded runs stop, \`cancel-in-progress: true\`" "$WF" 1 "$L" '^  cancel-in-progress: true$'
+assert_present "workflow: the summary job's \`RESULTS\` are every needed job's result" "$WF" 1 "$L" \
+  '^          RESULTS: .*join[(]needs[.][*][.]result, . .[)]'
+# The default temp path was an 8.3 short name (RUNNER~1), which catches unresolved path
+# comparisons. The moved temp directory has to stay one, or that coverage is gone.
+assert_present "workflow: temp is handed to the suite by its 8.3 \`ShortPath\`" "$WF" 1 "$L" '[$]t = .*[.]ShortPath$'
+assert_present "workflow: the job fails if the drive gave no short name (\`throw\`)" "$WF" 1 "$L" 'if [(][$]t -eq [$]long[)] [{] throw '
 exit $(( fails > 0 ))
