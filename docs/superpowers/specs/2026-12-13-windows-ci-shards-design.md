@@ -5,7 +5,7 @@ CI takes about 16 minutes (up to 19.6), almost all of it the Windows job. Cut th
 3 minutes with the same checks, coverage and release gating.
 
 **Non-goals:** moving Windows checks off pull requests, path filters, reducing per-process cost
-in tests or `scripts/lib/assert.sh`, branch protection settings.
+in tests or `scripts/lib/assert.sh`.
 
 ## Evidence (GitHub `windows-latest`, 2026-12-13)
 - 38 harnesses run serially; per-harness medians over 12 runs total about 940 s, of which
@@ -42,6 +42,9 @@ in tests or `scripts/lib/assert.sh`, branch protection settings.
    which would lose a release tag.
 6. Windows shards set `TEMP`, `TMP` and `TMPDIR` to a directory on the workspace's drive.
 7. Run `test_release_metrics.py` from a harness; today only the Linux 3.8 job runs it.
+8. A `ci-ok` job (`needs` all three verification jobs, `if: always()`) fails unless every one
+   succeeded. It is the single check a `main` ruleset can require, so shard count and matrix
+   names never affect the setting. The owner creates the ruleset after the merge.
 
 The Linux jobs are unchanged and run all harnesses unsharded. No plugin files change, so no
 version bump.
