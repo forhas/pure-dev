@@ -39,6 +39,11 @@ assert_present "the README table names Carlos's own entry, \`claude --agent noti
 assert_present "Carlos's map names his own entry, \`claude --agent notion-dev:carlos\`" "$AG" "$A0" "$A1" \
   '^\| `claude --agent notion-dev:carlos`'
 
+assert_present "the README table has no other \`claude --agent\` row than Carlos's" "$README" "$R0" "$R1" \
+  '^\| `claude --agent '
+assert_present "Carlos's map has no other \`claude --agent\` row than his own" "$AG" "$A0" "$A1" \
+  '^\| `claude --agent '
+
 echo "== neither table names a command that does not exist =="
 for pair in "$README:$R0:$R1" "$AG:$A0:$A1"; do
   file=${pair%%:*}; rest=${pair#*:}; s=${rest%%:*}; e=${rest#*:}

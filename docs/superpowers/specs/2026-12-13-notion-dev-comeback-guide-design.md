@@ -132,7 +132,8 @@ Carlos's in-session job, not this helper's.
   settings JSON, and the hook stays silent — reminder and due follow-ups alike — when it is set.
   Otherwise every child of a run-epic would start with "1 item in flight" naming its own epic run.
   Measure, on WSL 2 and Windows Git Bash, that a settings `env` value reaches the SessionStart hook
-  of a `--bg` session before relying on it; pin the result in `verify-windows.sh`. If it does not,
+  of a `--bg` session before relying on it; record the result in `probe-background-sessions.sh`
+  (a live CLI cannot run in CI, so `verify-windows.sh` cannot pin it). If it does not,
   stop and report rather than fall back to guessing from the session.
 
 Delivered as `systemMessage` (the owner sees it) and `additionalContext` with the existing

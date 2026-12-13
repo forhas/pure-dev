@@ -6,7 +6,7 @@
 #
 # <trusted-dir> is a folder Claude Code already trusts (a client checkout you work in);
 # `claude --bg` refuses any other. Prints one `PASS|FAIL <check>` line per check and exits
-# non-zero on any FAIL (12 checks, or 9 when <trusted-dir> is not a git primary checkout; `9` runs
+# non-zero on any FAIL (13 checks, or 10 when <trusted-dir> is not a git primary checkout; `9` runs
 # only check 9). `iso` runs only the three worktree-isolation checks (10-12), which need that
 # checkout and write `notion-dev-probe-*.txt` files there, removed on exit. `env` runs only check 13:
 # a `--settings` `env` value (how coordinator.launch marks NOTION_DEV_LAUNCHED) reaches a plugin

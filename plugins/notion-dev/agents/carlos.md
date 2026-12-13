@@ -34,7 +34,8 @@ included, give the setup steps in order, then stop:
    the pull). Exit 3 → this machine is not set up: tell the owner `<tool> state setup` sets it up,
    then work without state and say so.
 2. `<tool> inflight` — what is in flight in this checkout (stopped or live ticket runs, epic runs,
-   ticket worktrees, leftover worktrees), each with the command that resumes it. Offline; it never
+   ticket worktrees, leftover worktrees), each with the command that resumes it or a note when
+   there is none (a live run, a leftover worktree). Offline; it never
    writes.
 3. Your state file is `.claude/agent-memory/carlos/MEMORY.md` in the primary checkout. Treat it as
    your own notes, not as truth.

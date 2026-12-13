@@ -20,7 +20,8 @@ claude --agent notion-dev:carlos
 > catch me up
 
 He lists what is **in flight** (a stopped ticket run, an open PR, an epic run, a leftover worktree),
-each with the exact command that resumes it; what is **blocked on you**; what changed; and the next
+each with the exact command that resumes it (or a note when there is nothing to resume: a run still
+live in another session, a leftover worktree to clean up); what is **blocked on you**; what changed; and the next
 three steps, each with why, the command, and who does it (him or you).
 
 You do not have to remember that command. Any session started in a notion-dev repo prints one line
@@ -76,7 +77,8 @@ releases or changes a ticket's Status.
   NEXT, INCONSISTENCIES; every line tagged `[fact]`, `[inferred]` or `[rec]`. A full catch-up when
   you ask, after a break of a week, or weekly; otherwise only what changed.
 - **Questions.** "How do I …?" gets the exact command and why.
-- **Reminders.** "Remind me on 2027-01-10 to …" — due follow-ups surface at session start.
+- **Reminders.** "Remind me on 2027-01-10 to …" — with a `carlos` block, due follow-ups surface at
+  session start; without one, in his reports.
 - **What he does on his own** (state, drafts, Notion comments, proposing tickets and facts) and what
   needs your yes (a batch of work, a message to a stakeholder, a fact into the bundle) is fixed in
   his instructions, `agents/carlos.md`. He launches at most one unit of work per yes, always as a
@@ -94,7 +96,8 @@ himself (`state adopt-karlos` carries an earlier `karlos` state over once).
 
 **Permission.** Carlos runs `carlos.py` through Bash; approve it once with "don't ask again", or add
 a rule such as `Bash(*/python3 */notion-dev/scripts/carlos.py *)` (`python` on Windows). A plugin
-hook limits his file writes to his state folder and `draftsDir`; other sessions are never affected.
+hook limits his file-tool writes to his state folder and `draftsDir`; other sessions are never
+affected. Bash writes are bounded by his instructions, not by the hook.
 
 ## Common scenarios
 
