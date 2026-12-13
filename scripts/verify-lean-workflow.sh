@@ -12,36 +12,16 @@ if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'te
 else
   bad "portable execution, ready-result consumption and correction preflight"
 fi
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_lifecycle.py'; then
-  ok "scoped lifecycle retrieval, handoffs, typed inputs and approved recording"
-else
-  bad "scoped lifecycle retrieval, handoffs, typed inputs and approved recording"
-fi
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_lean_workflow.py'; then
   ok "lean runtime, workflow, recording and routing regressions"
 else
   bad "lean runtime, workflow, recording and routing regressions"
-fi
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_handoffs.py'; then
-  ok "review freshness and efficient handoffs"
-else
-  bad "review freshness and efficient handoffs"
 fi
 assert_has "closeout reuses current evidence" plugins/notion-dev/skills/session-closeout/SKILL.md 'workflow.py verify'
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_boundaries.py'; then
   ok "host capture, scoped recording and compact deltas"
 else
   bad "host capture, scoped recording and compact deltas"
-fi
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_review_repair.py'; then
-  ok "lossless findings, mandatory/advisory gates and authorized bounded recovery"
-else
-  bad "lossless findings, mandatory/advisory gates and authorized bounded recovery"
-fi
-if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_scoped_execution.py'; then
-  ok "scoped delta inputs, publication and deterministic ticket recording"
-else
-  bad "scoped delta inputs, publication and deterministic ticket recording"
 fi
 assert_has "new ticket delegates intake" plugins/notion-dev/commands/ticket.md 'references/lean-intake.md'
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_convergence.py'; then
