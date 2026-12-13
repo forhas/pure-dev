@@ -484,7 +484,7 @@ def ticket_item(ticket, marker, local, now):
         item["resume"] = "/notion-dev:finalize " + str(pr)
     elif marker.get("phase") in ("review", "record"):
         item.update(resume="/notion-dev:finalize",
-                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --head "
+                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --state all --head "
                          + str(marker.get("branch")))
     else:
         item["resume"] = "/notion-dev:ticket " + ticket

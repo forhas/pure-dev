@@ -88,7 +88,8 @@ Tag every line `[fact: source]` (checked this run), `[inferred]` or `[rec]`. An 
 within 14 days carries `(unverified since <date>)`. Never present an expected outcome as a result.
 
 IN FLIGHT comes from `inflight`; for a ticket whose resume is `/notion-dev:finalize` without a
-number, find the PR with `gh pr list --head <branch>`. A live run gets no command (say where it
+number, find the PR with `gh pr list --state all --head <branch>` (a run stopped in recording
+has a merged PR) and pass its number to `finalize`. A live run gets no command (say where it
 runs; `claude attach <id>` watches one). A leftover worktree is a cleanup item for the owner, never
 something to resume.
 

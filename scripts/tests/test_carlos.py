@@ -427,7 +427,7 @@ class InflightTests(unittest.TestCase):
         self.marker("STO-42", state="stopped", phase="record", heartbeat=iso(5), branch="ticket/STO-42-x")
         item = self.only()
         self.assertEqual(item["resume"], "/notion-dev:finalize")
-        self.assertIn("gh pr list --head ticket/STO-42-x", item["note"])
+        self.assertIn("gh pr list --state all --head ticket/STO-42-x", item["note"])
 
     def test_ticket_launched_by_epic_run_folds_under_it(self):
         state = self.repo / ".claude/notion-dev/coordinator/STO-67-x.json"
