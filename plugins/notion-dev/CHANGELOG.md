@@ -3,6 +3,24 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.5.0
+
+- `carlos.py inflight` lists what is in flight in a checkout — stopped or live ticket runs, epic
+  runs, ticket worktrees, leftover worktrees of merged tickets — each with the command that resumes
+  it (`finalize <pr>` once a PR is open, the epic's `run-epic` for a ticket an epic run launched,
+  none for a live run). Offline and read-only.
+- Any session started in a repo with a notion-dev config prints one line when something is in
+  flight, naming `claude --agent notion-dev:carlos`. Silent when nothing is, under
+  `NOTION_DEV_CARLOS_DUE=off`, and in sessions the plugin launches: every `run-epic` and Carlos
+  launch now passes `--settings` with `env.NOTION_DEV_LAUNCHED` (measured reaching a `--bg`
+  session's SessionStart hook under WSL 2, `probe-background-sessions.sh env`).
+- Carlos guides: IN FLIGHT and BLOCKED ON YOU sections; every NEXT line carries why, the exact
+  command and who acts; a full catch-up also after a break of over 7 days or with no state; a
+  new-repo mode that walks to `/notion-dev:init`; "how do I …" answers from a command map; useful
+  without a `carlos` block.
+- The README is a comeback guide plus reference; the release notes it carried moved here, below.
+  `verify-guide.sh` keeps its command table and Carlos's map in step with `commands/`.
+
 ## 3.4.0
 
 - A claim resolves every ID the ticket cites through `specSources`: a bad one stops before

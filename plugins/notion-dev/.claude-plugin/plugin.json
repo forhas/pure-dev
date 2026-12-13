@@ -1,7 +1,7 @@
 {
   "name": "notion-dev",
-  "description": "Opinionated development workflow: create-task → ticket → finalize with Notion-backed tickets and pluggable input sources.",
-  "version": "3.4.0",
+  "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with Carlos, a project-manager agent for catching up and deciding what's next.",
+  "version": "3.5.0",
   "author": {
     "name": "Forhas",
     "email": "forhas@gmail.com"
