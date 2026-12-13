@@ -22,4 +22,20 @@ if [ "$listed" = "$globbed" ]; then
 else
   bad "five shards list every harness exactly once"
 fi
+
+WF=.github/workflows/verify.yml
+L=$(total_lines "$WF")
+assert_present "workflow: each Windows shard passes \`strategy.job-index\` and \`strategy.job-total\`" "$WF" 1 "$L" \
+  'run: bash scripts/run-verifications[.]sh --shard "\$\{\{ strategy[.]job-index \}\}" "\$\{\{ strategy[.]job-total \}\}"'
+assert_present "workflow: \`fail-fast: false\`, so one red shard does not cancel the others" "$WF" 1 "$L" '^      fail-fast: false$'
+assert_present "workflow: shards set \`TEMP\`, \`TMP\` and \`TMPDIR\` on the workspace drive" "$WF" 1 "$L" '"TEMP=\$t","TMP=\$t","TMPDIR='
+# A shared push group drops pending runs, and a dropped main run is a release never tagged.
+assert_present "workflow: a push gets its own concurrency \`group:\` by \`github.run_id\`; pull_request runs share by ref" "$WF" 1 "$L" \
+  '^  group: verify-\$\{\{ github[.]event_name == .pull_request. && github[.]ref [|][|] github[.]run_id \}\}$'
+assert_present "workflow: a \`ci-ok\` job exists for the branch ruleset to require" "$WF" 1 "$L" '^  ci-ok:$'
+# GitHub counts a skipped required check as success, so the job must run even after a failure.
+assert_present "workflow: the summary job runs under \`if: always()\`" "$WF" 1 "$L" '^    if: always[(][)]$'
+assert_present "workflow: any result other than \`success\` fails the summary job" "$WF" 1 "$L" '\[ "\$r" = success \] [|][|] .*exit 1'
+assert_count "workflow: \`needs: [verify, verify-windows, verify-python-floor]\` on the summary and tag jobs" "$WF" 1 "$L" \
+  '^    needs: \[verify, verify-windows, verify-python-floor\]$' 2
 exit $(( fails > 0 ))

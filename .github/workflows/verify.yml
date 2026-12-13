@@ -19,6 +19,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the superseded run. Every other run gets a group of
+# its own: a shared group would drop a queued main run even without cancelling the running one,
+# and a dropped main run is a release never tagged.
+concurrency:
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -136,10 +143,27 @@ jobs:
   # GNU-only flag, or tripping over a path or a line ending, would pass on Ubuntu and go
   # unnoticed. Discovery is shared with the Ubuntu job for the same reason it exists there — a
   # new scripts/verify-*.sh is picked up without editing this file.
+  #
+  # The suite is split across shards because run serially it took about 16 minutes here. The
+  # runner derives the split from the glob, and the index and total come from the matrix
+  # itself, so every harness runs in exactly one shard (scripts/verify-shards.sh).
   verify-windows:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
+
+      # Temp on the workspace drive instead of C:, about 21% faster for the process-heavy
+      # harnesses. PowerShell because this runs before any harness and is CI-only.
+      - name: Temp on the workspace drive
+        shell: pwsh
+        run: |
+          $t = Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) '\t'
+          New-Item -ItemType Directory -Force $t | Out-Null
+          "TEMP=$t","TMP=$t","TMPDIR=$($t -replace '\\','/')" | Add-Content $env:GITHUB_ENV
 
       - name: Install iwe
         run: npm i -g @iwe-org/iwe@0.19.1 && iwe --version
@@ -147,11 +171,27 @@ jobs:
       # windows-latest has `python` on PATH; `python3` may not resolve. This is the same
       # substitution the plugin makes at runtime through the `knowledge.python` config key,
       # so the harness exercises the path a Windows client actually takes.
-      - name: Run every verification harness
+      - name: Run this shard's verification harnesses
         shell: bash
         env:
           KNOWLEDGE_PY: python
-        run: bash scripts/run-verifications.sh
+        run: bash scripts/run-verifications.sh --shard "${{ strategy.job-index }}" "${{ strategy.job-total }}"
+
+  # The one check a main ruleset requires, so shard count and matrix names never touch the
+  # setting. always(): GitHub counts a SKIPPED required check as success, so this job must run,
+  # and fail, when a job it needs did not succeed.
+  ci-ok:
+    if: always()
+    needs: [verify, verify-windows, verify-python-floor]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every verification job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "a verification job ended: $r"; exit 1; }
+          done
 
   tag-notion-release:
     # Implicit success() plus needs: never publish from failed/skipped checks or PRs.

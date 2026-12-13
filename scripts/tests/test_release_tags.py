@@ -139,7 +139,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
         job = workflow.split("\n  tag-notion-release:\n", 1)[1]
         self.assertIn("needs: [verify, verify-windows, verify-python-floor]", job)
         jobs = set(re.findall(r"^  ([\w-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)) - {"tag-notion-release"}
-        self.assertEqual(jobs, {"verify", "verify-windows", "verify-python-floor"})
+        self.assertEqual(jobs, {"verify", "verify-windows", "verify-python-floor", "ci-ok"})
+        gate = workflow.split("\n  ci-ok:\n", 1)[1].split("\n  tag-notion-release:\n", 1)[0]
+        self.assertIn("needs: [verify, verify-windows, verify-python-floor]", gate)
+        self.assertIn("if: always()", gate)
         self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", job)
         self.assertNotIn("always()", job)
         self.assertIn("ref: ${{ github.sha }}", job)
