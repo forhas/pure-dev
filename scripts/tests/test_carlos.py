@@ -90,6 +90,90 @@ class DueTests(unittest.TestCase):
             self.assertNotIn("hookSpecificOutput", carlos.due({"cwd": str(repo)}) or {})
 
 
+class ReminderTests(unittest.TestCase):
+    """The SessionStart reminder: one line when something is in flight, silent otherwise."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name, opted_in=False)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def stopped(self, *tickets):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True, exist_ok=True)
+        for ticket in tickets:
+            (runs / (ticket + ".json")).write_text(json.dumps({"state": "stopped", "phase": "implementation",
+                                                               "heartbeat": iso(5)}), encoding="utf-8")
+
+    def test_reminder_names_items_and_how_to_start_carlos(self):
+        self.stopped("STO-42")
+        out = carlos.due({"cwd": str(self.repo)})
+        self.assertIn("1 item in flight (STO-42 stopped)", out["systemMessage"])
+        self.assertIn("claude --agent notion-dev:carlos", out["systemMessage"])
+        self.assertIn("do not act on them unasked", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_reminder_silent_when_nothing_in_flight(self):
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+    def test_reminder_silent_without_notion_dev_config(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").unlink()
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+    def test_reminder_silent_when_launched_or_switched_off(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").write_text('{"carlos": {}}', encoding="utf-8")
+        carlos.setup(self.repo)
+        (carlos.state_dir(self.repo) / "MEMORY.md").write_text(DueTests.MEMORY, encoding="utf-8")
+        for env in ({"NOTION_DEV_LAUNCHED": "1"}, {"NOTION_DEV_CARLOS_DUE": "off"}):
+            self.assertIsNone(carlos.due({"cwd": str(self.repo)}, env=env, now=datetime(2026, 12, 10)), env)
+
+    def test_carlos_session_gets_no_reminder_line(self):
+        self.stopped("STO-42")
+        out = carlos.due({"cwd": str(self.repo), "agent_type": "notion-dev:carlos"})
+        self.assertNotIn("in flight", json.dumps(out))
+        self.assertIn("carlos.py", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_reminder_and_followups_share_one_message(self):
+        self.stopped("STO-42")
+        (self.repo / ".claude/notion-dev.config.json").write_text('{"carlos": {}}', encoding="utf-8")
+        carlos.setup(self.repo)
+        (carlos.state_dir(self.repo) / "MEMORY.md").write_text(DueTests.MEMORY, encoding="utf-8")
+        out = carlos.due({"cwd": str(self.repo)}, now=datetime(2026, 12, 10))
+        self.assertIn("2 follow-ups due", out["systemMessage"])
+        self.assertIn("1 item in flight", out["systemMessage"])
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"].count("do not act on them unasked"), 1)
+
+    def test_reminder_is_one_line_and_names_at_most_three(self):
+        self.stopped("STO-1", "STO-2", "STO-3", "STO-4", "STO-5")
+        line = carlos.render_inflight(carlos.inflight(self.repo))
+        self.assertIn("5 items in flight (STO-1 stopped, STO-2 stopped, STO-3 stopped, +2 more)", line)
+        self.assertNotIn("\n", line)
+
+    def test_the_hook_never_fails_on_a_broken_marker(self):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True)
+        (runs / "coordinator-STO-67.json").write_text(json.dumps({"state": "running", "state_path": 5}),
+                                                      encoding="utf-8")
+        with patch.object(carlos, "inflight", side_effect=TypeError("boom")):
+            done = carlos.due({"cwd": str(self.repo)})
+        self.assertIsNone(done)
+        hook = subprocess.run([bash_exe(), str(HOOK), "due"], input=json.dumps({"cwd": str(self.repo)}),
+                              capture_output=True, encoding="utf-8", cwd=str(self.repo))
+        self.assertEqual(hook.returncode, 0, hook.stderr)
+
+    def test_leftover_worktrees_alone_stay_silent(self):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True)
+        (runs / "STO-50.json").write_text(json.dumps({"state": "complete"}), encoding="utf-8")
+        path = self.repo.parent / "repo-worktrees" / "repo-STO-50"
+        run("worktree", "add", "-q", "-b", "ticket/STO-50-x", str(path), cwd=self.repo)
+        self.assertIsNone(carlos.render_inflight(carlos.inflight(self.repo)))
+        self.assertIsNone(carlos.due({"cwd": str(self.repo)}))
+
+
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -280,6 +364,181 @@ class RolesTests(unittest.TestCase):
         self.assertEqual(roles.resolve({}, "carlos"), ("sonnet", "medium"))
         self.assertEqual(roles.resolve({}, "carlos-advisor"), ("opus", "high"))
         self.assertEqual(roles.resolve({"models": {"carlos": {"effort": "low"}}}, "carlos"), ("sonnet", "low"))
+
+
+def iso(hours_ago=0.0):
+    from datetime import timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
+
+
+class InflightTests(unittest.TestCase):
+    """`carlos.py inflight`: offline, read-only, each item with the command that resumes it."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name, opted_in=False)
+        self.runs = self.repo / ".claude/notion-dev/runs"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def marker(self, name, **body):
+        self.runs.mkdir(parents=True, exist_ok=True)
+        path = self.runs / (name + ".json")
+        path.write_text(json.dumps(body), encoding="utf-8")      # json.dumps writes no newline; Path.write_text(newline=) is 3.10+
+        return path
+
+    def worktree(self, ticket, slug="thing"):
+        path = self.repo.parent / (self.repo.name + "-worktrees") / ("repo-" + ticket)
+        run("worktree", "add", "-q", "-b", "ticket/" + ticket + "-" + slug, str(path), cwd=self.repo)
+        return path
+
+    def items(self, root=None):
+        return carlos.inflight(root or self.repo)["items"]
+
+    def only(self):
+        items = self.items()
+        self.assertEqual(len(items), 1, items)
+        return items[0]
+
+    def test_stopped_ticket_resumes_with_ticket(self):
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(30))
+        item = self.only()
+        self.assertEqual((item["kind"], item["resume"]), ("ticket-run", "/notion-dev:ticket STO-42"))
+
+    def test_live_running_ticket_has_no_command(self):
+        self.marker("STO-42", state="running", phase="implementation", heartbeat=iso(0.1))
+        item = self.only()
+        self.assertIsNone(item["resume"])
+        self.assertIn("another session", item["note"])
+
+    def test_stale_running_ticket_resumes(self):
+        self.marker("STO-42", state="running", phase="implementation", heartbeat=iso(3))
+        self.assertEqual(self.only()["resume"], "/notion-dev:ticket STO-42")
+
+    def test_review_phase_resumes_with_finalize_and_pr(self):
+        self.marker("STO-42", state="stopped", phase="review", heartbeat=iso(5), branch="ticket/STO-42-x")
+        results = self.repo / ".claude/notion-dev/results"
+        results.mkdir(parents=True)
+        (results / "s1.json").write_text(json.dumps({"ticket": "STO-42", "pr": 17}), encoding="utf-8")
+        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
+
+    def test_review_phase_without_result_points_at_branch(self):
+        self.marker("STO-42", state="stopped", phase="record", heartbeat=iso(5), branch="ticket/STO-42-x")
+        item = self.only()
+        self.assertEqual(item["resume"], "/notion-dev:finalize")
+        self.assertIn("gh pr list --state all --head ticket/STO-42-x", item["note"])
+
+    def test_ticket_launched_by_epic_run_folds_under_it(self):
+        state = self.repo / ".claude/notion-dev/coordinator/STO-67-x.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"epic": "STO-67", "status": "running",
+                                     "launches": [{"ticket": "STO-42"}]}), encoding="utf-8")
+        self.marker("coordinator-STO-67", run="coordinator-STO-67", state="running", heartbeat=iso(5),
+                    claude_session="abc", state_path=str(state))
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5))
+        item = self.only()
+        self.assertEqual((item["kind"], item["resume"]), ("epic-run", "/notion-dev:run-epic STO-67"))
+        self.assertEqual(item["tickets"], ["STO-42"])
+
+    def test_live_epic_run_names_its_session_without_promising_attach(self):
+        self.marker("coordinator-STO-67", run="coordinator-STO-67", state="running", heartbeat=iso(0.1),
+                    claude_session="abc12345")
+        item = self.only()
+        self.assertIsNone(item["resume"])
+        self.assertIn("running in session abc12345", item["note"])
+        self.assertIn("if it is a background session", item["note"])
+
+    def test_a_build_that_opened_its_pr_resumes_with_finalize(self):
+        # A product build ends at the open PR with its marker at phase `build` (references/phases.md).
+        self.marker("STO-42", state="stopped", phase="build", heartbeat=iso(5), branch="ticket/STO-42-x")
+        results = self.repo / ".claude/notion-dev/results"
+        results.mkdir(parents=True)
+        (results / "s1.json").write_text(json.dumps({"ticket": "STO-42", "pr": 17}), encoding="utf-8")
+        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
+
+    def test_a_result_with_a_bom_still_gives_its_pr(self):
+        self.marker("STO-42", state="stopped", phase="review", heartbeat=iso(5), branch="ticket/STO-42-x")
+        results = self.repo / ".claude/notion-dev/results"
+        results.mkdir(parents=True)
+        (results / "s1.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"ticket": "STO-42", "pr": 17}).encode())
+        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
+
+    def test_a_mistyped_field_skips_only_that_marker(self):
+        self.marker("coordinator-STO-67", state="complete", heartbeat=iso(5), state_path=5)
+        self.marker("coordinator-STO-68", state="running", heartbeat=iso(5), state_path=str(self.repo / "x.json"))
+        (self.repo / "x.json").write_text(json.dumps({"status": "running", "launches": 7}), encoding="utf-8")
+        self.marker("STO-42", state="stopped", phase=["odd"], heartbeat=iso(5))
+        kinds = sorted(i["kind"] + ":" + (i.get("epic") or i.get("ticket")) for i in self.items())
+        self.assertIn("ticket-run:STO-42", kinds)
+
+    def test_a_project_key_with_a_hyphen_lists_its_worktrees(self):
+        (self.repo / ".claude/notion-dev.config.json").write_text(json.dumps({"project": {"key": "BTC-GW"}}),
+                                                                  encoding="utf-8")
+        path = self.repo.parent / "repo-worktrees" / "repo-BTC-GW-12"
+        run("worktree", "add", "-q", "-b", "ticket/BTC-GW-12-thing", str(path), cwd=self.repo)
+        item = self.only()
+        self.assertEqual((item["ticket"], item["resume"]), ("BTC-GW-12", "/notion-dev:ticket BTC-GW-12"))
+
+    def test_finished_epic_run_is_not_in_flight(self):
+        state = self.repo / ".claude/notion-dev/coordinator/STO-67-x.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"epic": "STO-67", "status": "complete", "launches": []}), encoding="utf-8")
+        self.marker("coordinator-STO-67", state="complete", heartbeat=iso(5), state_path=str(state))
+        self.assertEqual(self.items(), [])
+
+    def test_complete_marker_worktree_is_leftover(self):
+        self.marker("STO-50", state="complete", phase="complete", heartbeat=iso(50))
+        self.worktree("STO-50")
+        result = carlos.inflight(self.repo)
+        item = result["items"][0]
+        self.assertEqual((item["kind"], item["resume"]), ("leftover-worktree", None))
+        self.assertIn("merged", item["note"])
+        self.assertEqual(carlos.inflight_count(result), 0)
+
+    def test_markerless_ticket_worktree_resumes(self):
+        self.worktree("STO-50")
+        item = self.only()
+        self.assertEqual((item["kind"], item["resume"]), ("worktree", "/notion-dev:ticket STO-50"))
+
+    def test_a_worktree_with_a_live_marker_is_listed_once(self):
+        self.marker("STO-50", state="stopped", phase="implementation", heartbeat=iso(5))
+        self.worktree("STO-50")
+        self.assertEqual(self.only()["kind"], "ticket-run")
+
+    def test_preflight_and_complete_markers_are_ignored(self):
+        self.marker("preflight-s-1", state="running", phase="preflight", heartbeat=iso(0))
+        self.marker("STO-41", state="complete", phase="complete", heartbeat=iso(5))
+        self.assertEqual(self.items(), [])
+
+    def test_unreadable_markers_are_skipped(self):
+        self.runs.mkdir(parents=True)
+        (self.runs / "STO-1.json").write_text("{half", encoding="utf-8")
+        (self.runs / "STO-2.json").write_text("[1, 2]", encoding="utf-8")
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat="not a time")
+        self.assertEqual(self.only()["resume"], "/notion-dev:ticket STO-42")
+
+    def test_no_runs_directory_is_empty(self):
+        self.assertEqual(carlos.inflight(self.repo), {"items": []})
+        self.assertFalse((self.repo / ".claude/notion-dev").exists(), "inflight must not create directories")
+
+    def test_reads_the_primary_from_a_worktree(self):
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5))
+        inside = self.worktree("STO-42")
+        self.assertEqual(carlos.inflight(carlos.main_root(inside))["items"][0]["ticket"], "STO-42")
+
+    def test_worktree_paths_are_forward_slashed(self):
+        self.worktree("STO-50", slug="odd-name")
+        item = self.only()
+        self.assertNotIn("\\", item["path"])
+        self.assertNotIn("\n", item["label"])
+
+    def test_cli_prints_the_json(self):
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5))
+        done = subprocess.run([sys.executable, str(SCRIPTS / "carlos.py"), "inflight"], cwd=str(self.repo),
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["items"][0]["resume"], "/notion-dev:ticket STO-42")
 
 
 if __name__ == "__main__":

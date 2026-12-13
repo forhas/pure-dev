@@ -3,6 +3,25 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.5.0
+
+- `carlos.py inflight` lists what is in flight in a checkout — stopped or live ticket runs, epic
+  runs, ticket worktrees, leftover worktrees of merged tickets — each with the command that resumes
+  it (`finalize <pr>` once a PR is open, the epic's `run-epic` for a ticket an epic run launched,
+  none for a live run). Offline and read-only.
+- Any session started in a repo with a notion-dev config prints one line when something is in
+  flight, naming `claude --agent notion-dev:carlos`. Silent when nothing is, under
+  `NOTION_DEV_CARLOS_DUE=off`, and in sessions the plugin launches: every `run-epic` and Carlos
+  launch now passes `--settings` with `env.NOTION_DEV_LAUNCHED` (measured reaching a `--bg`
+  session's SessionStart hook under WSL 2 and from Git Bash on Windows,
+  `probe-background-sessions.sh env`).
+- Carlos guides: IN FLIGHT and BLOCKED ON YOU sections; every NEXT line carries why, the exact
+  command and who acts; a full catch-up also after a break of over 7 days or with no state; a
+  new-repo mode that walks to `/notion-dev:init`; "how do I …" answers from a command map; useful
+  without a `carlos` block.
+- The README is a comeback guide plus reference; the release notes it carried moved here, below.
+  `verify-guide.sh` keeps its command table and Carlos's map in step with `commands/`.
+
 ## 3.4.0
 
 - A claim resolves every ID the ticket cites through `specSources`: a bad one stops before
@@ -144,3 +163,470 @@ are unmeasured estimates until that field test runs. Slimming:
   `superpowers:receiving-code-review` (review-and-merge never used it).
 - Pointers to the old numbered `ticket`/`finalize` phases ("Phase 8", "Phase 3.1", …) name the
   lean files instead: `lean-intake.md`, `record.md` and its steps.
+
+### Release notes (moved from the README)
+
+
+Breaking: legacy flows and pre-schema-5 runs are retired, and so is the `quick-dev` plugin
+(its review-and-merge, session-closeout, local-code-review and receiving-code-review live on
+as repo-local maintainer skills of this repository).
+
+- **Phases.** A ticket is built, reviewed and merged, then recorded, each in one fresh session
+  ([phases](references/phases.md)); the build ends in a checked handoff (`workflow.py
+  handoff-check`) the next phase starts from. `phases.splitReview: false` keeps review and merge
+  in the build session. In 2.0 the coordinator launches units of a confirmed epic only; a
+  backlog ticket runs inline via `/notion-dev:ticket <key>` (one session, on that session's
+  model), and per-role launch for epic-less tickets comes in 2.1 with the Carlos front door.
+- **Lanes.** A ticket is `product` or `internal` ([lanes](references/lanes.md)); `internal`
+  takes a lighter path, and `lanes.highRiskPaths` upgrades it to `product` when its diff
+  touches one.
+- **Results.** Phase and reviewer output is strict JSON ([result](references/result.md)), not a
+  parsed report.
+- **Models.** The coordinator picks a model and effort per role (`models.<role>`,
+  `scripts/roles.py`), escalates on failure (a remediation resumes the session on the next
+  model tier; with none higher, the owner decides; `remediate --relay` keeps the tier for a
+  non-failure), and relays the owner's questions and approvals.
+  The plugin agents `reviewer`, `reviewer-light`, `scout` and `fact-checker` run on fixed
+  models without the project's CLAUDE.md.
+- **Waits and parallel.** `await-review` and `await-ci` are script waits, not polling turns.
+  `run-epic --parallel` runs up to `parallel.maxConcurrent` tickets, keeps tickets that share a
+  `parallel.hotFiles` surface apart, and serializes merges with the merge turn
+  (`workflow.py merge-turn take|confirm|release`).
+- **Catch-up.** The record step lists merges no record saw (`workflow.py catch-up`).
+- **Scripts instead of prose.** Issue log, closeout, config resolution, primary sync and the PR
+  gate are scripts.
+- **Instruction load** is capped per phase and locked as a ratchet by
+  `scripts/verify-load-budget.sh` (build 195,584 B, review 109,568 B, record 148,480 B, measured
+  over each phase's whole load chain).
+
+Savings are **unmeasured**. The baseline is the measured 1.0.0 run of two BTC tickets (STO-206
+and STO-208, 2026-11-08: 286M input tokens and 582 requests for STO-208, 99.5% Opus input). The
+design's expectations (fewer carried tokens from fresh sessions, cheaper review loops, model
+routing) are estimates until `scripts/analysis/release-metrics.py` measures a field test:
+
+```bash
+python3 scripts/analysis/release-metrics.py --transcripts '~/.claude/projects/<project>/*.jsonl' \
+  --project <repo> --since 2026-12-01
+```
+
+It prints input tokens, Opus share, requests, peak context, review rounds, later-round findings
+(an upper-bound proxy for fix-induced ones: the ledger cannot tell them apart) and PRs merged
+without a ticket. A session counts under the ticket of its result file, its subagents with it;
+ticket keys need the config's `project.key` prefix (`--key-prefix` overrides).
+
+#### Upgrading from 1.x
+
+1. In the client repo run `workflow.py legacy-runs --project <repo>`. If it lists anything,
+   finish those runs on notion-dev 1.x first; 2.0.0 refuses them.
+2. Add the hand-edited config keys you need: `lanes.highRiskPaths`, `parallel`, and `models`
+   only to override a default; reconsider `reviewsCap` (the lean path's default is 3).
+3. Add the `Internal` option to the ticket database's Type property (`ticketSystem.typeMap.internal`).
+4. Move any plugin version pins to 2.0.0 and re-run `/notion-dev:init`.
+5. Delete the client's copies of what the plugin now does (scope and decomposition prose,
+   local mirrors of the knowledge scripts).
+
+
+## 1.0.1
+
+**Epic retrieve never returns an empty context.**
+
+The epic-root knowledge retrieve passed `--lexical "<ticket title>"` together with the root key;
+with iwe 0.19 a title sharing no word with the brief returned 0 bytes with exit 0, so runs
+silently got no epic context. It now goes through `knowledge.py retrieve`, which names the root
+by key, never searches, excludes `index`, `log` and backlinks, and reports
+`ok | truncated | empty | unavailable` as JSON. `truncated` keeps the text and is recorded as
+`partial:knowledge-retrieve-truncated`; `empty` and `unavailable` take the existing degrade path.
+
+## 1.0.0
+
+**One fresh session per ticket: `run-epic`.**
+
+**Breaking:** `/notion-dev:next-task` resolves exactly one ticket. `--depth` is gone — running
+several tickets in one session exhausted its context window, and a model cannot compact its own
+session — and passing it stops with a pointer to the replacement.
+
+`/notion-dev:run-epic <epic>` drives a whole epic instead. It is a coordinator session that
+launches every ticket as `/notion-dev:next-task <epic> --non-interactive` in its **own fresh
+background session** (`claude --bg`), so each ticket starts with an empty context and you can
+watch any of them live with `claude attach <id>`. Between tickets the coordinator holds each
+outcome to one standard — merged, CI green on the base, Notion done, every follow-up filed,
+every recording outcome landed, the workspace clean — checked from its source rather than from
+the report. An open item goes back to the ticket's own session (resumed under its own id, at
+most twice per ticket); a defect in the work just shipped gets its follow-up ticket before the
+next one. It never edits code, Notion or tracked files itself, never passes a permission-bypass
+flag, and never launches with `claude -p`. On Windows an npm `claude.cmd` shim is never run through
+cmd.exe (which would re-parse every prompt): the coordinator reads the shim and runs the
+`claude.exe` (or `node cli.js`) it names, with the arguments untouched; a shim it cannot read is
+refused with install guidance.
+
+Interactive by default: when a ticket stops for an approval, the coordinator shows you the
+request and relays the phrase you type into that ticket's session, recording which of your
+messages it came from; a fact a ticket handed off for confirmation is shown with its source,
+and your yes launches `new-info` for it. `--non-interactive` never asks: an escalation ends the
+run with its cause and `/notion-dev:run-epic <epic>`, which resumes the run from its state.
+`next-task`, `ticket`, `finalize` and `new-info` also write a schema-1 JSON result under
+`.claude/notion-dev/results/` (`workflow.py result-write`; `references/result.md`), which is what the
+coordinator reads (`coordinator.py result-view`).
+
+`--parallel` runs compatible tickets at once: `coordinator.py compatible` batches the tickets with
+no `Blocked by` relation and disjoint declared surfaces (a ticket's `## Surface`; `parallel.hotFiles`
+counts as shared; none declared runs alone), at most `parallel.maxConcurrent` (default 2) live
+phase sessions. Merges stay one at a time: review-and-merge takes the merge turn
+(`workflow.py merge-turn`), rebases onto the latest base, re-verifies, merges and releases it.
+Every wait — a session, a review, the merge turn — blocks inside a script that prints one line.
+
+The background-session behaviour this rests on was measured on Claude Code 2.1.317 by
+`scripts/analysis/probe-background-sessions.sh` in the plugin's repository — 8 of 8 checks under
+WSL 2, and 8 of 8 from Git Bash on Windows (Claude Code 2.1.306, npm install).
+
+Claude Code refuses a `--bg` session's edits in the primary checkout. `run-epic` therefore
+launches and resumes the sessions that record there, a **record** phase, a `new-info` session and
+a follow-up session (a whole ticket run), with
+`--settings '{"worktree": {"bgIsolation": "none"}}'`; no project setting changes. One you start
+yourself with `claude --bg` is not covered: pass the same `--settings`. A build session keeps
+isolation: in a measured run (WSL 2, Claude Code 2.1.346) it wrote the epic brief in the primary
+checkout with shell commands, which were not refused, while a `Write` or `Edit` there is. The
+setting is measured under WSL 2 and from Git Bash on Windows (the script's `iso` checks).
+
+## 0.51.0
+
+**Parallel tabs stay on their own branch.**
+
+Several tabs can each run a ticket against one checkout. Each run now moves its session into
+its ticket worktree, so a tab shows and works on its own branch, and leaves it before
+recording, so the worktree is only ever deleted from outside. Preflight refuses a shared
+checkout that was left on a stray branch, and a run resumes only from the platform (Windows
+or WSL) that claimed it. See "Running two sessions on one epic" below.
+
+## 0.50.0
+
+**Ticket runs route checked facts.**
+
+A ticket run that establishes a fact about another epic no longer only hands it to you to
+paste. It writes the facts out and has a fresh, read-only worker check each one against its
+evidence, with nothing from the run's own reasoning: `supported`, `narrowed` or `unsupported`,
+and `reproducible` (git, a pull request, a file at a commit, a read-only command, Notion
+state) or `human` (a decision, commitment, approval or someone's statement).
+`workflow.py fact-route` then decides, by fixed rules, and binds the decision to the run so an
+edited route file is refused:
+
+- a reproducible fact the check supported is routed through `/notion-dev:new-info --route`
+  with no prompt;
+- a human-sourced fact is routed only in an interactive run, through new-info's per-epic
+  gate, which shows it with its source so you confirm it there;
+- anything unsupported, with unknown epics, human-sourced in a non-interactive run, or past
+  3 per run is handed off as before, with the reason.
+
+The slash command itself stays user-invoked, or a `run-epic` launch on the user's explicit yes:
+the ticket run's record step is the only automatic path, and every routed Notion note names its source.
+
+## 0.49.0
+
+**Several facts per new-info.**
+
+`/notion-dev:new-info` now takes several facts in one prompt. Claude Code expands only the
+command that opens a prompt, so a second `/notion-dev:new-info` line used to be swallowed into
+the first fact. Each such line now starts a new fact: the facts run in order as one run, each
+judged against the briefs the one before it changed, each with its own `--epic` scope, under one
+lock, one report and (with `--pr`) one pull request. Pasting several `NEW-INFO:` hand-off `run:`
+lines into one prompt therefore works as written.
+
+## 0.48.0
+
+**Epic close on its tickets.**
+
+An epic whose `Done when:` tickets are all resolved now moves to `Implemented` even while an
+`external:` line (a customer sign-off, a release, outside evidence) is still `open`. The status
+is the plugin's implemented mapping, never a release state, so an outside condition stays in the
+brief and the resolution entry (`external open: …`) without holding the epic in `In Progress`.
+Previously such an epic could never close: closure is only evaluated when a child resolves, and
+by then every child had. When the goal is met and no open child needs re-homing, the epic closes
+in non-interactive runs too, exactly as an epic without a `Done when:` list does.
+
+## 0.47.0
+
+**Cross-epic fact hand-off.**
+
+`/notion-dev:new-info` stays user-invoked (or a `run-epic` launch on the user's explicit yes): it writes to every affected epic and the bundle is
+read as true until superseded, so a fact a session inferred must not reach every brief
+unconfirmed. A ticket or finalize run now ends its report with a `NEW-INFO:` block instead —
+each fact it established about another epic, with its evidence and the exact
+`/notion-dev:new-info` command to run — and its closeout lists each one as awaiting you.
+
+## 0.46.0
+
+**Epic start status.**
+
+Starting a child ticket now also moves its Epic container to `In Progress` (ticket-system
+`startEpic`), so an epic no longer sits in `Backlog` while its children are being worked. A
+resolution that leaves the epic open repairs one an earlier start left behind. An epic already
+in the resolved set is never reopened; the run reports it instead.
+
+## 0.45.1
+
+**Genericity boundary repairs.**
+
+Project references stay inside the project, generated-path counts handle literal Unicode
+Git paths, and meta-work cannot route back to its product epic. Fold scans distinguish
+prerequisites from proposed merges and retain approval/requirement boundaries. Pending spec
+changes veto epic closure. Decomposition follows coherent deliverables, not file counts or
+copied histories. No new config keys, review rounds or mandatory provider scans.
+See [the recheck and client transfer report](../../docs/audits/2026-09-29-notion-dev-genericity.md).
+
+## 0.45.0
+
+**Generic convergence.**
+
+0.44.0's convergence rules carried one project type's shape; every project-specific part is now a
+`convergence` config value or a project file, with a neutral fallback. The design review reads the
+project's failure-mode classes (`failureModeClasses` or `failureModeReference`); PR-body figures
+use the project's `figureUnits` and accept a `(spec: …)` citation for specified parameters;
+filing criterion 3 is measured by `workflow.py changed-lines`, excluding `generatedPaths`; a
+follow-up's destination is computed from its labels (`destinations`, then meta-work →
+`metaDestination`, then `blocks_goal`), so a finding that gates a launch keeps a parent; and the
+brief budget also counts against `knowledge.retrieveBudget` (`briefRetrieveShare`). New generic
+mechanisms: declared fold targets are checked at intake (`workflow.py fold-scan`), follow-ups
+carry `surface`, `Blocked by` and `lands_with`, and a `Re-scope pending` thread written on a spec
+or decision change triggers the re-scope pass. Release vocabulary covers deployments and
+internal consumers. See [scope](references/scope.md). Savings stay unmeasured.
+
+## 0.44.0
+
+**Epic convergence.**
+
+Small epics stop expanding. A brief's `## Goal` may carry a `Done when:` list; when its ticket
+items hold the epic is goal-complete (`knowledge.py epic-goal`), `## Next` stops recommending
+children and the open ones are offered as one user-confirmed re-home batch. An `external:`
+condition (a sign-off, a release) is recorded but never holds the epic short of `Implemented`:
+a merge is not a deployment. Every filed follow-up states
+`blocks_goal`; non-goal work goes to `convergence.nonGoalDestination` (default backlog), not the
+epic. `judge-findings` refuses filing a ticket's own gap, a sibling instance, docs of changed
+code or same-epic rework, and requires a real size threshold for "too large". Follow-ups
+separate cited verified facts from premises and hypotheses, and a run checks each premise
+(`runtime.py premises`) before planning, stopping on a moot ticket. A follow-up rate above the
+threshold turns next-task into a re-scope recommendation. PR-body figures cite an artifact or
+fail rendering, a claim rewritten twice cannot be rewritten a third time, briefs carry a
+release-obligation ledger and a line budget, and claim-only start refreshes no longer commit.
+The evaluation fixture gains a sibling defect a one-site fix misses. See
+[scope](references/scope.md). Savings are unmeasured until the next three epics are compared.
+
+## 0.43.0
+
+**Execution and convergence.**
+
+The live two-client investigation drove portable UTF-8 follow-up files, a producer-status
+check-and-commit gate for knowledge, immediate consumption of ready worker results, and a
+clean-baseline mutation preflight. Typed delta preparation checks a current correction
+worksheet before spending another review: retired claims are searched across tracked files
+and current PR/source inputs, with explicit justification for retained occurrences.
+Stage guides route existing contracts; long approval stops offer an evidence-preserving
+fresh-conversation handoff. Existing budgets, independent review and freshness checks remain.
+Already-created pages with a text discrepancy have a narrow, user-authorized non-replay
+recovery path; ordinary receipt matching is unchanged. No client-specific rules or provider
+credentials are added. Live token/time savings still require the next real-ticket run.
+
+## 0.42.1
+
+**Review boundary repairs.**
+
+- Schema-5 completeness requires typed inputs at raw runtime dispatch and at merge, not
+  only in the workflow wrapper. Older untyped schema-5 reviews need a current typed review;
+  existing history and budgets are retained. Schema-1–4 compatibility is unchanged.
+- Correction approval can explicitly name obsolete inputs with `budget-request --remove-input`.
+  Dispatch must remove exactly that approved set; prior snapshots remain available for review.
+  Mandatory inputs and sources still in the current typed manifest cannot be removed.
+
+These are correctness repairs, not measured token or runtime savings.
+
+## 0.42.0
+
+**Scoped lifecycle and current review evidence.**
+
+- `knowledge.py retrieval-plan` requests no sibling bodies for start/stop/record/create;
+  selection checks candidates progressively and never calls unknown dependencies ready.
+- `workflow.py resume-view` supports a fresh conversation using the original runtime,
+  findings, budgets and recording journal. Ownership and approval do not transfer with text.
+- `review-inputs` derives the current diff and reads the live PR through `gh`; Notion specs
+  use actual host captures. `review-check` binds pre-merge freshness to the accepted worker.
+- Named PR facts avoid positional corrections; optional numerical facts compute arithmetic
+  while preserving population/window limitations. Review still checks the source and inference.
+- Fully specified approved follow-ups use a scoped renderer and the existing ticket adapter,
+  preserving provenance, deduplication, write-ahead journaling and readback without an interview.
+
+No review/test budget reduction or client-specific paths. Windows Git Bash and Ubuntu WSL2 use
+the same configured Python commands. Live token/time savings remain to be measured; offline
+regressions establish retrieval/evidence behavior, not a promise of a sub-200K ticket.
+
+## 0.41.0
+
+**Complete review accounting and bounded recovery.**
+
+- Compact indexes and lossless pages expose every finding; result-hash-bound dispositions
+  precede acceptance, another review or merge. No more judging a clipped findings prefix.
+- Contract 5 explicitly separates mandatory, advisory and unknown findings. Independently
+  classified advisory-only results can pass without cosmetic full-review loops; requirement,
+  claim, validation, freshness and correction gates remain mandatory. Old packets keep their contracts.
+- Exhausted review budgets do not reset on `finalize`. One extra bounded correction review
+  requires a fresh actual user approval, scoped to the current run/head/inputs. Attempts and
+  authorization evidence remain durable. See `references/review-accounting.md`.
+
+## 0.40.0
+
+**Review convergence and recording recovery.**
+
+- `workflow.py review-prepare` verifies the committed revision before dispatching full/delta
+  review. Declare generated reports with `verify.steps[].outputs` or `--output STEP=PATH`;
+  reviewers cite immutable archives with revision/command provenance, not mutable coverage files.
+- `record-reconcile` binds an already-landed Notion write to its actual call and fresh readback.
+  Narrow serialization differences can be reconciled without undoing/replaying provider writes;
+  Notion reformatting requires an explicit adapter judgment. Ambiguous outcomes still stop.
+- Delta review reuses applicable evidence; empirical claims reference measured results rather
+  than repeating speculative test histories. Required validation/review remains intact.
+- Ticket recording omits duplicate requirement paragraphs. Knowledge uses accepted deltas;
+  complete reviewed follow-ups avoid a second proxy interview; epic recording labels unexamined
+  dependencies pending rather than fetching every sibling. Selection still verifies candidates live.
+
+These changes address observed workflow failures; real-ticket token/time savings remain unmeasured.
+Both native Windows Git Bash and Ubuntu/WSL2 use the same configured-interpreter commands.
+
+## 0.39.0
+
+**Scoped execution.**
+
+Delta packets include exact changed-input diffs. Worker packets supply submission skeletons,
+publication commands and canonical result locations, with an explicit host-return route when
+worker report writes are prohibited. Scoped consume/result views avoid global-state discovery.
+PR bodies render from stable implementation facts; review status stays in its canonical result.
+Common ticket recording derives mapped status, exact AC ticks and resolution sections from
+accepted evidence and real live captures. Other host writes accept flat recipes through the
+same journal. No provider credentials, new agents or weaker merge gates. Existing packets and
+resumptions retain their contracts. See [recording commands](references/boundaries.md).
+Sanitized failure-shape regressions cover these mechanisms; live token/time savings remain
+unmeasured until the next real ticket. Native Windows Git Bash and Ubuntu/WSL2 are both required.
+
+## 0.38.0
+
+**Deterministic boundaries.**
+
+New lean invocations use schema 5: actual Claude Code tool exchanges supply full-ticket
+captures; accepted worker IDs supply recording facts; scoped recording operations bind host
+calls or run explicitly planned local hooks after journaling. New delta workers can reference
+unchanged judgments instead of reauthoring a complete report. Existing schema 1–4 runs and
+already-prepared contracts keep their protocols and budgets. See
+[`references/boundaries.md`](references/boundaries.md) for commands, trust boundaries and
+measurement. These mechanisms are regression-tested, not a claim of measured live savings.
+
+## 0.37.0
+
+**Efficient handoffs.**
+
+The lean architecture stays intact. New contracts use structured correction verdicts, preserve
+resolved evidence before deltas, inherit unchanged named inputs, and carry independently reviewed
+corrections at unchanged code/dependencies. New invocations require a full authoritative Notion
+fetch receipt immediately before merge; this is host-captured evidence, not provider attestation
+(`blocked` on the provider).
+
+Knowledge, epic and ticket skills load operation-specific references. `next-task` selects from
+the brief/live children before ticket-scoped knowledge retrieval. Recording deduplicates frozen
+evidence, carries canonical accepted claims, declares independently recoverable writes, and uses
+one outcome/validated-completion interface. No additional agent or review stage is introduced.
+Existing invocations/packets retain their contracts. See [handoff design and measurement](references/handoffs.md).
+
+## 0.36.1
+
+**Lean workflow.**
+
+Patch 0.36.1 closes three recording/review gaps: provider inputs consume frozen evidence,
+new review contracts enforce claims/caveats/triage audits, and stable child operations inherit
+their parent's completion policy. Already-dispatched workers retain their original contract.
+No additional review stage is introduced; live-ticket token/time savings remain unmeasured.
+
+`next-task → ticket → implementation/validation → review-and-merge → shared record`.
+`finalize` resumes that same sequence at its first incomplete stage. 2.0.0 retired the
+`--flow=superpowers|feature-dev` overrides and pre-schema-5 runs: each stops before any write,
+and `workflow.py legacy-runs --project <repo>` lists unfinished ones for notion-dev 1.x to finish.
+
+New workers receive a generated result contract; invalid output is repaired before publication.
+Questions use durable runtime state, one waiter owns each worker, and safe yield permits host
+delivery. Current-head verification receipts are shared across validation, review and closeout.
+The reviewer returns both code-quality and whole-ticket requirement evidence; scoped deltas
+reuse unaffected evidence. Two full/two delta attempts are enforced; unresolved mandatory work
+still blocks merge. The lean external-review default is three rounds (explicit reviewsCap wins).
+
+Recording uses immutable payloads and a journal: confirmed work skips, uncertain writes reconcile
+before retry, and malformed reports never re-execute provider operations. Follow-up creation
+instructions load only when filing/recovery requires them. No disposable client project is needed
+to update; actual speed/token improvement must be measured on real tickets, not inferred from
+instruction size or unit tests. See [runtime](references/runtime.md) and
+[recording](references/record.md).
+
+## 0.34.0
+
+**Reliability fixes.**
+
+Runtime state locks release on process death without stale-PID guessing, while live
+holders remain protected. Terminal-sweep corrections receive an explicit hash-bound
+code verdict from the already-budgeted independent completeness worker, including on
+its first pass. No extra agent round or weaker requirement gate is introduced.
+See [runtime protocol and legacy lock recovery](references/runtime.md).
+
+## 0.33.0
+
+**Review convergence and scoped handoffs.**
+
+Review-and-merge stabilizes the base, version and mutating pre-merge checks before
+completeness. Bounded independent correction reviews can reuse applicable evidence
+after a small fix or late rebase; they still return every requirement verdict and
+must stop for broad changes, stale inputs, or unresolved mandatory work. The runtime
+limits correction attempts to two; the workflow retains its two-full-pass bound.
+
+Workers receive a file-based context packet with frozen inputs instead of another
+inline inventory. Implementation and whole-branch reviewers from both build flows
+participate in the durable lifecycle; pending delivery cannot silently drop a reviewer.
+`next-task` hands off artifact references and preserves resumed ticket state.
+
+These are generic notion-dev changes, not client-project patches. Python 3.8+, the
+configured interpreter, explicit Git Bash resolution on Windows, and Bash on Ubuntu
+WSL2 remain supported. No check of external or live state, and no check following a
+code or environment change, is served from a cache; a deterministic check may reuse
+its successful output only on unchanged inputs. Actual token/time savings require a
+measured Claude Code canary; this release does not claim the <200K target has already
+been achieved. See [rollout and measurement](references/convergence.md).
+
+## 0.32.0
+
+**Runtime reliability and evidence.**
+
+Ticket/finalize runs now retain per-invocation lifecycle state and timing under
+`.claude/notion-dev/runtime/`. Background agents publish durable results; pending
+delivery is not failure, and cancellation must be confirmed before recovery.
+Mandatory prerequisites outside AC also gate readiness. Merge requires a consumed,
+current independent completeness result with resolved evidence for every mandatory
+requirement; degraded or stale checks stop with the work preserved.
+
+The standard-library helpers `scripts/runtime.py` and `scripts/telemetry.py` use
+`knowledge.python`. Verification records real exit status, a log hash and a toolchain
+signature, and indexes every receipt with why it is or is not reusable now; reuse is an
+explicit `--reuse`, never a silent cache, and a moved revision, an edited log or a
+failure is always rerun. Evidence is recorded per requirement as each review result is
+consumed, with the source files each receipt depends on, so a second review round reuses
+what still applies instead of re-deriving it — the merge gate still requires every
+mandatory requirement resolved with intact evidence. Raw JSONL telemetry separates cache
+reads, cache creation, uncached input, output and peak context, correlates each child
+log to its worker's role, and reports missing and unattributable logs as unknown rather
+than absorbing them. See
+[the runtime protocol](references/runtime.md). This changes notion-dev's gates.
+
+## 0.20.0
+
+**Worktree container.**
+**Changed in 0.20.0.** Before that, worktrees were created directly under the repository's parent directory, with no container — which made cleanup's "remove the worktrees parent directory" step name the directory holding the primary checkout, so it could never succeed. If you have a worktree from an in-flight pre-0.20 run, it is at the old path (`<parent-of-repo>/<prefix>`); finish or remove it by hand (`git worktree remove <path>`), since `/notion-dev:finalize` now resolves the new location.
+
+## 0.13.0
+
+> **Upgrading to `0.13.0`: skim epics that close soon after the upgrade.**
+> Before this version, declining a follow-up at the filing prompt recorded a `SKIPPED` entry that blocked the Epic's closure **permanently** — one decline and the Epic could never reach `Implemented`. That is the bug this release fixes: a decline is now a recorded **drop**, and a drop does not block.
+>
+> The consequence on existing data: an Epic that was stuck behind such a decline will close on its next resolution — including one where the declined item was *genuine outstanding work* someone meant to come back to. Nothing is lost, but nothing is tracked either: that work exists only as a line in the Epic's `## Resolution Log`, never as a ticket.
+>
+> Both the new `**Follow-ups dropped**` wording and the pre-`0.13.0` `**Follow-ups skipped**` wording are parsed, so older Epics recover normally. To catch anything worth reviving, read the follow-up lines in any Epic that closes shortly after you upgrade, and file what still matters.

@@ -2,13 +2,16 @@
 # Live probe of the Claude Code background-session behaviour /notion-dev:run-epic rests on
 # (spec docs/superpowers/specs/2026-11-03-epic-coordinator-design.md, facts 3-11, gate G1).
 #
-#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9|iso]
+#   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9|iso|env]
 #
 # <trusted-dir> is a folder Claude Code already trusts (a client checkout you work in);
 # `claude --bg` refuses any other. Prints one `PASS|FAIL <check>` line per check and exits
-# non-zero on any FAIL (12 checks, or 9 when <trusted-dir> is not a git primary checkout; `9` runs
+# non-zero on any FAIL (13 checks, or 10 when <trusted-dir> is not a git primary checkout; `9` runs
 # only check 9). `iso` runs only the three worktree-isolation checks (10-12), which need that
-# checkout and write `notion-dev-probe-*.txt` files there, removed on exit. It starts real
+# checkout and write `notion-dev-probe-*.txt` files there, removed on exit. `env` runs only check 13:
+# a `--settings` `env` value (how coordinator.launch marks NOTION_DEV_LAUNCHED) reaches a plugin
+# SessionStart hook of a --bg session, against a control launch without it (measured PASS under WSL 2,
+# Claude Code 2.1.346, and from Git Bash on Windows, npm install, both 2026-12-13). It starts real
 # sessions, so it spends a little usage and needs a logged-in CLI; that is why it is not part
 # of scripts/run-verifications.sh. Every session
 # it starts is stopped and removed on exit, also on failure. Runs unchanged from WSL and
@@ -74,6 +77,13 @@ data = json.load(sys.stdin)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), sys.argv[1] + ".log"), "a", encoding="utf-8") as log:
     log.write(json.dumps(data) + "\n")
 EOF
+cat > "$work/envhook.py" <<'EOF'
+import json, os, sys
+data = json.load(sys.stdin)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "env.log"), "a", encoding="utf-8") as log:
+    log.write(json.dumps({"session": data.get("session_id", ""),
+                          "launched": os.environ.get("NOTION_DEV_LAUNCHED", "unset")}) + "\n")
+EOF
 cat > "$work/tool.py" <<'EOF'
 import json, os, re, subprocess, sys, time
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")
@@ -130,6 +140,20 @@ elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the se
         sys.stderr.write("claude --bg printed no session id (exit %d): %s\n"
                          % (out.returncode, (out.stderr + out.stdout).strip().encode("ascii", "replace").decode()[-600:]))
     print(found[-1] if found else "")
+elif cmd == "envprobe":       # envprobe <settings json or ""> <prompt>: a plugin SessionStart hook logs NOTION_DEV_LAUNCHED
+    out = subprocess.run(command() + ["--bg", "--model", "haiku", "--plugin-dir", os.path.join(work, "envplugin"),
+                                      *(["--settings", sys.argv[2]] if sys.argv[2] else []), sys.argv[3]],
+                         capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+    found = re.findall(r"(?:backgrounded · |claude logs )([0-9a-f]{8})",
+                       re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.stdout + out.stderr))
+    print(found[-1] if found else "")
+elif cmd == "envseen":        # envseen <short> <seconds>: the NOTION_DEV_LAUNCHED value that session's hook saw
+    deadline = time.time() + float(sys.argv[3])
+    seen = "none"
+    while seen == "none" and time.time() < deadline:
+        seen = next((r["launched"] for r in log("env") if r.get("session", "").startswith(sys.argv[2])), "none")
+        if seen == "none": time.sleep(2)
+    print(seen)
 elif cmd == "resume":         # resume <sessionId> <prompt>
     bg("--resume", sys.argv[2], sys.argv[3])
 elif cmd == "cmd":              # the resolved claude command, one argv element per line
@@ -223,7 +247,7 @@ echo "claude runs as: ${CLAUDE[*]}"
 launch() { tool launch "$1"; }
 
 total=0
-if [ "$only" != 9 ] && [ "$only" != iso ]; then
+if [ "$only" != 9 ] && [ "$only" != iso ] && [ "$only" != env ]; then
 total=8
 # 1. A gated plugin command starts in a background session and prints its short id.
 id=$(launch "/probe:gated $tok")
@@ -281,7 +305,7 @@ seen=$(tool wait "${bid:-none}" 180); states=${seen%%|*}
 case " $states" in *" blocked/waiting") pass "8 a permission prompt reads blocked/waiting" ;; *) fail "8 permission prompt state/status '$states' (expected to end blocked/waiting)" ;; esac
 fi
 
-if [ "$only" != iso ]; then
+if [ "$only" != iso ] && [ "$only" != env ]; then
 # 9. A role's model and effort: `claude --bg --model sonnet --effort medium` starts, and the
 #    session runs on that model (as `claude agents` lists it, else as its replies record it).
 total=$((total + 1))
@@ -298,7 +322,7 @@ fi
 
 # 10-12. Worktree isolation: a --bg session cannot edit the primary checkout unless it is launched
 # with worktree.bgIsolation "none" (how run-epic launches and resumes a record, new-info or follow-up session).
-if [ "$only" != 9 ]; then
+if [ "$only" != 9 ] && [ "$only" != env ]; then
 if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-parse --git-dir)" = .git ]; then
   total=$((total + 3))
   none='{"worktree": {"bgIsolation": "none"}}'
@@ -326,6 +350,24 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-pars
 elif [ "$only" = iso ]; then
   echo "FAIL checks 10-12 need <trusted-dir> to be a git primary checkout"; exit 1
 fi
+fi
+
+# 13. A --settings env value reaches a plugin SessionStart hook in a --bg session: a session
+# coordinator.launch starts is marked NOTION_DEV_LAUNCHED, so the in-flight reminder stays silent there.
+if [ "$only" = env ] || [ -z "$only" ]; then
+  total=$((total + 1))
+  mkdir -p "$work/envplugin/.claude-plugin" "$work/envplugin/hooks"
+  printf '{"name": "probeenv", "version": "0.0.1"}\n' > "$work/envplugin/.claude-plugin/plugin.json"
+  printf '{"hooks": {"SessionStart": [{"matcher": "*", "hooks": [{"type": "command", "command": "%s"}]}]}}\n' \
+    "$(printf '\\"%s\\" \\"%s/envhook.py\\"' "$PYBIN" "$work")" > "$work/envplugin/hooks/hooks.json"
+  marked=$(tool envprobe '{"env": {"NOTION_DEV_LAUNCHED": "1"}}' "Reply OK.")
+  plain=$(tool envprobe "" "Reply OK.")
+  created="$created $marked $plain"
+  got_marked=none; [ -z "$marked" ] || got_marked=$(tool envseen "$marked" 120)
+  got_plain=none; [ -z "$plain" ] || got_plain=$(tool envseen "$plain" 120)
+  if [ "$got_marked" = 1 ] && [ "$got_plain" = unset ]; then
+    pass "13 a --settings env value reaches a plugin SessionStart hook of a --bg session (control: unset)"
+  else fail "13 settings env at SessionStart: marked '$marked' saw '$got_marked' (want 1), control '$plain' saw '$got_plain' (want unset)"; fi
 fi
 
 [ "$fails" -eq 0 ] && echo "all $total checks passed" || echo "$fails check(s) failed"
