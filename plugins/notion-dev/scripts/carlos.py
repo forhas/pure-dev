@@ -70,9 +70,9 @@ def git(args, cwd, timeout=60):
     return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
 
 
-def main_root(cwd):
+def main_root(cwd, timeout=60):
     """The primary checkout's root, also from inside a ticket worktree (one common dir)."""
-    ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+    ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, timeout=timeout)
     return Path(out).parent if ok and out else None
 
 
@@ -330,10 +330,13 @@ def render_inflight(result):
 
 def reminder(payload):
     """The in-flight line for a repo with a notion-dev config, else None."""
-    root = main_root((payload or {}).get("cwd") or os.getcwd())
-    if root is None or not (Path(root) / ".claude" / "notion-dev.config.json").is_file():
+    try:
+        root = main_root((payload or {}).get("cwd") or os.getcwd(), timeout=GIT_FAST)
+        if root is None or not (Path(root) / ".claude" / "notion-dev.config.json").is_file():
+            return None
+        return render_inflight(inflight(root))
+    except Exception:                   # a reminder never breaks a session, nor drops the follow-ups
         return None
-    return render_inflight(inflight(root))
 
 
 def due(payload, env=None, now=None):
@@ -387,13 +390,16 @@ def due_report(payload, env=None, now=None):
 
 LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat window
 TICKET_MARKER = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
-TICKET_BRANCH = re.compile(r"refs/heads/ticket/([A-Za-z0-9_]+-[0-9]+)(?:-|$)")
+TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim`'s branch shape
+ANY_KEY = r"[A-Za-z0-9_-]+?"
+GIT_FAST = 5              # the SessionStart hook has 15 s; a local git read that takes longer is skipped
+MARKER_ERRORS = (TypeError, AttributeError, ValueError, KeyError)
 KIND_ORDER = ("epic-run", "ticket-run", "worktree", "leftover-worktree")
 
 
 def read_object(path):
     try:
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
+        value = json.loads(Path(path).read_text(encoding="utf-8-sig"))     # a Windows pipe may add a BOM
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
@@ -440,51 +446,62 @@ def epic_runs(local, markers, now):
     for name, marker in markers.items():
         if not name.startswith("coordinator-"):
             continue
-        epic = name[len("coordinator-"):]
-        state = read_object(marker["state_path"]) if marker.get("state_path") else None
-        unfinished = marker.get("state") == "running" or (state is not None and state.get("status") != "complete")
-        if not unfinished:
-            continue
-        tickets = sorted({str(l.get("ticket")) for l in (state or {}).get("launches", [])
-                          if isinstance(l, dict) and l.get("ticket")})
-        launched.update(tickets)
-        item = {"kind": "epic-run", "epic": epic, "label": epic + " epic run", "state": marker.get("state"),
-                "age_days": days(marker, now), "tickets": tickets,
-                "resume": "/notion-dev:run-epic " + epic, "note": None}
-        if is_live(marker, now):
-            item.update(resume=None, note="running in session " + str(marker.get("claude_session") or "?")[:8]
-                        + "; claude attach " + str(marker.get("claude_session") or "?")[:8])
-        items.append(item)
+        try:
+            item, tickets = epic_run(name[len("coordinator-"):], marker, now)
+        except MARKER_ERRORS:
+            continue                    # a mistyped field skips this marker, never the listing
+        if item:
+            items.append(item)
+            launched.update(tickets)
     return items, launched
+
+
+def epic_run(epic, marker, now):
+    """(item, launched tickets) for one coordinator marker, or (None, []) when it is finished."""
+    state = read_object(marker["state_path"]) if marker.get("state_path") else None
+    unfinished = marker.get("state") == "running" or (state is not None and state.get("status") != "complete")
+    if not unfinished:
+        return None, []
+    tickets = sorted({str(l.get("ticket")) for l in (state or {}).get("launches", [])
+                      if isinstance(l, dict) and l.get("ticket")})
+    item = {"kind": "epic-run", "epic": epic, "label": epic + " epic run", "state": marker.get("state"),
+            "age_days": days(marker, now), "tickets": tickets,
+            "resume": "/notion-dev:run-epic " + epic, "note": None}
+    if is_live(marker, now):
+        session = str(marker.get("claude_session") or "?")[:8]
+        item.update(resume=None, note="running in session " + session
+                    + " (claude attach " + session + " if it is a background session)")
+    return item, tickets
 
 
 def ticket_item(ticket, marker, local, now):
     item = {"kind": "ticket-run", "ticket": ticket, "state": marker.get("state"), "phase": marker.get("phase"),
             "age_days": days(marker, now), "label": ticket + " " + str(marker.get("state")), "note": None}
+    pr = None if is_live(marker, now) else latest_pr(local, ticket)
     if is_live(marker, now):
         item.update(resume=None, note="running in another session")
+    elif pr is not None:                # a PR is open, whatever phase the marker stopped at
+        item["resume"] = "/notion-dev:finalize " + str(pr)
     elif marker.get("phase") in ("review", "record"):
-        pr = latest_pr(local, ticket)
-        if pr is not None:
-            item["resume"] = "/notion-dev:finalize " + str(pr)
-        else:
-            item.update(resume="/notion-dev:finalize",
-                        note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --head "
-                             + str(marker.get("branch")))
+        item.update(resume="/notion-dev:finalize",
+                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --head "
+                         + str(marker.get("branch")))
     else:
         item["resume"] = "/notion-dev:ticket " + ticket
     return item
 
 
 def worktree_items(root, markers):
-    ok, out, _ = git(["worktree", "list", "--porcelain"], root)
+    ok, out, _ = git(["worktree", "list", "--porcelain"], root, timeout=GIT_FAST)
     if not ok:
         return []
+    key = (config(root).get("project") or {}).get("key")
+    branch_re = re.compile(TICKET_BRANCH.format(key=re.escape(key) if isinstance(key, str) and key else ANY_KEY))
     container = os.path.normcase(os.path.realpath(str(root.parent / (root.name + "-worktrees"))))
     items = []
     for block in out.split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
-        path, branch = fields.get("worktree"), TICKET_BRANCH.match(fields.get("branch", ""))
+        path, branch = fields.get("worktree"), branch_re.match(fields.get("branch", ""))
         if not path or not branch:
             continue
         if os.path.dirname(os.path.normcase(os.path.realpath(path))) != container:
@@ -521,7 +538,10 @@ def inflight(root, now=None):
     for ticket, marker in markers.items():
         if (TICKET_MARKER.fullmatch(ticket) and not ticket.startswith("coordinator-")
                 and marker.get("state") in ("running", "stopped") and ticket not in launched):
-            items.append(ticket_item(ticket, marker, local, now))
+            try:
+                items.append(ticket_item(ticket, marker, local, now))
+            except MARKER_ERRORS:
+                continue
     items += [i for i in worktree_items(root, markers) if i["ticket"] not in launched]
     items.sort(key=lambda i: (KIND_ORDER.index(i["kind"]), i.get("epic") or i.get("ticket") or ""))
     return {"items": items}
@@ -640,7 +660,7 @@ def main():
         if args.command == "due":
             try:
                 result = due(payload)
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except Exception:
                 result = None            # a reminder hook never breaks a session
             if result:
                 print(json.dumps(result, ensure_ascii=False))

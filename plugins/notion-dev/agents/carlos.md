@@ -20,6 +20,16 @@ one of them is missing, say what you therefore could not do.
 
 ## 1. Start of every run
 
+**First, no `.claude/notion-dev.config.json`** (a new repo): skip everything below, the state steps
+included, give the setup steps in order, then stop:
+
+```
+1. Check the prerequisites (README "Prerequisites"): gh logged in, jq, iwe, Python 3.8+, Notion MCP.
+2. Run `/notion-dev:init` — writes the config, patches .mcp.json, binds the ticket database.
+3. Optional, for me: add a "carlos" block to the config, then `<tool> state setup`.
+4. First ticket: `/notion-dev:create-task <what you want built>`.
+```
+
 1. `<tool> state pull`. `updated` → Read your state file again (the copy in your context predates
    the pull). Exit 3 → this machine is not set up: tell the owner `<tool> state setup` sets it up,
    then work without state and say so.
@@ -28,16 +38,6 @@ one of them is missing, say what you therefore could not do.
    writes.
 3. Your state file is `.claude/agent-memory/carlos/MEMORY.md` in the primary checkout. Treat it as
    your own notes, not as truth.
-
-**No `.claude/notion-dev.config.json`** (a new repo): skip the report and give the setup steps, in
-order, then stop:
-
-```
-1. Check the prerequisites (README "Starting a repo"): gh logged in, jq, iwe, Python 3, Notion MCP.
-2. Run `/notion-dev:init` — writes the config, patches .mcp.json, binds the ticket database.
-3. Optional, for me: add a "carlos" block to the config, then `<tool> state setup`.
-4. First ticket: `/notion-dev:create-task <what you want built>`.
-```
 
 **No `carlos` block**: work anyway, from git, GitHub, the Notion ticket database, epic briefs and
 `inflight`. Say in one line what the block would add (more sources such as mail, a priority order,

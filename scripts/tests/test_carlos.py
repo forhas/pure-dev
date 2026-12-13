@@ -152,6 +152,18 @@ class ReminderTests(unittest.TestCase):
         self.assertIn("5 items in flight (STO-1 stopped, STO-2 stopped, STO-3 stopped, +2 more)", line)
         self.assertNotIn("\n", line)
 
+    def test_the_hook_never_fails_on_a_broken_marker(self):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True)
+        (runs / "coordinator-STO-67.json").write_text(json.dumps({"state": "running", "state_path": 5}),
+                                                      encoding="utf-8")
+        with patch.object(carlos, "inflight", side_effect=TypeError("boom")):
+            done = carlos.due({"cwd": str(self.repo)})
+        self.assertIsNone(done)
+        hook = subprocess.run(["bash", str(HOOK), "due"], input=json.dumps({"cwd": str(self.repo)}),
+                              capture_output=True, encoding="utf-8", cwd=str(self.repo))
+        self.assertEqual(hook.returncode, 0, hook.stderr)
+
     def test_leftover_worktrees_alone_stay_silent(self):
         runs = self.repo / ".claude/notion-dev/runs"
         runs.mkdir(parents=True)
@@ -429,12 +441,44 @@ class InflightTests(unittest.TestCase):
         self.assertEqual((item["kind"], item["resume"]), ("epic-run", "/notion-dev:run-epic STO-67"))
         self.assertEqual(item["tickets"], ["STO-42"])
 
-    def test_live_epic_run_says_attach(self):
+    def test_live_epic_run_names_its_session_without_promising_attach(self):
         self.marker("coordinator-STO-67", run="coordinator-STO-67", state="running", heartbeat=iso(0.1),
                     claude_session="abc12345")
         item = self.only()
         self.assertIsNone(item["resume"])
-        self.assertIn("claude attach", item["note"])
+        self.assertIn("running in session abc12345", item["note"])
+        self.assertIn("if it is a background session", item["note"])
+
+    def test_a_build_that_opened_its_pr_resumes_with_finalize(self):
+        # A product build ends at the open PR with its marker at phase `build` (references/phases.md).
+        self.marker("STO-42", state="stopped", phase="build", heartbeat=iso(5), branch="ticket/STO-42-x")
+        results = self.repo / ".claude/notion-dev/results"
+        results.mkdir(parents=True)
+        (results / "s1.json").write_text(json.dumps({"ticket": "STO-42", "pr": 17}), encoding="utf-8")
+        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
+
+    def test_a_result_with_a_bom_still_gives_its_pr(self):
+        self.marker("STO-42", state="stopped", phase="review", heartbeat=iso(5), branch="ticket/STO-42-x")
+        results = self.repo / ".claude/notion-dev/results"
+        results.mkdir(parents=True)
+        (results / "s1.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"ticket": "STO-42", "pr": 17}).encode())
+        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
+
+    def test_a_mistyped_field_skips_only_that_marker(self):
+        self.marker("coordinator-STO-67", state="complete", heartbeat=iso(5), state_path=5)
+        self.marker("coordinator-STO-68", state="running", heartbeat=iso(5), state_path=str(self.repo / "x.json"))
+        (self.repo / "x.json").write_text(json.dumps({"status": "running", "launches": 7}), encoding="utf-8")
+        self.marker("STO-42", state="stopped", phase=["odd"], heartbeat=iso(5))
+        kinds = sorted(i["kind"] + ":" + (i.get("epic") or i.get("ticket")) for i in self.items())
+        self.assertIn("ticket-run:STO-42", kinds)
+
+    def test_a_project_key_with_a_hyphen_lists_its_worktrees(self):
+        (self.repo / ".claude/notion-dev.config.json").write_text(json.dumps({"project": {"key": "BTC-GW"}}),
+                                                                  encoding="utf-8")
+        path = self.repo.parent / "repo-worktrees" / "repo-BTC-GW-12"
+        run("worktree", "add", "-q", "-b", "ticket/BTC-GW-12-thing", str(path), cwd=self.repo)
+        item = self.only()
+        self.assertEqual((item["ticket"], item["resume"]), ("BTC-GW-12", "/notion-dev:ticket BTC-GW-12"))
 
     def test_finished_epic_run_is_not_in_flight(self):
         state = self.repo / ".claude/notion-dev/coordinator/STO-67-x.json"
