@@ -248,6 +248,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
         submodules = ""
+        citations = None
         if not old:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
             # The branch the PR will actually target, which is what the implementation
@@ -260,6 +261,21 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             git(root, "fetch", "origin")
             git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
             submodules = init_submodules(worktree)
+            try:
+                specs = spec_config(worktree)
+                if specs:    # opt-in only: a bad citation stops here, before anything is built
+                    from specs import digests
+                    from specs import Uninitialised
+                    text = Path(identity["requirements"]["source"]).read_text(encoding="utf-8")
+                    try:
+                        citations = digests(specs["sources"], text, worktree, specs["python"])
+                    except Uninitialised as error:    # init_submodules is never fatal; review still checks
+                        submodules = "%s%scited spec IDs were not checked: %s" % (submodules, "; " if submodules else "", error)
+            except (Invalid, OSError):
+                # Nothing points at these yet (no marker), so a retry would refuse them as unowned.
+                git(root, "worktree", "remove", "--force", str(worktree))
+                git(root, "branch", "-D", branch)
+                raise
         else:
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; use finalize if a PR exists")
@@ -270,6 +286,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             state.pop("ticket_refresh", None)
             state.pop("ticket_refresh_request", None)
             state.pop("record_recovery", None)
+            if citations is not None: state["spec_citations"] = citations
         atomic_json(marker, body)
         preflight_marker.unlink()
     result = {"marker": str(marker), "worktree": str(worktree), "branch": branch,

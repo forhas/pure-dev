@@ -238,6 +238,8 @@ assert_has "specs.py: a resolver's output is decoded as UTF-8 and CRLF is folded
   "$ND/scripts/specs.py" 'text = text.replace("\r\n", "\n")'
 assert_has "specs.py: knowledge.python that names an existing file is one executable, so a Windows path with spaces survives" \
   "$ND/scripts/specs.py" 'out.extend([python] if os.path.exists(python) else python.split())'
+assert_has "specs.py: drift unpacks git's archive with tarfile, never a tar binary" \
+  "$ND/scripts/specs.py" 'with tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"
