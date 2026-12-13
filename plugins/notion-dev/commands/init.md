@@ -297,7 +297,8 @@ Ask `AskUserQuestion` (multi-select) if the user wants to adjust this list.
 ### 6a. Code reviewer
 
 Ask `AskUserQuestion`: "Which code reviewer should the review loop use?"
-- **Codex** — triggers via an `@codex review` comment (`chatgpt-codex-connector[bot]`).
+- **Codex** — triggers via an `@codex review` comment (`chatgpt-codex-connector[bot]`)
+  (the Codex GitHub app must be installed with access to this repo).
 - **Copilot** — requests the `copilot-pull-request-reviewer[bot]` reviewer via the REST API
   (the repo/org must have Copilot code review enabled).
 

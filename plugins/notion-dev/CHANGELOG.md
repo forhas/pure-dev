@@ -3,6 +3,13 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.5.1
+
+- A reviewer timeout report names the reviewer's repo-side prerequisite first (the Codex GitHub
+  app with access to the repository; Copilot code review enabled), and `init` says what Codex
+  needs the way it already said what Copilot needs. Harvested from a client where Codex had no
+  access and every run paid the full 15-minute round before the local fallback.
+
 ## 3.5.0
 
 - `carlos.py inflight` lists what is in flight in a checkout — stopped or live ticket runs, epic
