@@ -64,3 +64,14 @@ class SummarizeTest(HomeCase):
         rec = self.record()
         rec["turns"] = []
         self.assertEqual(summarize.refresh([rec], run=lambda p: self.fail("called")), [])
+
+    def test_hung_call_does_not_block_the_list(self):
+        import threading
+        import time
+        release = threading.Event()
+        self.addCleanup(release.set)
+        start = time.time()
+        errors = summarize.refresh([self.record()], run=lambda p: release.wait(30) and GOOD, deadline=0.3)
+        self.assertLess(time.time() - start, 5)
+        self.assertIn("timed out", errors[0])
+        self.assertEqual(len(store.load("s1")["turns"]), 2)

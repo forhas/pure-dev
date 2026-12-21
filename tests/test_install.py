@@ -1,8 +1,11 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
+import unittest
 
-from cs_tool import install
+from cs_tool import install, store
 from tests.base import HomeCase
 
 
@@ -64,3 +67,17 @@ class InstallTest(HomeCase):
         self.quiet(install.install)
         self.quiet(install.uninstall)
         self.assertEqual(done.read_text(encoding="utf-8"), "mine")
+
+    def test_done_command_is_hidden_from_the_model(self):
+        self.quiet(install.install)
+        head = (self.config / "commands" / "done.md").read_text(encoding="utf-8").split("---")[1]
+        self.assertIn("disable-model-invocation: true", head)
+
+    @unittest.skipUnless(os.name == "nt", "Windows wrappers")
+    def test_powershell_wrapper_keeps_special_characters(self):
+        self.quiet(install.install)
+        text = "R&D a|b <x>"
+        p = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                            "& '%s' add '%s'" % (self.bin / "cs.ps1", text)], capture_output=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(store.all_records()[0][0]["first_prompt"], text)

@@ -105,3 +105,12 @@ class CliTest(CliCase):
         self.add("a", 100)
         with mock.patch("cs_tool.cli.running_ids", return_value={"a"}):
             self.assertIn("open now", self.cs("--no-refresh")[1])
+
+    def test_command_on_a_record_damaged_after_the_list_exits_1(self):
+        self.add("a", 100)
+        self.cs("--no-refresh")
+        (store.home() / "sessions" / "a.json").write_text("{", encoding="utf-8")
+        for argv in (("done", "1"), ("1",), ("next", "1", "x")):
+            code, out = self.cs(*argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn("damaged", out)

@@ -185,6 +185,14 @@ def main(argv) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     if argv[:1] == ["hook"]:
         return run_hook()
+    try:
+        return _command(argv)
+    except ValueError as e:  # a record that became damaged after the list was printed
+        print("damaged data: %s" % e, file=sys.stderr)
+        return 1
+
+
+def _command(argv) -> int:
     refresh = "--no-refresh" not in argv
     argv = [a for a in argv if a != "--no-refresh"]
     cmd, args = (argv[0], argv[1:]) if argv else ("list", [])

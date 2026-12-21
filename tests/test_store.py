@@ -33,3 +33,15 @@ class StoreTest(HomeCase):
     def test_update_returning_none_writes_nothing(self):
         store.update("x", lambda r: None)
         self.assertIsNone(store.load("x"))
+
+    def test_wrong_shape_records_are_reported_not_fatal(self):
+        store.update("good", lambda r: store.new_record("good"))
+        d = store.home() / "sessions"
+        for name, text in (("m1", '{"id":"m1","updated":"yesterday"}'), ("m2", '{"id":"m2","turns":null}'),
+                           ("m3", '{"id":"m3","state":5}')):
+            (d / (name + ".json")).write_text(text, encoding="utf-8")
+        (d / "old.json").write_text('{"id":"old"}', encoding="utf-8")
+        good, damaged = store.all_records()
+        self.assertEqual(sorted(r["id"] for r in good), ["good", "old"])
+        self.assertEqual([p.stem for p in damaged], ["m1", "m2", "m3"])
+        self.assertEqual(store.load("old")["state"], "open")

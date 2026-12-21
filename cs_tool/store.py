@@ -45,9 +45,26 @@ def load(sid):
         text = _retry(lambda: path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    rec = json.loads(text)
-    if not isinstance(rec, dict) or "id" not in rec:
-        raise ValueError("not a record: %s" % path)
+    return _checked(json.loads(text), path)
+
+
+def _checked(rec, path):
+    """Fill missing fields with defaults. A wrong type means the file is damaged."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("id"), str):
+        raise ValueError("damaged record: %s" % path)
+    defaults = new_record(rec["id"])
+    rec = {**defaults, **rec}
+    for key, default in defaults.items():
+        if key in ("created", "updated", "seq"):
+            ok = isinstance(rec[key], (int, float))
+        elif key == "repo_root":
+            ok = rec[key] is None or isinstance(rec[key], str)
+        else:
+            ok = isinstance(rec[key], type(default))
+        if not ok:
+            raise ValueError("damaged record: %s" % path)
+    if not all(isinstance(t, dict) and {"seq", "role", "text"} <= t.keys() for t in rec["turns"]):
+        raise ValueError("damaged record: %s" % path)
     return rec
 
 

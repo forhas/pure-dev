@@ -1,10 +1,12 @@
 """Refresh topic / waiting on / next step with one small Haiku call per changed record."""
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
 
 from cs_tool import store
 
@@ -48,26 +50,64 @@ def _parse(text):
     return {k: " ".join(data[k].split()) for k in FIELDS}
 
 
-def refresh(records, run=run_claude):
-    """Summarize records that have new turns. Return error messages; a failure changes nothing."""
+def refresh(records, run=run_claude, deadline=45):
+    """Summarize records that have new turns. Return error messages; a failure changes nothing.
+
+    The list must not wait for a hung `claude`: after `deadline` seconds the rest is left for next
+    time. Workers are daemon threads and only compute; records are written here.
+    """
     changed = [r for r in records if r["turns"]]
+    results = queue.Queue()
+    slots = threading.Semaphore(6)
+    stop = threading.Event()
 
     def one(rec):
-        try:
-            sent = rec["turns"][-1]["seq"]
-            fields = _parse(run(build_prompt(rec)))
+        with slots:
+            if stop.is_set():
+                return
+            try:
+                results.put((rec, _parse(run(build_prompt(rec))), None))
+            except subprocess.TimeoutExpired:
+                results.put((rec, None, "timed out"))
+            except Exception as e:
+                results.put((rec, None, str(e)))
 
-            def apply(cur):
-                if cur:
-                    cur.update(fields)
-                    cur["turns"] = [t for t in cur["turns"] if t["seq"] > sent]
-                return cur
+    for rec in changed:
+        threading.Thread(target=one, args=(rec,), daemon=True).start()
 
-            store.update(rec["id"], apply)
-        except Exception as e:
-            return "%s: summary failed (%s)" % (rec["name"] or rec["id"][:8], e)
+    errors, waiting = [], {r["id"]: r for r in changed}
+    end = time.monotonic() + deadline
+    try:
+        while waiting and time.monotonic() < end:
+            try:
+                rec, fields, error = results.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            waiting.pop(rec["id"])
+            if error is None:
+                try:
+                    _apply(rec, fields)
+                except (OSError, ValueError) as e:
+                    error = str(e)
+            if error is not None:
+                errors.append(_failed(rec, error))
+    except KeyboardInterrupt:
+        pass  # print the list with what has arrived
+    stop.set()
+    return errors + [_failed(r, "timed out") for r in waiting.values()]
 
-    if not changed:
-        return []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        return [err for err in pool.map(one, changed) if err]
+
+def _apply(rec, fields):
+    sent = rec["turns"][-1]["seq"]
+
+    def apply(cur):
+        if cur:
+            cur.update(fields)
+            cur["turns"] = [t for t in cur["turns"] if t["seq"] > sent]
+        return cur
+
+    store.update(rec["id"], apply)
+
+
+def _failed(rec, why):
+    return "%s: summary failed (%s)" % (rec["name"] or rec["id"][:8], why)

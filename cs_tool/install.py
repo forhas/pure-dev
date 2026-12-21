@@ -13,6 +13,7 @@ EVENTS = ("UserPromptSubmit", "Stop")
 MARKER = "<!-- cs-managed -->"
 DONE_MD = """---
 description: Close this topic in cs
+disable-model-invocation: true
 ---
 %s
 The `cs` hook closes the topic before this text reaches you. If you read this, the hook did not
@@ -58,10 +59,13 @@ def _save_settings(path, settings):
 
 
 def _wrappers(bin_dir):
-    """File name -> content. `cs` serves bash (Linux, Git Bash), `cs.cmd` serves PowerShell."""
+    """File name -> content. `cs` serves bash, `cs.ps1` PowerShell, `cs.cmd` the Windows command
+    prompt. PowerShell picks .ps1 first; .cmd would break arguments that contain & or |."""
     files = {"cs": '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (_posix(sys.executable), _posix(SCRIPT))}
     if os.name == "nt":
         files["cs.cmd"] = '@"%s" "%s" %%*\r\n' % (sys.executable, SCRIPT)
+        quote = lambda p: "'%s'" % str(p).replace("'", "''")
+        files["cs.ps1"] = "\ufeff& %s %s @args\r\nexit $LASTEXITCODE\r\n" % (quote(sys.executable), quote(SCRIPT))
     return files
 
 

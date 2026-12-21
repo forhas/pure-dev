@@ -17,7 +17,7 @@ A topic stays on the list until **you** close it.
 
 - Claude Code (`claude` on `PATH`), signed in. Developed with 2.1.353.
 - Python 3.10 or later (`python` on Windows, `python3` on Ubuntu).
-- Git (optional; used to show the branch and to resume after a worktree is deleted).
+- Git 2.31 or later (optional; used to resume after a worktree is deleted).
 
 No Python packages.
 
@@ -57,7 +57,7 @@ Open Claude Code sessions may need a restart before they use the new hooks.
 | Two hooks (`UserPromptSubmit`, `Stop`) | `~/.claude/settings.json` (a backup is written first) |
 | `cleanupPeriodDays: 365`, only if not set | `~/.claude/settings.json` |
 | `/done` command | `~/.claude/commands/done.md` |
-| `cs` wrapper (and `cs.cmd` on Windows) | `~/.local/bin` |
+| `cs` wrapper (also `cs.ps1` and `cs.cmd` on Windows) | `~/.local/bin` |
 
 ## Daily use
 
@@ -90,7 +90,7 @@ close it.
 2. When you run `cs`, it asks Haiku to update the topic, "waiting on" and next step for sessions
    that changed. The call runs without your project context (about 700 input tokens plus the new
    turns, per changed session). It adds nothing to your sessions.
-3. If that call fails, the list still prints and the saved turns are used next time.
+3. If that call fails or takes more than 45 seconds, the list still prints and the saved turns are used next time.
 
 ## What is not listed
 
@@ -110,8 +110,12 @@ close it.
 
 ## Update
 
+```powershell
+git -C $HOME\dev\claude-sessions pull     # Windows
 ```
-git -C ~/dev/claude-sessions pull
+
+```bash
+git -C ~/dev/claude-sessions pull         # Ubuntu
 ```
 
 Run `cs install` again if you moved the clone or changed the Python installation.
@@ -132,6 +136,7 @@ Delete `~/.claude/cs` to remove the records.
 | A session does not appear | `~/.claude/cs/errors.log`; `/hooks` inside Claude Code shows both hooks. Run `cs import`. |
 | `cs` not found | `~/.local/bin` is on `PATH`; open a new terminal. |
 | `warning: ... summary failed` | `claude` is signed in and online. The topic stays listed. |
+| PowerShell blocks `cs.ps1` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `/done` got a reply from Claude | The hook did not run. Use `cs done <n>` and run `cs install`. |
 | `warning: damaged record skipped` | Delete that file, then run `cs import`. |
 
