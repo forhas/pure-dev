@@ -1,0 +1,108 @@
+"""Turns UserPromptSubmit and Stop hook input into record updates."""
+import json
+import re
+import subprocess
+from pathlib import Path
+
+from cs_tool import store
+
+INJECTED = re.compile(r"\s*<(task-notification|system-reminder)\b")
+DONE_REPLY = json.dumps({"decision": "block", "reason": "cs: topic closed."})
+
+
+def handle(payload: dict, env: dict) -> str:
+    """Return the text the hook must print. Empty on a normal turn."""
+    if env.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or env.get("CS_INTERNAL") == "1":
+        return ""
+    event, sid = payload.get("hook_event_name"), payload.get("session_id")
+    if not sid or not re.fullmatch(r"[\w-]+", sid):
+        return ""
+    if event == "UserPromptSubmit":
+        return _prompt(sid, payload)
+    if event == "Stop":
+        _stop(sid, payload)
+    return ""
+
+
+def _prompt(sid, payload):
+    text = payload.get("prompt") or ""
+    if INJECTED.match(text):
+        return ""
+    if text.strip() == "/done":
+        def close(rec):
+            if rec:
+                rec["state"] = "done"
+            return rec
+
+        store.update(sid, close)
+        return DONE_REPLY
+    facts = _facts(payload)
+
+    def add(rec):
+        rec = rec or store.new_record(sid)
+        rec.update(facts)
+        rec["state"] = "open"
+        rec["first_prompt"] = rec["first_prompt"] or text[:500]
+        store.add_turn(rec, "user", text)
+        return rec
+
+    store.update(sid, add)
+    return ""
+
+
+def _stop(sid, payload):
+    text = payload.get("last_assistant_message") or ""
+    if not text or store.load(sid) is None:
+        return
+    facts = _facts(payload)
+
+    def add(rec):
+        if rec:
+            rec.update(facts)
+            store.add_turn(rec, "assistant", text)
+        return rec
+
+    store.update(sid, add)
+
+
+def _facts(payload):
+    """Record fields that can be refreshed from this event. Unknown values are left out."""
+    facts = {}
+    cwd = payload.get("cwd")
+    if cwd:
+        facts["cwd"] = cwd
+        branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+        common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        if branch:
+            facts["branch"] = branch
+        if common:
+            facts["repo_root"] = str(Path(common).parent)
+    title = _custom_title(payload.get("transcript_path"))
+    if title:
+        facts["name"] = title
+    return facts
+
+
+def _git(cwd, *args):
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True,
+                           encoding="utf-8", timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def _custom_title(transcript):
+    """Best effort: the transcript format is internal to Claude Code."""
+    title = ""
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"customTitle"' in line:
+                    try:
+                        title = str(json.loads(line).get("customTitle") or title)
+                    except (ValueError, AttributeError):
+                        pass
+    except (OSError, TypeError):
+        pass
+    return title
