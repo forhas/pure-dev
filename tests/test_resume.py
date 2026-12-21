@@ -7,6 +7,12 @@ from tests.test_cli import CliCase
 
 
 class ResumeTest(CliCase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch("shutil.which", return_value="claude")
+        p.start()
+        self.addCleanup(p.stop)
+
     def call(self, **fields):
         calls = []
         rec = store.new_record("abc")

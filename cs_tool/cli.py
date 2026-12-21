@@ -9,7 +9,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from cs_tool import hook, importer, store, summarize
+from cs_tool import hook, importer, install, store, summarize
 
 USAGE = """usage:
   cs [list] [--no-refresh]   list open topics
@@ -158,11 +158,21 @@ def resume(rec, run=None) -> int:
     cwd = next((d for d in (rec["cwd"], rec["repo_root"]) if d and os.path.isdir(d)), str(Path.home()))
     if cwd != rec["cwd"]:
         print("The session folder %s no longer exists. Resuming from %s" % (rec["cwd"] or "?", cwd))
-    run = run or (lambda cmd, cwd: subprocess.call(cmd, cwd=cwd))
+    run = run or _run_interactive
     code = run([exe, "--resume", rec["id"]], cwd)
     if code:
         print("claude exited with code %s. The topic stays open." % code, file=sys.stderr)
     return code
+
+
+def _run_interactive(cmd, cwd):
+    """Ctrl+C belongs to claude: keep waiting instead of dying under it."""
+    proc = subprocess.Popen(cmd, cwd=cwd)
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:
+            pass
 
 
 def config_dir() -> Path:
@@ -199,5 +209,8 @@ def main(argv) -> int:
         added, skipped = importer.import_sessions(config_dir() / "projects", *map(int, args))
         print("Imported %d sessions, skipped %d." % (added, skipped))
         return 0
+    if cmd in ("install", "uninstall") and not args:
+        action = install.install if cmd == "install" else install.uninstall
+        return action(config_dir(), Path.home() / ".local" / "bin")
     print(USAGE)
     return 0 if cmd in ("help", "-h", "--help") else 2
