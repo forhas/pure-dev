@@ -9,7 +9,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from cs_tool import hook, store, summarize
+from cs_tool import hook, importer, store, summarize
 
 USAGE = """usage:
   cs [list] [--no-refresh]   list open topics
@@ -147,6 +147,28 @@ def add_note(text):
     return 0
 
 
+def resume(rec, run=None) -> int:
+    if rec["kind"] == "note":
+        print("This topic is a note. There is no session to resume.", file=sys.stderr)
+        return 1
+    exe = shutil.which("claude")
+    if not exe:
+        print("claude not found on PATH", file=sys.stderr)
+        return 1
+    cwd = next((d for d in (rec["cwd"], rec["repo_root"]) if d and os.path.isdir(d)), str(Path.home()))
+    if cwd != rec["cwd"]:
+        print("The session folder %s no longer exists. Resuming from %s" % (rec["cwd"] or "?", cwd))
+    run = run or (lambda cmd, cwd: subprocess.call(cmd, cwd=cwd))
+    code = run([exe, "--resume", rec["id"]], cwd)
+    if code:
+        print("claude exited with code %s. The topic stays open." % code, file=sys.stderr)
+    return code
+
+
+def config_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
 def main(argv) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -169,5 +191,13 @@ def main(argv) -> int:
         return 0
     if cmd == "add" and args:
         return add_note(" ".join(args))
+    if cmd.isdigit() and not args:
+        ids = listed_ids([cmd])
+        rec = store.load(ids[0]) if ids else None
+        return resume(rec) if rec else 1
+    if cmd == "import" and len(args) <= 1 and all(a.isdigit() for a in args):
+        added, skipped = importer.import_sessions(config_dir() / "projects", *map(int, args))
+        print("Imported %d sessions, skipped %d." % (added, skipped))
+        return 0
     print(USAGE)
     return 0 if cmd in ("help", "-h", "--help") else 2
