@@ -1,6 +1,6 @@
 # `cs`: open-topic tracker for Claude Code sessions (design)
 
-Date: 2026-12-21. Status: draft for the owner's approval.
+Date: 2026-12-21. Status: approved by the owner, with the portability requirements below.
 
 ## Intent
 
@@ -27,7 +27,7 @@ the owner can scroll the history.
 
 - Session history search, transcript viewing, a GUI or web view.
 - Tracking tickets or follow-ups (Carlos does that).
-- WSL sessions, cloud sessions, other machines.
+- Cloud sessions, and sharing one list between machines.
 - Listing background (`--bg`), headless (`-p`/SDK) or subagent sessions.
 
 ## Anti-goals
@@ -102,13 +102,20 @@ that clearly and keep the topic listed.
 
 ## Constraints
 
-- Windows Server 2022, Claude Code 2.1.353, Node 26. No new runtime dependencies.
+- **Portable (owner, at approval):** works from PowerShell on Windows and from an Ubuntu terminal,
+  for any project. The README holds all install and use instructions. Claude Code 2.1.353 and Node 26
+  on Windows; Ubuntu versions to be checked. No other runtime dependencies.
 - Use documented interfaces: hook input fields, `claude agents --json`, `--resume`.
 - Only `cs import` may read transcript files (internal format). It must fail without harm.
 - Cleanup retention is already 365 days (`cleanupPeriodDays`).
 - The registry holds prompt and reply text in plaintext under the user profile, as transcripts do.
-- The tool lives in its own repository (`C:\Users\forha\dev\claude-sessions`), **not** in
+- The tool lives in its own private repository (`github.com/forhas/claude-sessions`), **not** in
   BTC-Gateway, whose `master` is published to the customer.
+
+## Open question
+
+Which Ubuntu environment the owner means (the WSL distribution on this box has no Claude Code
+install), and whether it needs its own list or one list with Windows.
 
 ## To verify before relying on it (hypotheses)
 
