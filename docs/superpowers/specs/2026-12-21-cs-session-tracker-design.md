@@ -8,6 +8,8 @@ The owner runs several Claude Code sessions in parallel on one Windows Server 20
 often shuts the machine down with topics unfinished. After a restart, they need to know which topics
 are open, where each stands, what they must do next, and to get back into the right session.
 Today they keep action items in a separate notepad and use `/resume`, which hid a worktree session.
+The aim is to stop using the notepad. They run Claude Code **only as `claude` in a terminal** (no IDE
+extension, desktop app or remote control) and do not move sessions they care about to the background.
 
 The worst failure is **a missed open topic**. Detailed status matters less: once inside a session,
 the owner can scroll the history.
@@ -19,6 +21,7 @@ the owner can scroll the history.
 - Resume a listed session with one short command, from any folder.
 - A topic stays listed until the owner closes it.
 - No manual step is needed for a session to appear.
+- An item with no session can be added as a free note.
 
 ## Non-goals
 
@@ -46,7 +49,7 @@ The owner chose the small custom tool, and chose that **only they close a topic*
 
 ## Design
 
-A **topic is one session ID**. `/clear` and `/branch` make a new session ID, so a new topic; the old
+A **topic is one session ID** (or one free note). `/clear` and `/branch` make a new session ID, so a new topic; the old
 one stays listed until closed.
 
 ### Record (hooks, user scope)
@@ -82,6 +85,7 @@ The session's own name is used as the topic when the owner set one. Running sess
 | `cs done <n>` | Close a topic |
 | `/done` (inside a session) | Close the current topic |
 | `cs next <n> "text"` | Set the next step by hand. It stays until cleared, and the list marks it as manual. |
+| `cs add "text"` | Add a free note with no session, so nothing needs the notepad. Close it with `cs done <n>`. |
 | `cs all` | Include closed topics (to reopen: `cs reopen <n>`) |
 | `cs import` | One-time: add non-background sessions of the last 30 days as open |
 
