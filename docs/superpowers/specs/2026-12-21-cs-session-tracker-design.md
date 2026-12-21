@@ -53,19 +53,21 @@ one stays listed until closed.
 
 `UserPromptSubmit` and `Stop` hooks write one JSON file per session under
 `~/.claude/cs/sessions/<session-id>.json`: session ID, start folder, current folder, git branch,
-last prompt, last assistant reply (`last_assistant_message`), timestamps, state (`open`/`done`),
-and the summary fields below. One file per session and atomic replace, so parallel sessions do not
+the prompts and assistant replies (`last_assistant_message`) since the last summary (size-bounded,
+oldest dropped first), timestamps, state (`open`/`done`), and the summary fields below. Keeping every
+turn since the last summary stops an action item from being lost behind later questions. One file per session and atomic replace, so parallel sessions do not
 collide. No tokens. Nothing depends on a hook at exit, because none is documented for shutdown.
 
-A session is listed once it has one completed reply to a user prompt. Hook errors are logged and
+A session is listed from its first prompt, so a shutdown during a long first turn does not hide it
+(builder-check call). Hook errors are logged and
 swallowed. A `done` topic reopens if the owner sends another prompt in it.
 
 ### List (`cs`, PowerShell)
 
 `cs` prints open topics, newest first. For each entry that changed since its last summary, it calls
 `claude -p` with Haiku to produce **topic**, **waiting on** (owner / a named person / nothing) and
-**next step**. Input: the previous summary, the last prompt and the last reply, so that an earlier
-action item can carry forward. The call writes no session file and is ignored by the hooks. If it
+**next step**. Input: the previous summary and the stored turns, so that an earlier action item
+carries forward. Calls run in parallel. The call writes no session file and is ignored by the hooks. If it
 fails, the list still prints, with the session name or first line of the last prompt.
 
 The session's own name is used as the topic when the owner set one. Running sessions are marked
@@ -81,7 +83,10 @@ The session's own name is used as the topic when the owner set one. Running sess
 | `/done` (inside a session) | Close the current topic |
 | `cs next <n> "text"` | Set the next step by hand. It stays until cleared, and the list marks it as manual. |
 | `cs all` | Include closed topics (to reopen: `cs reopen <n>`) |
-| `cs import` | One-time: add existing sessions for the owner to triage |
+| `cs import` | One-time: add non-background sessions of the last 30 days as open |
+
+`cs done` accepts several numbers, for quick triage after the import (import scope is a
+builder-check call).
 
 Numbers refer to the last printed list, so a background change cannot redirect a command.
 
