@@ -65,7 +65,7 @@ A session is listed from its first prompt, so a shutdown during a long first tur
 (builder-check call). Hook errors are logged and
 swallowed. A `done` topic reopens if the owner sends another prompt in it.
 
-### List (`cs`, PowerShell)
+### List (`cs`)
 
 `cs` prints open topics, newest first. For each entry that changed since its last summary, it calls
 `claude -p` with Haiku to produce **topic**, **waiting on** (owner / a named person / nothing) and
@@ -103,30 +103,12 @@ that clearly and keep the topic listed.
 ## Constraints
 
 - **Portable (owner, at approval):** works from PowerShell on Windows and from an Ubuntu terminal,
-  for any project. The README holds all install and use instructions. Claude Code 2.1.353 and Node 26
-  on Windows; Ubuntu versions to be checked. No other runtime dependencies.
+  for any project. The README holds all install and use instructions. Written in Python 3, standard library only (Ubuntu
+  includes it; Node may be missing there). Claude Code 2.1.353 on Windows. Ubuntu means plain Linux
+  or WSL. Each machine keeps its own list (owner).
 - Use documented interfaces: hook input fields, `claude agents --json`, `--resume`.
 - Only `cs import` may read transcript files (internal format). It must fail without harm.
 - Cleanup retention is already 365 days (`cleanupPeriodDays`).
 - The registry holds prompt and reply text in plaintext under the user profile, as transcripts do.
 - The tool lives in its own private repository (`github.com/forhas/claude-sessions`), **not** in
   BTC-Gateway, whose `master` is published to the customer.
-
-## Open question
-
-Which Ubuntu environment the owner means (the WSL distribution on this box has no Claude Code
-install), and whether it needs its own list or one list with Windows.
-
-## To verify before relying on it (hypotheses)
-
-1. Background and headless sessions can be told apart inside a hook. Candidates:
-   `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `kind` from `claude agents --json`.
-2. `claude -p` with no session persistence creates no transcript and no list entry.
-3. `claude --resume <id>` works for a session whose worktree was deleted.
-4. `UserPromptSubmit` does not fire for built-in commands such as `/resume` and `/config`.
-5. `/done` can identify its own session (`CLAUDE_CODE_SESSION_ID`).
-
-## Left to the builder
-
-Language details, file layout, output formatting, lock handling, tests, the install script
-(hooks in `~/.claude/settings.json`, `cs` on `PATH`, the `/done` command) and uninstall.
