@@ -26,9 +26,7 @@ Tickets are first-class user-facing documents. The adapter applies a fixed visua
 
 Write headings as `<h2 color="blue">Tasks</h2>`; a `{color="blue"}` suffix on `##` is stored as text.
 
-Callout colors are the short `*_bg` names (`<callout icon="📋" color="orange_bg">`). `notion-create-pages`
-rejects the long `*_background` form with `markdown_parser_warning`, the page is created without the
-color, and only a follow-up `update_content` repairs it. Heading colors stay the bare names above.
+Callout colors use the short form, `<callout icon="📋" color="orange_bg">`; `*_background` is rejected.
 
 Unknown section names (including user-added ones) render with no color and no callout: the plugin styles only sections it owns. Match names case-insensitively on base text; don't restyle a manually recolored section (see "Heading attribute preservation").
 
@@ -63,9 +61,8 @@ Callouts are regenerated on each write — the upsert replaces the whole section
 
 ### Rich content inside sections
 
-After the callout (if any), render section body. A placeholder in angle brackets is parsed as a tag
-even inside inline code, and `notion-create-pages` rejects it as an unsupported tag: write its
-opening `<` as `\<`.
+After the callout (if any), render section body. A `<placeholder>` is parsed as a tag even in
+inline code: write its opening `<` as `\<`.
 
 - **Requirements / Context / Source** — paragraphs and bulleted lists. No checkboxes.
 - **Acceptance Criteria** — always a **to-do list** (`- [ ]` → Notion to-do blocks). Never plain bullets; the checkability is the point.
