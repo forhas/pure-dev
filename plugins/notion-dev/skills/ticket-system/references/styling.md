@@ -11,20 +11,24 @@ Tickets are first-class user-facing documents. The adapter applies a fixed visua
 
 | Heading | Written by | Heading color | Intro callout | Icon |
 |---|---|---|---|---|
-| `Requirements` | `/notion-dev:create-task` | `orange` | `orange_background` | 📋 |
+| `Requirements` | `/notion-dev:create-task` | `orange` | `orange_bg` | 📋 |
 | `Acceptance Criteria` | `/notion-dev:create-task` | `orange` | — | — |
 | `Context` | `/notion-dev:create-task` | `gray` | — | — |
-| `Open Questions` | `/notion-dev:create-task` | `red` | `red_background` | ❓ |
+| `Open Questions` | `/notion-dev:create-task` | `red` | `red_bg` | ❓ |
 | `Source` | `/notion-dev:create-task` | `gray` | — | — |
 | `Blocked by` | `/notion-dev:create-task` Pass 2, via `setDependencies` | `yellow` | — | — |
-| `Implementation` | `/notion-dev:ticket` | `blue` | `blue_background` | 🔨 |
-| `Merged` | `/notion-dev:finalize` | `green` | `green_background` | ✅ |
+| `Implementation` | `/notion-dev:ticket` | `blue` | `blue_bg` | 🔨 |
+| `Merged` | `/notion-dev:finalize` | `green` | `green_bg` | ✅ |
 | `Overview` | `createEpic` | `gray` | — | — |
 | `Tasks` | `createEpic` (empty at creation), create-task Pass 1.5 (populated when a mission is filed), and epic refresh (the record routine, `references/record.md`) | `blue` | — | — |
 | `Resolution Log` | epic update (same) | `purple` | — | — |
 | `Notes` | `/notion-dev:new-info` | `gray` | — | — |
 
 Write headings as `<h2 color="blue">Tasks</h2>`; a `{color="blue"}` suffix on `##` is stored as text.
+
+Callout colors are the short `*_bg` names (`<callout icon="📋" color="orange_bg">`). `notion-create-pages`
+rejects the long `*_background` form with `markdown_parser_warning`, the page is created without the
+color, and only a follow-up `update_content` repairs it. Heading colors stay the bare names above.
 
 Unknown section names (including user-added ones) render with no color and no callout: the plugin styles only sections it owns. Match names case-insensitively on base text; don't restyle a manually recolored section (see "Heading attribute preservation").
 
@@ -59,7 +63,9 @@ Callouts are regenerated on each write — the upsert replaces the whole section
 
 ### Rich content inside sections
 
-After the callout (if any), render section body:
+After the callout (if any), render section body. A placeholder in angle brackets is parsed as a tag
+even inside inline code, and `notion-create-pages` rejects it as an unsupported tag: write its
+opening `<` as `\<`.
 
 - **Requirements / Context / Source** — paragraphs and bulleted lists. No checkboxes.
 - **Acceptance Criteria** — always a **to-do list** (`- [ ]` → Notion to-do blocks). Never plain bullets; the checkability is the point.

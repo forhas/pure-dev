@@ -1,7 +1,7 @@
 {
   "name": "notion-dev",
   "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with Carlos, a project-manager agent for catching up and deciding what's next.",
-  "version": "3.5.1",
+  "version": "3.5.2",
   "author": {
     "name": "Forhas",
     "email": "forhas@gmail.com"

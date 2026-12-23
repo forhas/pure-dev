@@ -3,6 +3,14 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.5.2
+
+- The ticket-system styling reference names callout colors the way `notion-create-pages` accepts
+  them (`orange_bg`, `red_bg`, `blue_bg`, `green_bg`) instead of the `*_background` form it
+  rejects, and says to escape the opening `<` of a placeholder in angle brackets. Harvested from a
+  client where `create-task` created a ticket without its Requirements callout color and repaired it
+  with a follow-up update.
+
 ## 3.5.1
 
 - A reviewer timeout report names the reviewer's repo-side prerequisite first (the Codex GitHub

@@ -49,6 +49,15 @@ TSSTY=$ND/skills/ticket-system/references/styling.md
 assert_present "\`references/styling.md\` pins the zone-divider rule inserting a \`divider\` block" \
   "$TSSTY" 1 "$(total_lines "$TSSTY")" 'insert a `divider` block'
 
+assert_count "\`references/styling.md\` palette names the four intro-callout colors as \`*_bg\`" \
+  "$TSSTY" 1 "$(total_lines "$TSSTY")" '`(orange|red|blue|green)_bg`' 4
+
+assert_absent "\`references/styling.md\` palette carries no long \`*_background\` callout color" \
+  "$TSSTY" 1 "$(total_lines "$TSSTY")" '`[a-z]+_background`'
+
+assert_present "\`references/styling.md\` pins escaping a placeholder's opening \`<\` as \`\\<\`" \
+  "$TSSTY" 1 "$(total_lines "$TSSTY")" 'opening `<` as `[\\]<`'
+
 # ---------------------------------------------------------------------------
 echo "== ticket-system: the read-operations reference is present and pinned =="
 
