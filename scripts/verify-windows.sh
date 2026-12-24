@@ -238,8 +238,9 @@ assert_has "the new-info hook wrapper probes python3 by running it, so a Windows
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \
   "$ND/hooks/new-info-hook.sh" 'for candidate in python3 python py; do'
-assert_has "the new-info hook wrapper exits 0 with no interpreter, so a session is never blocked" \
-  "$ND/hooks/new-info-hook.sh" 'exit 0'
+NH=$ND/hooks/new-info-hook.sh
+assert_present "the new-info hook wrapper ends in \`exit 0\` with no interpreter, so a session is never blocked" \
+  "$NH" 1 "$(total_lines "$NH")" '^exit 0$'
 assert_has "hooks.json: the Skill guard runs through bash, never a bare script" \
   "$ND/hooks/hooks.json" 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" guard'
 assert_has "hooks.json: the prompt recorder runs through bash, never a bare script" \

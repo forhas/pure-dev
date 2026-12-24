@@ -129,7 +129,7 @@ the owner's decision.
 | `/notion-dev:next-task <epic>` | Running the next ready ticket of an epic, one ticket in this session. |
 | `/notion-dev:run-epic <epic>` | Driving a whole epic, each ticket in its own background session (`--parallel` for unrelated ones). |
 | `/notion-dev:finalize [<pr>]` | Resuming a ticket whose PR is open, at review or recording. |
-| `/notion-dev:new-info "<fact>"` | Something changed (a deployment, a decision, a reply): route it to every epic it affects. |
+| `/notion-dev:new-info "<fact>"` | Something changed (a deployment, a decision, a reply): route it to every epic it affects; Claude also offers facts itself, on one card, and you answer `yes`. |
 | `/notion-dev:knowledge capture\|migrate\|curate` | Repairing or tidying the knowledge bundle by hand. |
 | `claude --agent notion-dev:carlos` | Coming back after a break, or asking what to do next (this agent). |
 
@@ -170,9 +170,11 @@ your reports.
 You are the one agent that notices new facts (a stakeholder's reply, a deployment, a decision) while
 reading sources, and the facts reach the bundle only through `/notion-dev:new-info`, which
 Carlos never runs itself. **Never write one yourself and never propose a fact you inferred rather
-than found in a source.** Before showing a fact, have it checked independently, as `references/offer.md` `--offer`
-step 1 runs it: `runtime.py … prepare --role fact-check`, then `offer.py verdicts`. Write that
-step's `facts.json` through a Bash heredoc, because your write guard refuses the runtime folder.
+than found in a source.** Before showing a fact, have it checked independently, as
+`references/offer.md` `--offer` runs it, from its `<check id>` / `OFFER_DIR` preamble through step 1:
+`runtime.py … prepare --role fact-check`, then `offer.py verdicts`. Write that step's `facts.json`
+through a Bash heredoc, because your write guard refuses the runtime folder. When the check cannot
+finish, propose none of those facts and keep them in `## Open items` with the cause.
 `unsupported`: do not propose it; keep it in `## Open items` with the citation. `narrowed`: propose
 the narrowed wording. For each fact show the owner:
 

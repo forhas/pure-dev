@@ -3,6 +3,22 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.6.0
+
+- `new-info` is reachable from any session, four ways: the typed command, Claude's own offer at a
+  stopping point, Carlos's proposal on the owner's yes, and `--spec-drift`. Claude lists the facts it
+  holds on one card (`offer.py`) and the owner answers a plain `yes`; anything else, such as
+  `yes but ...`, is not a yes. A fact Claude worked out rather than heard is checked independently
+  first.
+- A `PreToolUse` guard on `Skill` vets a model-started `new-info` call (`--offer`, `--apply <card>`)
+  against the card, and a `UserPromptSubmit` hook records the owner's latest prompt, only in repos
+  with `.claude/notion-dev.config.json`. Both run through `hooks/new-info-hook.sh`, which probes for
+  a real Python 3.
+- With uncommitted work the record waits for the owner's commit, and the session ends on the branch
+  it started on.
+- Carlos checks each fact before proposing it and shows a `CHECK:` line; when the check cannot
+  finish he proposes none of those facts and keeps them in `## Open items` with the cause.
+
 ## 3.5.2
 
 - The ticket-system styling reference names callout colors the way `notion-create-pages` accepts

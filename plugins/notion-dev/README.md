@@ -59,7 +59,7 @@ Or start Carlos in the new repo: without a config he walks you through these ste
 | `/notion-dev:next-task <epic-id>` | Running the next ready ticket of an epic, in this session. |
 | `/notion-dev:run-epic <epic-id>` | Driving a whole epic: each ticket in its own fresh background session, each outcome checked before the next. `--parallel` runs unrelated tickets together. |
 | `/notion-dev:finalize [<pr-number>]` | Resuming a ticket whose PR is already open: review, merge, recording. |
-| `/notion-dev:new-info "<fact>"` | Something changed — a deployment, a decision, a reply. Routes the fact to every epic brief it affects. `--spec-drift` after you move a spec pin. |
+| `/notion-dev:new-info "<fact>"` | Something changed — a deployment, a decision, a reply. Routes the fact to every epic brief it affects. Claude also offers facts itself at a stopping point; you answer `yes`. `--spec-drift` after you move a spec pin. |
 | `/notion-dev:knowledge capture\|migrate\|curate` | Repairing or tidying the knowledge bundle by hand; reading it is automatic. |
 | `claude --agent notion-dev:carlos` | Catching up, asking what to do next or how to do something. |
 
@@ -113,9 +113,12 @@ session; watch one with `claude attach <id>`. When a ticket stops for an approva
 the request and relays your answer. `--parallel` runs tickets that share no files; merges stay one at
 a time.
 
-**Something changed.** `/notion-dev:new-info "the customer deployed v1.4.2"` updates every epic
-brief the fact affects, shows each diff for approval, and notes the Notion epic. After moving a
-spec pin: `/notion-dev:new-info --spec-drift`.
+**Something changed.** Claude now offers facts itself at a stopping point, all on one card, and you
+answer `yes`. A fact Claude worked out rather than heard from you is checked first. With
+uncommitted work it records after you commit, and the session ends on the branch it started on.
+The typed command still works: `/notion-dev:new-info "the customer deployed v1.4.2"` updates every
+epic brief the fact affects, shows each diff for approval, and notes the Notion epic. After moving
+a spec pin: `/notion-dev:new-info --spec-drift`.
 
 ---
 
@@ -421,7 +424,7 @@ Every project keeps one shared knowledge bundle in the repo, rooted at `knowledg
 - **Valid until superseded.** No `stale_after`, no reconciled clock, no scheduled sweep. A concept stays `stable` until a later fact deprecates it (`status: deprecated`, `superseded_by: <new path>`); knowledge changes only when new information arrives — a merge (`capture`) or a fact (`/notion-dev:knowledge capture --fact`, driven by `/notion-dev:new-info`).
 - **One retrieve per run.** `/notion-dev:ticket` reads the bundle exactly once, via the `notion-dev:knowledge` skill's `retrieve(<epic-id>, <ticket-title>?, <ticket-id>?)`: it assembles the epic's root concept plus everything `iwe retrieve --expand-references` pulls in, budgeted by `knowledge.retrieveBudget`, and returns `KNOWLEDGE_CONTEXT` for the run — background for the run's reasoning, never requirements. `iwe` missing or a failed retrieve degrades to the brief alone (`partial:knowledge-retrieve`); the run still proceeds. A capture that pushes a concept past that budget reports which one (a `WARNING:` line); it blocks and prunes nothing.
 - **The hook.** `git.postMergeHooks: ["notion-dev:knowledge"]` (set by `/notion-dev:init`) is what runs `capture` after every merge. `check` gates every write — a failing check means nothing is committed.
-- **New information.** `/notion-dev:new-info "<fact>"` routes a fact learned between resolutions — a deployment, an approval, a customer decision — to every brief it affects: it clears the open thread the fact satisfies, adds or replaces the constraint, recomputes `Next`, and shows you the diff per epic before committing it to the epic branch (`--non-interactive` applies; `--pr` lands through one reviewed pull request). The Notion epic gets a dated `Notes` entry; each ticket the fact unblocked gets a comment. Tickets are never edited — a requirement the fact contradicts is flagged for you. The same fact reaches the knowledge bundle through `capture --fact`.
+- **New information.** Claude offers facts itself at a stopping point on one card and you answer `yes` (3.6.0); Carlos checks each fact before proposing it. `/notion-dev:new-info "<fact>"` routes a fact learned between resolutions — a deployment, an approval, a customer decision — to every brief it affects: it clears the open thread the fact satisfies, adds or replaces the constraint, recomputes `Next`, and shows you the diff per epic before committing it to the epic branch (`--non-interactive` applies; `--pr` lands through one reviewed pull request). The Notion epic gets a dated `Notes` entry; each ticket the fact unblocked gets a comment. Tickets are never edited — a requirement the fact contradicts is flagged for you. The same fact reaches the knowledge bundle through `capture --fact`.
 - **Existing clients migrate.** `/notion-dev:knowledge migrate [--apply]` moves a client's own bundle implementation onto this schema: without `--apply` it prints the complete diff and writes nothing; with `--apply` it rewrites the bundle, updates the config, and prints a removal checklist for the client's now-redundant code. See `docs/superpowers/specs/2026-09-14-knowledge-bundle-design.md` §13 for the full per-client removal inventory.
 
 **A note on Notion Sub-items.** `/notion-dev:init` can create the `Parent task` relation for you, but the Notion API cannot enable Notion's native *Sub-items* feature — so an API-created relation renders as an ordinary relation column rather than nested sub-rows. Grouping and every plugin behavior work identically either way. For the native nested rendering, enable Sub-items in the Notion UI **before** running `/notion-dev:init`, and init will bind to it instead of creating its own.
