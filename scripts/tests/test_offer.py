@@ -128,6 +128,7 @@ class OfferTests(unittest.TestCase):
             "bad verdict": [pointer(verdict="maybe")],
             "empty citation": [pointer(citation=" ")],
             "unsupported with epics": [pointer(verdict="unsupported")],
+            "records nothing": [you(epics=[], bundle="no")],
             "bad bundle": [you(bundle="maybe")],
             "bad epic key": [you(epics=[epic("sto-1", BRIEF_X)])],
             "empty diff": [you(epics=[dict(epic("STO-1", BRIEF_X), diff="")])],
@@ -200,6 +201,22 @@ class OfferTests(unittest.TestCase):
         with self.assertRaises(Invalid):
             offer.apply_end(self.repo, self.session, made["card"], "bogus")
 
+    def test_new_card_supersedes_proposed(self):
+        a = self.card([you()], at=T0)
+        self.say("no, change X", at=T1)
+        b = self.card([you()], at="2026-12-24T10:10:00+00:00")
+        self.say("yes", at="2026-12-24T10:15:00+00:00")
+        self.assertFalse(offer.confirm(self.repo, self.session, a["card"])[0])
+        self.assertTrue(offer.confirm(self.repo, self.session, b["card"])[0])
+
+    def test_new_card_keeps_confirmed(self):
+        a = self.card([you()], at=T0)
+        self.say("yes", at=T1)
+        self.assertTrue(offer.confirm(self.repo, self.session, a["card"])[0])
+        self.card([you()], at="2026-12-24T10:10:00+00:00")
+        self.assertTrue(offer.confirm(self.repo, self.session, a["card"])[0])
+        offer.apply_begin(self.repo, self.session, a["card"])
+
     def test_apply_begin_requires_confirmed(self):
         made = self.card([you()])
         with self.assertRaises(Invalid):
@@ -240,7 +257,7 @@ class OfferTests(unittest.TestCase):
         self.assertEqual(offer.stale_epics(self.repo, card, "main"), ["STO-8"])
 
     def checked_worker(self, accept=True, terminate=False):
-        state = Path(self.temp.name) / "rt" / "state.json"
+        state = Path(self.temp.name) / ("rt-%d" % (accept + 2 * terminate)) / "state.json"
         rt = runtime.Runtime(state, support.Clock())
         rt.init(run="offer-x", ticket="offer")
         facts_file = Path(self.temp.name) / "facts.json"
@@ -266,6 +283,9 @@ class OfferTests(unittest.TestCase):
 
     def test_verdicts_refuse_unaccepted_or_terminated(self):
         state, key = self.checked_worker(accept=False)
+        with self.assertRaises(Invalid):
+            offer.verdicts(state, key)
+        state, key = self.checked_worker(terminate=True)
         with self.assertRaises(Invalid):
             offer.verdicts(state, key)
 

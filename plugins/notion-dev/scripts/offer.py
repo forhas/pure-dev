@@ -95,6 +95,9 @@ def validate(offer):
         if check is not None and check["verdict"] == "unsupported":
             require(epics == [] and item["bundle"] == "no",
                     "fact " + item["id"] + ": an unsupported fact has no epics and bundle no")
+        else:
+            require(epics or item["bundle"] != "no",
+                    "fact " + item["id"] + ": a recordable fact needs an epic or a bundle, else it records nothing")
         for entry in epics:
             require(isinstance(entry, dict) and isinstance(entry.get("epic"), str)
                     and factlib.EPIC_KEY.match(entry["epic"]), "epic keys look like STO-184")
@@ -141,6 +144,7 @@ def make_card(root, session, offer, at):
     card_id = "offer-%s-%s" % (stamp, uuid.uuid4().hex[:4])
     card = {"id": card_id, "session": session, "created": at, "state": "proposed",
             "dirty": bool(offer.get("dirty")), "facts": offer["facts"], "digest": digest_of(offer["facts"])}
+    supersede(root, session)
     path = card_path(root, session, card_id)
     atomic_json(path, card)
     return {"card": card_id, "path": str(path), "text": render(card)}
@@ -199,14 +203,19 @@ def apply_end(root, session, card_id, outcome):
     return card
 
 
-def discard(root, session):
+def supersede(root, session):
+    """A new card replaces every earlier proposed one; a confirmed card (waiting) stays."""
+    return discard(root, session, states=("proposed",))
+
+
+def discard(root, session, states=PENDING):
     count = 0
     for path in sorted(offers_dir(root, session).glob("card-*.json")):
         try:
             card = read_json(path)
         except (OSError, ValueError):
             continue
-        if isinstance(card, dict) and card.get("session") == session and card.get("state") in PENDING:
+        if isinstance(card, dict) and card.get("session") == session and card.get("state") in states:
             set_state(path, card, "discarded")
             count += 1
     return count
