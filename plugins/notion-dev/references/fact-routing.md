@@ -2,10 +2,11 @@
 
 Read by `references/record.md`'s **Route the facts** step, once, when the run's `NEW-INFO:`
 block is non-empty and the primary lock is released. This is the **only** path by which a
-model routes a fact through `/notion-dev:new-info` on its own; the other is a `run-epic` launch
-on the user's explicit yes (a fresh session's prompt). `/notion-dev:new-info` keeps
-`disable-model-invocation: true`, so the Skill tool refuses it in every session; never try
-it, and never read `commands/new-info.md` to route a fact from anywhere but step 4 below.
+**ticket run** routes a fact through `/notion-dev:new-info`; the other is a `run-epic` launch
+on the user's explicit yes (a fresh session's prompt).
+Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run (the guard refuses
+it while the run's marker is live), and never read `commands/new-info.md` to route a fact from
+anywhere but step 4 below.
 
 Why the gate exists: a routed fact writes to every affected epic's brief, its Notion page,
 its tickets and the knowledge bundle, which later runs read as true until superseded. So a

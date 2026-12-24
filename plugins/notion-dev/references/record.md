@@ -34,7 +34,6 @@ review and verification are not in it (`record-plan --review-worker` selects the
 ```
 An empty knowledge delta is legitimate; do not invent a knowledge change to fill a field.
 Store additional approved filing decisions and existing outcome reports by reference.
-Fields describe observed facts, not fabricated placeholders.
 
 Acquire `knowledge.py lock take --run <invocation> --section record --wait 3600`.
 On failure stop with the actual lock owner/cause. Report stale-lock recovery.
@@ -51,7 +50,7 @@ touched concepts to the knowledge hook beside this ticket's own delta; never ope
 here. Pass this ticket's merge SHA and every merge it listed
 to `workflow.py knowledge-commit` as `--recorded <sha>` (a ticket key may follow; only the sha
 excludes); that trailer stops a re-listing.
-Remain in the primary checkout for recording/cleanup. Always release after the routine unless
+Always release after the routine unless
 an unconfirmed live writer could still perform side effects; then preserve the lock and report.
 
 ## 2. Plan, execute and reconcile operations
@@ -199,7 +198,7 @@ Sweep unexpected issues once.
 Runtime summary is the canonical operational measurement; do not ask another model to tally it.
 
 **Cross-epic facts.** A fact this run established that changes an epic other than this
-ticket's (the ticket's own epic is recorded above) is never written by this routine: never
+ticket's is never written by this routine: never
 write another epic's brief or Notion page here, and
 never invoke `/notion-dev:new-info` through the Skill tool. Collect only a fact with evidence;
 an inference without any stays in context.md. The final report carries
@@ -216,7 +215,9 @@ one `NEW-INFO:` block, `NEW-INFO: none` when empty, otherwise per fact:
 `run:` appears only on a handed-off fact; omit `--epic` when epics is `unknown`. Each
 handed-off fact is a closeout `blocked:` item awaiting the user's confirmation, unblocked by
 running its `run:` line. Several `run:` lines pasted into
-one prompt run as one `/notion-dev:new-info` invocation, in order.
+one prompt run as one `/notion-dev:new-info` invocation, in order. When the run is interactive,
+once its marker is `complete`, offer the handed-off facts through `/notion-dev:new-info --offer`,
+`evidence` as `--source` (`references/offer.md`).
 
 Release the lock.
 

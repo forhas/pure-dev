@@ -45,11 +45,10 @@ if [ -f "$NI" ]; then
   PR=$(find_line "$NI" 1 "$L" '^## `--pr`$')
   RP=$(find_line "$NI" 1 "$L" '^## Report$')
 
-  assert_present "new-info.md is user-invoked only (\`disable-model-invocation: true\`)" \
-    "$NI" 1 5 '^disable-model-invocation: true'
-  # Why it stays user-invoked, and where a ticket run's candidate fact goes instead.
-  assert_present "new-info: user-invoked for its reach and for provenance, with the hand-off in \`references/record.md\`" \
-    "$NI" 1 "$L" 'user-invoked only.*reach.*provenance.*`references/record\.md`, "Cross-epic facts"'
+  assert_absent "new-info.md opens to the model (no \`disable-model-invocation\`)" "$NI" 1 5 '^disable-model-invocation'
+  # Why it runs by four named paths only, and where a ticket run's candidate fact goes instead.
+  assert_present "new-info: four paths only, for its reach and for provenance, with the hand-off in \`references/record.md\`" \
+    "$NI" 1 "$L" 'four paths only.*reach.*provenance.*`references/record\.md`, "Cross-epic facts"'
   assert_has "new-info: \`--epic <id>\` restricts the scope"        "$NI" '`--epic <id>` (repeatable'
   assert_has "new-info: \`--non-interactive\` never pauses"         "$NI" '`--non-interactive`: never pause'
   assert_has "new-info: \`--pr\` lands through one pull request"    "$NI" '`--pr`: land through one pull request'
@@ -272,8 +271,8 @@ if [ -f "$FR" ]; then
   F4=$(find_line "$FR" 1 "$LF" '^## 4\. Route$')
   F5=$(find_line "$FR" 1 "$LF" '^## 5\. Report$')
   if [ -n "$F2" ] && [ -n "$F3" ] && [ -n "$F4" ] && [ -n "$F5" ]; then
-    assert_present "fact-routing: the slash command keeps \`disable-model-invocation: true\`; never the Skill tool" \
-      "$FR" 1 "$F2" '^`disable-model-invocation: true`, so the Skill tool refuses it in every session'
+    assert_present "fact-routing: never invoke \`/notion-dev:new-info\` through the Skill tool from a ticket run" \
+      "$FR" 1 "$F2" '^Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run'
     assert_present "fact-routing: the check is a \`prepare --role fact-check --file facts=<facts.json>\` worker" \
       "$FR" "$F2" "$F3" 'runtime\.py" --state "\$RUNTIME_STATE" prepare --role fact-check --file facts=<facts\.json>$'
     assert_present "fact-routing: the checker is \`**read-only**\`" "$FR" "$F2" "$F3" '^\*\*read-only\*\*: `git` and `gh` reads'

@@ -1,0 +1,131 @@
+# Offering facts from any session
+
+Read by `commands/new-info.md` only, for `--offer` and `--apply <card>`: the two forms a model
+starts itself, through the Skill tool. The `PreToolUse` guard on that tool enforces who may start
+them and when (never a launched session, a live ticket or run-epic run of this session, or a
+Carlos session), and its refusal names the path to use instead.
+
+`python3` below stands for `knowledge.python`, as everywhere in the plugin. Every `offer.py` call
+runs from inside the repo and takes the session from `NOTION_DEV_SESSION_ID`; it prints JSON, and
+exit 2 with `{"error": …}` on stderr is a refusal to report, never one to work around.
+
+## When to offer
+
+Gather facts silently while you work; never interrupt a task to offer one. Offer at a stopping
+point (a task finished, or before the session would end) or when the owner asks, with every
+pending fact on one card. A fact qualifies only when it changes an epic brief or the knowledge
+bundle: a deployment, a decision, a reply, a role change. Never infer a human decision: a
+human-sourced fact you did not hear from the owner in this session needs a pointer to its
+evidence, and so the check below. Never offer again a fact the owner declined in this session.
+
+To offer, call the Skill tool with `notion-dev:new-info` and the `--offer` arguments below.
+
+Before asking the owner any other question, run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`: a yes meant for that question must
+never confirm a card.
+
+## `--offer`
+
+Each fact is one segment, `"<fact>" --source <you|pointer> [--epic <id>]…`, several split into
+lines exactly as new-info's **Several facts** splits them; `--offer` in any segment applies to
+the run. Remove each segment's `--source <value>` before new-info's flag rules take what remains
+as the fact; a segment without one fails with usage. `--source you`: the owner said it in this
+session. Any other value is a pointer to the evidence: file:line, commit, PR, URL or command.
+
+Preconditions are new-info's `## Preconditions` and epic guard, minus the clean-tree rule:
+`--offer` only reads, so it runs on any branch over any dirt. It writes no brief, no Notion page,
+no ticket and no bundle, and takes no lock. Generate
+`<offer id>` = `offer-$(date -u +%Y%m%dT%H%M%SZ)-<4 hex>` (the hex as new-info's `<run id>` draws
+it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<offer id>"` and
+`mkdir -p "$OFFER_DIR"`.
+
+1. **Check the pointer-sourced facts.** Skip when every source is `you`. Otherwise:
+   ```bash
+   RUNTIME_STATE="$OFFER_DIR/state.json"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" init --run <offer id> --ticket offer
+   ```
+   Write `$OFFER_DIR/facts.json` in `references/fact-routing.md` step 1's format, one entry per
+   pointer-sourced fact: the pointer as `evidence`, the epic guard's logical keys as `epics`
+   (`["unknown"]` without `--epic`). Then
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" prepare --role fact-check --file facts=$OFFER_DIR/facts.json`,
+   and read `${CLAUDE_PLUGIN_ROOT}/references/fact-routing.md` step 2 for the rest of the check:
+   its dispatch of `notion-dev:fact-checker` and permissions, `attach`, `workflow.py
+   await-worker`, `runtime.py accept`, and when a check cannot finish. Then
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" verdicts --state "$RUNTIME_STATE" --worker <id>`
+   gives each fact's `verdict`, `narrowed` and `citation`. An `unsupported` fact is not judged;
+   it reaches the card as not recorded. A `narrowed` fact continues in its narrowed wording. A
+   check that cannot finish drops every pointer-sourced fact, the cause told to the owner;
+   owner-stated facts continue. Never check the facts yourself.
+2. **Judge each fact, in order.** `git -C "$REPO_ROOT" fetch -q origin <epicBranch>`, then per
+   fact new-info's `## Scope`, `### Read` and `### Propose`, read-only: no `### Gate`, no
+   `### Apply`. A later fact is judged against the briefs as the earlier facts' proposals would
+   leave them. For each `affected` epic keep its brief path, the proposal block verbatim as
+   `diff`, one line saying what changes as `change`, and the brief's blob,
+   `git -C "$REPO_ROOT" rev-parse origin/<epicBranch>:<brief path>` (`BOOTSTRAP: true`: no
+   brief there yet, so the path is `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md` and the blob
+   empty). A fact that changes an epic is `bundle: yes`, because new-info captures it with each
+   Apply; one no epic takes is `bundle: bundle-only`.
+3. **The card.** When no fact is recordable, write no card: tell the owner what was not
+   recorded and why. Otherwise write `$OFFER_DIR/offer.json`:
+   ```json
+   {"dirty": false,
+    "facts": [{"id": "F1", "fact": "<as it will be written>", "source": "you",
+               "check": null,
+               "epics": [{"epic": "STO-306", "brief": "<brief path>", "blob": "<blob id>",
+                          "change": "<one line>", "diff": "<the proposal block, verbatim>"}],
+               "bundle": "yes"}]}
+   ```
+   `source` is `you` or the pointer; `check` is `null` for `you`, else
+   `{"verdict": …, "citation": …}` from the verdicts; an `unsupported` fact has `epics: []` and
+   `bundle: "no"`. `dirty` is true when the tree fails new-info's clean-tree rule. Then
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" card --input "$OFFER_DIR/offer.json"`, show
+   its `text` verbatim, and end the turn. Keep its `card` id for `--apply`.
+
+Under `--offer` new-info's `## Report` and result write do not apply: the card is the output.
+
+## `--apply <card>`
+
+`<card>` is the id `offer.py card` printed. The guard let this call through only once
+`offer.py confirm` passed, so the owner's yes is already checked: never ask again. In order:
+
+1. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-begin --card <card>` prints the card:
+   its facts and each epic's `brief`, `blob` and `diff`. A refusal ends the run with its error.
+2. new-info's `## Preconditions` and epic guard over the card's epics, with one `<run id>`.
+   When only the clean-tree rule fails:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome waiting`,
+   tell the owner in one line "I'll record it after you commit", and stop. Retry `--apply <card>`
+   at the next stopping point: the card stays confirmed, so no new yes and no new card. Any
+   other failed precondition: `apply-end --card <card> --outcome discarded`, report it, stop.
+3. Record the ref to return to: `git -C "$REPO_ROOT" branch --show-current`, or, when that
+   prints nothing (a detached HEAD), `git -C "$REPO_ROOT" rev-parse HEAD` as `<sha>`.
+4. Per fact in card order: a `bundle-only` fact runs new-info's `## Bundle only`, its gate
+   counted Save; any other fact runs, per epic of it:
+   1. `git -C "$REPO_ROOT" fetch -q origin <epicBranch>`, then
+      `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" stale --card <card>`. Its `stale` list
+      also names epics this run already applied (its own commits moved them); ignore those.
+      When it names this epic, the brief changed after the owner saw the diff: stop the loop,
+      `apply-end --card <card> --outcome stale`, report what landed, and run `--offer` again
+      for what did not: a new card, never a diff the owner has not seen.
+   2. new-info's `### Read` for the epic, then its `### Apply` with the card's `diff` as the
+      accepted proposal and `### Gate` counted answered: Apply, and Comment on every
+      `AC-IMPACT` ticket. Where Apply would re-enter `### Gate` (a re-derived `DIFF` differs
+      from the card's), treat the epic as stale, as in step 4.1. Then `### Notion epic` and
+      `### Tickets` as new-info runs them.
+
+   When new-info's own stop rules end the loop (a held lock, a rejected push, a conflicting
+   rebase): `apply-end --card <card> --outcome discarded`, and report what landed.
+5. After the last release, on every path: when HEAD is not on the recorded branch,
+   `git -C "$REPO_ROOT" checkout <branch>`; for a detached start,
+   `git -C "$REPO_ROOT" checkout --detach <sha>` when HEAD is not `<sha>`.
+6. When the loop finished, `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome applied`.
+7. new-info's `## Report` and result write.
+
+## Replies
+
+To a card:
+
+- a plain yes (`yes`, `ok`, `go ahead`, …) → call the Skill tool with
+  `notion-dev:new-info --apply <card>`. When the guard refuses it, follow its reason.
+- `no` → `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`; those facts are declined.
+- anything else is a correction: `--offer` again with the corrected facts, and its new card
+  replaces the old one.
