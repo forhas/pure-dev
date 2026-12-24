@@ -5,6 +5,7 @@ State runs against a throwaway repo with a bare `origin`.
 """
 import copy
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -248,6 +249,15 @@ class OfferTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("no prompt recorded", why)
         self.assertFalse(offer.confirm(self.repo, "sess-B", made["card"])[0])
+
+    def test_card_copied_to_another_session_does_not_confirm(self):
+        made = self.card([you()])
+        other = offer.offers_dir(self.repo, "sess-B")
+        shutil.copy(made["path"], other / Path(made["path"]).name)
+        offer.record_prompt(self.repo, "sess-B", "yes", T1)
+        ok, why = offer.confirm(self.repo, "sess-B", made["card"])
+        self.assertFalse(ok)
+        self.assertIn("another session", why)
 
     def test_session_id_is_sanitised(self):
         self.assertEqual(offer.offers_dir(self.repo, "a/b c").name, "a_b_c")
