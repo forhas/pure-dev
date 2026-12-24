@@ -67,6 +67,10 @@ if [ -f "$OF" ]; then
       "\`primary_sync.py release\`" 'primary_sync\.py" release --project' \
       "\`--outcome applied\`" '--outcome applied' \
       "a stale stop re-runs \`--offer\`" '^8\. After a stale stop only.*run `--offer` again'
+    assert_present "a touched epic's bootstrap or path mismatch is not stale" "$OF" "$A0" "$R0" \
+      'on a touched epic, where this run.s own bootstrap or apply explains the mismatch'
+    assert_present "a touched epic applies the re-derived diff that makes the card's change" "$OF" "$A0" "$R0" \
+      'record --bootstrap`, and on a touched epic, apply the$'
     assert_present "the restore step checks a detached start out by sha (\`--detach\`)" "$OF" "$A0" "$R0" \
       'checkout --detach <sha>'
     assert_present "a plain \`no\` runs \`offer.py discard\`" "$OF" "$R0" "$LO" '^- `no` alone → `.*offer\.py" discard'

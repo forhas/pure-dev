@@ -104,18 +104,20 @@ Under `--offer` new-info's `## Report` and result write do not apply: the card i
    1. `git -C "$REPO_ROOT" fetch -q origin <epicBranch>`, then
       `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" stale --card <card>`. When its `stale`
       list names this epic, the brief moved since the card, so the epic is stale, unless this run
-      already applied it for an earlier fact: then it is stale only when
-      `git -C "$REPO_ROOT" rev-parse <that apply's COMMIT>:<brief path>` differs from the same
-      `rev-parse` of `origin/<epicBranch>:<brief path>` (someone else changed it in between).
+      already bootstrapped or applied it for an earlier fact (a **touched** epic): then it is
+      stale only when `git -C "$REPO_ROOT" rev-parse <this run's last COMMIT for it>:<brief path>`
+      differs from the same `rev-parse` of `origin/<epicBranch>:<brief path>` (someone else
+      changed it in between). That compare is a touched epic's whole external-change check.
    2. new-info's `### Read` for the epic. When its `BOOTSTRAP` or brief path disagrees with the
-      card's entry (an empty `blob` was judged as `BOOTSTRAP: true`), the epic is stale.
+      card's entry (an empty `blob` was judged as `BOOTSTRAP: true`), the epic is stale, except
+      on a touched epic, where this run's own bootstrap or apply explains the mismatch.
    3. new-info's `### Apply` with the card's `diff` as the accepted proposal and `### Gate`
       counted answered: Apply, and Comment on every `AC-IMPACT` ticket. Only an external change
-      is stale here: after this run's own `record --bootstrap`, apply the re-derived diff when
-      it makes the change the card's `change` line names, else the epic is stale; any other
-      re-derived `DIFF` that differs from the card's is stale. A stale epic found inside Apply
-      releases the `apply` section as Apply's end does first. Then `### Notion epic` and
-      `### Tickets` as new-info runs them.
+      is stale here. After this run's own `record --bootstrap`, and on a touched epic, apply the
+      re-derived diff when it makes the change the card's `change` line names, else the epic is
+      stale; any other re-derived `DIFF` that differs from the card's is stale. A stale epic found
+      inside Apply releases the `apply` section as Apply's end does first. Then
+      `### Notion epic` and `### Tickets` as new-info runs them.
 
    **A stale epic** stops the loop:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome stale`, then
