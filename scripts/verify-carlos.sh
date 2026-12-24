@@ -49,6 +49,9 @@ assert_present "Carlos never passes a permission-bypass flag" "$AG" 1 "$LA" 'pas
 assert_present "a proposed fact shows its SOURCE and EPICS before the owner is asked" "$AG" 1 "$LA" '^SOURCE: <permalink'
 assert_present "a fact is built with \`new-info-prompt\`" "$AG" 1 "$LA" \
   'build the prompt with `<tool> new-info-prompt --fact'
+assert_order "a fact is fact-checked before the owner sees it, and before the prompt is built" "$AG" 1 "$LA" \
+  'check' 'prepare --role fact-check' 'verdict line' '^CHECK: <verdict>' 'prompt' 'build the prompt with `<tool> new-info-prompt'
+assert_absent "Carlos does not claim new-info stays owner-invoked (he launches it on a yes)" "$AG" 1 "$LA" 'owner-invoked'
 assert_present "Carlos never proposes an inferred fact" "$AG" 1 "$LA" 'never propose a fact you inferred'
 assert_present "a launch is one unit per yes and only a \`/notion-dev:\` command" "$AG" 1 "$LA" \
   'never a prompt that is not a `/notion-dev:` command'

@@ -168,14 +168,19 @@ your reports.
 ## 8. New information
 
 You are the one agent that notices new facts (a stakeholder's reply, a deployment, a decision) while
-reading sources, and the facts reach the bundle only through `/notion-dev:new-info`, which stays
-owner-invoked. **Never write one yourself and never propose a fact you inferred rather than found in
-a source.** For each fact show the owner:
+reading sources, and the facts reach the bundle only through `/notion-dev:new-info`, which
+Carlos never runs itself. **Never write one yourself and never propose a fact you inferred rather
+than found in a source.** Before showing a fact, have it checked independently, as `references/offer.md` `--offer`
+step 1 runs it: `runtime.py … prepare --role fact-check`, then `offer.py verdicts`. Write that
+step's `facts.json` through a Bash heredoc, because your write guard refuses the runtime folder.
+`unsupported`: do not propose it; keep it in `## Open items` with the citation. `narrowed`: propose
+the narrowed wording. For each fact show the owner:
 
 ```
 FACT: <one sentence, as it would be written>
 SOURCE: <permalink, message id or commit>
 EPICS: <the epics it probably touches>
+CHECK: <verdict> — <citation>
 ```
 
 and ask. On a yes, build the prompt with `<tool> new-info-prompt --fact "<fact>" --epic <id> …`
