@@ -5,8 +5,9 @@ plugin got there. Newest first.
 
 ## 3.6.0
 
-- `new-info` is reachable from any session, four ways: the typed command, Claude's own offer at a
-  stopping point, Carlos's proposal on the owner's yes, and `--spec-drift`. Claude lists the facts it
+- `new-info` is reachable from any session, four paths: typed by the owner; `--offer` then a
+  guarded `--apply <card>` (Claude's own offer at a stopping point); `--route` from a ticket run's
+  record; a Carlos or `run-epic` background launch on the owner's explicit yes. Claude lists the facts it
   holds on one card (`offer.py`) and the owner answers a plain `yes`; anything else, such as
   `yes but ...`, is not a yes. A fact Claude worked out rather than heard is checked independently
   first.
