@@ -28,6 +28,12 @@ if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_of
 else
   bad "offer.py: cards, plain yes, confirmation, staleness, verdicts, guard, prompt record"
 fi
+# Named, so deleting the test cannot pass: a confirmed card waiting for a commit survives discard.
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_offer.OfferTests.test_discard_keeps_confirmed 2>/dev/null; then
+  ok "discard acts on proposed cards only (test_discard_keeps_confirmed)"
+else
+  bad "discard acts on proposed cards only (test_discard_keeps_confirmed)"
+fi
 
 echo "== references/offer.md =="
 if [ -f "$OF" ]; then
@@ -41,22 +47,29 @@ if [ -f "$OF" ]; then
     assert_present "any other question to the owner first runs \`offer.py discard\`" "$OF" "$W0" "$O0" \
       'offer\.py" discard'
     assert_present "the offer's fact-check is a session-scoped run (\`--ticket offer\`)" "$OF" "$O0" "$A0" \
-      'init --run <offer id> --ticket offer'
-    assert_order "--offer: check, verdicts, brief blobs, then the card" "$OF" "$O0" "$A0" \
+      'init --run <check id> --ticket offer'
+    assert_order "--offer: check, verdicts, brief blobs, the card, then the turn ends" "$OF" "$O0" "$A0" \
       "\`prepare --role fact-check\`" 'prepare --role fact-check' \
       "\`offer.py verdicts\`" 'offer\.py" verdicts --state' \
       "\`rev-parse origin/<epicBranch>:\`" 'rev-parse origin/<epicBranch>:<brief path>' \
-      "\`offer.py card --input\`" 'offer\.py" card --input'
-    assert_order "--apply: begin, wait on dirt, record the ref, fetch and check staleness, then applied" "$OF" "$A0" "$R0" \
+      "\`offer.py card --input\`" 'offer\.py" card --input' \
+      "end the turn" 'and end the turn'
+    assert_order "--apply: begin, wait on dirt, record the ref, fetch and check staleness, the stale stop, restore under a lock, applied, re-offer" "$OF" "$A0" "$R0" \
       "\`offer.py apply-begin\`" 'offer\.py" apply-begin --card' \
       "\`--outcome waiting\`" '--outcome waiting' \
       "\`branch --show-current\`" 'branch --show-current' \
       "\`fetch -q origin <epicBranch>\`" 'fetch -q origin <epicBranch>' \
       "\`offer.py stale\`" 'offer\.py" stale --card' \
-      "\`--outcome applied\`" '--outcome applied'
+      "\`--outcome stale\`" '--outcome stale' \
+      "a \`--lock-only\` apply take" 'primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section apply --lock-only --wait 600' \
+      "\`checkout <branch>\`" 'git -C "\$REPO_ROOT" checkout <branch>' \
+      "\`checkout --detach <sha>\`" 'checkout --detach <sha>' \
+      "\`primary_sync.py release\`" 'primary_sync\.py" release --project' \
+      "\`--outcome applied\`" '--outcome applied' \
+      "a stale stop re-runs \`--offer\`" '^8\. After a stale stop only.*run `--offer` again'
     assert_present "the restore step checks a detached start out by sha (\`--detach\`)" "$OF" "$A0" "$R0" \
       'checkout --detach <sha>'
-    assert_present "a plain \`no\` runs \`offer.py discard\`" "$OF" "$R0" "$LO" '`no` → `.*offer\.py" discard'
+    assert_present "a plain \`no\` runs \`offer.py discard\`" "$OF" "$R0" "$LO" '^- `no` alone → `.*offer\.py" discard'
   else
     bad "offer.md: sections When to offer, \`--offer\`, \`--apply <card>\`, Replies present and in order"
   fi
@@ -67,6 +80,8 @@ fi
 echo "== new-info.md opens to the model =="
 LN=$(total_lines "$NI")
 assert_absent "new-info.md carries no \`disable-model-invocation\`" "$NI" 1 5 'disable-model-invocation'
+assert_present "next-task.md stays user-invoked (\`disable-model-invocation: true\`)" "$ND/commands/next-task.md" 1 5 \
+  '^disable-model-invocation: true$'
 assert_present "the description says a model-started run passes \`--offer\` and resumes with \`--apply <card>\`" "$NI" 1 5 \
   '^description: .*`--offer`.*`--apply <card>`'
 assert_present "the argument hint names \`--offer\` and \`--apply <card>\`" "$NI" 1 5 '^argument-hint: .*--offer.*--apply <card>'

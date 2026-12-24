@@ -139,7 +139,7 @@ Same scope, proposal, and gate; only the landing differs:
 
 ## `--route`
 
-The one model-initiated form, run only from `references/fact-routing.md` step 4, inside a ticket run's record. Any argument beside `--route <file>` fails with usage, so a routed run cannot add, reword or re-scope a fact.
+The form a ticket run starts, run only from `references/fact-routing.md` step 4, inside its record; the other model-started forms are `--offer` and `--apply <card>`. Any argument beside `--route <file>` fails with usage, so a routed run cannot add, reword or re-scope a fact.
 
 1. **Load the route through its check.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" route-view --route <file>` (`python3` is `knowledge.python` here too). A non-zero exit stops the run before anything is touched; report its error, and the caller hands every fact off. Its `routed` list is `FACTS`, in order: each entry's `fact` is the fact verbatim and its `epics` that fact's `EPICS`. The interaction mode is the route's `interactive` value, never a flag.
 2. **Gate per fact.** An entry with `gate: false` — a reproducible fact the independent check supported — takes `### Gate`'s non-interactive branch: Apply, and Comment on every `AC-IMPACT` ticket, both logged. An entry with `gate: true` — a human-sourced fact, which a route carries only in an interactive run — takes the interactive branch, with `Source: human — <citation>` and the routed fact printed above the proposal block, so the person confirming it sees what they confirm. Skip is the right answer for a fact they do not recognise.

@@ -229,6 +229,18 @@ class OfferTests(unittest.TestCase):
         self.assertFalse(offer.confirm(self.repo, self.session, made["card"])[0])
         self.assertEqual(offer.discard(self.repo, self.session), 0)
 
+    def test_discard_keeps_confirmed(self):
+        waiting = self.card([you()], at=T0)
+        self.say("yes", at=T1)
+        self.assertTrue(offer.confirm(self.repo, self.session, waiting["card"])[0])
+        offer.apply_end(self.repo, self.session, waiting["card"], "waiting")
+        proposed = self.card([you()], at="2026-12-24T10:10:00+00:00")
+        self.assertEqual(offer.discard(self.repo, self.session), 1)
+        self.assertEqual(self.state(proposed), "discarded")
+        self.assertEqual(self.state(waiting), "confirmed")
+        self.assertTrue(offer.confirm(self.repo, self.session, waiting["card"])[0])
+        offer.apply_begin(self.repo, self.session, waiting["card"])
+
     def test_other_session_prompt_does_not_confirm(self):
         made = self.card([you()])
         self.say("yes", session="sess-B")

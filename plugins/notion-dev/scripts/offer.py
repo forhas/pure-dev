@@ -12,7 +12,7 @@ Standard library only. Output is UTF-8 and LF on every platform.
   confirm --card C                 the confirmation rules; marks the card confirmed on pass
   apply-begin --card C             the card, only once confirmed
   apply-end --card C --outcome O   applied | waiting | stale | discarded
-  discard                          discard every pending card of the session
+  discard                          discard every proposed card of the session (confirmed stay)
   stale --card C [--branch B]      epics whose brief moved on origin since the card
   verdicts --state S --worker W    the accepted fact-check's verdicts
   guard                            PreToolUse hook: vet a model-started new-info (payload on stdin)
@@ -40,7 +40,7 @@ import facts as factlib
 BUNDLES = ("yes", "bundle-only", "no")
 OUTCOMES = ("applied", "waiting", "stale", "discarded")
 PLAIN_YES = re.compile(r"^(yes|y|ok|okay|confirm|approve|apply|go ahead|do it)( please)?[.!]?$", re.IGNORECASE)
-PENDING = ("proposed", "confirmed")
+PROPOSED = ("proposed",)
 DIRTY_LINE = "Your checkout has uncommitted changes: I'll record this after you commit."
 
 
@@ -209,10 +209,12 @@ def apply_end(root, session, card_id, outcome):
 
 def supersede(root, session):
     """A new card replaces every earlier proposed one; a confirmed card (waiting) stays."""
-    return discard(root, session, states=("proposed",))
+    return discard(root, session)
 
 
-def discard(root, session, states=PENDING):
+def discard(root, session, states=PROPOSED):
+    """Discard the session's proposed cards. A confirmed card waiting for a commit stays: the
+    owner already said yes to it, and discarding it would ask them twice (spec §3)."""
     count = 0
     for path in sorted(offers_dir(root, session).glob("card-*.json")):
         try:

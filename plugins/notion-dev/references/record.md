@@ -98,7 +98,7 @@ observed cause/readback when appropriate. When an operation returns `reconcile` 
 outcome, a readback does not match, or an effect preceded begin, read
 `references/record-recovery.md` first.
 Never pipe provider input through head/tail or a character limit. If the view is too large,
-inspect its scoped fields first and plan smaller complete write payloads; never truncate evidence.
+inspect its scoped fields first and plan smaller complete write payloads.
 On resume consume existing frozen payloads without regenerating them. Replanning changed
 evidence fails closed, including after confirmation. Do not reset or silently rebind an
 attempted/confirmed identity. Changed intent needs an explicitly reconciled new operation
@@ -183,7 +183,7 @@ code/docs/PR claims; do not invent new rationale during recording.
 Before each provider write read the current target revision where needed. Preserve concurrent
 edits; a stale full-page replacement is not a valid batch optimization. All knowledge/epic commits
 use their existing safe write path, exact pathspecs and bounded rejected-push convergence.
-Never force-push. A confirmed merge does not imply successful recording.
+Never force-push.
 
 ## 4. Close the record
 
@@ -216,8 +216,9 @@ one `NEW-INFO:` block, `NEW-INFO: none` when empty, otherwise per fact:
 handed-off fact is a closeout `blocked:` item awaiting the user's confirmation, unblocked by
 running its `run:` line. Several `run:` lines pasted into
 one prompt run as one `/notion-dev:new-info` invocation, in order. When the run is interactive,
-once its marker is `complete`, offer the handed-off facts through `/notion-dev:new-info --offer`,
-`evidence` as `--source` (`references/offer.md`).
+once its marker is `complete`, offer the facts handed off for a reason other than `unsupported`
+or this ticket's own epic through `/notion-dev:new-info --offer`, `evidence` as `--source`
+(`references/offer.md`).
 
 Release the lock.
 

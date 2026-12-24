@@ -133,7 +133,7 @@ assert_has "finalize may run inside a \`run-epic\` run" "$ND/commands/finalize.m
 echo "== policy paths that admit run-epic =="
 assert_has "review-accounting admits a \`run-epic\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a `run-epic` relay'
 assert_has "new-info: a \`run-epic\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "or \`run-epic\` background launch on the owner's explicit yes"
-assert_has "fact-routing: the other path is a \`run-epic\` launch" "$ND/references/fact-routing.md" 'the other is a `run-epic` launch'
+assert_has "fact-routing: a handed-off fact can reach new-info through a \`run-epic\` launch" "$ND/references/fact-routing.md" 'or through a `run-epic` launch'
 assert_has "README documents \`/notion-dev:run-epic\`" "$ND/README.md" '| `/notion-dev:run-epic <epic-id>` |'
 assert_lacks "README no longer offers \`--depth\` on next-task" "$ND/README.md" 'next-task <epic> --depth'
 
