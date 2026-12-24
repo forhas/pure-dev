@@ -1,5 +1,5 @@
 {
-  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, and run Carlos's due-follow-ups and write guard.",
+  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, run Carlos's due-follow-ups and write guard, vet model-started new-info calls, and record the owner's latest prompt.",
   "hooks": {
     "Stop": [
       {
@@ -42,6 +42,28 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/carlos-hook.sh\" guard",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" prompt",
             "timeout": 10
           }
         ]

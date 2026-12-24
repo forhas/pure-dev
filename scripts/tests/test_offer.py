@@ -305,5 +305,118 @@ class OfferTests(unittest.TestCase):
         self.assertIn("error", json.loads(done.stderr))
 
 
+def payload_for(args, session="sess-A", cwd=None, agent=None, skill="notion-dev:new-info", tool="Skill"):
+    data = {"session_id": session, "cwd": str(cwd or ROOT), "hook_event_name": "PreToolUse",
+            "tool_name": tool, "tool_input": {"skill": skill, "args": args}}
+    if agent:
+        data["agent_type"] = agent
+    return data
+
+
+class GuardTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="notion-guard-")
+        self.addCleanup(self.temp.cleanup)
+        self.repo = make_repo(self.temp.name)
+        (self.repo / ".claude").mkdir(exist_ok=True)
+        (self.repo / ".claude/notion-dev.config.json").write_text("{}\n", encoding="utf-8")
+
+    def check(self, args, env=None, **kw):
+        kw.setdefault("cwd", self.repo)
+        return offer.guard(payload_for(args, **kw), env or {})
+
+    def test_other_tools_and_skills_allowed(self):
+        self.assertFalse(offer.guard(payload_for("x", tool="Write"), {})[0])
+        self.assertFalse(self.check("x", skill="superpowers:brainstorming")[0])
+
+    def test_offer_allowed_interactive(self):
+        self.assertFalse(self.check('"Tomer is PM" --source you --offer')[0])
+
+    def test_bare_call_blocks(self):
+        block, reason = self.check('"Tomer is PM"')
+        self.assertTrue(block)
+        self.assertIn("--offer", reason)
+
+    def test_offer_with_rejected_flag_blocks(self):
+        for extra in ("--route x", "--non-interactive", "--pr", "--spec-drift", "--apply c"):
+            with self.subTest(extra):
+                self.assertTrue(self.check('"f" --offer ' + extra)[0])
+
+    def test_fact_text_flag_does_not_count(self):
+        self.assertFalse(self.check('"the flag --apply was removed" --source you --offer')[0])
+
+    def test_unparseable_args_block(self):
+        block, reason = self.check('"unbalanced --offer')
+        self.assertTrue(block)
+        self.assertIn("could not read", reason)
+
+    def test_launched_session_blocks(self):
+        self.assertTrue(self.check('"f" --offer', env={"NOTION_DEV_LAUNCHED": "1"})[0])
+
+    def test_live_run_marker_blocks(self):
+        runs = self.repo / ".claude/notion-dev/runs"
+        runs.mkdir(parents=True)
+        marker = runs / "X-1.json"
+        marker.write_text(json.dumps({"state": "running", "claude_session": "sess-A"}), encoding="utf-8")
+        (runs / "bad.json").write_text("{", encoding="utf-8")
+        self.assertTrue(self.check('"f" --offer')[0])
+        marker.write_text(json.dumps({"state": "complete", "claude_session": "sess-A"}), encoding="utf-8")
+        self.assertFalse(self.check('"f" --offer')[0])
+
+    def test_carlos_blocks(self):
+        block, reason = self.check('"f" --offer', agent="notion-dev:carlos")
+        self.assertTrue(block)
+        self.assertIn("Carlos", reason)
+
+    def test_apply_requires_confirmation(self):
+        made = offer.make_card(self.repo, "sess-A", {"facts": [you()]}, T0)
+        args = "--apply " + made["card"]
+        block, reason = self.check(args)
+        self.assertTrue(block)
+        self.assertIn("plain yes", reason)
+        offer.record_prompt(self.repo, "sess-A", "yes", T1)
+        self.assertFalse(self.check(args)[0])
+        self.assertEqual(json.loads(Path(made["path"]).read_text(encoding="utf-8"))["state"], "confirmed")
+        self.assertTrue(self.check(args + " extra")[0])
+
+    def test_apply_without_config_blocks(self):
+        (self.repo / ".claude/notion-dev.config.json").unlink()
+        block, reason = self.check("--apply offer-x")
+        self.assertTrue(block)
+        self.assertIn("notion-dev.config.json", reason)
+
+    def cli(self, mode, text, cwd):
+        return subprocess.run([sys.executable, str(SCRIPTS / "offer.py"), mode], input=text, cwd=str(cwd),
+                              capture_output=True, encoding="utf-8")
+
+    def test_record_prompt_cli_silent(self):
+        done = self.cli("record-prompt", json.dumps({"session_id": "sess-A", "cwd": str(self.repo), "prompt": "yes"}), ROOT)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        saved = self.repo / ".claude/notion-dev/offers/sess-A/last-prompt.json"
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["prompt"], "yes")
+        saved.unlink()
+        done = self.cli("record-prompt", "not json", self.repo)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertFalse(saved.exists())
+
+    def test_record_prompt_noop_without_config(self):
+        (self.repo / ".claude/notion-dev.config.json").unlink()
+        done = self.cli("record-prompt", json.dumps({"session_id": "s", "cwd": str(self.repo), "prompt": "yes"}), self.repo)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertFalse((self.repo / ".claude/notion-dev").exists())
+        plain = Path(self.temp.name) / "plain"
+        plain.mkdir()
+        done = self.cli("record-prompt", json.dumps({"session_id": "s", "cwd": str(plain), "prompt": "yes"}), plain)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertEqual(list(plain.iterdir()), [])
+
+    def test_hook_script_runs_guard(self):
+        hook = ROOT / "plugins/notion-dev/hooks/new-info-hook.sh"
+        done = subprocess.run(["bash", str(hook), "guard"], input=json.dumps(payload_for('"Tomer is PM"', cwd=self.repo)),
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--offer", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

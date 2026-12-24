@@ -76,10 +76,13 @@ protections that motivated the flag stay:
 A `PreToolUse` hook with matcher `Skill` fires when the model invokes a slash command through the
 Skill tool, and receives `tool_name: "Skill"`, `tool_input: {"skill": "<name>", "args": "<args>"}`,
 `session_id`, `prompt_id`, `transcript_path`, `cwd`; exit 2 blocks the call and the model sees the
-stderr text. For a plugin command `skill` is expected to be `notion-dev:new-info` — to confirm.
-Not yet measured: the same on Windows-native; the `UserPromptSubmit` input's `prompt` field on both;
-whether the hook input carries `agent_type` for a `claude --agent notion-dev:carlos` main session
-(`carlos.py guard` already keys on it for Write/Edit).
+stderr text. For a plugin command `skill` is the scoped name (`probe:echo` for the scratch plugin's `echo`
+command, so `notion-dev:new-info` here), and `args` is the argument string verbatim
+(`hello --offer`). A `UserPromptSubmit` input carries the owner's text in `prompt` (the whole
+prompt, verbatim). Run with `--agent probe:probe-agent`, both payloads carry
+`agent_type: "probe:probe-agent"` (absent without `--agent`), so `carlos.is_carlos` sees the
+session's agent. All from `scripts/analysis/probe-new-info-hooks.sh` (`claude` 2.1.357, `-p`,
+`--plugin-dir`). Not yet measured: the same on Windows-native.
 
 ## Approaches
 

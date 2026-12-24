@@ -234,6 +234,18 @@ assert_has "carlos.py: the state file is written LF, so a CRLF checkout never ch
   "$ND/scripts/carlos.py" 'write_lf(directory / "MEMORY.md", TEMPLATE)'
 assert_has "the Carlos hook wrapper skips a python3 that is the Windows Store stub" \
   "$ND/hooks/carlos-hook.sh" "sys.version_info[0] == 3"
+assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
+  "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
+assert_has "the new-info hook wrapper tries python3, python and py in turn" \
+  "$ND/hooks/new-info-hook.sh" 'for candidate in python3 python py; do'
+assert_has "the new-info hook wrapper exits 0 with no interpreter, so a session is never blocked" \
+  "$ND/hooks/new-info-hook.sh" 'exit 0'
+assert_has "hooks.json: the Skill guard runs through bash, never a bare script" \
+  "$ND/hooks/hooks.json" 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" guard'
+assert_has "hooks.json: the prompt recorder runs through bash, never a bare script" \
+  "$ND/hooks/hooks.json" 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" prompt'
+assert_has "offer.py: stdio is UTF-8 with LF, whatever the console code page" \
+  "$ND/scripts/offer.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 assert_has "specs.py: a resolver's output is decoded as UTF-8 and CRLF is folded to LF, whatever the code page" \
   "$ND/scripts/specs.py" 'text = text.replace("\r\n", "\n")'
 assert_has "specs.py: knowledge.python that names an existing file is one executable, so a Windows path with spaces survives" \

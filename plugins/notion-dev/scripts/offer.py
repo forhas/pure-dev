@@ -15,6 +15,8 @@ Standard library only. Output is UTF-8 and LF on every platform.
   discard                          discard every pending card of the session
   stale --card C [--branch B]      epics whose brief moved on origin since the card
   verdicts --state S --worker W    the accepted fact-check's verdicts
+  guard                            PreToolUse hook: vet a model-started new-info (payload on stdin)
+  record-prompt                    UserPromptSubmit hook: keep the latest prompt (silent, exit 0)
 """
 import argparse
 from datetime import datetime, timezone
@@ -23,6 +25,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import uuid
@@ -30,6 +33,7 @@ import uuid
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from runtime import Invalid, Runtime, atomic_json, read_json, require
+from carlos import is_carlos
 from workflow import local_dir, primary
 import facts as factlib
 
@@ -254,6 +258,109 @@ def base_branch(root):
     return git.get("prTargetBranch") or git.get("baseBranch") or "main"
 
 
+NEW_INFO = ("notion-dev:new-info", "new-info")
+OFFER_EXCLUDES = ("--non-interactive", "--route", "--spec-drift", "--apply", "--pr")
+CONFIG = ".claude/notion-dev.config.json"
+
+
+def checkout(cwd):
+    """The primary checkout of `cwd`, or None when it is not inside a git repo."""
+    try:
+        return primary(cwd)
+    except Exception:
+        return None
+
+
+def client_root(cwd):
+    """The primary checkout only when it is a notion-dev client (has the committed config)."""
+    root = checkout(cwd)
+    return root if root is not None and (root / CONFIG).is_file() else None
+
+
+def live_marker(root, session):
+    for path in sorted((Path(root) / ".claude/notion-dev/runs").glob("*.json")):
+        try:
+            marker = json.loads(path.read_text(encoding="utf-8"))
+            if marker.get("state") == "running" and marker.get("claude_session") == session:
+                return path
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
+def guard(payload, env):
+    """(block, reason) for a PreToolUse Skill call; only a new-info call can be blocked."""
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    if payload.get("tool_name") != "Skill" or tool_input.get("skill") not in NEW_INFO:
+        return False, ""
+    try:
+        return judge(payload, env, tool_input)
+    except Exception as error:
+        return True, "new-info guard failed (%s: %s); blocked" % (type(error).__name__, error)
+
+
+def judge(payload, env, tool_input):
+    session = payload.get("session_id") or ""
+    cwd = payload.get("cwd") or os.getcwd()
+    if is_carlos(payload.get("agent_type")):
+        return True, "Carlos records a fact by launching new-info (agents/carlos.md §8), never through --offer."
+    root = checkout(cwd)
+    if env.get("NOTION_DEV_LAUNCHED") == "1" or (root is not None and live_marker(root, session)):
+        return True, ("This is a ticket run: record facts through the ticket run's fact routing, "
+                      "or have the owner type /notion-dev:new-info.")
+    try:
+        tokens = shlex.split(tool_input.get("args") or "")
+    except ValueError:
+        return True, "could not read the arguments of new-info; quote the fact and pass --offer."
+    if "--offer" in tokens:
+        bad = [flag for flag in OFFER_EXCLUDES if flag in tokens]
+        if bad:
+            return True, "--offer cannot be combined with " + ", ".join(bad) + " (references/offer.md)."
+        return False, ""
+    if "--apply" in tokens:
+        if len(tokens) != 2 or tokens[0] != "--apply":
+            return True, "--apply takes exactly one card id: --apply <card>."
+        client = client_root(cwd)
+        if client is None:
+            return True, "no " + CONFIG + " in the primary checkout, so there is no offer to apply."
+        ok, why = confirm(client, session, tokens[1])
+        if ok:
+            return False, ""
+        return True, why + "; show the card and wait for a plain yes."
+    return True, "A model-started new-info passes --offer (references/offer.md)."
+
+
+def read_payload():
+    payload = json.loads(sys.stdin.read())
+    require(isinstance(payload, dict), "payload is not an object")
+    return payload
+
+
+def run_guard():
+    try:
+        payload = read_payload()
+    except (ValueError, Invalid):
+        return 0  # no readable payload: nothing to vet
+    block, reason = guard(payload, os.environ)
+    if block:
+        print(reason, file=sys.stderr)
+        return 2
+    return 0
+
+
+def run_record_prompt():
+    """Silent by contract: UserPromptSubmit stdout enters the model's context. Never fails."""
+    try:
+        payload = read_payload()
+        session, prompt = payload.get("session_id"), payload.get("prompt")
+        root = client_root(payload.get("cwd") or os.getcwd())
+        if root is not None and nonempty(session) and isinstance(prompt, str):
+            record_prompt(root, session, prompt, now())
+    except Exception:
+        pass
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="offer.py")
     parser.add_argument("--session", default=argparse.SUPPRESS)
@@ -268,6 +375,8 @@ def build_parser():
     end.add_argument("--card", required=True)
     end.add_argument("--outcome", required=True, choices=OUTCOMES)
     sub.add_parser("discard", parents=[common])
+    sub.add_parser("guard")
+    sub.add_parser("record-prompt")
     check = sub.add_parser("verdicts", parents=[common])
     check.add_argument("--state", required=True)
     check.add_argument("--worker", required=True)
@@ -281,6 +390,10 @@ def emit(value):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.command == "guard":
+        return run_guard()
+    if args.command == "record-prompt":
+        return run_record_prompt()
     if args.command == "verdicts":
         return emit(verdicts(args.state, args.worker))
     session = getattr(args, "session", None) or os.environ.get("NOTION_DEV_SESSION_ID")
