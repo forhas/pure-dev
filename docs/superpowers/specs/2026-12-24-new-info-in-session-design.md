@@ -137,8 +137,10 @@ by default.
    earlier facts' proposals would leave them, preserving today's ordering rule.
 5. **The card.** A new script subcommand (e.g. `facts.py card`) stores the card outside the tree,
    keyed by `session_id`: facts, sources, verdicts, every proposal, the git blob id of each brief
-   file each proposal was judged from, a digest, and its creation time. It prints the card, which
-   Claude shows verbatim:
+   file each proposal was judged from, a digest, and its creation time. Given the accepted
+   fact-check (`--state`, `--worker`), it refuses a card whose verdict, citation or narrowed
+   wording differs from the check's row of the same fact id, or that leaves a checked fact off,
+   so the card cannot misstate a check. It prints the card, which Claude shows verbatim:
 
    ```
    Record 2 facts?
@@ -285,6 +287,8 @@ session.
    `unsupported`: the fact is shown with its source and the owner's yes decides it (an offer card,
    Carlos's `CHECK:` line, or new-info's gate in an interactive ticket run; a non-interactive run
    hands it off). Evidence the checker can reach must still pass; `unsupported` is not recorded.
+   A contradiction in any reachable evidence is `unsupported` even when other evidence is out of
+   reach; `unverifiable` only when nothing reachable bears on the fact.
 9. The prompt hook stores only whether the latest prompt was a plain yes, and when; never its
    text.
 

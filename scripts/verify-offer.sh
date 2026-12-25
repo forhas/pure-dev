@@ -31,10 +31,13 @@ fi
 # Named, so deleting a test cannot pass: a confirmed card waiting for a commit survives discard
 # and a new card; only the plain-yes verdict of a prompt is stored, never its text; a record
 # without that verdict confirms nothing; `pending` lists the waiting cards; an `unverifiable`
-# fact reaches the card marked so.
+# fact reaches the card marked so; a card shows only the accepted check's verdicts and drops none.
 for t in test_discard_keeps_confirmed test_new_card_keeps_confirmed test_stored_prompt_is_only_the_verdict \
          test_record_without_yes_does_not_confirm test_pending_lists_confirmed_cards \
-         test_unverifiable_fact_is_recorded_and_marked; do
+         test_unverifiable_fact_is_recorded_and_marked test_card_refuses_a_verdict_the_check_did_not_give \
+         test_card_refuses_a_citation_the_check_did_not_give test_card_refuses_narrowed_wording_the_check_did_not_give \
+         test_card_refuses_to_drop_a_checked_fact test_card_refuses_pointer_facts_without_a_check \
+         test_cli_card_binds_pointer_facts_to_the_check; do
   if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "test_offer.OfferTests.$t" 2>/dev/null; then
     ok "offer.py: $t"
   else
@@ -56,6 +59,15 @@ if [ -f "$OF" ]; then
     assert_order "every stopping point runs \`offer.py pending\` and retries \`--apply <card>\` for each listed card" "$OF" "$W0" "$O0" \
       "\`offer.py pending\`" 'offer\.py" pending`: it lists the cards' \
       "retry \`--apply <card>\` for each" 'retry `--apply <card>` for each'
+    # A denied or blocked stopping-point retry of a waiting card is the same case as a denied
+    # plain-yes apply: the guard may already have confirmed it.
+    assert_present "a denied or blocked stopping-point retry follows the plain-yes rule in \`## Replies\`" "$OF" "$W0" "$O0" \
+      'blocked retry follows the plain-yes rule in `## Replies`'
+    # The card is bound to the accepted check by code, not by the model copying its verdicts.
+    assert_present "the card command passes the accepted check (\`--state \"\$RUNTIME_STATE\" --worker <id>\`)" "$OF" "$O0" "$A0" \
+      'offer\.py" card --input "\$OFFER_DIR/offer\.json" --state "\$RUNTIME_STATE" --worker <id>`'
+    assert_present "a pointer-sourced fact keeps its \`facts.json\` \`id\` in the offer" "$OF" "$O0" "$A0" \
+      'a pointer-sourced fact keeps its `facts\.json` `id`'
     assert_present "the offer's fact-check is a session-scoped run (\`--ticket offer\`)" "$OF" "$O0" "$A0" \
       'init --run <check id> --ticket offer'
     assert_present "an \`unverifiable\` fact continues to the card, marked so" "$OF" "$O0" "$A0" \
@@ -96,8 +108,13 @@ if [ -f "$OF" ]; then
       "\`offer.py discard\`" '^  Otherwise `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/offer\.py" discard`'
     assert_present "a denied or blocked \`--apply\` call ends a card the guard confirmed (\`--outcome discarded\`)" "$OF" "$R0" "$LO" \
       'if `offer\.py pending` lists it, run `apply-end --card <card> --outcome discarded`; tell the owner'
-    assert_count "Replies cites \`--outcome discarded\` twice on purpose (a decline or correction; a blocked apply)" "$OF" "$R0" "$LO" \
-      '--outcome discarded' 2
+    # A decline or correction naming a fact on an older waiting card cancels that card too.
+    assert_present "a reply naming a fact on an older waiting card cancels it (\`--outcome discarded\`)" "$OF" "$R0" "$LO" \
+      '^  too, `apply-end --card <that card> --outcome discarded`'
+    assert_present "the older card's \`offer.py pending\` condition" "$OF" "$R0" "$LO" \
+      'names a fact on an older card that `offer\.py pending` lists, cancel that card$'
+    assert_count "Replies cites \`--outcome discarded\` three times on purpose (a decline or correction; an older waiting card; a blocked apply)" "$OF" "$R0" "$LO" \
+      '--outcome discarded' 3
   else
     bad "offer.md: sections When to offer, \`--offer\`, \`--apply <card>\`, Replies present and in order"
   fi
@@ -112,6 +129,8 @@ assert_present "next-task.md stays user-invoked (\`disable-model-invocation: tru
   '^disable-model-invocation: true$'
 assert_present "the description says a model-started run passes \`--offer\` and resumes with \`--apply <card>\`" "$NI" 1 5 \
   '^description: .*`--offer`.*`--apply <card>`'
+assert_present "the description sends a session that lost a card id to \`offer.py pending\` at a stopping point" "$NI" 1 5 \
+  '^description: .*`--apply <card>`, for each card `offer\.py pending` lists at a stopping point\.$'
 assert_present "the argument hint names \`--offer\` and \`--apply <card>\`" "$NI" 1 5 '^argument-hint: .*--offer.*--apply <card>'
 assert_present "the description limits offers to a notion-dev project (\`.claude/notion-dev.config.json\`)" "$NI" 1 5 \
   '^description: .*only in a notion-dev project \(a repo with `\.claude/notion-dev\.config\.json`\)'

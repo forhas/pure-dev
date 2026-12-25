@@ -9,7 +9,8 @@ hook; never the prompt's text). Session folders idle for 14 days are pruned.
 
 Standard library only. Output is UTF-8 and LF on every platform.
 
-  card --input offer.json          validate, store, print the card
+  card --input offer.json [--state S --worker W]
+                                   validate, bind to the accepted check, store, print the card
   confirm --card C                 the confirmation rules; marks the card confirmed on pass
   apply-begin --card C             the card, only once confirmed
   apply-end --card C --outcome O   applied | waiting | stale | discarded
@@ -135,6 +136,28 @@ def validate(offer):
                 require(nonempty(entry.get(key)), "epic " + entry["epic"] + " needs a nonempty " + key)
 
 
+def bind(offer, checks):
+    """Hold every pointer-sourced fact to the accepted fact-check's row of the same id, so a card
+    can only show the verdict, citation and narrowed wording the check gave, and drops none."""
+    pointers = {item["id"]: item for item in offer["facts"] if item["source"] != "you"}
+    if checks is None:
+        require(not pointers, "fact " + ", ".join(pointers) + ": pointer-sourced facts need --state and "
+                "--worker, the accepted fact-check they were checked by")
+        return
+    rows = {row.get("id"): row for row in checks}
+    for fact_id in rows:
+        require(fact_id in pointers, "fact " + str(fact_id) + " was checked but is not on the card as a pointer-sourced fact")
+    for fact_id, item in pointers.items():
+        row = rows.get(fact_id)
+        require(row is not None, "fact " + fact_id + " is not in the accepted fact-check")
+        for key in ("verdict", "citation"):
+            require(item["check"][key] == row.get(key),
+                    "fact " + fact_id + ": check." + key + " differs from the accepted fact-check's")
+        if row.get("verdict") == "narrowed":
+            require(item["fact"] == row.get("narrowed"),
+                    "fact " + fact_id + ": a narrowed fact is written in the check's narrowed wording")
+
+
 def recordable(item):
     return not (item.get("check") and item["check"]["verdict"] == "unsupported")
 
@@ -169,8 +192,10 @@ def card_path(root, session, card_id):
     return offers_dir(root, session) / ("card-" + card_id + ".json")
 
 
-def make_card(root, session, offer, at):
+def make_card(root, session, offer, at, checks=None):
+    """`checks` is `verdicts()` of the accepted fact-check, or None when no fact was checked."""
     validate(offer)
+    bind(offer, checks)
     stamp = parse_time(at).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     card_id = "offer-%s-%s" % (stamp, uuid.uuid4().hex[:4])
     card = {"id": card_id, "session": session, "created": at, "state": "proposed",
@@ -410,7 +435,10 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--session", default=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("card", parents=[common]).add_argument("--input", required=True)
+    card = sub.add_parser("card", parents=[common])
+    card.add_argument("--input", required=True)
+    card.add_argument("--state")
+    card.add_argument("--worker")
     for name in ("confirm", "apply-begin", "stale"):
         sub.add_parser(name, parents=[common]).add_argument("--card", required=True)
     sub.choices["stale"].add_argument("--branch")
@@ -445,7 +473,9 @@ def main(argv=None):
     root = primary(os.getcwd())
     if args.command == "card":
         offer = json.loads(Path(args.input).read_text(encoding="utf-8"))
-        return emit(make_card(root, session, offer, now()))
+        require(bool(args.state) == bool(args.worker), "card takes --state and --worker together, or neither")
+        checks = verdicts(args.state, args.worker) if args.state else None
+        return emit(make_card(root, session, offer, now(), checks))
     if args.command == "confirm":
         ok, why = confirm(root, session, args.card)
         emit({"confirmed": ok, "reason": why})

@@ -312,6 +312,10 @@ if [ -f "$BO" ]; then
   assert_has "bundle-only: a user Skip suppresses it" "$BO" 'the user chose **Skip**'
   assert_has "bundle-only: interactive asks **Save** / **Skip**" "$BO" '`AskUserQuestion` — **Save** (default) / **Skip**'
   assert_has "bundle-only: \`--non-interactive\` and \`gate: false\` save unasked" "$BO" '`--non-interactive`, and `--route` with `gate: false`'
+  # The same line new-info's `--route` gate prints: an `unverifiable` fact is not human-sourced.
+  assert_present "bundle-only: \`--route\` with \`gate: true\` prints \`Source: <source>, <verdict> — <citation>\`" \
+    "$BO" 1 "$(total_lines "$BO")" '`--route` with `gate: true`, print `Source: <source>, <verdict> — <citation>` above it'
+  assert_absent "bundle-only: no gate line hard-codes \`Source: human\`" "$BO" 1 "$(total_lines "$BO")" 'Source: human'
   assert_has "bundle-only: captures with \`capture --fact <fact>\` and no epic" "$BO" '`capture --fact <fact>` with **no epic id**'
   assert_has "bundle-only: \`--lock-only\` under \`--pr\`" "$BO" 'with `--lock-only` under `--pr`'
   assert_has "bundle-only: cuts the branch only when \`rev-parse --verify\` fails" "$BO" 'rev-parse --verify --quiet refs/heads/<noteBranch>'

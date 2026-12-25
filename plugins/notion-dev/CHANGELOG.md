@@ -23,9 +23,13 @@ plugin got there. Newest first.
   state without a captured snapshot) is `unverifiable`, no longer `unsupported`: it is shown with
   its source and your yes decides it, on a card, in Carlos's `CHECK:` line, or at new-info's gate
   in an interactive ticket run (a non-interactive one hands it off). `unsupported` now means the
-  evidence the checker reached contradicts or does not show the fact.
+  evidence the checker reached contradicts or does not show the fact, and a contradiction in any
+  reachable evidence wins over evidence out of reach.
+- `offer.py card` takes the accepted fact-check (`--state`, `--worker`) and refuses a card whose
+  verdict, citation or narrowed wording is not the check's, or that drops a checked fact.
 - A `no` or a correction cancels the card even when it already waits for a commit, so a withdrawn
-  fact never lands; `offer.py pending` lists the waiting cards at each stopping point.
+  fact never lands, and one that names a fact on an older waiting card cancels that card too;
+  `offer.py pending` lists the waiting cards at each stopping point.
 - The prompt hook stores only whether your latest prompt was a plain yes, and when, never its
   text, and prunes session folders idle for 14 days.
 

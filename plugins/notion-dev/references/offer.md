@@ -15,7 +15,8 @@ Gather facts silently while you work; never interrupt a task to offer one. Offer
 point (a task finished, or before the session would end) or when the owner asks, with every
 pending fact on one card. At every stopping point first run
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" pending`: it lists the cards the owner already
-confirmed that wait for a commit; retry `--apply <card>` for each, with no new yes. A fact
+confirmed that wait for a commit; retry `--apply <card>` for each, with no new yes. A denied or
+blocked retry follows the plain-yes rule in `## Replies`. A fact
 qualifies only when it changes an epic brief or the knowledge bundle: a deployment, a decision,
 a reply, a role change. Never infer a human decision: a human-sourced fact you did not hear from
 the owner in this session needs a pointer to its evidence, and so the check below. Never offer
@@ -49,8 +50,8 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" init --run <check id> --ticket offer
    ```
    Write `$OFFER_DIR/facts.json` in `references/fact-routing.md` step 1's format, one entry per
-   pointer-sourced fact: the pointer as `evidence`, the epic guard's logical keys as `epics`
-   (`["unknown"]` without `--epic`). Then
+   pointer-sourced fact, its `id` reused in `offer.json`: the pointer as `evidence`, the epic
+   guard's logical keys as `epics` (`["unknown"]` without `--epic`). Then
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" prepare --role fact-check --file facts=$OFFER_DIR/facts.json`,
    and read `${CLAUDE_PLUGIN_ROOT}/references/fact-routing.md` step 2 for the rest of the check:
    its dispatch of `notion-dev:fact-checker` and permissions, `attach`, `workflow.py
@@ -80,11 +81,13 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
                           "change": "<one line>", "diff": "<the proposal block, verbatim>"}],
                "bundle": "yes"}]}
    ```
-   `source` is `you` or the pointer; `check` is `null` for `you`, else
-   `{"verdict": …, "citation": …}` from the verdicts; an `unsupported` fact has `epics: []` and
-   `bundle: "no"`. `dirty` is true when the tree fails new-info's clean-tree rule. Then
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" card --input "$OFFER_DIR/offer.json"`, show
-   its `text` verbatim, and end the turn. Keep its `card` id for `--apply`.
+   `source` is `you` or the pointer; a pointer-sourced fact keeps its `facts.json` `id`; `check`
+   is `null` for `you`, else `{"verdict": …, "citation": …}` from the verdicts; an `unsupported`
+   fact has `epics: []` and `bundle: "no"`. `dirty` is true when the tree fails new-info's
+   clean-tree rule. Then, with `--state` and `--worker` only when a pointer-sourced fact is on it,
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" card --input "$OFFER_DIR/offer.json" --state "$RUNTIME_STATE" --worker <id>`:
+   it refuses a verdict, citation or narrowed wording the accepted check did not give, and a
+   checked fact left off. Show its `text` verbatim and end the turn. Keep its `card` id for `--apply`.
 
 Under `--offer` new-info's `## Report` and result write do not apply: the card is the output.
 
@@ -157,3 +160,5 @@ To a card, the one most recently shown:
   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome discarded`.
   Otherwise `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`. After a `no` those facts
   are declined; after a correction, `--offer` again with the corrected facts for a new card.
+  When the reply names a fact on an older card that `offer.py pending` lists, cancel that card
+  too, `apply-end --card <that card> --outcome discarded`, and `--offer` its other facts again.

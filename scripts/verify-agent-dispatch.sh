@@ -217,6 +217,10 @@ assert_present "facts.py RULES: evidence the checker cannot reach read-only is u
   "$FPY" 1 "$(total_lines "$FPY")" '"statement the evidence does show; unverifiable when the evidence is one you cannot reach "$'
 assert_present "facts.py RULES: unsupported only when reachable evidence contradicts or does not show the fact" \
   "$FPY" 1 "$(total_lines "$FPY")" '"citation naming it; unsupported only when evidence you can reach contradicts or does not "$'
+assert_present "facts.py RULES: a contradiction in any reachable evidence is unsupported, even with other evidence out of reach" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"show the fact\. A contradiction in any evidence you can reach is unsupported, even when "$'
+assert_present "facts.py RULES: unverifiable only when nothing reachable bears on the fact" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"other evidence is out of reach; unverifiable only when nothing reachable bears on the fact\. "$'
 assert_present "review-and-merge: switching to local review records \`fallback:local-code-review\`" \
   "$RMS0" 1 "$(total_lines "$RMS0")" 'do not retrigger that external seat during this run; record `fallback:local-code-review`$'
 

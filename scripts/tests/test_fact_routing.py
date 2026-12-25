@@ -170,6 +170,10 @@ class FactRoutingTests(unittest.TestCase):
         self.assertIn("else unverifiable with citation 'notion evidence not in packet'", facts.RULES)
         self.assertNotIn("else unsupported", facts.RULES)
 
+    def test_the_rules_put_a_reachable_contradiction_before_unverifiable(self):
+        self.assertIn("A contradiction in any evidence you can reach is unsupported, even when other evidence is "
+                      "out of reach; unverifiable only when nothing reachable bears on the fact.", facts.RULES)
+
     def test_an_unverifiable_check_publishes_without_narrowed_wording(self):
         key = self.rt.prepare("fact-check", {"facts": str(self.facts_file())})["worker"]
         self.rt.attach(key, "agent-1")

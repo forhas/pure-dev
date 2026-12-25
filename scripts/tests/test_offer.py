@@ -63,6 +63,14 @@ def pointer(id="F2", verdict="supported", citation="PR #1 merged", epics=None, b
             "epics": [epic("STO-67", BRIEF_Y)] if epics is None else epics, "bundle": bundle}
 
 
+def rows_for(facts):
+    """The accepted check's rows that match every pointer-sourced fact on the card."""
+    return [{"id": item["id"], "verdict": item["check"]["verdict"], "source": "reproducible",
+             "narrowed": item["fact"] if item["check"]["verdict"] == "narrowed" else None,
+             "citation": item["check"]["citation"]}
+            for item in facts if isinstance(item, dict) and item.get("source") != "you" and isinstance(item.get("check"), dict)]
+
+
 class OfferTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="notion-offer-")
@@ -70,8 +78,44 @@ class OfferTests(unittest.TestCase):
         self.repo = make_repo(self.temp.name)
         self.session = "sess-A"
 
-    def card(self, facts, dirty=False, session=None, at=T0):
-        return offer.make_card(self.repo, session or self.session, {"dirty": dirty, "facts": facts}, at)
+    def card(self, facts, dirty=False, session=None, at=T0, checks="match"):
+        checks = rows_for(facts) if checks == "match" else checks
+        return offer.make_card(self.repo, session or self.session, {"dirty": dirty, "facts": facts}, at, checks)
+
+    def assertUnbound(self, facts, checks, fact_id):
+        with self.assertRaises(Invalid) as caught:
+            self.card(facts, checks=checks)
+        self.assertIn(fact_id, str(caught.exception))
+        self.assertEqual(list(offer.offers_dir(self.repo, self.session).glob("card-*.json")), [])
+
+    def test_card_binds_to_the_accepted_check(self):
+        self.card([you(), pointer()])
+        self.card([you()], checks=None)
+
+    def test_card_refuses_a_verdict_the_check_did_not_give(self):
+        rows = [dict(rows_for([pointer()])[0], verdict="unsupported")]
+        self.assertUnbound([pointer()], rows, "F2")
+
+    def test_card_refuses_a_citation_the_check_did_not_give(self):
+        rows = [dict(rows_for([pointer()])[0], citation="PR #1 is open")]
+        self.assertUnbound([pointer()], rows, "F2")
+
+    def test_card_refuses_narrowed_wording_the_check_did_not_give(self):
+        narrowed = dict(pointer(verdict="narrowed"), fact="PR #1 was approved.")
+        rows = [dict(rows_for([narrowed])[0], narrowed="PR #1 was reviewed.")]
+        self.assertUnbound([narrowed], rows, "F2")
+        self.card([narrowed])
+
+    def test_card_refuses_to_drop_a_checked_fact(self):
+        rows = rows_for([pointer()]) + rows_for([pointer(id="F3")])
+        self.assertUnbound([pointer()], rows, "F3")
+        self.assertUnbound([you(), dict(you(id="F3"))], rows_for([pointer(id="F3")]), "F3")
+
+    def test_card_refuses_a_pointer_fact_the_check_did_not_cover(self):
+        self.assertUnbound([pointer(), pointer(id="F4")], rows_for([pointer()]), "F4")
+
+    def test_card_refuses_pointer_facts_without_a_check(self):
+        self.assertUnbound([you(), pointer()], None, "F2")
 
     def say(self, text, at=T1, session=None):
         offer.record_prompt(self.repo, session or self.session, text, at)
@@ -404,6 +448,25 @@ class OfferTests(unittest.TestCase):
                               capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2)
         self.assertIn("error", json.loads(done.stderr))
+
+    def test_cli_card_binds_pointer_facts_to_the_check(self):
+        state, key = self.checked_worker()
+        offer_json = Path(self.temp.name) / "offer.json"
+        offer_json.write_text(json.dumps({"facts": [pointer(id="F1", citation="MERGED")]}), encoding="utf-8")
+        base = [sys.executable, str(SCRIPTS / "offer.py"), "--session", self.session, "card", "--input", str(offer_json)]
+        for extra, says in (([], "need --state and --worker"), (["--state", str(state)], "together"),
+                            (["--worker", key], "together")):
+            done = subprocess.run(base + extra, cwd=str(self.repo), capture_output=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 2, extra)
+            self.assertIn(says, json.loads(done.stderr)["error"], extra)
+        done = subprocess.run(base + ["--state", str(state), "--worker", key], cwd=str(self.repo),
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        offer_json.write_text(json.dumps({"facts": [pointer(id="F1", citation="OPEN")]}), encoding="utf-8")
+        done = subprocess.run(base + ["--state", str(state), "--worker", key], cwd=str(self.repo),
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("F1", json.loads(done.stderr)["error"])
 
 
 def payload_for(args, session="sess-A", cwd=None, agent=None, skill="notion-dev:new-info", tool="Skill"):

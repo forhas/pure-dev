@@ -15,7 +15,7 @@ the user chose **Skip** at the gate or one that `failed`; so does a stopped run.
 ## Gate
 
 - Interactive: print the fact and `AskUserQuestion` — **Save** (default) / **Skip**. Under
-  `--route` with `gate: true`, print `Source: human — <citation>` above it.
+  `--route` with `gate: true`, print `Source: <source>, <verdict> — <citation>` above it.
 - `--non-interactive`, and `--route` with `gate: false`: save, and list it with the report's
   non-interactive decisions.
 
