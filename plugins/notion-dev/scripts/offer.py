@@ -138,19 +138,21 @@ def validate(offer):
 
 def bind(offer, checks):
     """Hold every pointer-sourced fact to the accepted fact-check's row of the same id, so a card
-    can only show the verdict and citation the check gave, in the wording it checked (or its
-    narrowed wording), and drops none."""
+    can only show the source, verdict and citation the check gave, in the wording it checked (or
+    its narrowed wording), and drops none."""
     pointers = {item["id"]: item for item in offer["facts"] if item["source"] != "you"}
     if checks is None:
         require(not pointers, "fact " + ", ".join(pointers) + ": pointer-sourced facts need --state and "
                 "--worker, the accepted fact-check they were checked by")
         return
     rows = {row.get("id"): row for row in checks}
-    for fact_id in rows:
-        require(fact_id in pointers, "fact " + str(fact_id) + " was checked but is not on the card as a pointer-sourced fact")
+    dropped = [str(fact_id) for fact_id in rows if fact_id not in pointers]
+    require(not dropped, "fact " + ", ".join(dropped) + ": checked but not on the card as a pointer-sourced fact")
     for fact_id, item in pointers.items():
         row = rows.get(fact_id)
         require(row is not None, "fact " + fact_id + " is not in the accepted fact-check")
+        require(item["source"] == row.get("evidence"),
+                "fact " + fact_id + ": the card's source differs from the evidence the check was given")
         for key in ("verdict", "citation"):
             require(item["check"][key] == row.get(key),
                     "fact " + fact_id + ": check." + key + " differs from the accepted fact-check's")
@@ -318,10 +320,10 @@ def verdicts(state_path, worker):
         require(checked.get("accepted") and not checked["terminated"],
                 "accept the fact-check result first; an unaccepted check verifies nothing")
         rows = checked["result"]["facts"]
-        wording = {item["id"]: item["fact"] for item in checked["facts"]}
-    # `fact` is the wording the checker was given, which a supported card fact must keep.
+        given = {item["id"]: item for item in checked["facts"]}
+    # `fact` and `evidence` are what the checker was given: a card fact keeps both.
     return [dict({key: row.get(key) for key in ("id", "verdict", "source", "narrowed", "citation")},
-                 fact=wording.get(row.get("id"))) for row in rows]
+                 **{key: given.get(row.get("id"), {}).get(key) for key in ("fact", "evidence")}) for row in rows]
 
 
 def base_branch(root):

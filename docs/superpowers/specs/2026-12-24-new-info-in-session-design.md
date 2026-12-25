@@ -138,10 +138,10 @@ by default.
 5. **The card.** A new script subcommand (e.g. `facts.py card`) stores the card outside the tree,
    keyed by `session_id`: facts, sources, verdicts, every proposal, the git blob id of each brief
    file each proposal was judged from, a digest, and its creation time. Given the accepted
-   fact-check (`--state`, `--worker`), it refuses a card whose verdict, citation or wording (the
-   wording checked, or the narrowed one) differs from the check's for that fact id, or that
-   leaves a checked fact off, so the card cannot misstate a check. It prints the card, which
-   Claude shows verbatim:
+   fact-check (`--state`, `--worker`), it refuses a card whose source, verdict, citation or
+   wording (the wording checked, or the narrowed one) differs from the check's for that fact id,
+   or that leaves a checked fact off, so the card cannot misstate a check. It prints the card,
+   which Claude shows verbatim:
 
    ```
    Record 2 facts?

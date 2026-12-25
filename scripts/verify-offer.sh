@@ -31,13 +31,16 @@ fi
 # Named, so deleting a test cannot pass: a confirmed card waiting for a commit survives discard
 # and a new card; only the plain-yes verdict of a prompt is stored, never its text; a record
 # without that verdict confirms nothing; `pending` lists the waiting cards; an `unverifiable`
-# fact reaches the card marked so; a card shows only the accepted check's verdicts and drops none.
+# fact reaches the card marked so; a card shows only the accepted check's source, verdicts and
+# wording, and drops none of its facts.
 for t in test_discard_keeps_confirmed test_new_card_keeps_confirmed test_stored_prompt_is_only_the_verdict \
          test_record_without_yes_does_not_confirm test_pending_lists_confirmed_cards \
          test_unverifiable_fact_is_recorded_and_marked test_card_refuses_a_verdict_the_check_did_not_give \
          test_card_refuses_a_citation_the_check_did_not_give test_card_refuses_narrowed_wording_the_check_did_not_give \
          test_card_refuses_to_drop_a_checked_fact test_card_refuses_pointer_facts_without_a_check \
-         test_card_refuses_wording_the_check_did_not_check \
+         test_card_refuses_wording_the_check_did_not_check test_card_refuses_a_source_the_check_did_not_check \
+         test_card_refuses_an_accepted_check_with_every_checked_fact_dropped \
+         test_card_refuses_a_pointer_fact_the_check_did_not_cover test_card_binds_to_the_accepted_check \
          test_cli_card_binds_pointer_facts_to_the_check; do
   if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "test_offer.OfferTests.$t" 2>/dev/null; then
     ok "offer.py: $t"
@@ -68,7 +71,11 @@ if [ -f "$OF" ]; then
     assert_present "the card command passes the accepted check (\`--state \"\$RUNTIME_STATE\" --worker <id>\`)" "$OF" "$O0" "$A0" \
       'offer\.py" card --input "\$OFFER_DIR/offer\.json" --state "\$RUNTIME_STATE" --worker <id>`'
     assert_present "a pointer-sourced fact keeps its \`facts.json\` \`id\` in the offer" "$OF" "$O0" "$A0" \
-      'a pointer-sourced fact keeps its `facts\.json` `id`'
+      'its `facts\.json` `id`; `check` is `null` for `you`'
+    assert_present "a pointer \`source\` is its checked \`evidence\` verbatim" "$OF" "$O0" "$A0" \
+      '`source` is `you` or the pointer, its checked `evidence` verbatim'
+    assert_present "the card takes \`--state\` and \`--worker\` whenever step 1's check was accepted" "$OF" "$O0" "$A0" \
+      '^   Then, with `--state` and `--worker` whenever step 1.s check was accepted'
     assert_present "the offer's fact-check is a session-scoped run (\`--ticket offer\`)" "$OF" "$O0" "$A0" \
       'init --run <check id> --ticket offer'
     assert_present "an \`unverifiable\` fact continues to the card, marked so" "$OF" "$O0" "$A0" \
@@ -112,6 +119,11 @@ if [ -f "$OF" ]; then
     # A decline or correction naming a fact on an older waiting card cancels that card too.
     assert_present "a reply naming a fact on an older waiting card cancels it (\`--outcome discarded\`)" "$OF" "$R0" "$LO" \
       '^  too, `apply-end --card <that card> --outcome discarded`'
+    # Declined (never offered again) is only what the reply names; the rest of a cancelled card stays.
+    assert_present "after a \`no\`, only the facts it names are declined" "$OF" "$R0" "$LO" \
+      '^  After a `no`, only the facts it names are declined'
+    assert_present "a fact on a cancelled card the reply did not name stays offerable" "$OF" "$R0" "$LO" \
+      'a fact on a cancelled card that the reply did not name stays offerable\.'
     assert_present "the older card's \`offer.py pending\` condition" "$OF" "$R0" "$LO" \
       'names a fact on an older card that `offer\.py pending` lists, cancel that card$'
     assert_count "Replies cites \`--outcome discarded\` three times on purpose (a decline or correction; an older waiting card; a blocked apply)" "$OF" "$R0" "$LO" \
@@ -130,8 +142,9 @@ assert_present "next-task.md stays user-invoked (\`disable-model-invocation: tru
   '^disable-model-invocation: true$'
 assert_present "the description says a model-started run passes \`--offer\` and resumes with \`--apply <card>\`" "$NI" 1 5 \
   '^description: .*`--offer`.*`--apply <card>`'
+# Early in the description, so a truncated skill list keeps it.
 assert_present "the description sends a session that lost a card id to \`offer.py pending\` at a stopping point" "$NI" 1 5 \
-  '^description: .*`--apply <card>`, for each card `offer\.py pending` lists at a stopping point\.$'
+  '^description: .{0,260}at a stopping point, never mid-task, first `--apply <card>` each card `offer\.py pending` lists'
 assert_present "the argument hint names \`--offer\` and \`--apply <card>\`" "$NI" 1 5 '^argument-hint: .*--offer.*--apply <card>'
 assert_present "the description limits offers to a notion-dev project (\`.claude/notion-dev.config.json\`)" "$NI" 1 5 \
   '^description: .*only in a notion-dev project \(a repo with `\.claude/notion-dev\.config\.json`\)'

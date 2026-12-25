@@ -26,10 +26,11 @@ plugin got there. Newest first.
   evidence the checker reached contradicts or does not show the fact, and a contradiction in any
   reachable evidence wins over evidence out of reach.
 - `offer.py card` takes the accepted fact-check (`--state`, `--worker`) and refuses a card whose
-  verdict, citation or wording is not the check's (the wording checked, or its narrowed wording),
-  or that drops a checked fact.
+  source, verdict, citation or wording is not the check's (the wording checked, or its narrowed
+  wording), or that drops a checked fact.
 - A `no` or a correction cancels the card even when it already waits for a commit, so a withdrawn
   fact never lands, and one that names a fact on an older waiting card cancels that card too;
+  only the facts a `no` names are declined, so the rest of a cancelled card can be offered again;
   `offer.py pending` lists the waiting cards at each stopping point.
 - The prompt hook stores only whether your latest prompt was a plain yes, and when, never its
   text, and prunes session folders idle for 14 days.

@@ -16,11 +16,11 @@ point (a task finished, or before the session would end) or when the owner asks,
 pending fact on one card. At every stopping point first run
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" pending`: it lists the cards the owner already
 confirmed that wait for a commit; retry `--apply <card>` for each, with no new yes. A denied or
-blocked retry follows the plain-yes rule in `## Replies`. A fact
-qualifies only when it changes an epic brief or the knowledge bundle: a deployment, a decision,
-a reply, a role change. Never infer a human decision: a human-sourced fact you did not hear from
-the owner in this session needs a pointer to its evidence, and so the check below. Never offer
-again a fact the owner declined in this session.
+blocked retry follows the plain-yes rule in `## Replies`. A fact qualifies only when it changes
+an epic brief or the knowledge bundle: a deployment, a decision, a reply, a role change. Never
+infer a human decision: a human-sourced fact you did not hear from the owner in this session
+needs a pointer to its evidence, and so the check below. Never offer again a fact the owner
+declined in this session.
 
 To offer, call the Skill tool with `notion-dev:new-info` and the `--offer` arguments below.
 
@@ -57,8 +57,9 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
    its dispatch of `notion-dev:fact-checker` and permissions, `attach`, `workflow.py
    await-worker`, `runtime.py accept`, and when a check cannot finish. Then
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" verdicts --state "$RUNTIME_STATE" --worker <id>`
-   gives each fact's checked `fact`, `verdict`, `narrowed` and `citation`. An `unsupported` fact is not judged;
-   it reaches the card as not recorded. A `narrowed` fact continues in its narrowed wording. An
+   gives each fact's checked `fact` and `evidence`, its `verdict`, `narrowed` and `citation`. An
+   `unsupported` fact is not judged; it reaches the card as not recorded. A `narrowed` fact
+   continues in its narrowed wording. An
    `unverifiable` fact (evidence the checker cannot reach) continues to the card marked so;
    the owner's yes decides it. A check that cannot finish drops every pointer-sourced fact, the
    cause told to the owner; owner-stated facts continue. Never check the facts yourself.
@@ -81,13 +82,15 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
                           "change": "<one line>", "diff": "<the proposal block, verbatim>"}],
                "bundle": "yes"}]}
    ```
-   `source` is `you` or the pointer; a pointer-sourced fact keeps its `facts.json` `id`; `check`
-   is `null` for `you`, else `{"verdict": …, "citation": …}` from the verdicts; an `unsupported`
-   fact has `epics: []` and `bundle: "no"`. `dirty` is true when the tree fails new-info's
-   clean-tree rule. Then, with `--state` and `--worker` only when a pointer-sourced fact is on it,
+   `source` is `you` or the pointer, its checked `evidence` verbatim; a pointer-sourced fact keeps
+   its `facts.json` `id`; `check` is `null` for `you`, else `{"verdict": …, "citation": …}` from
+   the verdicts; an `unsupported` fact has `epics: []` and `bundle: "no"`. `dirty` is true when
+   the tree fails new-info's clean-tree rule.
+   Then, with `--state` and `--worker` whenever step 1's check was accepted (a check that could
+   not finish has no accepted worker: run without them),
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" card --input "$OFFER_DIR/offer.json" --state "$RUNTIME_STATE" --worker <id>`:
-   it refuses a verdict, citation or wording the accepted check did not give (a fact keeps the
-   wording checked, or its narrowed wording), and a checked fact left off. Show its `text`
+   it refuses a source, verdict, citation or wording the accepted check did not give (a fact keeps
+   the wording checked, or its narrowed wording), and a checked fact left off. Show its `text`
    verbatim and end the turn. Keep its `card` id for `--apply`.
 
 Under `--offer` new-info's `## Report` and result write do not apply: the card is the output.
@@ -159,7 +162,9 @@ To a card, the one most recently shown:
 - `no`, or a correction (anything else, a `no` that names a change included) → cancel the card
   first. If `offer.py pending` lists it (confirmed, waiting for a commit):
   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome discarded`.
-  Otherwise `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`. After a `no` those facts
-  are declined; after a correction, `--offer` again with the corrected facts for a new card.
+  Otherwise `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`.
+  After a `no`, only the facts it names are declined (a bare `no`: every fact on that card);
+  a fact on a cancelled card that the reply did not name stays offerable. After a correction,
+  `--offer` again with the corrected facts for a new card.
   When the reply names a fact on an older card that `offer.py pending` lists, cancel that card
   too, `apply-end --card <that card> --outcome discarded`, and `--offer` its other facts again.

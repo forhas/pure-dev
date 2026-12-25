@@ -67,7 +67,7 @@ def rows_for(facts):
     """The accepted check's rows that match every pointer-sourced fact on the card."""
     return [{"id": item["id"], "verdict": item["check"]["verdict"], "source": "reproducible",
              "narrowed": item["fact"] if item["check"]["verdict"] == "narrowed" else None,
-             "citation": item["check"]["citation"],
+             "citation": item["check"]["citation"], "evidence": item["source"],
              "fact": "the wording before narrowing" if item["check"]["verdict"] == "narrowed" else item["fact"]}
             for item in facts if isinstance(item, dict) and item.get("source") != "you" and isinstance(item.get("check"), dict)]
 
@@ -112,6 +112,15 @@ class OfferTests(unittest.TestCase):
             with self.subTest(verdict):
                 rows = [dict(rows_for([pointer(verdict=verdict)])[0], fact="PR #1 was opened.")]
                 self.assertUnbound([pointer(verdict=verdict)], rows, "F2")
+
+    def test_card_refuses_a_source_the_check_did_not_check(self):
+        rows = [dict(rows_for([pointer()])[0], evidence="PR #2")]
+        self.assertUnbound([pointer()], rows, "F2")
+
+    def test_card_refuses_an_accepted_check_with_every_checked_fact_dropped(self):
+        rows = rows_for([pointer()]) + rows_for([pointer(id="F3")])
+        self.assertUnbound([you()], rows, "F2")
+        self.assertUnbound([you()], rows, "F3")
 
     def test_card_refuses_to_drop_a_checked_fact(self):
         rows = rows_for([pointer()]) + rows_for([pointer(id="F3")])
@@ -430,7 +439,7 @@ class OfferTests(unittest.TestCase):
         state, key = self.checked_worker()
         self.assertEqual(offer.verdicts(state, key), [
             {"id": "F1", "verdict": "supported", "source": "reproducible", "narrowed": None, "citation": "MERGED",
-             "fact": "PR #1 merged."}])
+             "fact": "PR #1 merged.", "evidence": "gh pr view 1"}])
 
     def test_verdicts_refuse_unaccepted_or_terminated(self):
         state, key = self.checked_worker(accept=False)
@@ -460,7 +469,8 @@ class OfferTests(unittest.TestCase):
     def test_cli_card_binds_pointer_facts_to_the_check(self):
         state, key = self.checked_worker()
         offer_json = Path(self.temp.name) / "offer.json"
-        offer_json.write_text(json.dumps({"facts": [pointer(id="F1", citation="MERGED")]}), encoding="utf-8")
+        checked = dict(pointer(id="F1", citation="MERGED"), source="gh pr view 1")
+        offer_json.write_text(json.dumps({"facts": [checked]}), encoding="utf-8")
         base = [sys.executable, str(SCRIPTS / "offer.py"), "--session", self.session, "card", "--input", str(offer_json)]
         for extra, says in (([], "need --state and --worker"), (["--state", str(state)], "together"),
                             (["--worker", key], "together")):
@@ -470,7 +480,8 @@ class OfferTests(unittest.TestCase):
         done = subprocess.run(base + ["--state", str(state), "--worker", key], cwd=str(self.repo),
                               capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
-        offer_json.write_text(json.dumps({"facts": [pointer(id="F1", citation="OPEN")]}), encoding="utf-8")
+        offer_json.write_text(json.dumps({"facts": [dict(checked, check={"verdict": "supported", "citation": "OPEN"})]}),
+                              encoding="utf-8")
         done = subprocess.run(base + ["--state", str(state), "--worker", key], cwd=str(self.repo),
                               capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2)

@@ -1,5 +1,5 @@
 ---
-description: Route new facts to every epic brief and the knowledge bundle they change — use it when the owner or this session established such a fact (a deployment, decision, reply, role change), offered at a stopping point and never mid-task with every pending fact on one card, and only in a notion-dev project (a repo with `.claude/notion-dev.config.json`); a model-started run passes `--offer` and resumes with `--apply <card>`, for each card `offer.py pending` lists at a stopping point.
+description: Route new facts to every epic brief and the knowledge bundle they change — use it when the owner or this session established such a fact (a deployment, decision, reply, role change); at a stopping point, never mid-task, first `--apply <card>` each card `offer.py pending` lists, then offer every pending fact on one card; only in a notion-dev project (a repo with `.claude/notion-dev.config.json`); a model-started run passes `--offer`, then `--apply <card>` on a plain yes.
 argument-hint: "<information> [--epic <id>]… [/notion-dev:new-info <information> [--epic <id>]…]… [--non-interactive] [--pr] | <information> --source <you|pointer> [--epic <id>]… … --offer | --apply <card> | --spec-drift [--since <rev>] | --route <file>"
 ---
 
