@@ -160,8 +160,8 @@ if [ -f "$NI" ]; then
     if [ -n "$RT" ]; then
       assert_present "--route: loads the facts only through \`route-view\`, stopping on a non-zero exit" \
         "$NI" "$RT" "$RP" 'workflow\.py" route-view --route <file>`.*A non-zero exit stops the run before anything is touched'
-      assert_present "--route: \`gate: false\` takes the non-interactive branch, \`gate: true\` the interactive one with its \`Source: human\`" \
-        "$NI" "$RT" "$RP" 'An entry with `gate: false`.*non-interactive branch.*An entry with `gate: true`.*`Source: human — <citation>`'
+      assert_present "--route: \`gate: false\` takes the non-interactive branch, \`gate: true\` (human or \`unverifiable\`) the interactive one with its \`Source: <source>, <verdict> — <citation>\`" \
+        "$NI" "$RT" "$RP" 'An entry with `gate: false`.*non-interactive branch.*An entry with `gate: true` — a human-sourced fact or one the check found `unverifiable`.*`Source: <source>, <verdict> — <citation>`'
       assert_present "--route: the Notion entry carries a \`**Source:**\` line" "$NI" "$RT" "$RP" 'The `### Notion epic` entry gains a line after `\*\*Fact:\*\*`: `\*\*Source:\*\* routed from the <ticket> run'
       assert_present "--route: no \`notion-dev:session-closeout\` of its own" "$NI" "$RT" "$RP" 'do not invoke `notion-dev:session-closeout`'
       assert_present "gate: under \`--route\`, step 2 decides each fact's branch" "$NI" "$P0" "$PR" '^Under `--route`, `## \\`--route\\`` step 2 decides'
@@ -285,8 +285,10 @@ if [ -f "$FR" ]; then
     assert_present "fact-routing: \`fact-route\` decides, with \`--own-epic\` and \`--non-interactive\`" \
       "$FR" "$F3" "$F4" 'workflow\.py" fact-route --state "\$RUNTIME_STATE" --worker <id> --own-epic <.*> \[--non-interactive\]'
     assert_present "fact-routing: at most \`**3**\` routed facts per run" "$FR" "$F3" "$F4" 'anything beyond \*\*3\*\* routed facts'
-    assert_present "fact-routing: a human-sourced fact routes only through the gate of an interactive run" \
-      "$FR" "$F3" "$F4" '^- \*\*Routed through the gate\*\*: a `human` fact in an interactive run'
+    assert_present "fact-routing: a \`human\` or \`unverifiable\` fact routes only through the gate of an interactive run" \
+      "$FR" "$F3" "$F4" '^- \*\*Routed through the gate\*\*: a `human` or `unverifiable` fact in an interactive run'
+    assert_present "fact-routing: a \`human\` or \`unverifiable\` fact is handed off in a non-interactive run" \
+      "$FR" "$F3" "$F4" '^  `human` or `unverifiable` fact in a non-interactive run'
     assert_present "fact-routing: \`route-view\` refuses an edited \`route.json\`" "$FR" "$F3" "$F4" '^Never edit `route\.json`: `route-view` refuses'
     assert_present "fact-routing: new-info runs inline with \`--route\` and nothing else" \
       "$FR" "$F4" "$F5" 'arguments `--route <runtime dir>/route\.json` and nothing else'

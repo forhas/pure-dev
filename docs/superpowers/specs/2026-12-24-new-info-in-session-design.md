@@ -128,7 +128,8 @@ by default.
    `fact-checker` exactly as `fact-routing.md` step 2 runs it (`runtime.py prepare --role
    fact-check`, dispatch, accept). `runtime.py init` today requires `--ticket`; add a
    session-scoped run that needs none. `unsupported` facts do not reach the epics; the card lists
-   them as "not recorded: <citation>". `narrowed` facts carry the narrowed wording. A check that
+   them as "not recorded: <citation>". `narrowed` facts carry the narrowed wording; `unverifiable`
+   ones (evidence the checker cannot reach, item 8 below) reach the card marked so. A check that
    cannot finish drops the derived facts from the card with the cause; owner-stated facts proceed.
 4. **Judge.** For each fact, in order: Scope and the per-epic Read/judge as today, read-only,
    against `origin/<epicBranch>` (fetched), producing each epic's proposal (`affected` with the
@@ -156,8 +157,9 @@ by default.
 
 ### 3. The yes, and the apply
 
-- A `UserPromptSubmit` hook records the session's latest prompt text and time, outside the tree
-  (last prompt only). Fails open: no record means "not confirmed".
+- A `UserPromptSubmit` hook records whether the session's latest prompt is a plain yes, and its
+  time, outside the tree (last prompt only; never the text, item 9 below). Fails open: no record
+  means "not confirmed".
 - On a yes, Claude calls the Skill tool with `notion-dev:new-info --apply <card>`. The
   `PreToolUse` guard (§4) runs `facts.py confirm --card <card> --session <id>` itself, and blocks
   the call unless all hold:
@@ -220,7 +222,7 @@ line saying so after the closeout; the ban during the run is unchanged.
 `agents/carlos.md` §8 adds one step before "show the owner": every fact Carlos found in a source
 goes through the `fact-checker` (the session-scoped run of §2 step 3). `unsupported` facts are not
 proposed; Carlos keeps them in `## Open items` with the citation. `narrowed` facts are proposed in
-the narrowed wording. The FACT/SOURCE/EPICS block gains `CHECK: <verdict> — <citation>`. The rest
+the narrowed wording; `unverifiable` ones are proposed with that verdict (item 8 below). The FACT/SOURCE/EPICS block gains `CHECK: <verdict> — <citation>`. The rest
 of §8 — the owner's yes, `new-info-prompt`, `launch`, reading the launched result — is unchanged.
 Its line "which stays owner-invoked" becomes "which Carlos never runs itself".
 
@@ -278,6 +280,13 @@ session.
    the shared write path every command uses assumes the primary.
 6. `source: you` is protected by the card line and the owner's yes, not by code.
 7. An interactive ticket run's handed-off facts are offered on a card after the run ends.
+8. (The owner's decision, 2026-12-25.) Evidence the read-only checker cannot reach (an email,
+   chat or meeting, or Notion state without a captured snapshot) gets verdict `unverifiable`, not
+   `unsupported`: the fact is shown with its source and the owner's yes decides it (an offer card,
+   Carlos's `CHECK:` line, or new-info's gate in an interactive ticket run; a non-interactive run
+   hands it off). Evidence the checker can reach must still pass; `unsupported` is not recorded.
+9. The prompt hook stores only whether the latest prompt was a plain yes, and when; never its
+   text.
 
 ## Left to the builder
 

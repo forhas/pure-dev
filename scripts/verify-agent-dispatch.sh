@@ -197,12 +197,12 @@ if [ -f "$F" ]; then
   assert_absent "agent fact-checker: no Edit and no mcp__ tool in tools" \
     "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|mcp__)'
   agent_pin "$F" "agent fact-checker: the body limits writes to submission.json" 'The one file you write is .submission\.json.'
-  agent_pin "$F" "agent fact-checker: Notion evidence absent from the packet is unsupported" \
-    'notion evidence not in packet'
+  agent_pin "$F" "agent fact-checker: Notion evidence absent from the packet is \`unverifiable\`" \
+    'return `unverifiable` with citation `notion evidence not in packet`'
 fi
 FR0=plugins/notion-dev/references/fact-routing.md
-assert_present "fact-routing: a Notion-state fact without a packet snapshot is handed off as notion evidence not in packet" \
-  "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means .unsupported. with citation .notion evidence not in packet.,'
+assert_present "fact-routing: a Notion-state fact without a packet snapshot is \`unverifiable\`, citing notion evidence not in packet" \
+  "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means `unverifiable` with citation .notion evidence not in packet.,'
 assert_present "fact-routing: the checker never fetches Notion" \
   "$FR0" 1 "$(total_lines "$FR0")" 'never a Notion fetch'
 # The checker's brief is facts.py's RULES (its packet's fact_rules), not fact-routing.md: pin the
@@ -211,8 +211,12 @@ FPY=plugins/notion-dev/scripts/facts.py
 RMS0=plugins/notion-dev/skills/review-and-merge/SKILL.md
 assert_present "facts.py RULES: Notion state only from a captured snapshot the evidence names" \
   "$FPY" 1 "$(total_lines "$FPY")" '"read-only command re-run; Notion state only from a captured snapshot the evidence names, "$'
-assert_present "facts.py RULES: no snapshot is unsupported with citation 'notion evidence not in packet'" \
-  "$FPY" 1 "$(total_lines "$FPY")" '"else unsupported with citation .notion evidence not in packet.\)\.'
+assert_present "facts.py RULES: no snapshot is unverifiable with citation 'notion evidence not in packet'" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"else unverifiable with citation .notion evidence not in packet.\)\.'
+assert_present "facts.py RULES: evidence the checker cannot reach read-only is unverifiable" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"statement the evidence does show; unverifiable when the evidence is one you cannot reach "$'
+assert_present "facts.py RULES: unsupported only when reachable evidence contradicts or does not show the fact" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"citation naming it; unsupported only when evidence you can reach contradicts or does not "$'
 assert_present "review-and-merge: switching to local review records \`fallback:local-code-review\`" \
   "$RMS0" 1 "$(total_lines "$RMS0")" 'do not retrigger that external seat during this run; record `fallback:local-code-review`$'
 

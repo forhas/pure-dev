@@ -4,7 +4,8 @@ Claude shows the owner a card of the facts it would record; the owner replies. T
 what decides whether that reply was a plain yes given after the card, so the model's own
 reading of the conversation never authorises a write. State lives under the primary checkout's
 self-ignored `.claude/notion-dev/offers/<session>/`: one `card-<id>.json` per card and
-`last-prompt.json`, the session's latest prompt (written by a hook, last prompt only).
+`last-prompt.json`, whether the session's latest prompt was a plain yes and when (written by a
+hook; never the prompt's text). Session folders idle for 14 days are pruned.
 
 Standard library only. Output is UTF-8 and LF on every platform.
 
@@ -13,10 +14,11 @@ Standard library only. Output is UTF-8 and LF on every platform.
   apply-begin --card C             the card, only once confirmed
   apply-end --card C --outcome O   applied | waiting | stale | discarded
   discard                          discard every proposed card of the session (confirmed stay)
+  pending                          the session's confirmed cards, waiting for a commit
   stale --card C [--branch B]      epics whose brief moved on origin since the card
   verdicts --state S --worker W    the accepted fact-check's verdicts
   guard                            PreToolUse hook: vet a model-started new-info (payload on stdin)
-  record-prompt                    UserPromptSubmit hook: keep the latest prompt (silent, exit 0)
+  record-prompt                    UserPromptSubmit hook: record whether it is a plain yes (silent, exit 0)
 """
 import argparse
 from datetime import datetime, timezone
@@ -26,8 +28,10 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
@@ -42,6 +46,7 @@ OUTCOMES = ("applied", "waiting", "stale", "discarded")
 PLAIN_YES = re.compile(r"^(yes|y|ok|okay|confirm|approve|apply|go ahead|do it)( please)?[.!]?$", re.IGNORECASE)
 PROPOSED = ("proposed",)
 DIRTY_LINE = "Your checkout has uncommitted changes: I'll record this after you commit."
+PRUNE_DAYS = 14
 
 
 def now():
@@ -60,7 +65,27 @@ def offers_dir(root, session):
 
 
 def record_prompt(root, session, prompt, at):
-    atomic_json(offers_dir(root, session) / "last-prompt.json", {"prompt": prompt, "at": at})
+    """Keep only whether the prompt was a plain yes, and when: never the owner's text."""
+    here = offers_dir(root, session)
+    atomic_json(here / "last-prompt.json", {"yes": is_plain_yes(prompt), "at": at})
+    prune_offers(root, here.name)
+
+
+def prune_offers(root, keep):
+    """Best effort: remove session folders whose newest file is over PRUNE_DAYS old. Never raises."""
+    try:
+        cutoff = time.time() - PRUNE_DAYS * 86400
+        for folder in (local_dir(Path(root)) / "offers").iterdir():
+            try:
+                if folder.name == keep or not folder.is_dir():
+                    continue
+                stamps = [entry.stat().st_mtime for entry in folder.iterdir()] or [folder.stat().st_mtime]
+                if max(stamps) < cutoff:
+                    shutil.rmtree(str(folder), ignore_errors=True)
+            except OSError:
+                continue
+    except Exception:
+        pass
 
 
 def is_plain_yes(text):
@@ -125,6 +150,8 @@ def render(card):
         lines.append("%d. %s" % (number, item["fact"]))
         if item["source"] == "you":
             lines.append("   source: you, this session")
+        elif item["check"]["verdict"] == "unverifiable":
+            lines.append("   source: %s — unverifiable: %s" % (item["source"], item["check"]["citation"]))
         else:
             lines.append("   source: %s — checked: %s" % (item["source"], item["check"]["verdict"]))
         for entry in item["epics"]:
@@ -180,12 +207,12 @@ def confirm(root, session, card_id):
         return False, "the card is " + card["state"] + ", not pending"
     try:
         last = read_json(offers_dir(root, session) / "last-prompt.json")
-        said, when = last["prompt"], parse_time(last["at"])
-    except (OSError, ValueError, KeyError, TypeError):
+        said, when = last.get("yes"), parse_time(last["at"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False, "no prompt recorded for this session"
     if when <= parse_time(card["created"]):
         return False, "no answer after the card yet"
-    if not is_plain_yes(said):
+    if said is not True:
         return False, "the reply is not a plain yes"
     set_state(path, card, "confirmed")
     return True, "confirmed"
@@ -205,6 +232,19 @@ def apply_end(root, session, card_id, outcome):
     if outcome != "waiting":
         set_state(path, card, "applied" if outcome == "applied" else "discarded")
     return card
+
+
+def pending(root, session):
+    """The session's confirmed cards (yes given, waiting for a commit), oldest first."""
+    found = []
+    for path in sorted(offers_dir(root, session).glob("card-*.json")):
+        try:
+            card = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if isinstance(card, dict) and card.get("session") == session and card.get("state") == "confirmed":
+            found.append({"card": card.get("id"), "created": card.get("created")})
+    return sorted(found, key=lambda entry: str(entry["created"]))
 
 
 def supersede(root, session):
@@ -308,8 +348,9 @@ def judge(payload, env, tool_input):
         return True, "Carlos records a fact by launching new-info (agents/carlos.md §8), never through --offer."
     root = checkout(cwd)
     if env.get("NOTION_DEV_LAUNCHED") == "1" or (root is not None and live_marker(root, session)):
-        return True, ("This is a ticket run: record facts through the ticket run's fact routing, "
-                      "or have the owner type /notion-dev:new-info.")
+        return True, ("This session was launched by the plugin or runs a live ticket or run-epic run, "
+                      "so it offers no card: record facts through its own fact routing, or have the "
+                      "owner type /notion-dev:new-info.")
     try:
         tokens = shlex.split(tool_input.get("args") or "")
     except ValueError:
@@ -377,6 +418,7 @@ def build_parser():
     end.add_argument("--card", required=True)
     end.add_argument("--outcome", required=True, choices=OUTCOMES)
     sub.add_parser("discard", parents=[common])
+    sub.add_parser("pending", parents=[common])
     sub.add_parser("guard")
     sub.add_parser("record-prompt")
     check = sub.add_parser("verdicts", parents=[common])
@@ -414,6 +456,8 @@ def main(argv=None):
         return emit(apply_end(root, session, args.card, args.outcome))
     if args.command == "discard":
         return emit({"discarded": discard(root, session)})
+    if args.command == "pending":
+        return emit({"pending": pending(root, session)})
     _, card = load(root, session, args.card)
     branch = args.branch or base_branch(root)
     return emit({"stale": stale_epics(root, card, branch)})

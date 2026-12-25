@@ -28,12 +28,19 @@ if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_of
 else
   bad "offer.py: cards, plain yes, confirmation, staleness, verdicts, guard, prompt record"
 fi
-# Named, so deleting the test cannot pass: a confirmed card waiting for a commit survives discard.
-if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_offer.OfferTests.test_discard_keeps_confirmed 2>/dev/null; then
-  ok "discard acts on proposed cards only (test_discard_keeps_confirmed)"
-else
-  bad "discard acts on proposed cards only (test_discard_keeps_confirmed)"
-fi
+# Named, so deleting a test cannot pass: a confirmed card waiting for a commit survives discard
+# and a new card; only the plain-yes verdict of a prompt is stored, never its text; a record
+# without that verdict confirms nothing; `pending` lists the waiting cards; an `unverifiable`
+# fact reaches the card marked so.
+for t in test_discard_keeps_confirmed test_new_card_keeps_confirmed test_stored_prompt_is_only_the_verdict \
+         test_record_without_yes_does_not_confirm test_pending_lists_confirmed_cards \
+         test_unverifiable_fact_is_recorded_and_marked; do
+  if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "test_offer.OfferTests.$t" 2>/dev/null; then
+    ok "offer.py: $t"
+  else
+    bad "offer.py: $t"
+  fi
+done
 
 echo "== references/offer.md =="
 if [ -f "$OF" ]; then
@@ -46,8 +53,13 @@ if [ -f "$OF" ]; then
      && [ "$W0" -lt "$O0" ] && [ "$O0" -lt "$A0" ] && [ "$A0" -lt "$R0" ]; then
     assert_present "any other question to the owner first runs \`offer.py discard\`" "$OF" "$W0" "$O0" \
       'offer\.py" discard'
+    assert_order "every stopping point runs \`offer.py pending\` and retries \`--apply <card>\` for each listed card" "$OF" "$W0" "$O0" \
+      "\`offer.py pending\`" 'offer\.py" pending`: it lists the cards' \
+      "retry \`--apply <card>\` for each" 'retry `--apply <card>` for each'
     assert_present "the offer's fact-check is a session-scoped run (\`--ticket offer\`)" "$OF" "$O0" "$A0" \
       'init --run <check id> --ticket offer'
+    assert_present "an \`unverifiable\` fact continues to the card, marked so" "$OF" "$O0" "$A0" \
+      '`unverifiable` fact \(evidence the checker cannot reach\) continues to the card marked so'
     assert_order "--offer: check, verdicts, brief blobs, the card, then the turn ends" "$OF" "$O0" "$A0" \
       "\`prepare --role fact-check\`" 'prepare --role fact-check' \
       "\`offer.py verdicts\`" 'offer\.py" verdicts --state' \
@@ -73,7 +85,19 @@ if [ -f "$OF" ]; then
       'record --bootstrap`, and on a touched epic, apply the$'
     assert_present "the restore step checks a detached start out by sha (\`--detach\`)" "$OF" "$A0" "$R0" \
       'checkout --detach <sha>'
-    assert_present "a plain \`no\` runs \`offer.py discard\`" "$OF" "$R0" "$LO" '^- `no` alone → `.*offer\.py" discard'
+    assert_present "a reply other than a plain yes (\`sure\`, \`yep\`) re-shows the same card" "$OF" "$R0" "$LO" \
+      '^- any other yes \(`sure`, `yep`, …\) → show the same card text again'
+    # A decline or correction cancels the card most recently shown even when it is confirmed
+    # and waiting for a commit, else the withdrawn fact lands at the next stopping point.
+    assert_order "a \`no\` or a correction cancels the card: a confirmed one by \`--outcome discarded\`, else \`offer.py discard\`" "$OF" "$R0" "$LO" \
+      "a \`no\` or a correction" '^- `no`, or a correction' \
+      "\`offer.py pending\` lists it" 'If `offer\.py pending` lists it \(confirmed, waiting for a commit\):$' \
+      "\`--outcome discarded\`" 'offer\.py" apply-end --card <card> --outcome discarded`\.$' \
+      "\`offer.py discard\`" '^  Otherwise `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/offer\.py" discard`'
+    assert_present "a denied or blocked \`--apply\` call ends a card the guard confirmed (\`--outcome discarded\`)" "$OF" "$R0" "$LO" \
+      'if `offer\.py pending` lists it, run `apply-end --card <card> --outcome discarded`; tell the owner'
+    assert_count "Replies cites \`--outcome discarded\` twice on purpose (a decline or correction; a blocked apply)" "$OF" "$R0" "$LO" \
+      '--outcome discarded' 2
   else
     bad "offer.md: sections When to offer, \`--offer\`, \`--apply <card>\`, Replies present and in order"
   fi
@@ -89,6 +113,8 @@ assert_present "next-task.md stays user-invoked (\`disable-model-invocation: tru
 assert_present "the description says a model-started run passes \`--offer\` and resumes with \`--apply <card>\`" "$NI" 1 5 \
   '^description: .*`--offer`.*`--apply <card>`'
 assert_present "the argument hint names \`--offer\` and \`--apply <card>\`" "$NI" 1 5 '^argument-hint: .*--offer.*--apply <card>'
+assert_present "the description limits offers to a notion-dev project (\`.claude/notion-dev.config.json\`)" "$NI" 1 5 \
+  '^description: .*only in a notion-dev project \(a repo with `\.claude/notion-dev\.config\.json`\)'
 FP=$(find_line "$NI" 1 "$LN" '^Flag parsing:$')
 SR=$(find_line "$NI" 1 "$LN" '^\*\*Standing rule')
 if [ -n "$FP" ] && [ -n "$SR" ]; then
@@ -101,6 +127,12 @@ fi
 echo "== the hand-off from an interactive ticket run =="
 assert_present "record.md offers handed-off facts through \`/notion-dev:new-info --offer\`" "$REC" 1 "$(total_lines "$REC")" \
   'through `/notion-dev:new-info --offer`'
+
+echo "== the live probe =="
+PR=scripts/analysis/probe-new-info-hooks.sh; LP=$(total_lines "$PR")
+assert_absent "the live probe passes no permission-bypass flag" "$PR" 1 "$LP" 'bypassPermissions|dangerously'
+assert_present "the live probe pre-approves only the Skill tool (\`--allowedTools Skill\`)" "$PR" 1 "$LP" \
+  '^flags=\(-p --allowedTools Skill --plugin-dir'
 
 echo "== hook wiring =="
 LH=$(total_lines "$HK")

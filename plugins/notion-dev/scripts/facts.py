@@ -8,7 +8,7 @@ the parent's own reading of its evidence.
 """
 import re
 
-VERDICTS = ("supported", "narrowed", "unsupported")
+VERDICTS = ("supported", "narrowed", "unverifiable", "unsupported")
 SOURCES = ("reproducible", "human")
 # A ticket run is scoped to one ticket. More than this many facts about other epics is a
 # sign the run drifted, and every routed fact writes to briefs, Notion and the bundle.
@@ -19,11 +19,14 @@ RULES = (
     "Check every fact yourself, read-only: resolve each evidence pointer against primary state "
     "(git objects and files at a named commit on origin, gh pull-request and merge state, a "
     "read-only command re-run; Notion state only from a captured snapshot the evidence names, "
-    "else unsupported with citation 'notion evidence not in packet'). Never write, push, "
+    "else unverifiable with citation 'notion evidence not in packet'). Never write, push, "
     "broadcast or call a mutating API. verdict: supported only when the evidence shows the fact "
     "exactly as worded; narrowed when it shows only a weaker claim, given in narrowed as a "
-    "statement the evidence does show; unsupported otherwise. source: reproducible only when "
-    "an independent party can re-establish the fact from primary state now; human when it is a "
+    "statement the evidence does show; unverifiable when the evidence is one you cannot reach "
+    "read-only (an email, chat or meeting, or Notion state without a captured snapshot), the "
+    "citation naming it; unsupported only when evidence you can reach contradicts or does not "
+    "show the fact. source: reproducible only when an independent party can re-establish the "
+    "fact from primary state now; human when it is a "
     "person's decision, commitment, approval, acceptance or statement, or rests on a "
     "conversation, email or meeting. A document committed by this ticket's own pull request "
     "proves only what it mechanically records from a reproducible artefact, never a human "
@@ -109,6 +112,9 @@ def decide(items, result, own_epic, interactive):
             reason = ("no other epic named" if not epics else "epics unknown") + "; route it with --epic yourself"
         elif check["verdict"] == "unsupported":
             reason = "the independent check did not support it: " + check["citation"]
+        elif check["verdict"] == "unverifiable" and not interactive:
+            reason = ("unverifiable read-only (" + check["citation"] + "), and a non-interactive run "
+                      "cannot ask you to confirm it")
         elif check["source"] == "human" and not interactive:
             reason = "human-sourced, and a non-interactive run cannot ask you to confirm it"
         elif len(routed) == ROUTE_CAP:
@@ -117,8 +123,9 @@ def decide(items, result, own_epic, interactive):
             handed.append(dict(base, epics=item["epics"], reason=reason))
             continue
         wording = check["narrowed"] if check["verdict"] == "narrowed" else item["fact"]
-        # A human-sourced fact is applied only through new-info's per-epic gate, which shows
-        # it to the person whose confirmation it needs; a reproducible one needs no gate.
+        # A human-sourced or unverifiable fact is applied only through new-info's per-epic gate,
+        # which shows it to the person whose confirmation it needs; a checked reproducible one
+        # needs no gate.
         routed.append(dict(base, fact=wording, original=item["fact"], epics=epics,
-                           gate=check["source"] == "human"))
+                           gate=check["source"] == "human" or check["verdict"] == "unverifiable"))
     return {"routed": routed, "handed_off": handed}

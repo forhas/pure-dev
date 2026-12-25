@@ -176,7 +176,8 @@ than found in a source.** Before showing a fact, have it checked independently, 
 through a Bash heredoc, because your write guard refuses the runtime folder. When the check cannot
 finish, propose none of those facts and keep them in `## Open items` with the cause.
 `unsupported`: do not propose it; keep it in `## Open items` with the citation. `narrowed`: propose
-the narrowed wording. For each fact show the owner:
+the narrowed wording. `unverifiable` (evidence the checker cannot reach, such as mail): propose it
+with `CHECK: unverifiable — <citation>`; the owner's yes decides it. For each fact show the owner:
 
 ```
 FACT: <one sentence, as it would be written>

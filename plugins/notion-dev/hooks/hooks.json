@@ -1,5 +1,5 @@
 {
-  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, run Carlos's due-follow-ups and write guard, vet model-started new-info calls, and record the owner's latest prompt.",
+  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, run Carlos's due-follow-ups and write guard, vet model-started new-info calls, and record whether the owner's latest prompt is a plain yes.",
   "hooks": {
     "Stop": [
       {

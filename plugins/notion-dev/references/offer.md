@@ -13,10 +13,13 @@ exit 2 with `{"error": …}` on stderr is a refusal to report, never one to work
 
 Gather facts silently while you work; never interrupt a task to offer one. Offer at a stopping
 point (a task finished, or before the session would end) or when the owner asks, with every
-pending fact on one card. A fact qualifies only when it changes an epic brief or the knowledge
-bundle: a deployment, a decision, a reply, a role change. Never infer a human decision: a
-human-sourced fact you did not hear from the owner in this session needs a pointer to its
-evidence, and so the check below. Never offer again a fact the owner declined in this session.
+pending fact on one card. At every stopping point first run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" pending`: it lists the cards the owner already
+confirmed that wait for a commit; retry `--apply <card>` for each, with no new yes. A fact
+qualifies only when it changes an epic brief or the knowledge bundle: a deployment, a decision,
+a reply, a role change. Never infer a human decision: a human-sourced fact you did not hear from
+the owner in this session needs a pointer to its evidence, and so the check below. Never offer
+again a fact the owner declined in this session.
 
 To offer, call the Skill tool with `notion-dev:new-info` and the `--offer` arguments below.
 
@@ -54,9 +57,10 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
    await-worker`, `runtime.py accept`, and when a check cannot finish. Then
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" verdicts --state "$RUNTIME_STATE" --worker <id>`
    gives each fact's `verdict`, `narrowed` and `citation`. An `unsupported` fact is not judged;
-   it reaches the card as not recorded. A `narrowed` fact continues in its narrowed wording. A
-   check that cannot finish drops every pointer-sourced fact, the cause told to the owner;
-   owner-stated facts continue. Never check the facts yourself.
+   it reaches the card as not recorded. A `narrowed` fact continues in its narrowed wording. An
+   `unverifiable` fact (evidence the checker cannot reach) continues to the card marked so;
+   the owner's yes decides it. A check that cannot finish drops every pointer-sourced fact, the
+   cause told to the owner; owner-stated facts continue. Never check the facts yourself.
 2. **Judge each fact, in order.** `git -C "$REPO_ROOT" fetch -q origin <epicBranch>`, then per
    fact new-info's `## Scope`, `### Read` and `### Propose`, read-only: no `### Gate`, no
    `### Apply`. A later fact is judged against the briefs as the earlier facts' proposals would
@@ -94,8 +98,8 @@ Under `--offer` new-info's `## Report` and result write do not apply: the card i
 2. new-info's `## Preconditions` and epic guard over the card's epics, with one `<run id>`.
    When only the clean-tree rule fails:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome waiting`,
-   tell the owner in one line "I'll record it after you commit", and stop. Retry `--apply <card>`
-   at the next stopping point: the card stays confirmed, so no new yes and no new card. Any
+   tell the owner in one line "I'll record it after you commit", and stop. The card stays
+   confirmed, so `offer.py pending` lists it at the next stopping point (`## When to offer`). Any
    other failed precondition: `apply-end --card <card> --outcome discarded`, report it, stop.
 3. Record the ref to return to: `git -C "$REPO_ROOT" branch --show-current`, or, when that
    prints nothing (a detached HEAD), `git -C "$REPO_ROOT" rev-parse HEAD` as `<sha>`.
@@ -140,11 +144,16 @@ Under `--offer` new-info's `## Report` and result write do not apply: the card i
 
 ## Replies
 
-To a card:
+To a card, the one most recently shown:
 
 - a plain yes (`yes`, `ok`, `go ahead`, …) → call the Skill tool with
-  `notion-dev:new-info --apply <card>`. When the guard refuses it, follow its reason.
-- `no` alone → `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`; those facts are
-  declined.
-- anything else, a `no` that names a change included, is a correction: `--offer` again with the
-  corrected facts, and its new card replaces the old one.
+  `notion-dev:new-info --apply <card>`. When the guard refuses it, follow its reason. When the
+  call is denied or blocked by anything else, the guard may already have confirmed the card:
+  if `offer.py pending` lists it, run `apply-end --card <card> --outcome discarded`; tell the owner.
+- any other yes (`sure`, `yep`, …) → show the same card text again and ask for a plain `yes`;
+  no new `--offer` and no new check.
+- `no`, or a correction (anything else, a `no` that names a change included) → cancel the card
+  first. If `offer.py pending` lists it (confirmed, waiting for a commit):
+  `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome discarded`.
+  Otherwise `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" discard`. After a `no` those facts
+  are declined; after a correction, `--offer` again with the corrected facts for a new card.

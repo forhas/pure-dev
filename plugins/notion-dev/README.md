@@ -114,8 +114,10 @@ the request and relays your answer. `--parallel` runs tickets that share no file
 a time.
 
 **Something changed.** Claude now offers facts itself at a stopping point, all on one card, and you
-answer `yes`. A fact Claude worked out rather than heard from you is checked first. With
-uncommitted work it records after you commit, and the session ends on the branch it started on.
+answer `yes`. A fact Claude worked out rather than heard from you is checked first; one resting on
+mail, chat or a meeting the checker cannot reach shows as `unverifiable`, and your yes decides it.
+A `no` cancels the card, even one waiting for a commit. With uncommitted work it records after you
+commit, and the session ends on the branch it started on.
 The typed command still works: `/notion-dev:new-info "the customer deployed v1.4.2"` updates every
 epic brief the fact affects, shows each diff for approval, and notes the Notion epic. After moving
 a spec pin: `/notion-dev:new-info --spec-drift`.

@@ -2,7 +2,7 @@
 # Run scripts/offer.py <guard|record-prompt> with the first interpreter that is really Python 3.
 #
 #   new-info-hook.sh guard    PreToolUse on Skill: vet a model-started new-info call
-#   new-info-hook.sh prompt   UserPromptSubmit: keep the owner's latest prompt (silent)
+#   new-info-hook.sh prompt   UserPromptSubmit: record whether the latest prompt is a plain yes (silent)
 #
 # Same probe as carlos-hook.sh: `command -v python3` is not enough, since on Windows an unconfigured
 # `python3` is a Microsoft Store alias that exits non-zero. Each candidate is run to prove it.

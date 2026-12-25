@@ -5,6 +5,7 @@ State runs against a throwaway repo with a bare `origin`.
 """
 import copy
 import json
+import os
 import shutil
 from pathlib import Path
 import subprocess
@@ -110,6 +111,18 @@ class OfferTests(unittest.TestCase):
         self.assertTrue(text.startswith("Record 1 fact?"))
         self.assertIn("2. not recorded: PR #1 merged. — PR #1 is open", text)
 
+    def test_unverifiable_fact_is_recorded_and_marked(self):
+        unreached = pointer(verdict="unverifiable", citation="an email; not reachable read-only")
+        text = self.card([unreached])["text"]
+        self.assertTrue(text.startswith("Record 1 fact?"))
+        self.assertIn("   source: PR #1 — unverifiable: an email; not reachable read-only", text.split("\n"))
+        self.assertNotIn("checked: unverifiable", text)
+
+    def test_unverifiable_fact_must_record_something(self):
+        with self.assertRaises(Invalid):
+            self.card([pointer(verdict="unverifiable", epics=[], bundle="no")])
+        self.card([pointer(verdict="unverifiable", epics=[], bundle="bundle-only")])
+
     def test_pointer_source_requires_check(self):
         bad = pointer()
         bad["check"] = None
@@ -165,6 +178,45 @@ class OfferTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("no prompt recorded", why)
 
+    def test_stored_prompt_is_only_the_verdict(self):
+        secret = "ship the private build to Acme on Friday"
+        self.say(secret)
+        saved = offer.offers_dir(self.repo, self.session) / "last-prompt.json"
+        self.assertNotIn("Acme", saved.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), {"yes": False, "at": T1})
+        self.say("yes")
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), {"yes": True, "at": T1})
+
+    def test_record_without_yes_does_not_confirm(self):
+        made = self.card([you()])
+        saved = offer.offers_dir(self.repo, self.session) / "last-prompt.json"
+        saved.write_text(json.dumps({"prompt": "yes", "at": T1}), encoding="utf-8")
+        ok, why = offer.confirm(self.repo, self.session, made["card"])
+        self.assertFalse(ok)
+        self.assertEqual(self.state(made), "proposed")
+
+    def test_record_prompt_prunes_stale_sessions(self):
+        old = offer.offers_dir(self.repo, "sess-old")
+        (old / "card-x.json").write_text("{}", encoding="utf-8")
+        recent = offer.offers_dir(self.repo, "sess-recent")
+        (recent / "card-y.json").write_text("{}", encoding="utf-8")
+        stray = old.parent / "stray.txt"
+        stray.write_text("not a session", encoding="utf-8")
+        past = offer.time.time() - 15 * 86400
+        for path in (old / "card-x.json", old, stray):
+            os.utime(str(path), (past, past))
+        aged = offer.time.time() - 13 * 86400
+        os.utime(str(recent / "card-y.json"), (aged, aged))
+        self.say("yes")
+        self.assertFalse(old.exists())
+        self.assertTrue((recent / "card-y.json").exists())
+        self.assertTrue(stray.exists())
+        self.assertTrue((offer.offers_dir(self.repo, self.session) / "last-prompt.json").exists())
+
+    def test_prune_never_raises(self):
+        offer.prune_offers(self.repo / "no-such-dir", "s")
+        offer.prune_offers(None, "s")
+
     def test_digest_mismatch_fails(self):
         made = self.card([you()])
         self.say("yes")
@@ -201,6 +253,21 @@ class OfferTests(unittest.TestCase):
             self.assertEqual(self.state(made), state, outcome)
         with self.assertRaises(Invalid):
             offer.apply_end(self.repo, self.session, made["card"], "bogus")
+
+    def test_pending_lists_confirmed_cards(self):
+        waiting = self.card([you()], at=T0)
+        self.say("yes", at=T1)
+        offer.confirm(self.repo, self.session, waiting["card"])
+        offer.apply_end(self.repo, self.session, waiting["card"], "waiting")
+        self.card([you()], at="2026-12-24T10:10:00+00:00")
+        done = self.card([you()], at="2026-12-24T10:11:00+00:00")
+        self.say("yes", at="2026-12-24T10:12:00+00:00")
+        offer.confirm(self.repo, self.session, done["card"])
+        offer.apply_end(self.repo, self.session, done["card"], "applied")
+        self.card([you()], session="sess-B")
+        self.assertEqual(offer.pending(self.repo, self.session), [{"card": waiting["card"], "created": T0}])
+        offer.apply_end(self.repo, self.session, waiting["card"], "discarded")
+        self.assertEqual(offer.pending(self.repo, self.session), [])
 
     def test_new_card_supersedes_proposed(self):
         a = self.card([you()], at=T0)
@@ -321,6 +388,8 @@ class OfferTests(unittest.TestCase):
         self.assertTrue(json.loads(done.stdout)["card"].startswith("offer-"))
         done = subprocess.run(base + ["discard"], cwd=str(self.repo), capture_output=True, encoding="utf-8")
         self.assertEqual(json.loads(done.stdout), {"discarded": 1})
+        done = subprocess.run(base + ["pending"], cwd=str(self.repo), capture_output=True, encoding="utf-8")
+        self.assertEqual((done.returncode, json.loads(done.stdout)), (0, {"pending": []}), done.stderr)
         done = subprocess.run(base + ["apply-begin", "--card", "nope"], cwd=str(self.repo),
                               capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2)
@@ -373,7 +442,10 @@ class GuardTests(unittest.TestCase):
         self.assertIn("could not read", reason)
 
     def test_launched_session_blocks(self):
-        self.assertTrue(self.check('"f" --offer', env={"NOTION_DEV_LAUNCHED": "1"})[0])
+        block, reason = self.check('"f" --offer', env={"NOTION_DEV_LAUNCHED": "1"})
+        self.assertTrue(block)
+        self.assertNotIn("This is a ticket run", reason)
+        self.assertIn("launched", reason)
 
     def test_live_run_marker_blocks(self):
         runs = self.repo / ".claude/notion-dev/runs"
@@ -415,7 +487,7 @@ class GuardTests(unittest.TestCase):
         done = self.cli("record-prompt", json.dumps({"session_id": "sess-A", "cwd": str(self.repo), "prompt": "yes"}), ROOT)
         self.assertEqual((done.returncode, done.stdout), (0, ""))
         saved = self.repo / ".claude/notion-dev/offers/sess-A/last-prompt.json"
-        self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["prompt"], "yes")
+        self.assertIs(json.loads(saved.read_text(encoding="utf-8"))["yes"], True)
         saved.unlink()
         done = self.cli("record-prompt", "not json", self.repo)
         self.assertEqual((done.returncode, done.stdout), (0, ""))
@@ -434,7 +506,8 @@ class GuardTests(unittest.TestCase):
 
     def test_hook_script_runs_guard(self):
         hook = ROOT / "plugins/notion-dev/hooks/new-info-hook.sh"
-        done = subprocess.run(["bash", str(hook), "guard"], input=json.dumps(payload_for('"Tomer is PM"', cwd=self.repo)),
+        # Git Bash on Windows, never System32's bash.exe (the WSL launcher).
+        done = subprocess.run([shutil.which("bash") or "bash", str(hook), "guard"], input=json.dumps(payload_for('"Tomer is PM"', cwd=self.repo)),
                               capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 2)
         self.assertIn("--offer", done.stderr)

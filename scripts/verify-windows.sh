@@ -245,6 +245,8 @@ assert_has "hooks.json: the Skill guard runs through bash, never a bare script" 
   "$ND/hooks/hooks.json" 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" guard'
 assert_has "hooks.json: the prompt recorder runs through bash, never a bare script" \
   "$ND/hooks/hooks.json" 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" prompt'
+assert_has "test_offer.py: the hook test resolves bash on PATH, so Windows runs Git Bash, not the System32 WSL launcher" \
+  scripts/tests/test_offer.py 'subprocess.run([shutil.which("bash") or "bash", str(hook), "guard"]'
 assert_has "offer.py: stdio is UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/offer.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 assert_has "specs.py: a resolver's output is decoded as UTF-8 and CRLF is folded to LF, whatever the code page" \

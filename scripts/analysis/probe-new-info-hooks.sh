@@ -47,7 +47,9 @@ cat > "$work/plugin/hooks/hooks.json" <<'JSON'
 }}
 JSON
 export PYBIN
-flags=(-p --plugin-dir "$work/plugin" --permission-mode bypassPermissions)
+# Only the Skill tool is pre-approved; nothing bypasses permissions. --allowedTools takes a list,
+# so a non-variadic flag follows it and the prompt is never read as a tool name.
+flags=(-p --allowedTools Skill --plugin-dir "$work/plugin")
 [ -z "$agent" ] || flags+=(--agent probe:probe-agent)
 (cd "$work" && claude "${flags[@]}" "Invoke the Skill tool with skill probe:echo and args \"hello --offer\", then say DONE.") >/dev/null 2>&1
 if [ ! -s "$work/plugin/hooks/hooks.log" ]; then echo "no hook payload was logged (claude unavailable, or not logged in)"; exit 1; fi

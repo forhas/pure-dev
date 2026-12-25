@@ -12,13 +12,22 @@ plugin got there. Newest first.
   `yes but ...`, is not a yes. A fact Claude worked out rather than heard is checked independently
   first.
 - A `PreToolUse` guard on `Skill` vets a model-started `new-info` call (`--offer`, `--apply <card>`)
-  against the card, and a `UserPromptSubmit` hook records the owner's latest prompt, only in repos
-  with `.claude/notion-dev.config.json`. Both run through `hooks/new-info-hook.sh`, which probes for
-  a real Python 3.
+  against the card, and a `UserPromptSubmit` hook records whether the owner's latest prompt is a
+  plain yes, only in repos with `.claude/notion-dev.config.json`. Both run through
+  `hooks/new-info-hook.sh`, which probes for a real Python 3.
 - With uncommitted work the record waits for the owner's commit, and the session ends on the branch
   it started on.
 - Carlos checks each fact before proposing it and shows a `CHECK:` line; when the check cannot
   finish he proposes none of those facts and keeps them in `## Open items` with the cause.
+- A fact whose evidence the read-only checker cannot reach (an email, chat or meeting, or Notion
+  state without a captured snapshot) is `unverifiable`, no longer `unsupported`: it is shown with
+  its source and your yes decides it, on a card, in Carlos's `CHECK:` line, or at new-info's gate
+  in an interactive ticket run (a non-interactive one hands it off). `unsupported` now means the
+  evidence the checker reached contradicts or does not show the fact.
+- A `no` or a correction cancels the card even when it already waits for a commit, so a withdrawn
+  fact never lands; `offer.py pending` lists the waiting cards at each stopping point.
+- The prompt hook stores only whether your latest prompt was a plain yes, and when, never its
+  text, and prunes session folders idle for 14 days.
 
 ## 3.5.2
 
