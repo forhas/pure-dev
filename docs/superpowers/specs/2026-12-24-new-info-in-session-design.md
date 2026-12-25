@@ -82,7 +82,10 @@ command, so `notion-dev:new-info` here), and `args` is the argument string verba
 prompt, verbatim). Run with `--agent probe:probe-agent`, both payloads carry
 `agent_type: "probe:probe-agent"` (absent without `--agent`), so `carlos.is_carlos` sees the
 session's agent. All from `scripts/analysis/probe-new-info-hooks.sh` (`claude` 2.1.357, `-p`,
-`--plugin-dir`). Not yet measured: the same on Windows-native.
+`--plugin-dir`). Windows-native (Git Bash, 2026-12-25): the same — `UserPromptSubmit` `prompt`
+verbatim, `agent_type` under `--agent`, and `PreToolUse:Skill` with `skill='probe:echo'`,
+`args='hello --offer'`. A first Windows run logged no Skill call because the session skipped the
+call, not the hook; the probe now prints the session's output when that happens.
 
 ## Approaches
 
