@@ -213,6 +213,14 @@ class OfferTests(unittest.TestCase):
         self.assertTrue(stray.exists())
         self.assertTrue((offer.offers_dir(self.repo, self.session) / "last-prompt.json").exists())
 
+    def test_prune_spares_the_calling_session(self):
+        mine = offer.offers_dir(self.repo, self.session)
+        (mine / "card-x.json").write_text("{}", encoding="utf-8")
+        past = offer.time.time() - 15 * 86400
+        os.utime(str(mine / "card-x.json"), (past, past))
+        offer.prune_offers(self.repo, mine.name)
+        self.assertTrue((mine / "card-x.json").exists())
+
     def test_prune_never_raises(self):
         offer.prune_offers(self.repo / "no-such-dir", "s")
         offer.prune_offers(None, "s")
@@ -265,6 +273,8 @@ class OfferTests(unittest.TestCase):
         offer.confirm(self.repo, self.session, done["card"])
         offer.apply_end(self.repo, self.session, done["card"], "applied")
         self.card([you()], session="sess-B")
+        proposed = self.card([you()], at="2026-12-24T10:13:00+00:00")
+        self.assertEqual(self.state(proposed), "proposed")
         self.assertEqual(offer.pending(self.repo, self.session), [{"card": waiting["card"], "created": T0}])
         offer.apply_end(self.repo, self.session, waiting["card"], "discarded")
         self.assertEqual(offer.pending(self.repo, self.session), [])
