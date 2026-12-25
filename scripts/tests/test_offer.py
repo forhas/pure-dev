@@ -67,7 +67,8 @@ def rows_for(facts):
     """The accepted check's rows that match every pointer-sourced fact on the card."""
     return [{"id": item["id"], "verdict": item["check"]["verdict"], "source": "reproducible",
              "narrowed": item["fact"] if item["check"]["verdict"] == "narrowed" else None,
-             "citation": item["check"]["citation"]}
+             "citation": item["check"]["citation"],
+             "fact": "the wording before narrowing" if item["check"]["verdict"] == "narrowed" else item["fact"]}
             for item in facts if isinstance(item, dict) and item.get("source") != "you" and isinstance(item.get("check"), dict)]
 
 
@@ -105,6 +106,12 @@ class OfferTests(unittest.TestCase):
         rows = [dict(rows_for([narrowed])[0], narrowed="PR #1 was reviewed.")]
         self.assertUnbound([narrowed], rows, "F2")
         self.card([narrowed])
+
+    def test_card_refuses_wording_the_check_did_not_check(self):
+        for verdict in ("supported", "unverifiable"):
+            with self.subTest(verdict):
+                rows = [dict(rows_for([pointer(verdict=verdict)])[0], fact="PR #1 was opened.")]
+                self.assertUnbound([pointer(verdict=verdict)], rows, "F2")
 
     def test_card_refuses_to_drop_a_checked_fact(self):
         rows = rows_for([pointer()]) + rows_for([pointer(id="F3")])
@@ -422,7 +429,8 @@ class OfferTests(unittest.TestCase):
     def test_verdicts_from_accepted_check(self):
         state, key = self.checked_worker()
         self.assertEqual(offer.verdicts(state, key), [
-            {"id": "F1", "verdict": "supported", "source": "reproducible", "narrowed": None, "citation": "MERGED"}])
+            {"id": "F1", "verdict": "supported", "source": "reproducible", "narrowed": None, "citation": "MERGED",
+             "fact": "PR #1 merged."}])
 
     def test_verdicts_refuse_unaccepted_or_terminated(self):
         state, key = self.checked_worker(accept=False)

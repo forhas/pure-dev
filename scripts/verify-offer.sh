@@ -37,6 +37,7 @@ for t in test_discard_keeps_confirmed test_new_card_keeps_confirmed test_stored_
          test_unverifiable_fact_is_recorded_and_marked test_card_refuses_a_verdict_the_check_did_not_give \
          test_card_refuses_a_citation_the_check_did_not_give test_card_refuses_narrowed_wording_the_check_did_not_give \
          test_card_refuses_to_drop_a_checked_fact test_card_refuses_pointer_facts_without_a_check \
+         test_card_refuses_wording_the_check_did_not_check \
          test_cli_card_binds_pointer_facts_to_the_check; do
   if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "test_offer.OfferTests.$t" 2>/dev/null; then
     ok "offer.py: $t"

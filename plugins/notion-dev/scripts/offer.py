@@ -138,7 +138,8 @@ def validate(offer):
 
 def bind(offer, checks):
     """Hold every pointer-sourced fact to the accepted fact-check's row of the same id, so a card
-    can only show the verdict, citation and narrowed wording the check gave, and drops none."""
+    can only show the verdict and citation the check gave, in the wording it checked (or its
+    narrowed wording), and drops none."""
     pointers = {item["id"]: item for item in offer["facts"] if item["source"] != "you"}
     if checks is None:
         require(not pointers, "fact " + ", ".join(pointers) + ": pointer-sourced facts need --state and "
@@ -156,6 +157,9 @@ def bind(offer, checks):
         if row.get("verdict") == "narrowed":
             require(item["fact"] == row.get("narrowed"),
                     "fact " + fact_id + ": a narrowed fact is written in the check's narrowed wording")
+        elif row.get("verdict") in ("supported", "unverifiable"):
+            require(item["fact"] == row.get("fact"),
+                    "fact " + fact_id + ": the card's wording differs from the wording the check was given")
 
 
 def recordable(item):
@@ -314,7 +318,10 @@ def verdicts(state_path, worker):
         require(checked.get("accepted") and not checked["terminated"],
                 "accept the fact-check result first; an unaccepted check verifies nothing")
         rows = checked["result"]["facts"]
-    return [{key: row.get(key) for key in ("id", "verdict", "source", "narrowed", "citation")} for row in rows]
+        wording = {item["id"]: item["fact"] for item in checked["facts"]}
+    # `fact` is the wording the checker was given, which a supported card fact must keep.
+    return [dict({key: row.get(key) for key in ("id", "verdict", "source", "narrowed", "citation")},
+                 fact=wording.get(row.get("id"))) for row in rows]
 
 
 def base_branch(root):

@@ -57,7 +57,7 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
    its dispatch of `notion-dev:fact-checker` and permissions, `attach`, `workflow.py
    await-worker`, `runtime.py accept`, and when a check cannot finish. Then
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" verdicts --state "$RUNTIME_STATE" --worker <id>`
-   gives each fact's `verdict`, `narrowed` and `citation`. An `unsupported` fact is not judged;
+   gives each fact's checked `fact`, `verdict`, `narrowed` and `citation`. An `unsupported` fact is not judged;
    it reaches the card as not recorded. A `narrowed` fact continues in its narrowed wording. An
    `unverifiable` fact (evidence the checker cannot reach) continues to the card marked so;
    the owner's yes decides it. A check that cannot finish drops every pointer-sourced fact, the
@@ -86,8 +86,9 @@ it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
    fact has `epics: []` and `bundle: "no"`. `dirty` is true when the tree fails new-info's
    clean-tree rule. Then, with `--state` and `--worker` only when a pointer-sourced fact is on it,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" card --input "$OFFER_DIR/offer.json" --state "$RUNTIME_STATE" --worker <id>`:
-   it refuses a verdict, citation or narrowed wording the accepted check did not give, and a
-   checked fact left off. Show its `text` verbatim and end the turn. Keep its `card` id for `--apply`.
+   it refuses a verdict, citation or wording the accepted check did not give (a fact keeps the
+   wording checked, or its narrowed wording), and a checked fact left off. Show its `text`
+   verbatim and end the turn. Keep its `card` id for `--apply`.
 
 Under `--offer` new-info's `## Report` and result write do not apply: the card is the output.
 
