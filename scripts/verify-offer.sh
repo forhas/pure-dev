@@ -149,6 +149,17 @@ assert_present "the argument hint names \`--offer\` and \`--apply <card>\`" "$NI
 assert_present "the description limits offers to a notion-dev project (\`.claude/notion-dev.config.json\`)" "$NI" 1 5 \
   '^description: .*only in a notion-dev project \(a repo with `\.claude/notion-dev\.config\.json`\)'
 FP=$(find_line "$NI" 1 "$LN" '^Flag parsing:$')
+
+echo "== a model records a conversation fact only through new-info --offer =="
+KSK=$ND/skills/knowledge/SKILL.md; EDK=$ND/skills/epic-doc/SKILL.md; CAP=$ND/skills/knowledge/references/capture.md
+assert_present "the knowledge description limits \`capture\` to the hook, \`/notion-dev:new-info\` and \`/notion-dev:knowledge\`" "$KSK" 1 5 \
+  '^description: .*`capture` runs only as the post-merge hook, from `/notion-dev:new-info`, or typed as `/notion-dev:knowledge`'
+assert_present "the knowledge description sends a conversation fact to \`/notion-dev:new-info --offer\`" "$KSK" 1 5 \
+  '^description: .*a conversation fact goes through `/notion-dev:new-info --offer`'
+assert_present "the epic-doc description runs \`note\` only inside \`/notion-dev:new-info\`, never a direct brief edit" "$EDK" 1 5 \
+  '^description: .*`note`, which runs only inside /notion-dev:new-info .*never edit a brief directly'
+assert_present "capture.md: a model never starts \`capture --fact\` for a conversation fact" "$CAP" 1 12 \
+  'A model never starts `capture --fact` for a fact from$'
 SR=$(find_line "$NI" 1 "$LN" '^\*\*Standing rule')
 if [ -n "$FP" ] && [ -n "$SR" ]; then
   assert_present "Flag parsing reads \`references/offer.md\` only for \`--offer\` / \`--apply <card>\`" "$NI" "$FP" "$SR" \

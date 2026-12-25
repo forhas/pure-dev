@@ -34,6 +34,9 @@ plugin got there. Newest first.
   `offer.py pending` lists the waiting cards at each stopping point.
 - The prompt hook stores only whether your latest prompt was a plain yes, and when, never its
   text, and prunes session folders idle for 14 days.
+- The `knowledge` and `epic-doc` skill descriptions and `capture.md` say a fact from the conversation
+  is recorded only through `/notion-dev:new-info --offer`, never by invoking `capture` or `note`
+  directly.
 
 ## 3.5.2
 

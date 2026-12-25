@@ -3,7 +3,8 @@ Read `common.md` once per invocation. Other operations are not prerequisites.
 ## `capture(<ticket-id>, <merge-sha>)` and `capture --fact <fact> <epic-id>`
 
 The bundle's only writer. Invoked by the hook, by `/notion-dev:new-info` on two paths, and by
-hand — one procedure behind all of them:
+hand — one procedure behind all of them. A model never starts `capture --fact` for a fact from
+the conversation; that is `/notion-dev:new-info --offer`.
 
 - **As the post-merge hook.** A client's `git.postMergeHooks` names `notion-dev:knowledge`; the
   hook contract in the record routine (`references/record.md` step 6) runs this operation
@@ -40,30 +41,25 @@ git -C $REPO_ROOT status --porcelain -- <knowledge.dir>          # must be empty
 `capture --fact <fact> <epic-id>` call `/notion-dev:new-info` makes has no merge commit, so it
 asserts lines 1, 3 and 4 and nothing stands in for the second — there is nothing to assert.
 
-Any failure → write nothing and return `KNOWLEDGE: failed` naming the
-assertion that failed.
+Any failure → write nothing, return `KNOWLEDGE: failed` naming the assertion.
 
 **Line 3 is not optional here, because this operation pushes.** A primary carrying local-only
 commits satisfies lines 1 and 2 — right branch, merge present — and `git push` publishes history,
 not a subset, so the capture commit would carry every unreviewed local commit onto the epic branch
-with it. Ordinary drift is answered by re-running the operation by hand after a successful
-checkout and fast-forward pull, never by loosening the assertion; the report names the re-run
-command.
+with it. Drift is answered by a hand re-run after checkout and fast-forward pull, never by loosening
+the assertion; the report names that command.
 
 **Accepted-delta fast path (lean record caller):** when supplied the final accepted review's
 `recording.technical_delta`, claim corrections and release obligations, these are the candidate
-facts. Start from that delta, the merge SHA, the concept index and `knowledge.py touched` results.
+facts. Start from that delta, merge SHA, concept index and `knowledge.py touched` results.
 Run Filter/Verify/Collide below; retrieve affected symbols/concepts to answer specific doubts.
-Do not load the full ticket, plan, PR comments and review history merely to synthesize the same
-facts again. All touched concepts still receive a validity check, including deletion/supersession;
-an empty accepted delta does not waive that check. Missing evidence uses the complete fallback
-below. This is targeted validation, not permission to trust unsupported author claims.
+Do not reload the full ticket, plan, PR comments and review history to re-derive the same facts. All touched concepts still receive a validity check, including deletion/supersession;
+an empty accepted delta does not waive that check. Missing evidence uses the fallback below.
 
 **Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
 review report, `gh pr view <n> --json body,comments` plus the
 review threads, and `git show <merge-sha>`. For `--fact`, the inputs are the fact text and that
-epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception, and only because
-there is no session to read: it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull
+epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception (no session to read): it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull
 request from `gh pr view <n> --json body,comments`, then follows the same six steps.
 
 **1. Filter.** For each candidate fact, one question: *would an engineer reading the merged code
