@@ -3,6 +3,41 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.6.0
+
+- `new-info` is reachable from any session, four paths: typed by the owner; `--offer` then a
+  guarded `--apply <card>` (Claude's own offer at a stopping point); `--route` from a ticket run's
+  record; a Carlos or `run-epic` background launch on the owner's explicit yes. Claude lists the facts it
+  holds on one card (`offer.py`) and the owner answers a plain `yes`; anything else, such as
+  `yes but ...`, is not a yes. A fact Claude worked out rather than heard is checked independently
+  first.
+- A `PreToolUse` guard on `Skill` vets a model-started `new-info` call (`--offer`, `--apply <card>`)
+  against the card, and a `UserPromptSubmit` hook records whether the owner's latest prompt is a
+  plain yes, only in repos with `.claude/notion-dev.config.json`. Both run through
+  `hooks/new-info-hook.sh`, which probes for a real Python 3.
+- With uncommitted work the record waits for the owner's commit, and the session ends on the branch
+  it started on.
+- Carlos checks each fact before proposing it and shows a `CHECK:` line; when the check cannot
+  finish he proposes none of those facts and keeps them in `## Open items` with the cause.
+- A fact whose evidence the read-only checker cannot reach (an email, chat or meeting, or Notion
+  state without a captured snapshot) is `unverifiable`, no longer `unsupported`: it is shown with
+  its source and your yes decides it, on a card, in Carlos's `CHECK:` line, or at new-info's gate
+  in an interactive ticket run (a non-interactive one hands it off). `unsupported` now means the
+  evidence the checker reached contradicts or does not show the fact, and a contradiction in any
+  reachable evidence wins over evidence out of reach.
+- `offer.py card` takes the accepted fact-check (`--state`, `--worker`) and refuses a card whose
+  source, verdict, citation or wording is not the check's (the wording checked, or its narrowed
+  wording), or that drops a checked fact.
+- A `no` or a correction cancels the card even when it already waits for a commit, so a withdrawn
+  fact never lands, and one that names a fact on an older waiting card cancels that card too;
+  only the facts a `no` names are declined, so the rest of a cancelled card can be offered again;
+  `offer.py pending` lists the waiting cards at each stopping point.
+- The prompt hook stores only whether your latest prompt was a plain yes, and when, never its
+  text, and prunes session folders idle for 14 days.
+- The `knowledge` and `epic-doc` skill descriptions and `capture.md` say a fact from the conversation
+  is recorded only through `/notion-dev:new-info --offer`, never by invoking `capture` or `note`
+  directly.
+
 ## 3.5.2
 
 - The ticket-system styling reference names callout colors the way `notion-create-pages` accepts

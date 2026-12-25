@@ -1,6 +1,6 @@
 ---
 name: knowledge
-description: Use when a run needs the repo's knowledge bundle — `retrieve` assembles one budgeted context block from the epic's root concept, `capture` writes what a merge or a new fact taught, `curate` resolves near-duplicate concepts, and `migrate` moves a client's existing bundle onto this schema; besides `scripts/knowledge.py` this skill is the only part of the plugin that invokes `iwe`.
+description: Use when a run needs the knowledge bundle — `retrieve` assembles one budgeted context block from the epic's root concept, `capture` runs only as the post-merge hook, from `/notion-dev:new-info`, or typed as `/notion-dev:knowledge` (a conversation fact goes through `/notion-dev:new-info --offer`), `curate` resolves near-duplicate concepts, `migrate` moves a bundle onto this schema; with `scripts/knowledge.py`, the only `iwe` invoker.
 ---
 
 # knowledge — operation router

@@ -2,10 +2,12 @@
 
 Read by `references/record.md`'s **Route the facts** step, once, when the run's `NEW-INFO:`
 block is non-empty and the primary lock is released. This is the **only** path by which a
-model routes a fact through `/notion-dev:new-info` on its own; the other is a `run-epic` launch
-on the user's explicit yes (a fresh session's prompt). `/notion-dev:new-info` keeps
-`disable-model-invocation: true`, so the Skill tool refuses it in every session; never try
-it, and never read `commands/new-info.md` to route a fact from anywhere but step 4 below.
+**ticket run** routes a fact through `/notion-dev:new-info` itself. A fact it hands off reaches
+new-info later: typed, offered on a card once the run is complete, or through a `run-epic` launch
+on the user's explicit yes.
+Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run (the guard refuses
+it while the run's marker is live), and never read `commands/new-info.md` to route a fact from
+anywhere but step 4 below.
 
 Why the gate exists: a routed fact writes to every affected epic's brief, its Notion page,
 its tickets and the knowledge bundle, which later runs read as true until superseded. So a
@@ -42,16 +44,15 @@ objective *check each fact's evidence and classify its source*, and its permissi
 never a write, a push, a broadcast or a mutating API, and **never a Notion fetch**: it has no
 MCP access. A fact whose evidence is Notion state names a captured snapshot in its `evidence`
 (a `capture-ticket` or record-snapshot file under the runtime directory); the checker reads
-only that. No snapshot means `unsupported` with citation `notion evidence not in packet`,
-which `fact-route` hands off to the owner.
+only that. No snapshot means `unverifiable` with citation `notion evidence not in packet`,
+as does mail, chat or a meeting: step 3 leaves it to the owner.
 It gets nothing else from this run: not context.md, not the plan, not this
 conversation. Its packet's `fact_rules` are its whole brief, and they are the anti-circularity
 rule as well: a document this ticket's own pull request committed proves only what it
 mechanically records from a reproducible artefact, never a human decision it reports.
 
 `attach`, then `workflow.py await-worker`, then read the result and `runtime.py accept` it.
-`publish` already refused a result that misses a fact, reorders them, or carries a verdict,
-source or citation outside the contract.
+`publish` already refused a result that misses or reorders a fact, or breaks the contract.
 
 **When the check cannot finish** — the worker cannot be dispatched, delivers nothing after
 one nudge, outlives its timeout, or its result is rejected and one replacement fails the
@@ -72,11 +73,11 @@ only judge, and its rules are fixed:
 
 - **Handed off**: `epics` unknown, or naming only this ticket's own epic (which `record.md`
   already recorded); an `unsupported` verdict, with the checker's citation as the reason; a
-  `human` source in a non-interactive run; anything beyond **3** routed facts.
+  `human` or `unverifiable` fact in a non-interactive run; anything beyond **3** routed facts.
 - **Routed without a gate**: a `reproducible` fact the checker `supported` — or `narrowed`, in
   which case the narrowed wording is what gets routed.
-- **Routed through the gate**: a `human` fact in an interactive run. new-info's per-epic
-  Apply / Skip / Revise gate shows it with its source and citation, so you confirm it there.
+- **Routed through the gate**: a `human` or `unverifiable` fact in an interactive run.
+  new-info's per-epic Apply / Skip / Revise gate shows it with its source and citation.
 
 Never edit `route.json`: `route-view` refuses a file whose digest no longer matches the one
 `fact-route` recorded in this run's state.

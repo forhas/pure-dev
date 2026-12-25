@@ -1,6 +1,6 @@
 ---
 name: epic-doc
-description: Use when a ticket that belongs to an epic starts (read the epic's markdown brief from origin/<base> as context), when a ticket resolves (rewrite that brief and commit it to the base branch), when /notion-dev:next-task needs the epic's recommended next ticket, and when /notion-dev:new-info routes a fact to the brief (`note`). The single owner of the epic brief — see "The file" below for its path.
+description: Use when a ticket that belongs to an epic starts (read the epic's markdown brief from origin/<base> as context), when a ticket resolves (rewrite that brief and commit it to the base branch), when /notion-dev:next-task needs the epic's recommended next ticket, and `note`, which runs only inside /notion-dev:new-info (any path) — never edit a brief directly for a conversation fact. The single owner of the epic brief — see "The file" below for its path.
 ---
 
 # epic-doc — operation router

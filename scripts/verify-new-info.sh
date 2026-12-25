@@ -45,11 +45,10 @@ if [ -f "$NI" ]; then
   PR=$(find_line "$NI" 1 "$L" '^## `--pr`$')
   RP=$(find_line "$NI" 1 "$L" '^## Report$')
 
-  assert_present "new-info.md is user-invoked only (\`disable-model-invocation: true\`)" \
-    "$NI" 1 5 '^disable-model-invocation: true'
-  # Why it stays user-invoked, and where a ticket run's candidate fact goes instead.
-  assert_present "new-info: user-invoked for its reach and for provenance, with the hand-off in \`references/record.md\`" \
-    "$NI" 1 "$L" 'user-invoked only.*reach.*provenance.*`references/record\.md`, "Cross-epic facts"'
+  assert_absent "new-info.md opens to the model (no \`disable-model-invocation\`)" "$NI" 1 5 '^disable-model-invocation'
+  # Why it runs by four named paths only, and where a ticket run's candidate fact goes instead.
+  assert_present "new-info: four paths only, for its reach and for provenance, with the hand-off in \`references/record.md\`" \
+    "$NI" 1 "$L" 'four paths only.*reach.*provenance.*`references/record\.md`, "Cross-epic facts"'
   assert_has "new-info: \`--epic <id>\` restricts the scope"        "$NI" '`--epic <id>` (repeatable'
   assert_has "new-info: \`--non-interactive\` never pauses"         "$NI" '`--non-interactive`: never pause'
   assert_has "new-info: \`--pr\` lands through one pull request"    "$NI" '`--pr`: land through one pull request'
@@ -161,8 +160,8 @@ if [ -f "$NI" ]; then
     if [ -n "$RT" ]; then
       assert_present "--route: loads the facts only through \`route-view\`, stopping on a non-zero exit" \
         "$NI" "$RT" "$RP" 'workflow\.py" route-view --route <file>`.*A non-zero exit stops the run before anything is touched'
-      assert_present "--route: \`gate: false\` takes the non-interactive branch, \`gate: true\` the interactive one with its \`Source: human\`" \
-        "$NI" "$RT" "$RP" 'An entry with `gate: false`.*non-interactive branch.*An entry with `gate: true`.*`Source: human — <citation>`'
+      assert_present "--route: \`gate: false\` takes the non-interactive branch, \`gate: true\` (human or \`unverifiable\`) the interactive one with its \`Source: <source>, <verdict> — <citation>\`" \
+        "$NI" "$RT" "$RP" 'An entry with `gate: false`.*non-interactive branch.*An entry with `gate: true` — a human-sourced fact or one the check found `unverifiable`.*`Source: <source>, <verdict> — <citation>`'
       assert_present "--route: the Notion entry carries a \`**Source:**\` line" "$NI" "$RT" "$RP" 'The `### Notion epic` entry gains a line after `\*\*Fact:\*\*`: `\*\*Source:\*\* routed from the <ticket> run'
       assert_present "--route: no \`notion-dev:session-closeout\` of its own" "$NI" "$RT" "$RP" 'do not invoke `notion-dev:session-closeout`'
       assert_present "gate: under \`--route\`, step 2 decides each fact's branch" "$NI" "$P0" "$PR" '^Under `--route`, `## \\`--route\\`` step 2 decides'
@@ -272,8 +271,8 @@ if [ -f "$FR" ]; then
   F4=$(find_line "$FR" 1 "$LF" '^## 4\. Route$')
   F5=$(find_line "$FR" 1 "$LF" '^## 5\. Report$')
   if [ -n "$F2" ] && [ -n "$F3" ] && [ -n "$F4" ] && [ -n "$F5" ]; then
-    assert_present "fact-routing: the slash command keeps \`disable-model-invocation: true\`; never the Skill tool" \
-      "$FR" 1 "$F2" '^`disable-model-invocation: true`, so the Skill tool refuses it in every session'
+    assert_present "fact-routing: never invoke \`/notion-dev:new-info\` through the Skill tool from a ticket run" \
+      "$FR" 1 "$F2" '^Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run'
     assert_present "fact-routing: the check is a \`prepare --role fact-check --file facts=<facts.json>\` worker" \
       "$FR" "$F2" "$F3" 'runtime\.py" --state "\$RUNTIME_STATE" prepare --role fact-check --file facts=<facts\.json>$'
     assert_present "fact-routing: the checker is \`**read-only**\`" "$FR" "$F2" "$F3" '^\*\*read-only\*\*: `git` and `gh` reads'
@@ -286,8 +285,10 @@ if [ -f "$FR" ]; then
     assert_present "fact-routing: \`fact-route\` decides, with \`--own-epic\` and \`--non-interactive\`" \
       "$FR" "$F3" "$F4" 'workflow\.py" fact-route --state "\$RUNTIME_STATE" --worker <id> --own-epic <.*> \[--non-interactive\]'
     assert_present "fact-routing: at most \`**3**\` routed facts per run" "$FR" "$F3" "$F4" 'anything beyond \*\*3\*\* routed facts'
-    assert_present "fact-routing: a human-sourced fact routes only through the gate of an interactive run" \
-      "$FR" "$F3" "$F4" '^- \*\*Routed through the gate\*\*: a `human` fact in an interactive run'
+    assert_present "fact-routing: a \`human\` or \`unverifiable\` fact routes only through the gate of an interactive run" \
+      "$FR" "$F3" "$F4" '^- \*\*Routed through the gate\*\*: a `human` or `unverifiable` fact in an interactive run'
+    assert_present "fact-routing: a \`human\` or \`unverifiable\` fact is handed off in a non-interactive run" \
+      "$FR" "$F3" "$F4" '^  `human` or `unverifiable` fact in a non-interactive run'
     assert_present "fact-routing: \`route-view\` refuses an edited \`route.json\`" "$FR" "$F3" "$F4" '^Never edit `route\.json`: `route-view` refuses'
     assert_present "fact-routing: new-info runs inline with \`--route\` and nothing else" \
       "$FR" "$F4" "$F5" 'arguments `--route <runtime dir>/route\.json` and nothing else'
@@ -311,6 +312,10 @@ if [ -f "$BO" ]; then
   assert_has "bundle-only: a user Skip suppresses it" "$BO" 'the user chose **Skip**'
   assert_has "bundle-only: interactive asks **Save** / **Skip**" "$BO" '`AskUserQuestion` — **Save** (default) / **Skip**'
   assert_has "bundle-only: \`--non-interactive\` and \`gate: false\` save unasked" "$BO" '`--non-interactive`, and `--route` with `gate: false`'
+  # The same line new-info's `--route` gate prints: an `unverifiable` fact is not human-sourced.
+  assert_present "bundle-only: \`--route\` with \`gate: true\` prints \`Source: <source>, <verdict> — <citation>\`" \
+    "$BO" 1 "$(total_lines "$BO")" '`--route` with `gate: true`, print `Source: <source>, <verdict> — <citation>` above it'
+  assert_absent "bundle-only: no gate line hard-codes \`Source: human\`" "$BO" 1 "$(total_lines "$BO")" 'Source: human'
   assert_has "bundle-only: captures with \`capture --fact <fact>\` and no epic" "$BO" '`capture --fact <fact>` with **no epic id**'
   assert_has "bundle-only: \`--lock-only\` under \`--pr\`" "$BO" 'with `--lock-only` under `--pr`'
   assert_has "bundle-only: cuts the branch only when \`rev-parse --verify\` fails" "$BO" 'rev-parse --verify --quiet refs/heads/<noteBranch>'
