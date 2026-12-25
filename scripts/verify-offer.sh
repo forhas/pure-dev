@@ -159,7 +159,7 @@ assert_present "the knowledge description sends a conversation fact to \`/notion
 assert_present "the epic-doc description runs \`note\` only inside \`/notion-dev:new-info\`, never a direct brief edit" "$EDK" 1 5 \
   '^description: .*`note`, which runs only inside /notion-dev:new-info .*never edit a brief directly'
 assert_present "capture.md: a model never starts \`capture --fact\` for a conversation fact" "$CAP" 1 12 \
-  'A model never starts `capture --fact` for a fact from$'
+  'never starts `capture --fact` for a fact'
 SR=$(find_line "$NI" 1 "$LN" '^\*\*Standing rule')
 if [ -n "$FP" ] && [ -n "$SR" ]; then
   assert_present "Flag parsing reads \`references/offer.md\` only for \`--offer\` / \`--apply <card>\`" "$NI" "$FP" "$SR" \

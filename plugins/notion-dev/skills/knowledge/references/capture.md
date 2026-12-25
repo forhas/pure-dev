@@ -4,7 +4,7 @@ Read `common.md` once per invocation. Other operations are not prerequisites.
 
 The bundle's only writer. Invoked by the hook, by `/notion-dev:new-info` on two paths, and by
 hand — one procedure behind all of them. A model never starts `capture --fact` for a fact from
-the conversation; that is `/notion-dev:new-info --offer`.
+the conversation outside `/notion-dev:new-info`; that is `/notion-dev:new-info --offer`.
 
 - **As the post-merge hook.** A client's `git.postMergeHooks` names `notion-dev:knowledge`; the
   hook contract in the record routine (`references/record.md` step 6) runs this operation
@@ -25,8 +25,8 @@ the conversation; that is `/notion-dev:new-info --offer`.
   a re-run of the same fact before the branch merges sees the earlier capture and reports
   `untouched` rather than writing a duplicate concept.
 
-**Preconditions** — exactly the three assertions the record routine's step 6 makes before
-invoking any hook, in its form, plus a fourth that guards the bundle:
+**Preconditions** — the three assertions the record routine's step 6 makes before any hook, plus a fourth that
+guards the bundle:
 
 ```bash
 git -C $REPO_ROOT rev-parse --abbrev-ref HEAD                    # must equal <baseRefName>
@@ -44,23 +44,25 @@ asserts lines 1, 3 and 4 and nothing stands in for the second — there is nothi
 Any failure → write nothing, return `KNOWLEDGE: failed` naming the assertion.
 
 **Line 3 is not optional here, because this operation pushes.** A primary carrying local-only
-commits satisfies lines 1 and 2 — right branch, merge present — and `git push` publishes history,
-not a subset, so the capture commit would carry every unreviewed local commit onto the epic branch
-with it. Drift is answered by a hand re-run after checkout and fast-forward pull, never by loosening
+commits satisfies lines 1 and 2, and `git push` publishes history, not a subset, so the capture
+commit would carry every unreviewed local commit onto the epic branch. Drift is answered by a hand re-run after checkout and fast-forward pull, never by loosening
 the assertion; the report names that command.
 
 **Accepted-delta fast path (lean record caller):** when supplied the final accepted review's
 `recording.technical_delta`, claim corrections and release obligations, these are the candidate
 facts. Start from that delta, merge SHA, concept index and `knowledge.py touched` results.
-Run Filter/Verify/Collide below; retrieve affected symbols/concepts to answer specific doubts.
-Do not reload the full ticket, plan, PR comments and review history to re-derive the same facts. All touched concepts still receive a validity check, including deletion/supersession;
-an empty accepted delta does not waive that check. Missing evidence uses the fallback below.
+Run Filter/Verify/Collide below; retrieve affected concepts for specific doubts. Do not reload the
+full ticket, plan, PR comments and review history to re-derive the same facts. All touched
+concepts still receive a validity check, including deletion/supersession; an empty accepted delta
+does not waive it. Missing evidence: fallback below. Targeted validation, not trust of
+unsupported author claims.
 
 **Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
 review report, `gh pr view <n> --json body,comments` plus the
 review threads, and `git show <merge-sha>`. For `--fact`, the inputs are the fact text and that
-epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception (no session to read): it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull
-request from `gh pr view <n> --json body,comments`, then follows the same six steps.
+epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception (no session to
+read): it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull request from
+`gh pr view <n> --json body,comments`, then follows the same steps.
 
 **1. Filter.** For each candidate fact, one question: *would an engineer reading the merged code
 still not know this?* Keep rejected approaches and why, traps that cost time, decisions and what
@@ -73,8 +75,8 @@ nothing and return the same `empty` block with `COMMIT: none`, so recovery runs 
 
 **2. Verify before citing.** A specific claim — a count, an order, a location — is checked against
 the file it names before it is written. `sources[]` cites the PR and the ticket by URL and any
-code path by relative path (a refused ticket URL: cite the PR only, never `--no-verify`); `applies_to` carries the globs a later merge should re-read this
-concept against.
+code path by relative path (a refused ticket URL: cite the PR only, never `--no-verify`); `applies_to`
+carries the globs a later merge should re-read this concept against.
 
 **3. Collide.** Dedupe against `KNOWLEDGE_CONTEXT` first, then one call per surviving candidate:
 
