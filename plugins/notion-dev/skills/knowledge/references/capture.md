@@ -52,9 +52,9 @@ the assertion; the report names that command.
 `recording.technical_delta`, claim corrections and release obligations, these are the candidate
 facts. Start from that delta, merge SHA, concept index and `knowledge.py touched` results.
 Run Filter/Verify/Collide below; retrieve affected concepts for specific doubts. Do not reload the
-full ticket, plan, PR comments and review history to re-derive the same facts. All touched
-concepts still receive a validity check, including deletion/supersession; an empty accepted delta
-does not waive it. Missing evidence: fallback below. Targeted validation, not trust of
+full ticket, plan, PR comments and review history to re-derive the same facts.
+All touched concepts still receive a validity check, including deletion/supersession; an empty
+accepted delta does not waive it. Missing evidence: fallback below. Targeted validation, not trust of
 unsupported author claims.
 
 **Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
