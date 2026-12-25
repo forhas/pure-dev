@@ -51,7 +51,7 @@ export PYBIN
 # so a non-variadic flag follows it and the prompt is never read as a tool name.
 flags=(-p --allowedTools Skill --plugin-dir "$work/plugin")
 [ -z "$agent" ] || flags+=(--agent probe:probe-agent)
-(cd "$work" && claude "${flags[@]}" "Invoke the Skill tool with skill probe:echo and args \"hello --offer\", then say DONE.") >/dev/null 2>&1
+(cd "$work" && claude "${flags[@]}" "Invoke the Skill tool with skill probe:echo and args \"hello --offer\", then say DONE.") >"$work/out.txt" 2>&1
 if [ ! -s "$work/plugin/hooks/hooks.log" ]; then echo "no hook payload was logged (claude unavailable, or not logged in)"; exit 1; fi
 "$PYBIN" - "$work/plugin/hooks/hooks.log" <<'PY'
 import json, sys
@@ -64,3 +64,5 @@ for line in open(sys.argv[1], encoding="utf-8"):
         ti = d.get("tool_input") or {}
         print("PreToolUse tool=%r skill=%r args=%r agent_type=%r" % (d.get("tool_name"), ti.get("skill"), ti.get("args"), d.get("agent_type")))
 PY
+# No Skill call logged: show what the session said, so a missing hook and a skipped call can be told apart.
+grep -q '"PreToolUse"' "$work/plugin/hooks/hooks.log" || { echo "--- no PreToolUse:Skill logged; session output:"; cat "$work/out.txt"; }
