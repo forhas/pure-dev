@@ -3,7 +3,8 @@ import json
 from cs_tool import store, summarize
 from tests.base import HomeCase
 
-GOOD = json.dumps({"topic": "Litecoin", "waiting_on": "you", "next_step": "Send the email."})
+GOOD = json.dumps({"topic": "Litecoin", "status": "you", "person": "", "action": "Send the email.",
+                   "later": ["Record it"], "context": "Plan v5 is final.", "refs": ["STO-29"]})
 
 
 class SummarizeTest(HomeCase):
@@ -21,7 +22,8 @@ class SummarizeTest(HomeCase):
         errors = summarize.refresh([self.record()], run=lambda p: GOOD)
         rec = store.load("s1")
         self.assertEqual(errors, [])
-        self.assertEqual((rec["topic"], rec["waiting_on"], rec["next_step"]), ("Litecoin", "you", "Send the email."))
+        self.assertEqual((rec["topic"], rec["status"], rec["action"], rec["later"], rec["refs"]),
+                         ("Litecoin", "you", "Send the email.", ["Record it"], ["STO-29"]))
         self.assertEqual(rec["turns"], [])
 
     def test_turn_added_during_call_survives(self):
@@ -40,7 +42,9 @@ class SummarizeTest(HomeCase):
         def boom(prompt):
             raise RuntimeError("offline")
 
-        for run in (boom, lambda p: "not json", lambda p: '{"topic": 1}'):
+        bad_status = GOOD.replace('"you"', '"later"')
+        bad_list = GOOD.replace('["Record it"]', '"Record it"')
+        for run in (boom, lambda p: "not json", lambda p: '{"topic": 1}', lambda p: bad_status, lambda p: bad_list):
             errors = summarize.refresh([self.record()], run=run)
             self.assertEqual(len(errors), 1)
             rec = store.load("s1")
@@ -75,3 +79,26 @@ class SummarizeTest(HomeCase):
         self.assertLess(time.time() - start, 5)
         self.assertIn("timed out", errors[0])
         self.assertEqual(len(store.load("s1")["turns"]), 2)
+
+    def test_old_record_is_converted_once(self):
+        def make(_):
+            rec = store.new_record("old")
+            rec.update(topic="Old", waiting_on="Talles", next_step="Chase Talles for the log")
+            return rec
+
+        rec = store.update("old", make)
+        self.assertTrue(summarize.needs_refresh(rec))
+        seen = []
+        self.assertEqual(summarize.refresh([rec], run=lambda p: seen.append(p) or GOOD), [])
+        self.assertIn("Chase Talles for the log", seen[0])
+        self.assertFalse(summarize.needs_refresh(store.load("old")))
+
+    def test_note_is_never_summarized(self):
+        self.assertFalse(summarize.needs_refresh(store.new_record("n", "note")))
+
+    def test_repo_root_is_filled_for_imported_records(self):
+        import subprocess
+        repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        summarize.refresh([self.record(cwd=str(repo))], run=lambda p: GOOD)
+        self.assertTrue(store.load("s1")["repo_root"].endswith("repo"))

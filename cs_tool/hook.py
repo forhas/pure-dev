@@ -70,23 +70,29 @@ def _facts(payload):
     facts = {}
     cwd = payload.get("cwd")
     if cwd:
-        facts["cwd"] = cwd
-        branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-        common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        if branch:
-            facts["branch"] = branch
-        if common:
-            facts["repo_root"] = str(Path(common).parent)
+        facts.update(place(cwd), cwd=cwd)
     title = _custom_title(payload.get("transcript_path"))
     if title:
         facts["name"] = title
     return facts
 
 
+def place(cwd):
+    facts = {}
+    branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if branch:
+        facts["branch"] = branch
+    if common:
+        facts["repo_root"] = str(Path(common).parent)
+    return facts
+
+
 def _git(cwd, *args):
     try:
         p = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True,
-                           encoding="utf-8", timeout=3)
+                           encoding="utf-8", timeout=3,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return ""
     return p.stdout.strip() if p.returncode == 0 else ""

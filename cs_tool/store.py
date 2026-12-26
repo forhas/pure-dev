@@ -24,7 +24,11 @@ def new_record(sid, kind="session"):
     now = time.time()
     return {"id": sid, "kind": kind, "state": "open", "cwd": "", "repo_root": None, "branch": "",
             "name": "", "first_prompt": "", "turns": [], "seq": 0, "topic": "", "waiting_on": "",
-            "next_step": "", "manual_next": "", "created": now, "updated": now}
+            "next_step": "", "manual_next": "", "created": now, "updated": now,
+            # Structured summary. waiting_on and next_step are from the first version; a refresh
+            # converts them. manual_* are set by the owner and win.
+            "status": "", "person": "", "action": "", "later": [], "context": "", "refs": [],
+            "manual_status": "", "manual_person": ""}
 
 
 def add_turn(rec, role, text):
