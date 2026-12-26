@@ -48,6 +48,21 @@ for t in test_discard_keeps_confirmed test_new_card_keeps_confirmed test_stored_
     bad "offer.py: $t"
   fi
 done
+# Named: only a fresh marker of a live non-interactive run refuses the card; a stale marker
+# (two hours, stop-guard.sh's rule), an interactive run, or another session's run does not.
+for t in test_live_non_interactive_marker_blocks test_stale_marker_does_not_block \
+         test_interactive_live_run_may_offer test_other_sessions_marker_does_not_block \
+         test_finished_marker_does_not_block; do
+  if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "test_offer.GuardTests.$t" 2>/dev/null; then
+    ok "offer.py guard: $t"
+  else
+    bad "offer.py guard: $t"
+  fi
+done
+assert_present "offer.py's staleness window is two hours (\`STALE_MINUTES = 120\`)" \
+  "$ND/scripts/offer.py" 1 "$(total_lines "$ND/scripts/offer.py")" '^STALE_MINUTES = 120$'
+assert_present "stop-guard.sh keeps the same two hours (\`STALE_MINUTES=120\`)" \
+  "$ND/hooks/stop-guard.sh" 1 "$(total_lines "$ND/hooks/stop-guard.sh")" '^STALE_MINUTES=120$'
 
 echo "== references/offer.md =="
 if [ -f "$OF" ]; then

@@ -2,8 +2,9 @@
 
 Read by `commands/new-info.md` only, for `--offer` and `--apply <card>`: the two forms a model
 starts itself, through the Skill tool. The `PreToolUse` guard on that tool enforces who may start
-them and when (never a launched session, a live ticket or run-epic run of this session, or a
-Carlos session), and its refusal names the path to use instead.
+them and when (never a launched session, a live non-interactive run of this session, or a
+Carlos session; an interactive run, and a marker stale for two hours, do not block), and its
+refusal names the path to use instead.
 
 `python3` below stands for `knowledge.python`, as everywhere in the plugin. Every `offer.py` call
 runs from inside the repo and takes the session from `NOTION_DEV_SESSION_ID`; it prints JSON, and

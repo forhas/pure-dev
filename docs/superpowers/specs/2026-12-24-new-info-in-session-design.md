@@ -124,9 +124,11 @@ by default.
    `--offer` only reads, so it runs on any branch with any dirt. When the tree is not clean by
    new-info's rule, the card's footer says the recording waits for a commit (§3).
 2. Refuse when the session is non-interactive or launched (the run markers `stop-guard.sh` keys on,
-   `NOTION_DEV_LAUNCHED`), when a ticket or run-epic run of this session is **live** (a marker
-   without its completion), or in a Carlos session. A finished interactive run does not block
-   (§5). The refusal text names the path to use.
+   `NOTION_DEV_LAUNCHED`), when a **non-interactive** ticket or run-epic run of this session is
+   live (a `running` marker touched within `stop-guard.sh`'s two-hour staleness window), or in a
+   Carlos session. An interactive run does not block — the owner is present and the card still
+   needs their yes — and neither does a stale marker (3.6.1: a ticket run whose PR merged without
+   `finalize` blocked the card path for days). The refusal text names the path to use.
 3. **Check every derived fact.** Every fact whose source is not `you` goes through the
    `fact-checker` exactly as `fact-routing.md` step 2 runs it (`runtime.py prepare --role
    fact-check`, dispatch, accept). `runtime.py init` today requires `--ticket`; add a
