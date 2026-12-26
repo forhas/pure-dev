@@ -19,8 +19,9 @@ Return only JSON with these keys:
 "action": the single next action, at most 12 words, as a plain imperative without commands, paths
   or explanations. For "other": what that person will do. For "none": "".
 "later": list of the further pending actions, each at most 12 words, most important first. May be empty.
-"context": one or two short sentences about where the work stands.
-"refs": list of exact commands, files and ticket IDs the developer needs for these actions. May be empty.
+"context": one or two short sentences about where the work stands. Never mention the summary itself.
+"refs": list of exact commands, file paths and ticket IDs needed for these actions, no other names. May be empty.
+If the text says that no action is pending, the status is "none". Waiting is not an action.
 Work that the assistant is doing itself is not an action of the developer. Keep pending actions from
 the previous summary unless the new turns show they are done."""
 FIELDS = ("topic", "status", "person", "action", "later", "context", "refs")

@@ -9,8 +9,8 @@ from tests.base import HomeCase
 class CliCase(HomeCase):
     def setUp(self):
         super().setUp()
-        for target in ("cs_tool.cli.running_ids",):
-            p = mock.patch(target, return_value=set())
+        for target in ("cs_tool.topics.runtime",):
+            p = mock.patch(target, return_value={})
             p.start()
             self.addCleanup(p.stop)
 
@@ -47,11 +47,35 @@ class CliTest(CliCase):
         self.assertNotIn("Summary A", out)
         self.assertIn("Summary B", out)
 
-    def test_long_next_step_is_not_cut(self):
-        step = " ".join("word%d" % i for i in range(80))
-        self.add("a", 100, next_step=step)
+    def test_groups_in_order_with_running_numbers(self):
+        self.add("n", 300, status="none", topic="Finished")
+        self.add("o", 200, status="other", person="Talles", topic="Logs", action="Will send the log")
+        self.add("y", 100, status="you", topic="Mail", action="Send the mail")
         _, out = self.cs("--no-refresh")
-        self.assertIn("word79", out)
+        order = [out.index(t) for t in ("Needs you", "Mail", "Send the mail", "Waiting for someone else", "Logs",
+                                        "Talles", "Nothing left to do", "Finished")]
+        self.assertEqual(order, sorted(order))
+        self.cs("done", "3")
+        self.assertEqual(store.load("n")["state"], "done")
+
+    def test_show_prints_details_and_manual_command(self):
+        self.add("y", 100, status="you", topic="Mail", action="Send", later=["Record it"], context="Draft ready.",
+                 refs=["STO-29"])
+        self.cs("--no-refresh")
+        code, out = self.cs("show", "1")
+        self.assertEqual(code, 0)
+        for text in ("Send", "Record it", "Draft ready.", "STO-29", "claude --resume y"):
+            self.assertIn(text, out)
+
+    def test_working_session_is_not_summarized(self):
+        turn = [{"seq": 1, "role": "user", "text": "x"}]
+        self.add("busy", 100, turns=turn, seq=1)
+        self.add("idle", 200, turns=turn, seq=1)
+        live = {"busy": {"state": "running", "pid": 1, "name": ""}}
+        with mock.patch("cs_tool.topics.runtime", return_value=live), \
+                mock.patch("cs_tool.summarize.refresh", return_value=[]) as refresh:
+            self.cs()
+        self.assertEqual([r["id"] for r in refresh.call_args[0][0]], ["idle"])
 
     def test_done_uses_last_list_numbers(self):
         self.add("a", 100)
@@ -75,7 +99,7 @@ class CliTest(CliCase):
         self.cs("--no-refresh")
         self.cs("next", "1", "call", "Talles")
         _, out = self.cs("--no-refresh")
-        self.assertIn("(manual) call Talles", out)
+        self.assertIn("call Talles  (set by you)", out)
         self.cs("next", "1")
         self.assertIn("auto step", self.cs("--no-refresh")[1])
 
@@ -103,7 +127,7 @@ class CliTest(CliCase):
 
     def test_open_now_marker(self):
         self.add("a", 100)
-        with mock.patch("cs_tool.cli.running_ids", return_value={"a"}):
+        with mock.patch("cs_tool.topics.runtime", return_value={"a": {"state": "open", "pid": 1, "name": ""}}):
             self.assertIn("open now", self.cs("--no-refresh")[1])
 
     def test_command_on_a_record_damaged_after_the_list_exits_1(self):

@@ -3,18 +3,18 @@ import os
 import shutil
 import subprocess
 import sys
-import textwrap
 import time
 import traceback
 import uuid
 from pathlib import Path
 
-from cs_tool import hook, importer, install, store, summarize
+from cs_tool import hook, importer, install, opener, store, summarize, topics
 
 USAGE = """usage:
   cs [list] [--no-refresh]   list open topics
   cs all                     include closed topics
   cs <n>                     resume topic n
+  cs show <n>                details, and the command to open the session by hand
   cs done <n>...             close topics
   cs reopen <n>...           reopen topics
   cs next <n> [text]         set the next step by hand (no text: clear it)
@@ -40,62 +40,62 @@ def run_hook() -> int:
     return 0
 
 
-def running_ids():
-    """Session ids that are open now. Any failure means none."""
-    try:
-        p = subprocess.run([shutil.which("claude"), "agents", "--json"], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=20)
-        return {a.get("sessionId") for a in json.loads(p.stdout)}
-    except Exception:
-        return set()
-
-
 def _last_list_path() -> Path:
     return store.home() / "last-list.json"
 
 
 def topic_of(rec):
-    first = (rec["first_prompt"].strip().splitlines() or [""])[0]
-    return rec["name"] or rec["topic"] or first[:70] or rec["id"][:8]
-
-
-def next_of(rec):
-    return "(manual) " + rec["manual_next"] if rec["manual_next"] else rec["next_step"]
+    return topics.view(rec, None)["title"]
 
 
 def show(include_done, refresh):
-    records, damaged = store.all_records()
-    records = [r for r in records if include_done or r["state"] == "open"]
-    records.sort(key=lambda r: r["updated"], reverse=True)
-    errors = []
-    if refresh and any(r["turns"] for r in records):
-        print("Updating summaries...", file=sys.stderr)
-        errors = summarize.refresh(records)
-        records = [store.load(r["id"]) or r for r in records]
-    running = running_ids()
+    states = topics.runtime()
+    warnings = []
+    if refresh:
+        busy = {sid for sid, live in (states or {}).items() if live["state"] == "running"}
+        records = [r for r in store.all_records()[0] if (include_done or r["state"] == "open")
+                   and r["id"] not in busy and summarize.needs_refresh(r)]
+        if records:
+            print("Updating %d summaries..." % len(records), file=sys.stderr)
+            warnings = summarize.refresh(records)
+    views, damaged = topics.snapshot(states, include_done)
+    groups = [(name, [v for v in views if v["group"] == key and not v["closed"]]) for key, name in topics.GROUPS]
+    groups.append(("Closed", [v for v in views if v["closed"]]))
+    ordered = [v for _, members in groups for v in members]
     store.home().mkdir(parents=True, exist_ok=True)
-    store.write_json(_last_list_path(), [r["id"] for r in records])
-    width = max(40, min(shutil.get_terminal_size((100, 24)).columns, 120))
-    if records:
-        print("%3s  %-44s %-12s %s" % ("#", "TOPIC", "WAITING ON", "LAST USED"))
-    for n, rec in enumerate(records, 1):
-        flags = [Path(rec["cwd"]).name if rec["cwd"] else "note"]
-        if rec["id"] in running:
-            flags.append("open now")
-        if rec["state"] == "done":
-            flags.append("done")
-        print("%3d  %-44s %-12s %s  %s" % (
-            n, textwrap.shorten(topic_of(rec), 44, placeholder="..."),
-            textwrap.shorten(rec["waiting_on"] or "-", 12, placeholder="..."),
-            time.strftime("%m-%d", time.localtime(rec["updated"])), ", ".join(flags)))
-        if next_of(rec):
-            print(textwrap.fill(next_of(rec), width, initial_indent=" " * 5, subsequent_indent=" " * 5))
-    if not records:
+    store.write_json(_last_list_path(), [v["id"] for v in ordered])
+    number = 0
+    for name, members in groups:
+        if not members:
+            continue
+        print("%s%s (%d)" % ("\n" if number else "", name, len(members)))
+        for v in members:
+            number += 1
+            place = " / ".join(p for p in (v["project"], v["worktree"]) if p) or "note"
+            facts = [v["person"], place, time.strftime("%m-%d", time.localtime(v["updated"])),
+                     {"running": "Claude is working", "open": "open now"}.get(v["runtime"], "")]
+            print("%3d  %s  [%s]" % (number, v["title"], ", ".join(f for f in facts if f)))
+            if v["action"] and v["group"] != "none":
+                print("     %s%s" % (v["action"], "  (set by you)" if v["manual_action"] else ""))
+    if not ordered:
         print("No open topics.")
-    for err in errors:
-        print("warning:", err)
-    for path in damaged:
-        print("warning: damaged record skipped:", path)
+    for text in warnings + damaged:
+        print("warning:", text)
+    return 0
+
+
+def details(number):
+    ids = listed_ids([number])
+    rec = store.load(ids[0]) if ids else None
+    if not rec:
+        return 1
+    v = topics.view(rec, topics.runtime())
+    print("%s\n%s%s" % (v["title"], dict(topics.GROUPS)[v["group"]], ": " + v["person"] if v["person"] else ""))
+    for label, lines in (("Next", [v["action"]]), ("After that", v["later"]), ("Context", [v["context"]]),
+                         ("Commands and files", v["refs"]), ("Open manually", [v["command"]])):
+        lines = [text for text in lines if text]
+        if lines:
+            print("\n%s\n%s" % (label, "\n".join("  " + text for text in lines)))
     return 0
 
 
@@ -155,7 +155,7 @@ def resume(rec, run=None) -> int:
     if not exe:
         print("claude not found on PATH", file=sys.stderr)
         return 1
-    cwd = next((d for d in (rec["cwd"], rec["repo_root"]) if d and os.path.isdir(d)), str(Path.home()))
+    cwd = opener.folder(rec)
     if cwd != rec["cwd"]:
         print("The session folder %s no longer exists. Resuming from %s" % (rec["cwd"] or "?", cwd))
     run = run or _run_interactive
@@ -207,6 +207,8 @@ def _command(argv) -> int:
         change(ids[0], manual_next=" ".join(args[1:]))
         print("Saved.")
         return 0
+    if cmd == "show" and len(args) == 1:
+        return details(args[0])
     if cmd == "add" and args:
         return add_note(" ".join(args))
     if cmd.isdigit() and not args:
