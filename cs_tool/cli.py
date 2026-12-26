@@ -4,10 +4,9 @@ import shutil
 import subprocess
 import sys
 import time
-import traceback
 from pathlib import Path
 
-from cs_tool import hook, importer, install, opener, server, store, summarize, topics
+from cs_tool import importer, install, opener, server, store, summarize, topics
 
 USAGE = """usage:
   cs ui                      open the window
@@ -21,23 +20,6 @@ USAGE = """usage:
   cs add <text>              add a note with no session
   cs import [days]           add sessions of the last 30 days
   cs install | uninstall     set up or remove hooks, command and wrapper"""
-
-
-def run_hook() -> int:
-    """Never fail a session: log and exit 0."""
-    try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-        out = hook.handle(payload, dict(os.environ))
-        if out:
-            sys.stdout.write(out)
-    except Exception:
-        try:
-            store.home().mkdir(parents=True, exist_ok=True)
-            with open(store.home() / "errors.log", "a", encoding="utf-8") as log:
-                log.write("%s %s\n" % (time.strftime("%F %T"), traceback.format_exc()))
-        except OSError:
-            pass
-    return 0
 
 
 def _last_list_path() -> Path:
@@ -76,7 +58,7 @@ def show(include_done, refresh):
                      {"running": "Claude is working", "open": "open now"}.get(v["runtime"], "")]
             print("%3d  %s  [%s]" % (number, v["title"], ", ".join(f for f in facts if f)))
             if v["action"] and v["group"] != "none":
-                print("     %s%s" % (v["action"], "  (set by you)" if v["manual_action"] else ""))
+                print("     %s%s" % (v["short"], "  (set by you)" if v["manual_action"] else ""))
     if not ordered:
         print("No open topics.")
     for text in warnings + damaged:
@@ -159,7 +141,7 @@ def open_window() -> int:
     except OSError as e:
         print("cs ui: %s" % e, file=sys.stderr)
         return 1
-    if reused and opener.focus_window(server.TITLE):
+    if reused and opener.focus_window(server.title()):
         return 0
     if not opener.app_window(url):
         print("Open this address in a browser:\n%s" % url)
@@ -174,8 +156,6 @@ def main(argv) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    if argv[:1] == ["hook"]:
-        return run_hook()
     try:
         return _command(argv)
     except ValueError as e:  # a record that became damaged after the list was printed
@@ -217,9 +197,11 @@ def _command(argv) -> int:
         if not rec:
             return 1
         states = topics.runtime()
-        if rec["id"] in (states or {}):
+        if rec["kind"] != "note" and (states is None or rec["id"] in states):
             ok, message = opener.open_topic(rec, states)
             print(message)
+            if states is None:
+                print("If it is not open already:\n  %s" % opener.manual_command(rec))
             return 0 if ok else 1
         return resume(rec)
     if cmd == "import" and len(args) <= 1 and all(a.isdigit() for a in args):

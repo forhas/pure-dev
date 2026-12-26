@@ -1,6 +1,7 @@
 """Everything that opens something outside this process: sessions, terminals, the app window."""
 import base64
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -24,7 +25,8 @@ def folder(rec) -> str:
 
 
 def ps_quote(text) -> str:
-    return "'%s'" % str(text).replace("'", "''")
+    # PowerShell accepts curly single quotes as quotes too.
+    return "'%s'" % re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text))
 
 
 def manual_command(rec) -> str:
@@ -41,8 +43,11 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
 
 
-def open_topic(rec, states):
-    """Bring the topic's terminal to the front, or resume it in a new one. Return (ok, message)."""
+def open_topic(rec, states, started=None):
+    """Bring the topic's terminal to the front, or resume it in a new one. Return (ok, message).
+
+    started(shell) is called after a new terminal started. shell is None if it cannot be watched.
+    """
     if rec["kind"] == "note":
         return False, "This topic is a note. There is no session to open."
     if states is None:
@@ -55,9 +60,11 @@ def open_topic(rec, states):
     if platform() == "linux":
         return False, "This system has no known terminal. Use the manual command."
     try:
-        new_terminal(rec)
+        shell = new_terminal(rec)
     except (OSError, subprocess.SubprocessError) as e:
         return False, "No terminal opened (%s). Use the manual command." % e
+    if started:
+        started(shell)
     return True, "Opening the session in a new terminal."
 
 
@@ -67,7 +74,7 @@ def focus_session(live) -> bool:
         if where == "windows":
             return bool(live["pid"]) and _focus_helper(live["pid"])
         if where == "wsl":
-            return bool(live["name"]) and _powershell(FOCUS_BY_TITLE % ps_quote(live["name"])).returncode == 0
+            return bool(live["name"]) and focus_window(live["name"])
     except (OSError, subprocess.SubprocessError):
         pass
     return False
@@ -81,8 +88,11 @@ def new_terminal(rec):
         shell = subprocess.Popen(
             ["powershell.exe", "-NoLogo", "-NoExit", "-Command", "& %s --resume %s" % (ps_quote(exe), rec["id"])],
             cwd=folder(rec), env=clean_env(), creationflags=subprocess.CREATE_NEW_CONSOLE)
-        _focus_helper(shell.pid)
-        return
+        try:
+            _focus_helper(shell.pid)
+        except (OSError, subprocess.SubprocessError):
+            pass  # the terminal runs, only not in front
+        return shell
     script = "cd %s && claude --resume %s; exec bash" % (shlex.quote(folder(rec)), rec["id"])
     packed = base64.b64encode(script.encode("utf-8")).decode("ascii")
     # wsl.exe takes quotes around the distribution name literally.
@@ -125,10 +135,11 @@ def _powershell(script):
                           timeout=20, creationflags=NO_WINDOW, cwd="/mnt/c" if platform() == "wsl" else None)
 
 
-# Exit code 0 if a visible window whose title ends with the text came to the front.
-FOCUS_BY_TITLE = """
+# Exit code 0 if a visible window has this title. Claude Code puts a status sign before the session
+# name, and Windows may put "Administrator:" first.
+FOCUS_BY_TITLE = r"""
 Add-Type @'
-using System; using System.Text; using System.Runtime.InteropServices;
+using System; using System.Text; using System.Text.RegularExpressions; using System.Runtime.InteropServices;
 public static class W {
   delegate bool P(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
@@ -142,7 +153,7 @@ public static class W {
   public static bool Focus(string end) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { var s = new StringBuilder(500); GetWindowText(h, s, 500);
-      if (IsWindowVisible(h) && s.ToString().EndsWith(end, StringComparison.Ordinal)) { found = h; return false; }
+      if (IsWindowVisible(h) && Regex.IsMatch(s.ToString(), @"^(Administrator:\s+)?(\S{1,2} )?" + Regex.Escape(end) + "$")) { found = h; return false; }
       return true; }, IntPtr.Zero);
     if (found == IntPtr.Zero) return false;
     if (IsIconic(found)) ShowWindow(found, 9);

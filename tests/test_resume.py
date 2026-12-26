@@ -52,3 +52,11 @@ class ResumeTest(CliCase):
                 mock.patch("cs_tool.opener.focus_session", return_value=True) as focus:
             self.assertEqual(self.cs("1")[0], 0)
         self.assertEqual((resume.call_count, focus.call_count), (0, 1))
+
+    def test_cs_number_refuses_when_running_state_is_unknown(self):
+        self.add("abc", 100, cwd=str(self.tmp))
+        self.cs("--no-refresh")
+        with mock.patch("cs_tool.topics.runtime", return_value=None), mock.patch("cs_tool.cli.resume") as resume:
+            code, out = self.cs("1")
+        self.assertEqual((code, resume.call_count), (1, 0))
+        self.assertIn("claude --resume abc", out)

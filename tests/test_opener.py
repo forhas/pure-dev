@@ -1,3 +1,4 @@
+import base64
 import subprocess
 import sys
 import unittest
@@ -37,6 +38,14 @@ class CommandTest(HomeCase):
         self.assertTrue(cmd.endswith(" && claude --resume abc-1"))
         out = subprocess.run(["sh", "-c", cmd.split(" && claude")[0] + " && pwd"], capture_output=True, text=True).stdout
         self.assertEqual(out.strip(), str(self.odd))
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell")
+    def test_powershell_quoting_survives_curly_quotes(self):
+        for text in ("it\u2019s x", "a\u2019; Write-Output INJECTED; \u2019", "\u2018a\u201ab\u201b", "it's"):
+            script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write(%s)" % opener.ps_quote(text)
+            packed = base64.b64encode(script.encode("utf-16-le")).decode()
+            out = subprocess.run(["powershell.exe", "-NoProfile", "-EncodedCommand", packed], capture_output=True, timeout=60)
+            self.assertEqual(out.stdout.decode("utf-8").lstrip("\ufeff"), text)
 
     def test_folder_falls_back(self):
         self.assertEqual(opener.folder(rec(cwd=str(self.odd))), str(self.odd))
@@ -91,3 +100,12 @@ class OpenTest(HomeCase):
             env = opener.clean_env()
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
         self.assertEqual(env["CLAUDE_CONFIG_DIR"], "y")
+
+    def test_focus_problem_after_start_is_still_a_start(self):
+        with mock.patch("cs_tool.opener.platform", return_value="windows"), \
+                mock.patch("shutil.which", return_value="claude"), \
+                mock.patch("cs_tool.opener.subprocess.CREATE_NEW_CONSOLE", 16, create=True), \
+                mock.patch("cs_tool.opener.subprocess.Popen") as popen, \
+                mock.patch("cs_tool.opener._focus_helper", side_effect=subprocess.TimeoutExpired("x", 1)):
+            self.assertTrue(opener.open_topic(rec(), {})[0])
+        self.assertEqual(popen.call_count, 1)

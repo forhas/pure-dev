@@ -14,7 +14,7 @@ class ServerTest(HomeCase):
         super().setUp()
         self.states = {}
         for target, value in (("cs_tool.topics.runtime", lambda *a: self.states),
-                              ("cs_tool.opener.new_terminal", mock.Mock()),
+                              ("cs_tool.opener.new_terminal", mock.Mock(return_value=None)),
                               ("cs_tool.summarize.run_claude", mock.Mock(side_effect=RuntimeError("offline")))):
             p = mock.patch(target, value)
             p.start()
@@ -100,6 +100,50 @@ class ServerTest(HomeCase):
                 t.join()
         self.assertEqual(opener.new_terminal.call_count, 1)
         self.assertTrue(all(code == 200 and body["ok"] for code, body in results))
+
+    def test_second_open_long_after_the_first_starts_no_copy(self):
+        from cs_tool import opener
+        self.add("a")
+        shell = mock.Mock(pid=77)
+        shell.poll.return_value = None
+        opener.new_terminal.return_value = shell
+        with mock.patch("cs_tool.opener.platform", return_value="windows"), \
+                mock.patch("cs_tool.opener.focus_session", return_value=True):
+            self.post({"action": "open", "id": "a"})
+            started = self.srv.starting["a"]
+            self.srv.starting["a"] = (started[0], started[1] - 3600)
+            self.assertTrue(self.post({"action": "open", "id": "a"})[1]["ok"])
+            self.assertEqual(opener.new_terminal.call_count, 1)
+            shell.poll.return_value = 0  # the owner closed that terminal
+            self.post({"action": "open", "id": "a"})
+        self.assertEqual(opener.new_terminal.call_count, 2)
+
+    def test_hung_state_query_does_not_hold_back_topics(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.add("a", topic="First")
+        with mock.patch("cs_tool.topics.runtime", lambda *a: release.wait(20) and {}):
+            srv = server.Server(idle=1, first_idle=20, poll=0.1)
+            threading.Thread(target=srv.run, daemon=True).start()
+            self.addCleanup(srv.stop)
+            deadline = time.time() + 3
+            while time.time() < deadline and not srv.payload()["topics"]:
+                time.sleep(0.05)
+            self.assertEqual([t["runtime"] for t in srv.payload()["topics"]], ["unknown"])
+
+    def test_unknown_state_makes_no_summary_call(self):
+        from cs_tool import summarize
+        self.add("a", turns=[{"seq": 1, "role": "user", "text": "x"}], seq=1)
+        self.states = None
+        self.post({"action": "refresh"})
+        time.sleep(0.4)
+        self.assertEqual(summarize.run_claude.call_count, 0)
+
+    def test_window_title_names_the_wsl_machine(self):
+        with mock.patch("cs_tool.opener.platform", return_value="wsl"), \
+                mock.patch.dict("os.environ", {"WSL_DISTRO_NAME": "Ubuntu<x>"}):
+            self.assertEqual(server.title(), "Open topics - cs (Ubuntu<x>)")
+            self.assertIn(b"<title>Open topics - cs (Ubuntu&lt;x&gt;)</title>", server.page())
 
     def test_events_push_changes_and_server_stops_after_last_client(self):
         self.add("a", topic="First")

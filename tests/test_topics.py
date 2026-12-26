@@ -32,10 +32,17 @@ class ViewTest(HomeCase):
     def test_manual_action_alone_needs_you(self):
         self.assertEqual(self.group(status="none", manual_next="call Dana"), "you")
 
-    def test_old_record_shows_its_next_step_cut(self):
-        v = topics.view(rec(next_step="word " * 100), {})
-        self.assertLessEqual(len(v["action"]), 160)
-        self.assertTrue(v["action"].endswith("..."))
+    def test_old_record_is_short_in_the_list_and_complete_in_details(self):
+        v = topics.view(rec(next_step="word " * 100, waiting_on="Talles"), {})
+        self.assertLessEqual(len(v["short"]), 160)
+        self.assertTrue(v["short"].endswith("..."))
+        self.assertEqual(v["action"], ("word " * 100).strip())
+        self.assertIn("Talles", v["context"])
+
+    def test_long_owner_text_is_complete(self):
+        text = "call Dana " * 30
+        self.assertEqual(topics.view(rec(manual_next=text), {})["action"], text.strip())
+        self.assertIn(text.strip(), topics.view(rec(kind="note", first_prompt=text), {})["context"])
 
     def test_project_and_worktree(self):
         v = topics.view(rec(cwd="/w/BTC-Gateway-worktrees/BTC-Gateway-STO-174", repo_root="/w/BTC-Gateway"), {})

@@ -105,3 +105,10 @@ class HookTest(HomeCase):
         p = subprocess.run([sys.executable, str(ROOT / "cs.py"), "hook"], input=data, capture_output=True, env=env)
         self.assertEqual((p.returncode, p.stdout), (0, b""))
         self.assertEqual(store.load("s1")["first_prompt"], "שלום ▎")
+
+    def test_hook_loads_no_window_code(self):
+        code = ("import sys, runpy, io; sys.argv = ['cs.py', 'hook']; sys.stdin = io.TextIOWrapper(io.BytesIO(b'{}'))\n"
+                "try: runpy.run_path(r'%s', run_name='__main__')\nexcept SystemExit: pass\n"
+                "print([m for m in ('http.server', 'cs_tool.server', 'cs_tool.cli') if m in sys.modules])" % (ROOT / "cs.py"))
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(ROOT))
+        self.assertEqual(p.stdout.strip(), "[]", p.stderr)

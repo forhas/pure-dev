@@ -1,5 +1,6 @@
 """Local web server behind `cs ui`. It runs in the background while a window is open."""
 import hmac
+import html
 import json
 import os
 import re
@@ -16,15 +17,25 @@ from urllib.parse import parse_qs, urlsplit
 from cs_tool import opener, store, summarize, topics
 
 PAGE = Path(__file__).with_name("ui.html")
-TITLE = "Open topics - cs"
 MAX_BODY = 64 * 1024
 MAX_CLOSED = 50
-OPENING_SECONDS = 20
+OPENING_SECONDS = 120  # where the new terminal cannot be watched (WSL)
 RETRY_SECONDS = 60
 
 
 class BadRequest(Exception):
     pass
+
+
+def title() -> str:
+    """Windows and WSL have separate lists, so their windows need separate names."""
+    distro = os.environ.get("WSL_DISTRO_NAME") if opener.platform() == "wsl" else None
+    return "Open topics - cs" + (" (%s)" % distro if distro else "")
+
+
+def page() -> bytes:
+    text = PAGE.read_text(encoding="utf-8")
+    return text.replace("<title>Open topics - cs</title>", "<title>%s</title>" % html.escape(title())).encode("utf-8")
 
 
 def _info_path():
@@ -49,7 +60,8 @@ class Server:
         self.last_client = None
         self.wake, self.stopping = threading.Event(), threading.Event()
         self.refreshing, self.retry_at, self.errors = threading.Lock(), 0, []
-        self.open_lock, self.opened = threading.Lock(), {}
+        self.open_lock, self.starting = threading.Lock(), {}  # id -> (shell or None, time)
+        self.states, self.asked = None, False
         self.http = _Http(("127.0.0.1", port), _handler(self))
         self.port = self.http.server_address[1]
         # Windows reaches a server inside WSL through "localhost".
@@ -63,13 +75,14 @@ class Server:
         store.write_json(_info_path(), {"url": self.url, "port": self.port, "key": self.key, "pid": os.getpid()})
         started = time.monotonic()
         threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+        threading.Thread(target=self._watch_states, daemon=True).start()
         try:
             while not self.stopping.is_set():
                 self.update()
                 quiet_since, limit = (self.last_client, self.idle) if self.last_client else (started, self.first_idle)
                 if not self.clients and time.monotonic() - quiet_since > limit:
                     break
-                self.wake.wait(20 if self.hidden and self.clients else self.poll)
+                self.wake.wait(self.poll)
                 self.wake.clear()
         finally:
             self.http.shutdown()
@@ -84,18 +97,29 @@ class Server:
         self.stopping.set()
         self.wake.set()
 
+    def _watch_states(self):
+        """Ask which sessions run in a separate thread, so a slow answer never holds back topics."""
+        while not self.stopping.is_set():
+            self.states, self.asked = topics.runtime(), True
+            for sid in self.states or ():
+                self.starting.pop(sid, None)
+            self.wake.set()
+            asked = time.monotonic()
+            while not self.stopping.is_set() and time.monotonic() - asked < (20 if self.hidden else self.poll):
+                time.sleep(min(self.poll, 0.5))
+
     # -- data --
 
     def payload(self):
         return self.data or {"topics": [], "warnings": [], "updating": False}
 
     def update(self):
-        states = topics.runtime()
+        states = self.states
         views, damaged = topics.snapshot(states, closed=True)
         closed = [v for v in views if v["closed"]][:MAX_CLOSED]
         data = {"topics": [v for v in views if not v["closed"]] + closed,
                 "warnings": self.errors + damaged, "updating": self.refreshing.locked()}
-        if states is None:
+        if states is None and self.asked:
             data["warnings"] = ["Could not read which sessions are running."] + data["warnings"]
         with self.changed:
             if data != self.data:
@@ -110,7 +134,9 @@ class Server:
 
         def work():
             try:
-                states = topics.runtime() or {}
+                states = topics.runtime()
+                if states is None:  # Claude may still work in any of them
+                    return
                 records = [r for r in store.all_records()[0] if r["state"] == "open" and summarize.needs_refresh(r)
                            and states.get(r["id"], {}).get("state") != "running"]
                 self.errors = summarize.refresh(records) if records else []
@@ -160,12 +186,16 @@ class Server:
     def _open(self, rec):
         with self.open_lock:
             states = topics.runtime()
-            starting = time.monotonic() - self.opened.get(rec["id"], -OPENING_SECONDS) < OPENING_SECONDS
-            if starting and rec["id"] not in (states or {}):
-                return {"ok": True, "message": "The session is already opening."}
-            ok, message = opener.open_topic(rec, states)
-            if ok and rec["id"] not in states:
-                self.opened[rec["id"]] = time.monotonic()
+            shell, since = self.starting.get(rec["id"], (None, None))
+            if since is not None and rec["id"] not in (states or {}):
+                # Until the session is listed, its terminal is the only sign that it exists.
+                if shell and shell.poll() is None:
+                    opener.focus_session({"pid": shell.pid, "name": ""})
+                    return {"ok": True, "message": "The session is already opening. Look at its terminal."}
+                if not shell and time.monotonic() - since < OPENING_SECONDS:
+                    return {"ok": True, "message": "The session is already opening."}
+            ok, message = opener.open_topic(
+                rec, states, lambda new: self.starting.__setitem__(rec["id"], (new, time.monotonic())))
         self.wake.set()
         return {"ok": ok, "message": message}
 
@@ -216,7 +246,7 @@ def _handler(server):
             if not self._allowed(parse_qs(parts.query).get("k", [""])[0]):
                 return
             if parts.path == "/":
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                self._send(200, page(), "text/html; charset=utf-8")
             elif parts.path == "/ping":
                 self._send(200, b"cs", "text/plain")
             elif parts.path == "/events":

@@ -126,6 +126,7 @@ async function api(body) {
     const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});
     const out = await r.json();
     if (!out.ok) toast(out.message);
+    else if (!["refresh", "visible"].includes(body.action)) getSelection().removeAllRanges();  // or the result stays invisible
     return out;
   } catch {
     toast("The cs server is not running. Run \"cs ui\" again.");
@@ -155,10 +156,16 @@ const place = t => [t.project, t.worktree].filter(Boolean).join(" / ") || (t.kin
 const dot = state => h("span", {class: "dot " + state, role: "img", "aria-label": RUNTIME[state], title: RUNTIME[state]});
 const button = (label, key, onclick, cls = "b") => h("button", {class: cls, "data-k": key, type: "button", onclick: e => { e.stopPropagation(); onclick(e); }}, label);
 
+const isLive = t => t.runtime === "running" || t.runtime === "open";
+
 async function open(t) {
   const out = await api({action: "open", id: t.id});
   if (out.ok) toast(out.message);
-  else if (out.message) { expanded = t.id; manual = t.id; draw(true); }
+  else if (out.message) {
+    expanded = t.id;
+    if (!isLive(data.topics.find(x => x.id === t.id) || t)) manual = t.id;
+    draw(true);
+  }
 }
 async function done(list) {
   const ids = list.map(t => t.id);
@@ -175,16 +182,17 @@ function mainButton(t, prefix) {
 }
 
 function editForm(t) {
-  const text = h("textarea", {rows: 2, "aria-label": "Next action", "data-k": "edit", maxlength: 1000}, t.action);
+  const text = h("textarea", {rows: 2, "aria-label": "Next action", "data-k": "edit", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text ?? t.action);
   return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "next", id: t.id, text: text.value}); }},
     text, h("button", {class: "b main"}, "Save"), button("Cancel", "ec", () => { form = null; draw(true); }),
     t.manual_action && button("Use Claude's text", "ea", () => save({action: "next", id: t.id, text: ""})));
 }
 
 function statusForm(t) {
-  const person = h("input", {placeholder: "Who?", "aria-label": "Person", value: t.person === "someone" ? "" : t.person, maxlength: 60, hidden: t.group !== "other"});
-  const select = h("select", {"aria-label": "Status", "data-k": "status", onchange: () => { person.hidden = select.value !== "other"; }},
-    GROUPS.map(([k, name]) => h("option", {value: k, selected: k === t.group}, name)));
+  const person = h("input", {placeholder: "Who?", "aria-label": "Person", "data-k": "person", maxlength: 60,
+    value: form.person ?? (t.person === "someone" ? "" : t.person), hidden: (form.status ?? t.group) !== "other", oninput: () => { form.person = person.value; }});
+  const select = h("select", {"aria-label": "Status", "data-k": "status", onchange: () => { form.status = select.value; person.hidden = select.value !== "other"; }},
+    GROUPS.map(([k, name]) => h("option", {value: k, selected: k === (form.status ?? t.group)}, name)));
   return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "status", id: t.id, status: select.value, person: person.value}); }},
     select, person, h("button", {class: "b main"}, "Save"), button("Cancel", "sc", () => { form = null; draw(true); }),
     t.manual_status && button("Let Claude decide", "sa", () => save({action: "status", id: t.id, status: ""})));
@@ -200,6 +208,7 @@ function details(t) {
   return h("div", {class: "det"},
     editing === "next" && editForm(t), editing === "status" && statusForm(t),
     (t.manual_action || t.manual_status) && !editing && h("p", {class: "place"}, "You set the " + [t.manual_action && "next action", t.manual_status && "status"].filter(Boolean).join(" and ") + "."),
+    !editing && t.action !== t.short && [h("h3", {}, "Next action"), h("p", {}, t.action)],
     t.later.length > 0 && [h("h3", {}, "After that"), h("ul", {}, t.later.map(x => h("li", {}, x)))],
     t.context && [h("h3", {}, "Context"), h("p", {}, t.context)],
     t.refs.length > 0 && [h("h3", {}, "Commands and files"), h("div", {class: "refs"}, t.refs.map(x => h("code", {}, x)))],
@@ -211,16 +220,20 @@ function details(t) {
       !t.closed && t.kind !== "note" && button("Change status", "dst" + t.id, () => { form = {id: t.id, kind: "status"}; draw(true, "status"); })),
     t.command && h("details", {open: manual === t.id, ontoggle: e => { manual = e.target.open ? t.id : manual === t.id ? null : manual; }},
       h("summary", {"data-k": "man" + t.id}, "Open manually"),
+      isLive(t) && h("p", {class: "warn", style: "margin:8px 0 0"}, "This session is already running. This command starts a second copy."),
       h("div", {class: "cmd"}, h("code", {}, t.command), button("Copy", "cp" + t.id, () => copy(t.command)))));
 }
 
 function row(t) {
   const isOpen = expanded === t.id;
-  const toggle = () => { if (String(getSelection())) return; expanded = isOpen ? null : t.id; form = null; draw(true); };
+  const toggle = e => {
+    const s = getSelection();
+    if (e.detail > 0 && String(s) && e.currentTarget.contains(s.anchorNode)) return;  // the owner selects text here
+    s.removeAllRanges(); expanded = isOpen ? null : t.id; form = null; draw(true); };
   return h("div", {class: "row"},
     h("div", {class: "line", onclick: toggle}, dot(t.runtime),
       h("div", {}, h("button", {class: "title", type: "button", "data-k": "t" + t.id, "aria-expanded": String(isOpen)}, t.title),
-        h("span", {class: "place"}, place(t)), t.action && t.group !== "none" && h("div", {class: "act"}, t.action)),
+        h("span", {class: "place"}, place(t)), t.action && t.group !== "none" && h("div", {class: "act"}, t.short)),
       h("div", {class: "side"}, t.person && h("span", {class: "who", title: t.person}, t.person),
         h("span", {class: "when", title: new Date(t.updated * 1000).toLocaleString()}, when(t.updated)), mainButton(t, "r"))),
     isOpen && details(t));
@@ -249,7 +262,7 @@ function draw(force, focusKey) {
     ...data.warnings.map(w => h("p", {class: "warn"}, w)),
     last && h("section", {class: "last", "aria-label": "Last worked on"},
       h("div", {}, h("small", {}, ["Last worked on", when(last.updated), place(last)].filter(Boolean).join(" · ")),
-        h("h2", {}, last.title), h("p", {}, last.group === "other" ? "Waiting for " + last.person + ": " + last.action : last.action || last.context)),
+        h("h2", {}, last.title), h("p", {}, last.group === "other" ? "Waiting for " + last.person + ": " + last.short : last.short || last.context)),
       mainButton(last, "last")),
     ...GROUPS.map(([k, name]) => group(k, name, live.filter(t => t.group === k))),
     showClosed && group("closed", "Closed", list.filter(t => t.closed)),

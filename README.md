@@ -71,7 +71,7 @@ Open Claude Code sessions may need a restart before they use the new hooks.
 - **Open** brings the session's terminal to the front. If the session is not running, it opens a new
   terminal in the right folder and resumes it. It never starts a second copy of a running session.
 - **Open manually** (folded, in the details) has the complete command to paste into a terminal, for when
-  Open does not work.
+  Open does not work. Use it only if the session is not running, or you get a second copy.
 - **Done** closes a topic. The message at the bottom has Undo for a few seconds; "Show closed" has Reopen.
 - **Edit next action** and **Change status** replace Claude's text with yours until you remove it.
 

@@ -1,7 +1,11 @@
 """Turns UserPromptSubmit and Stop hook input into record updates."""
 import json
+import os
 import re
 import subprocess
+import sys
+import time
+import traceback
 from pathlib import Path
 
 from cs_tool import store
@@ -112,3 +116,20 @@ def _custom_title(transcript):
     except (OSError, TypeError):
         pass
     return title
+
+
+def main() -> int:
+    """Never fail a session: log and exit 0."""
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+        out = handle(payload, dict(os.environ))
+        if out:
+            sys.stdout.write(out)
+    except Exception:
+        try:
+            store.home().mkdir(parents=True, exist_ok=True)
+            with open(store.home() / "errors.log", "a", encoding="utf-8") as log:
+                log.write("%s %s\n" % (time.strftime("%F %T"), traceback.format_exc()))
+        except OSError:
+            pass
+    return 0

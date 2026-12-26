@@ -13,7 +13,7 @@ GROUPS = (("you", "Needs you"), ("other", "Waiting for someone else"), ("none", 
 
 def _agents():
     return subprocess.run([shutil.which("claude") or "claude", "agents", "--json"], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=15,
+                          text=True, encoding="utf-8", errors="replace", timeout=8,
                           creationflags=opener.NO_WINDOW, check=True).stdout
 
 
@@ -51,14 +51,20 @@ def view(rec, states) -> dict:
         group = "you"
     person = (rec["manual_person"] if rec["manual_status"] else rec["person"]) or "someone"
     project, worktree = _place(rec)
+    action = " ".join((rec["manual_next"] or rec["action"] or rec["next_step"]).split())
+    context = rec["context"]
+    if rec["kind"] == "note":
+        context = " ".join(rec["first_prompt"].split())
+    elif not rec["status"] and rec["waiting_on"] not in ("", "you", "nothing"):
+        context = "Waiting on: %s" % rec["waiting_on"]  # first version, not converted yet
     live = (states or {}).get(rec["id"])
     return {
         "id": rec["id"], "kind": rec["kind"], "closed": rec["state"] == "done",
         "title": rec["name"] or rec["topic"] or textwrap.shorten(first, 70, placeholder="...") or rec["id"][:8],
         "project": project, "worktree": worktree, "group": group,
         "person": person if group == "other" else "",
-        "action": textwrap.shorten(rec["manual_next"] or rec["action"] or rec["next_step"], 160, placeholder="..."),
-        "later": rec["later"], "context": rec["context"], "refs": rec["refs"],
+        "action": action, "short": textwrap.shorten(action, 160, placeholder="..."),
+        "later": rec["later"], "context": context, "refs": rec["refs"],
         "folder": rec["cwd"], "updated": rec["updated"],
         "runtime": live["state"] if live else ("unknown" if states is None else "stopped"),
         "manual_action": bool(rec["manual_next"]), "manual_status": bool(rec["manual_status"]),
