@@ -9,7 +9,7 @@ plugin got there. Newest first.
   merged without `finalize` left its marker `running`, and the guard read it as a live run for
   days, sending the owner back to pasting `/notion-dev:new-info` lines. Now only a live
   **non-interactive** run refuses (nobody is there to answer the card), and a marker untouched
-  for two hours is stale — the same rule `stop-guard.sh` and ticket resume use. An interactive run
+  for two hours is stale — the same rule `stop-guard.sh` and the run-epic coordinator use. An interactive run
   may offer facts mid-ticket; the card still needs the owner's plain yes.
 
 ## 3.6.0

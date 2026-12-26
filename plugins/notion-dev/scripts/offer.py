@@ -353,8 +353,8 @@ def client_root(cwd):
     return root if root is not None and (root / CONFIG).is_file() else None
 
 
-# hooks/stop-guard.sh's staleness rule, and commands/ticket.md's: a marker is touched at every
-# phase boundary, so one older than this belongs to an abandoned run, not a live one.
+# = hooks/stop-guard.sh STALE_MINUTES (and coordinator.py's): a marker is touched at every phase
+# boundary, so one older than this belongs to an abandoned run, not a live one.
 STALE_MINUTES = 120
 
 
