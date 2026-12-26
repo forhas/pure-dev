@@ -3,6 +3,15 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 3.6.1
+
+- The new-info guard no longer refuses the card because of an old run marker. A run whose PR
+  merged without `finalize` left its marker `running`, and the guard read it as a live run for
+  days, sending the owner back to pasting `/notion-dev:new-info` lines. Now only a live
+  **non-interactive** run refuses (nobody is there to answer the card), and a marker untouched
+  for two hours is stale — the same rule `stop-guard.sh` and the run-epic coordinator use. An interactive run
+  may offer facts mid-ticket; the card still needs the owner's plain yes.
+
 ## 3.6.0
 
 - `new-info` is reachable from any session, four paths: typed by the owner; `--offer` then a

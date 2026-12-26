@@ -353,11 +353,24 @@ def client_root(cwd):
     return root if root is not None and (root / CONFIG).is_file() else None
 
 
-def live_marker(root, session):
+# = hooks/stop-guard.sh STALE_MINUTES (and coordinator.py's): a marker is touched at every phase
+# boundary, so one older than this belongs to an abandoned run, not a live one.
+STALE_MINUTES = 120
+
+
+def blocking_marker(root, session):
+    """A fresh marker of a live non-interactive run in this session, or None.
+
+    Only a non-interactive run refuses the card: nobody is there to say yes, and it routes its own
+    facts. An interactive run has the owner present, and a stale marker (a run whose PR merged
+    without finalize, say) is not a run at all."""
+    now = time.time()
     for path in sorted((Path(root) / ".claude/notion-dev/runs").glob("*.json")):
         try:
             marker = json.loads(path.read_text(encoding="utf-8"))
-            if marker.get("state") == "running" and marker.get("claude_session") == session:
+            if (marker.get("state") == "running" and marker.get("claude_session") == session
+                    and marker.get("non_interactive") is True
+                    and now - path.stat().st_mtime < STALE_MINUTES * 60):
                 return path
         except (OSError, ValueError, AttributeError):
             continue
@@ -381,10 +394,10 @@ def judge(payload, env, tool_input):
     if is_carlos(payload.get("agent_type")):
         return True, "Carlos records a fact by launching new-info (agents/carlos.md §8), never through --offer."
     root = checkout(cwd)
-    if env.get("NOTION_DEV_LAUNCHED") == "1" or (root is not None and live_marker(root, session)):
-        return True, ("This session was launched by the plugin or runs a live ticket or run-epic run, "
-                      "so it offers no card: record facts through its own fact routing, or have the "
-                      "owner type /notion-dev:new-info.")
+    if env.get("NOTION_DEV_LAUNCHED") == "1" or (root is not None and blocking_marker(root, session)):
+        return True, ("This session was launched by the plugin or runs a live non-interactive run, "
+                      "so nobody is here to answer a card: record facts through the run's own fact "
+                      "routing, or have the owner type /notion-dev:new-info.")
     try:
         tokens = shlex.split(tool_input.get("args") or "")
     except ValueError:

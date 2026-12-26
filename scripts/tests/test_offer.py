@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import test_runtime as support
@@ -539,14 +540,45 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn("This is a ticket run", reason)
         self.assertIn("launched", reason)
 
-    def test_live_run_marker_blocks(self):
+    def write_marker(self, name, age_minutes=0, **fields):
         runs = self.repo / ".claude/notion-dev/runs"
-        runs.mkdir(parents=True)
-        marker = runs / "X-1.json"
-        marker.write_text(json.dumps({"state": "running", "claude_session": "sess-A"}), encoding="utf-8")
-        (runs / "bad.json").write_text("{", encoding="utf-8")
+        runs.mkdir(parents=True, exist_ok=True)
+        marker = runs / name
+        body = {"state": "running", "claude_session": "sess-A", "non_interactive": True}
+        body.update(fields)
+        marker.write_text(json.dumps(body), encoding="utf-8")
+        stamp = time.time() - age_minutes * 60
+        os.utime(str(marker), (stamp, stamp))
+        return marker
+
+    def test_live_non_interactive_marker_blocks(self):
+        (self.repo / ".claude/notion-dev/runs").mkdir(parents=True)
+        (self.repo / ".claude/notion-dev/runs/bad.json").write_text("{", encoding="utf-8")
+        self.write_marker("X-1.json")
+        block, reason = self.check('"f" --offer')
+        self.assertTrue(block)
+        self.assertIn("non-interactive", reason)
+
+    def test_finished_marker_does_not_block(self):
+        self.write_marker("X-1.json", state="complete")
+        self.assertFalse(self.check('"f" --offer')[0])
+
+    def test_stale_marker_does_not_block(self):
+        # A run whose marker stopped moving two hours ago is abandoned, not live: the
+        # same STALE_MINUTES rule hooks/stop-guard.sh applies. Measured: a ticket run
+        # whose PR merged without finalize kept blocking the card path for days.
+        self.write_marker("X-1.json", age_minutes=offer.STALE_MINUTES + 1)
+        self.assertFalse(self.check('"f" --offer')[0])
+        self.write_marker("X-1.json", age_minutes=offer.STALE_MINUTES - 5)
         self.assertTrue(self.check('"f" --offer')[0])
-        marker.write_text(json.dumps({"state": "complete", "claude_session": "sess-A"}), encoding="utf-8")
+
+    def test_interactive_live_run_may_offer(self):
+        # The owner is present in an interactive run, and the card still needs their yes.
+        self.write_marker("X-1.json", non_interactive=False)
+        self.assertFalse(self.check('"f" --offer')[0])
+
+    def test_other_sessions_marker_does_not_block(self):
+        self.write_marker("X-1.json", claude_session="sess-B")
         self.assertFalse(self.check('"f" --offer')[0])
 
     def test_carlos_blocks(self):
