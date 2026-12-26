@@ -43,3 +43,12 @@ class ResumeTest(CliCase):
             self.assertEqual(self.cs("1")[0], 1)
         self.assertEqual(resume.call_args[0][0]["id"], "abc")
         self.assertEqual(store.load("abc")["state"], "open")
+
+    def test_cs_number_shows_a_session_that_is_already_open(self):
+        self.add("abc", 100, cwd=str(self.tmp))
+        self.cs("--no-refresh")
+        live = {"abc": {"state": "open", "pid": 1, "name": ""}}
+        with mock.patch("cs_tool.topics.runtime", return_value=live), mock.patch("cs_tool.cli.resume") as resume, \
+                mock.patch("cs_tool.opener.focus_session", return_value=True) as focus:
+            self.assertEqual(self.cs("1")[0], 0)
+        self.assertEqual((resume.call_count, focus.call_count), (0, 1))

@@ -44,3 +44,50 @@ class CommandTest(HomeCase):
 
     def test_note_has_no_command(self):
         self.assertEqual(self.command("linux", kind="note"), "")
+
+
+class OpenTest(HomeCase):
+    def run_open(self, record, states, where="windows", focus=True):
+        with mock.patch("cs_tool.opener.platform", return_value=where), \
+                mock.patch("cs_tool.opener.focus_session", return_value=focus) as f, \
+                mock.patch("cs_tool.opener.new_terminal") as t:
+            ok, message = opener.open_topic(record, states)
+        return ok, message, f.call_count, t.call_count
+
+    def test_running_session_is_focused_not_copied(self):
+        live = {"abc-1": {"state": "open", "pid": 5, "name": "x"}}
+        self.assertEqual(self.run_open(rec(), live)[0::2][0], True)
+        self.assertEqual(self.run_open(rec(), live)[2:], (1, 0))
+
+    def test_running_but_not_found_never_spawns(self):
+        ok, message, _, spawned = self.run_open(rec(), {"abc-1": {"state": "open", "pid": 5, "name": "x"}}, focus=False)
+        self.assertEqual((ok, spawned), (False, 0))
+        self.assertIn("not found", message)
+
+    def test_unknown_state_never_spawns(self):
+        ok, message, _, spawned = self.run_open(rec(), None)
+        self.assertEqual((ok, spawned), (False, 0))
+        self.assertIn("manual", message)
+
+    def test_stopped_session_opens_one_terminal(self):
+        self.assertEqual(self.run_open(rec(), {})[0], True)
+        self.assertEqual(self.run_open(rec(), {})[2:], (0, 1))
+
+    def test_terminal_failure_is_reported(self):
+        with mock.patch("cs_tool.opener.platform", return_value="windows"), \
+                mock.patch("cs_tool.opener.new_terminal", side_effect=OSError("nope")):
+            ok, message = opener.open_topic(rec(), {})
+        self.assertFalse(ok)
+        self.assertIn("nope", message)
+
+    def test_note_and_plain_linux_refuse(self):
+        self.assertFalse(self.run_open(rec(kind="note"), {})[0])
+        ok, message, _, spawned = self.run_open(rec(), {}, where="linux")
+        self.assertEqual((ok, spawned), (False, 0))
+        self.assertIn("manual", message)
+
+    def test_child_environment_drops_parent_session(self):
+        with mock.patch.dict("os.environ", {"CLAUDE_CODE_SESSION_ID": "x", "CLAUDE_CONFIG_DIR": "y"}):
+            env = opener.clean_env()
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], "y")

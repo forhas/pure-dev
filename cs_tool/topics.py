@@ -9,13 +9,12 @@ import textwrap
 from cs_tool import opener, store
 
 GROUPS = (("you", "Needs you"), ("other", "Waiting for someone else"), ("none", "Nothing left to do"))
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _agents():
     return subprocess.run([shutil.which("claude") or "claude", "agents", "--json"], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=15,
-                          creationflags=NO_WINDOW, check=True).stdout
+                          creationflags=opener.NO_WINDOW, check=True).stdout
 
 
 def runtime(run=_agents):

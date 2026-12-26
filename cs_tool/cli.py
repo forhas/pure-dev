@@ -193,6 +193,8 @@ def main(argv) -> int:
 
 
 def _command(argv) -> int:
+    if argv[:1] == ["focus"] and len(argv) == 2:
+        return 0 if opener.focus_pid(int(argv[1])) else 1
     refresh = "--no-refresh" not in argv
     argv = [a for a in argv if a != "--no-refresh"]
     cmd, args = (argv[0], argv[1:]) if argv else ("list", [])
@@ -214,7 +216,14 @@ def _command(argv) -> int:
     if cmd.isdigit() and not args:
         ids = listed_ids([cmd])
         rec = store.load(ids[0]) if ids else None
-        return resume(rec) if rec else 1
+        if not rec:
+            return 1
+        states = topics.runtime()
+        if rec["id"] in (states or {}):
+            ok, message = opener.open_topic(rec, states)
+            print(message)
+            return 0 if ok else 1
+        return resume(rec)
     if cmd == "import" and len(args) <= 1 and all(a.isdigit() for a in args):
         added, skipped = importer.import_sessions(config_dir() / "projects", *map(int, args))
         print("Imported %d sessions, skipped %d." % (added, skipped))
