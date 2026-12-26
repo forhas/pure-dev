@@ -79,12 +79,13 @@ def _parse(text):
     return out
 
 
-def refresh(records, run=run_claude, deadline=45):
+def refresh(records, run=None, deadline=45):
     """Summarize records that have new turns. Return error messages; a failure changes nothing.
 
     The list must not wait for a hung `claude`: after `deadline` seconds the rest is left for next
     time. Workers are daemon threads and only compute; records are written here.
     """
+    run = run or run_claude
     changed = [r for r in records if needs_refresh(r)]
     results = queue.Queue()
     slots = threading.Semaphore(6)

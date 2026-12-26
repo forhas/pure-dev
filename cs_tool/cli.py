@@ -5,13 +5,13 @@ import subprocess
 import sys
 import time
 import traceback
-import uuid
 from pathlib import Path
 
-from cs_tool import hook, importer, install, opener, store, summarize, topics
+from cs_tool import hook, importer, install, opener, server, store, summarize, topics
 
 USAGE = """usage:
-  cs [list] [--no-refresh]   list open topics
+  cs ui                      open the window
+  cs [list] [--no-refresh]   list open topics here
   cs all                     include closed topics
   cs <n>                     resume topic n
   cs show <n>                details, and the command to open the session by hand
@@ -114,36 +114,14 @@ def listed_ids(numbers):
     return result
 
 
-def change(sid, **fields):
-    def apply(rec):
-        if rec:
-            rec.update(fields)
-        return rec
-
-    return store.update(sid, apply)
-
-
 def set_state(numbers, state):
     ids = listed_ids(numbers)
     if not ids:
         return 1
     for sid in ids:
-        rec = change(sid, state=state)
+        rec = store.change(sid, state=state)
         if rec:
             print("%s: %s" % ("Closed" if state == "done" else "Reopened", topic_of(rec)))
-    return 0
-
-
-def add_note(text):
-    sid = "note-" + uuid.uuid4().hex[:12]
-
-    def make(_):
-        rec = store.new_record(sid, "note")
-        rec["first_prompt"] = text
-        return rec
-
-    store.update(sid, make)
-    print("Added.")
     return 0
 
 
@@ -175,6 +153,19 @@ def _run_interactive(cmd, cwd):
             pass
 
 
+def open_window() -> int:
+    try:
+        url, reused = server.start()
+    except OSError as e:
+        print("cs ui: %s" % e, file=sys.stderr)
+        return 1
+    if reused and opener.focus_window(server.TITLE):
+        return 0
+    if not opener.app_window(url):
+        print("Open this address in a browser:\n%s" % url)
+    return 0
+
+
 def config_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
@@ -195,6 +186,11 @@ def main(argv) -> int:
 def _command(argv) -> int:
     if argv[:1] == ["focus"] and len(argv) == 2:
         return 0 if opener.focus_pid(int(argv[1])) else 1
+    if argv == ["ui-server"]:
+        server.Server().run()
+        return 0
+    if argv == ["ui"]:
+        return open_window()
     refresh = "--no-refresh" not in argv
     argv = [a for a in argv if a != "--no-refresh"]
     cmd, args = (argv[0], argv[1:]) if argv else ("list", [])
@@ -206,13 +202,15 @@ def _command(argv) -> int:
         ids = listed_ids(args[:1])
         if not ids:
             return 1
-        change(ids[0], manual_next=" ".join(args[1:]))
+        store.change(ids[0], manual_next=" ".join(args[1:]))
         print("Saved.")
         return 0
     if cmd == "show" and len(args) == 1:
         return details(args[0])
     if cmd == "add" and args:
-        return add_note(" ".join(args))
+        store.add_note(" ".join(args))
+        print("Added.")
+        return 0
     if cmd.isdigit() and not args:
         ids = listed_ids([cmd])
         rec = store.load(ids[0]) if ids else None

@@ -2,6 +2,7 @@
 import json
 import os
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -92,6 +93,15 @@ def update(sid, fn):
         if rec is not None:
             write_json(path, rec)
         return rec
+
+
+def change(sid, **fields):
+    return update(sid, lambda rec: rec and dict(rec, **fields))
+
+
+def add_note(text):
+    sid = "note-" + uuid.uuid4().hex[:12]
+    return update(sid, lambda _: dict(new_record(sid, "note"), first_prompt=text))
 
 
 def write_json(path: Path, data):
