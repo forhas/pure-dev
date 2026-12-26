@@ -1,6 +1,6 @@
 # `cs ui`: a window for open topics (design)
 
-Date: 2026-12-26. Status: draft for the owner's approval. Builds on
+Date: 2026-12-26. Status: approved by the owner. Builds on
 `2026-12-21-cs-session-tracker-design.md`.
 
 ## Intent
@@ -41,6 +41,8 @@ anything but the owner; tokens spent only because the window is open.
 | Not running | A new terminal opens in the session's folder and resumes it |
 | Running, but the terminal is not found | A message. Never a second copy. |
 
+- **Open manually (owner's request):** each expanded topic has a folded section with the complete command
+  (change folder and resume) for the terminal it belongs to, and a Copy button. It works when Open fails.
 - **Windows:** process ID from `claude agents --json`, then its console window. Tested 2026-12-26: from
   a detached process, from a click in a Chrome and an Edge app window, and with a minimized terminal.
 - **WSL:** the window is found by its title (Claude Code sets it to the session name). A new terminal is
