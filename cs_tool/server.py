@@ -31,6 +31,14 @@ def _info_path():
     return store.home() / "ui.json"
 
 
+class _Http(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):  # a closed window drops its connections
+            super().handle_error(request, client_address)
+
+
 class Server:
     def __init__(self, port=0, idle=15, first_idle=60, poll=3):
         self.key = secrets.token_urlsafe(24)
@@ -42,8 +50,7 @@ class Server:
         self.wake, self.stopping = threading.Event(), threading.Event()
         self.refreshing, self.retry_at, self.errors = threading.Lock(), 0, []
         self.open_lock, self.opened = threading.Lock(), {}
-        self.http = ThreadingHTTPServer(("127.0.0.1", port), _handler(self))
-        self.http.daemon_threads = True
+        self.http = _Http(("127.0.0.1", port), _handler(self))
         self.port = self.http.server_address[1]
         # Windows reaches a server inside WSL through "localhost".
         host = "localhost" if opener.platform() == "wsl" else "127.0.0.1"
@@ -242,6 +249,7 @@ def _handler(server):
                 with server.changed:
                     server.clients -= 1
                     server.last_client = time.monotonic()
+                server.wake.set()
 
         def do_POST(self):
             if not self._allowed(self.headers.get("X-Cs-Key")):
