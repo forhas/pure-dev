@@ -149,14 +149,13 @@ def plan(root):
     items = carlos_items(text)
     for item in items:
         due = " --due " + item["due"] if item["due"] else ""
-        item["note"] = "cs add %s%s --project %s" % (shlex.quote(item["text"]), due, shlex.quote(root.name))
+        item["note"] = "cs add %s%s" % (shlex.quote(item["text"]), due)     # run from the main checkout
         item["ticket"] = '/notion-dev:create-task "%s"' % item["text"].replace('"', "'")
     knowledge = config.get("knowledge")
     epic = str((knowledge if isinstance(knowledge, dict) else {}).get("dir") or "knowledge").rstrip("/") + "/epic"
     duplicates = [str(s.get("name")) for s in new.get("sources") or [] if isinstance(s, dict)
                   and (CARD_HAS.search(str(s.get("read"))) or epic in str(s.get("read")))]
     branch = git(["rev-parse", "--verify", "--quiet", "refs/heads/" + BRANCH], root)[0]
-    remote, listed, _ = git(["ls-remote", "--heads", REMOTE, BRANCH], root, timeout=15)
     tracking = REMOTE + "/" + BRANCH
     has_tracking = git(["rev-parse", "--verify", "--quiet", "refs/remotes/" + tracking], root)[0]
     ahead = None
@@ -171,6 +170,10 @@ def plan(root):
         ok, out, error = git(["status", "--porcelain"], worktree)
         require(ok, "git status failed in " + worktree + ": " + error)
         dirty = [line.strip() for line in out.splitlines()]      # what would block the removal
+    # ls-remote goes to the network: only when there is 3.x state it could be about.
+    remote, listed = False, ""
+    if is_old(config) or worktree or branch or has_tracking:
+        remote, listed, _ = git(["ls-remote", "--heads", REMOTE, BRANCH], root, timeout=15)
     return {"needed": is_old(config), "changes": changes, "project": root.name, "memory": memory, "items": items,
             "duplicate_sources": duplicates,
             "worktree": worktree, "dirty": dirty,

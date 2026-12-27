@@ -428,6 +428,13 @@ class FailureTests(Base):
         self.send(query([row(1)]))
         self.assertEqual(sorted(self.entries()), ["STO-1"])
 
+    def test_a_config_that_is_not_an_object_is_silent(self):
+        for text in ("[1]", '"x"', "5"):
+            (self.root / ".claude/notion-dev.config.json").write_text(text, encoding="utf-8")
+            done = self.send(fetch(1))
+            self.assertEqual(done.stderr, b"", text)
+            self.assertFalse(self.path.parent.exists())
+
     def test_an_unconfigured_repository_gets_no_files(self):
         (self.root / ".claude/notion-dev.config.json").unlink()
         self.send(fetch(1))

@@ -36,7 +36,7 @@ BYPASS = {"-p", "--print", "--dangerously-skip-permissions", "bypassPermissions"
 
 
 
-# Every launch and resume marks the session as plugin-launched (the reminder stays silent there).
+# Every launch and resume marks the session as plugin-launched (the new-info guard refuses the card there).
 MARK = ["--settings", '{"env": {"NOTION_DEV_LAUNCHED": "1"}}']
 
 class CoordinatorBase(unittest.TestCase):

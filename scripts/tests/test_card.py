@@ -143,6 +143,13 @@ class ShapeTests(Repo):
         self.assertTrue(card.validate([]))
 
 
+class ConfigTests(Repo):
+    def test_a_config_that_is_not_an_object_is_empty(self):
+        for text in ("[1]", '"x"', "5", "null"):
+            write(self.root / ".claude/notion-dev.config.json", text)
+            self.assertEqual(card.config(self.root), {}, text)
+
+
 class PublishTests(Repo):
     """`card.py publish`: the pointer file `cs` reads to find this provider."""
 
@@ -467,6 +474,11 @@ class TicketTests(Repo):
         with self.subTest("a child of an epic without a brief is listed"):
             self.assertIn("Backlog · [STO-90] briefless child", texts)
 
+    def test_open_children_of_a_closed_epic_are_listed(self):
+        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "closed")
+        self.tickets_file(STO_71={"title": "left over", "status": "Backlog", "epic": "STO-60"})
+        self.assertIn("Backlog · [STO-71] left over", self.texts(self.cli(), "Tickets"))
+
     def test_an_old_list_is_marked_stale_and_the_status_map_sets_the_resolved_set(self):
         self.config(ticketSystem={"statusMap": {"done": "Shipped"}})
         self.tickets_file(synced=iso(60 * 24 * 8), STO_1={"title": "a", "status": "Shipped"},
@@ -535,6 +547,10 @@ class SourceTests(Repo):
         lines = self.sources("echo %s >&2; exit 3" % ("a" * 300), "echo %s >&2; exit 3" % ("b" * 500))
         self.assertEqual(lines[0]["text"], "s0: exit 3: " + "a" * 300)
         self.assertEqual(lines[1]["text"], "s1: exit 3: " + "b" * 399 + "\u2026")
+
+    def test_the_reason_is_the_last_line_of_stderr(self):
+        lines = self.sources("echo 'Traceback:' >&2; echo 'KeyError: token' >&2; echo >&2; exit 1")
+        self.assertEqual(lines[0]["text"], "s0: exit 1: KeyError: token")
 
     def test_a_failing_source_is_one_warn_line_with_the_reason(self):
         lines = self.sources("echo partial; echo 'token missing' >&2; exit 3", "echo ok")

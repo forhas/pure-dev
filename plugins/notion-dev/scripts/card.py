@@ -27,7 +27,7 @@ def git(args, cwd, timeout=60):
     try:
         done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, encoding="utf-8",
                               errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, "", str(error)
     return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
@@ -41,9 +41,10 @@ def main_root(cwd, timeout=60):
 
 def config(root):
     try:
-        return json.loads((Path(root) / ".claude" / "notion-dev.config.json").read_text(encoding="utf-8"))
+        value = json.loads((Path(root) / ".claude" / "notion-dev.config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return value if isinstance(value, dict) else {}
 
 
 LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat window
@@ -280,7 +281,7 @@ def kill_tree(process):
 def run_capped(argv, cwd, timeout):
     """(exit code, or None on timeout; stdout; stderr). Output goes to files, never to pipes a
     grandchild could hold open past the cap."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "PYTHONUTF8": "1"}
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "PYTHONUTF8": "1"}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(argv, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                    env=env, start_new_session=os.name != "nt")
@@ -329,11 +330,27 @@ def waiting(root, now):
     return section("Waiting", lines)
 
 
+def brief_rows(path):
+    return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
+
+
+def closed_brief(rows):
+    header = next((r for r in rows if r.startswith("Epic: ") and "Status: " in r), "")
+    return "Status: closed" in header
+
+
+def open_epic(path):
+    """Whether a brief covers its epic's children; an unreadable one does (`epics` warns about it)."""
+    try:
+        return not closed_brief(brief_rows(path))
+    except (OSError, ValueError):
+        return True
+
+
 def brief_lines(root, path):
     """The card lines of one epic brief; [] when the epic is closed; ValueError when unreadable."""
-    rows = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
-    header = next((r for r in rows if r.startswith("Epic: ") and "Status: " in r), "")
-    if "Status: closed" in header:
+    rows = brief_rows(path)
+    if closed_brief(rows):
         return []
     start = next((i for i, r in enumerate(rows) if r.rstrip() == "## Next"), None)
     if start is None:
@@ -410,9 +427,9 @@ def ticket_text(key, ticket):
 
 
 def tickets(root, shown=()):
-    """Unresolved tickets no epic brief covers, by status: not a child of an epic that has a brief file,
+    """Unresolved tickets no epic brief covers, by status: not a child of an epic whose brief is not closed,
     and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). An
-    epic container (`isEpic`) is not a ticket here. A child of an epic without a brief stays listed: nothing else on the card would show it."""
+    epic container (`isEpic`) is not a ticket here. A child of an epic without a brief, or with a closed one, stays listed: nothing else would show it."""
     listed = ticket_list(root)
     if listed is None:
         return None
@@ -420,7 +437,7 @@ def tickets(root, shown=()):
     when = parse_iso(synced)
     stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
     done = resolved_statuses(root)
-    briefed = {epic_key(path) for path in brief_paths(root)}
+    briefed = {epic_key(path) for path in brief_paths(root) if open_epic(path)}
     rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
                    if not t.get("isEpic") and str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
     lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
@@ -493,7 +510,7 @@ def source_lines(name, command, bash, root):
     if code is None:
         return [line(name + ": timed out", "warn")]
     if code != 0:
-        reason = next((r for r in err.splitlines() + out.splitlines()[::-1] if r.strip()), "")
+        reason = next((r for r in err.splitlines()[::-1] + out.splitlines()[::-1] if r.strip()), "")
         text = "%s: exit %d%s" % (name, code, ": " + clean(reason.strip(), REASON_LIMIT) if reason else "")
         return [line(text, "warn", limit=len(text))]
     items = [r for r in out.splitlines() if r.strip()]

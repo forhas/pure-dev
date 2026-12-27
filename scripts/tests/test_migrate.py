@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugins/notion-dev/scripts"
 FIXTURES = ROOT / "scripts/fixtures/migrate"
 sys.path.insert(0, str(SCRIPTS))
+import card
 import migrate
 import notion_config
 import workflow
@@ -175,8 +177,9 @@ class CliTests(Project):
         self.assertEqual(plan["project"], "lantern")
         self.assertEqual(len(plan["items"]), 4)
         self.assertEqual(plan["items"][0]["note"],
-                         "cs add 'ask Imre about the \"beacon\" export' --due 2031-03-04 --project lantern")
+                         "cs add 'ask Imre about the \"beacon\" export' --due 2031-03-04")
         self.assertNotIn("--due", plan["items"][2]["note"])
+        self.assertFalse([item for item in plan["items"] if "--project" in item["note"]])
         self.assertEqual(plan["items"][2]["ticket"], '/notion-dev:create-task "decide whether the old importer stays"')
         self.assertEqual(plan["duplicate_sources"], ["git history", "epic briefs"])
         self.assertEqual(Path(plan["worktree"]).resolve(), self.state.resolve())
@@ -262,6 +265,49 @@ class DirtyWorktreeTests(Project):
         self.assertFalse(self.state.exists())
         self.assertIn("- a late note", git(self.root, "show", "carlos-state:MEMORY.md"))
         self.assertIn("draft", git(self.root, "show", "carlos-state:draft.md"))
+
+
+class RemoteQueryTests(Project):
+    """`ls-remote` goes to the network, so `plan` asks only when there is 3.x state to report."""
+
+    def asked(self):
+        calls = []
+        real = card.git
+
+        def spy(args, *rest, **named):
+            calls.append(args[0])
+            return real(args, *rest, **named)
+
+        with mock.patch.object(card, "git", spy):
+            result = migrate.plan(self.root)
+        return "ls-remote" in calls, result["remote_branch"]
+
+    def test_a_3x_project_is_asked(self):
+        self.assertEqual(self.asked(), (True, True))
+
+    def test_a_migrated_project_with_no_state_is_not_asked(self):
+        self.cli("apply-config")
+        git(self.root, "worktree", "remove", str(self.state))
+        git(self.root, "branch", "-qD", "carlos-state")
+        git(self.root, "update-ref", "-d", "refs/remotes/origin/carlos-state")
+        self.assertEqual(self.asked(), (False, False))
+
+    def test_leftover_state_alone_is_asked(self):
+        self.cli("apply-config")
+        self.assertEqual(self.asked(), (True, True))
+
+
+class GitEnvTests(unittest.TestCase):
+    def test_git_never_opens_a_credential_window(self):
+        with mock.patch.object(card.subprocess, "run", side_effect=OSError("stop")) as run:
+            card.git(["status"], ".")
+        self.assertEqual(run.call_args[1]["env"]["GCM_INTERACTIVE"], "never")
+
+    def test_the_capped_runner_never_opens_one_either(self):
+        with mock.patch.object(card.subprocess, "Popen", side_effect=OSError("stop")) as popen:
+            with self.assertRaises(OSError):
+                card.run_capped(["git", "fetch"], ".", 1)
+        self.assertEqual(popen.call_args[1]["env"]["GCM_INTERACTIVE"], "never")
 
 
 class LoadPointTests(Project):

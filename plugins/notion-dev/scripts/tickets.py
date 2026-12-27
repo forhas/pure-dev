@@ -518,7 +518,11 @@ def hook(raw):
     except Unreadable as error:
         log_issue(root, "%s: %s" % (tool_of(raw), error))
     except Exception as error:
-        if root is not None and Settings(root).configured:
+        try:
+            configured = root is not None and Settings(root).configured
+        except Exception:
+            configured = False          # the config itself is what broke
+        if configured:
             log_issue(root, "%s: %s" % (tool_of(raw), type(error).__name__))
 
 

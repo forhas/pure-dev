@@ -251,7 +251,7 @@ class Read(Case):
             self.assertEqual((code, out, err), (1, "", "slack: conversations.history: %s\n" % expected))
 
     def test_a_rejected_token_names_set_token(self):
-        for error in ("invalid_auth", "not_authed", "token_revoked"):
+        for error in ("invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"):
             self.slack.queues["conversations.history"] = [{"ok": False, "error": error}]
             code, out, err = self.read()
             self.assertEqual((code, out, err.count("\n")), (1, "", 1))
