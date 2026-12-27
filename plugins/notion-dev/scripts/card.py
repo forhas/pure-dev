@@ -356,7 +356,7 @@ def brief_lines(root, path):
         shown = ["next: " + first[3:].replace("**", "")] + claimed
     else:                                   # `epic complete`, the goal-met form, or all claimed
         shown = ([] if logical[0] in claimed else [logical[0]]) + claimed
-    key = "-".join(path.stem.split("-")[:2])
+    key = epic_key(path)
     title = next((r[2:].strip() for r in rows if r.startswith("# ")), key)
     title = title.replace("[%s]" % key, "").strip()
     rel = path.relative_to(root).as_posix()
@@ -365,11 +365,20 @@ def brief_lines(root, path):
     return [line(head, ref=rel)] + [line("  " + r) for r in shown]
 
 
+def epic_key(path):
+    """The epic a brief belongs to: the key its filename starts with."""
+    return "-".join(path.stem.split("-")[:2])
+
+
+def brief_paths(root):
+    directory = dictionary(config(root).get("knowledge")).get("dir") or "knowledge"
+    return sorted((Path(root) / directory / "epic").glob("*.md"))
+
+
 def epics(root):
     root = Path(root)
-    directory = dictionary(config(root).get("knowledge")).get("dir") or "knowledge"
     lines = []
-    for path in sorted((root / directory / "epic").glob("*.md")):
+    for path in brief_paths(root):
         try:
             lines += brief_lines(root, path)
         except (OSError, ValueError) as error:
@@ -403,8 +412,9 @@ def ticket_text(key, ticket):
 
 
 def tickets(root, shown=()):
-    """Unresolved tickets outside any epic, by status: no `epic` field, and no epic line shows the key
-    (that covers the epic's own ticket, and a child the list has not tagged)."""
+    """Unresolved tickets no epic brief covers, by status: not a child of an epic that has a brief file,
+    and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). A
+    child of an epic without a brief stays listed: nothing else on the card would show it."""
     listed = ticket_list(root)
     if listed is None:
         return None
@@ -412,8 +422,9 @@ def tickets(root, shown=()):
     when = parse_iso(synced)
     stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
     done = resolved_statuses(root)
+    briefed = {epic_key(path) for path in brief_paths(root)}
     rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
-                   if not t.get("epic") and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
+                   if str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
     lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
              for status, _, key, t in rows]
     note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")

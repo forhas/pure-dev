@@ -195,11 +195,10 @@ class EpicTests(Repo):
 
 
 class TicketTests(Repo):
-    def test_open_tickets_outside_any_epic_by_status(self):
+    def test_open_tickets_no_epic_brief_covers_by_status(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
         self.tickets_file(STO_70={"title": "shown", "status": "Backlog"},
                           STO_71={"title": "unshown child", "status": "Backlog", "epic": "STO-60"},
-                          STO_90={"title": "child of a briefless epic", "status": "Backlog", "epic": "STO-99"},
                           STO_10={"title": "ten", "status": "In Progress", "url": "https://n/10"},
                           STO_9={"title": "nine", "status": "Backlog"},
                           STO_8={"title": "eight", "status": "Done"},
@@ -211,6 +210,17 @@ class TicketTests(Repo):
         self.assertEqual(section["lines"][1]["ref"], "https://n/10")
         self.assertEqual(section["note"], "tickets as of " + iso()[:10])
         self.assertEqual({l["tag"] for l in section["lines"]}, {"fact"})
+
+    def test_only_a_child_of_an_epic_with_a_brief_leaves_tickets(self):
+        write(self.root / "kb/epic/STO-60-x.md", BRIEF % "open")
+        self.config(knowledge={"dir": "kb"})
+        self.tickets_file(STO_71={"title": "briefed child", "status": "Backlog", "epic": "STO-60"},
+                          STO_90={"title": "briefless child", "status": "Backlog", "epic": "STO-99"})
+        texts = self.texts(self.cli(), "Tickets")
+        with self.subTest("a child of an epic with a brief is excluded"):
+            self.assertNotIn("Backlog · [STO-71] briefed child", texts)
+        with self.subTest("a child of an epic without a brief is listed"):
+            self.assertIn("Backlog · [STO-90] briefless child", texts)
 
     def test_an_old_list_is_marked_stale_and_the_status_map_sets_the_resolved_set(self):
         self.config(ticketSystem={"statusMap": {"done": "Shipped"}})
