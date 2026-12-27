@@ -382,6 +382,11 @@ class SourceTests(Repo):
         self.config(sources=[{"name": "late", "rank": 2, "read": "true"}, {"name": "first", "rank": 1, "read": "true"}])
         self.assertEqual(self.texts(self.cli(), "Sources"), ["first: 0 new", "late: 0 new"])
 
+    def test_a_failure_reason_has_room_for_a_command(self):
+        lines = self.sources("echo %s >&2; exit 3" % ("a" * 300), "echo %s >&2; exit 3" % ("b" * 500))
+        self.assertEqual(lines[0]["text"], "s0: exit 3: " + "a" * 300)
+        self.assertEqual(lines[1]["text"], "s1: exit 3: " + "b" * 399 + "\u2026")
+
     def test_a_failing_source_is_one_warn_line_with_the_reason(self):
         lines = self.sources("echo partial; echo 'token missing' >&2; exit 3", "echo ok")
         self.assertEqual(lines[0], {"text": "s0: exit 3: token missing", "tag": "warn"})

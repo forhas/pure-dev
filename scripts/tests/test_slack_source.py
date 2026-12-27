@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugins/notion-dev/scripts"
 sys.path.insert(0, str(SCRIPTS))
+import card
 import slack_source
 
 TEAM = "T042WLGL74Y"
@@ -280,6 +281,15 @@ class MissingToken(Case):
         self.assertIn("no token for team " + TEAM, err[:120])
         self.assertIn(slack_source.set_token_command(TEAM), err)
         self.assertEqual(self.slack.calls, [])
+
+    def test_the_whole_missing_token_line_fits_the_card_with_a_long_path(self):
+        script = "/home/someone/.claude/plugins/cache/" + "d" * 100 + "/scripts/slack_source.py"
+        self.assertGreaterEqual(len(script), 150)
+        with mock.patch.object(slack_source, "__file__", script):
+            err = self.read()[2].rstrip("\n")
+        self.assertIn(script, err)
+        self.assertLessEqual(len(err), card.REASON_LIMIT)
+        self.assertTrue(err.endswith("set-token --team " + TEAM))
 
     def test_a_damaged_token_file_is_refused_without_echoing_it(self):
         for damaged in ("xoxp-abc def", "xoxp-abc\ndef", "not-a-token"):

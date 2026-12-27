@@ -218,6 +218,7 @@ STALE_DAYS = 7
 SOURCE_LINES = 3
 MAX_LINES = 30
 TEXT_LIMIT = 240
+REASON_LIMIT = 400            # a failure reason can carry the command that fixes it
 TAGS = ("fact", "stale", "warn")
 ACTIONS = [{"label": "Talk it through", "prompt": "/notion-dev:status"}]
 RESOLVED_DEFAULTS = {"done": "Done", "cancelled": "Cancelled", "implemented": "Implemented"}
@@ -233,8 +234,8 @@ def clean(text, limit=TEXT_LIMIT):
     return text if len(text) <= limit else text[:limit - 1] + "\u2026"
 
 
-def line(text, tag="fact", ref=None):
-    out = {"text": clean(text), "tag": tag}
+def line(text, tag="fact", ref=None, limit=TEXT_LIMIT):
+    out = {"text": clean(text, limit), "tag": tag}
     if ref:
         out["ref"] = clean(ref)
     return out
@@ -498,7 +499,8 @@ def source_lines(name, command, bash, root):
         return [line(name + ": timed out", "warn")]
     if code != 0:
         reason = next((r for r in err.splitlines() + out.splitlines()[::-1] if r.strip()), "")
-        return [line("%s: exit %d%s" % (name, code, ": " + clean(reason.strip(), 120) if reason else ""), "warn")]
+        text = "%s: exit %d%s" % (name, code, ": " + clean(reason.strip(), REASON_LIMIT) if reason else "")
+        return [line(text, "warn", limit=len(text))]
     items = [r for r in out.splitlines() if r.strip()]
     return [line("%s: %d new" % (name, len(items)))] + [line("  " + clean(r).strip()) for r in items[:SOURCE_LINES]]
 
