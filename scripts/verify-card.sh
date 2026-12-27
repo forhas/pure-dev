@@ -60,6 +60,26 @@ assert_order "session-env.sh order: the exports come before publishing" "$HK" 1 
   "the primary export" "^printf 'export NOTION_DEV_PRIMARY_ROOT=" \
   "publish" '"[$]card_script" publish --root'
 
+echo "== the on-disk ticket list =="
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_tickets; then
+  ok "tickets.py: recording, full queries, epics, scope, failures and the hook"
+else
+  bad "tickets.py: recording, full queries, epics, scope, failures and the hook"
+fi
+TS=$ND/scripts/tickets.py; TH=$ND/hooks/tickets-hook.sh; HJ=$ND/hooks/hooks.json
+assert_present "hooks.json matches the four ticket tools" "$HJ" 1 "$(total_lines "$HJ")" \
+  '"matcher": "mcp__notion__notion-[(]fetch[|]query-data-sources[|]create-pages[|]update-page[)]"'
+assert_present "hooks.json registers \`PostToolUse\`" "$HJ" 1 "$(total_lines "$HJ")" '"PostToolUse"'
+assert_present "hooks.json runs \`tickets-hook.sh\` through \`bash\`" "$HJ" 1 "$(total_lines "$HJ")" \
+  '"command": "bash .*/hooks/tickets-hook[.]sh'
+assert_present "the hook script silences the script's \`hook\` mode" "$TH" 1 "$(total_lines "$TH")" \
+  '"[$]script" hook >/dev/null 2>&1$'
+assert_present "the list is read, applied and replaced under \`state_lock\`" "$TS" 1 "$(total_lines "$TS")" \
+  'with state_lock[(]path[.]with_suffix[(]"[.]lock"[)], LOCK_WAIT[)]:'
+SG=$ND/skills/issue-log/references/signatures.md
+assert_present "the hook's signature \`unexpected:ticket-list-unparseable\` is registered" "$SG" 1 "$(total_lines "$SG")" \
+  '^[|] `unexpected:ticket-list-unparseable` [|]'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "verify-card: all checks passed"; else echo "verify-card: $fails check(s) failed"; fi
 [ "$fails" -eq 0 ]

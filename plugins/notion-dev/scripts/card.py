@@ -415,8 +415,8 @@ def ticket_text(key, ticket):
 
 def tickets(root, shown=()):
     """Unresolved tickets no epic brief covers, by status: not a child of an epic that has a brief file,
-    and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). A
-    child of an epic without a brief stays listed: nothing else on the card would show it."""
+    and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). An
+    epic container (`isEpic`) is not a ticket here. A child of an epic without a brief stays listed: nothing else on the card would show it."""
     listed = ticket_list(root)
     if listed is None:
         return None
@@ -426,7 +426,7 @@ def tickets(root, shown=()):
     done = resolved_statuses(root)
     briefed = {epic_key(path) for path in brief_paths(root)}
     rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
-                   if str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
+                   if not t.get("isEpic") and str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
     lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
              for status, _, key, t in rows]
     note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")

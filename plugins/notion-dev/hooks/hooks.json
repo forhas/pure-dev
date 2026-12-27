@@ -1,5 +1,5 @@
 {
-  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, run Carlos's due-follow-ups and write guard, vet model-started new-info calls, and record whether the owner's latest prompt is a plain yes.",
+  "description": "notion-dev: publish the session id, keep a --non-interactive run from ending its turn mid-run, run Carlos's due-follow-ups and write guard, vet model-started new-info calls, and record whether the owner's latest prompt is a plain yes, and keep the on-disk ticket list from Notion tool calls.",
   "hooks": {
     "Stop": [
       {
@@ -53,6 +53,18 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/new-info-hook.sh\" guard",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__notion__notion-(fetch|query-data-sources|create-pages|update-page)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/tickets-hook.sh\"",
+            "timeout": 20
           }
         ]
       }
