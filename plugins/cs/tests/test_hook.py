@@ -51,6 +51,14 @@ class HookTest(HomeCase):
         self.assertEqual(json.loads(out)["decision"], "block")
         self.assertEqual(store.load("s1")["state"], "done")
 
+    def test_plugin_done_command_closes_and_blocks(self):
+        hook.handle(prompt("a"), {})
+        out = hook.handle(prompt("/cs:done"), {})
+        self.assertEqual(json.loads(out)["decision"], "block")
+        rec = store.load("s1")
+        self.assertEqual(rec["state"], "done")
+        self.assertEqual(len(rec["turns"]), 1)
+
     def test_new_prompt_reopens(self):
         hook.handle(prompt("a"), {})
         hook.handle(prompt("/done"), {})

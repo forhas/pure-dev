@@ -1,0 +1,10 @@
+{
+  "name": "cs",
+  "description": "One list of the open topics across your Claude Code sessions: what each waits on, what you do next, and how to get back into it.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Forhas",
+    "email": "forhas@gmail.com"
+  },
+  "license": "MIT"
+}

@@ -111,7 +111,8 @@ jobs:
           python - <<'SYNTAX'
           import ast, pathlib, sys
           bad = 0
-          targets = sorted(pathlib.Path("plugins").rglob("*.py")) + \
+          # notion-dev only: plugins/cs requires Python 3.10.
+          targets = sorted(pathlib.Path("plugins/notion-dev").rglob("*.py")) + \
                     sorted(pathlib.Path("scripts/tests").glob("*.py"))
           for p in (t for t in targets if "__pycache__" not in t.parts):
               try:

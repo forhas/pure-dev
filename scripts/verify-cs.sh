@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# The cs plugin: its unit tests, and the plugin shell around them. A standing invariant.
+# The hook wrapper is executed here rather than only read: a record appearing, or not, is what
+# says the hook ran.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+fails=0
+ok()  { printf '  PASS  %s\n' "$1"; }
+bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+
+# shellcheck source=lib/assert.sh
+. ./scripts/lib/assert.sh
+
+CS=plugins/cs
+HK=$CS/hooks/hooks.json; SH=$CS/hooks/cs-hook.sh; DONE=$CS/commands/done.md; PJ=$CS/.claude-plugin/plugin.json
+
+echo "== the unit tests =="
+# cs needs Python 3.10+. Each candidate is run, not merely looked up (Windows Store alias).
+PYBIN=
+for candidate in python3 python; do
+  "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1 || continue
+  PYBIN=$candidate
+  break
+done
+if [ -z "$PYBIN" ]; then
+  bad "cs unit tests: neither python3 nor python is 3.10 or later"
+  echo "$fails CHECK(S) FAILED"
+  exit 1
+fi
+# The count is checked too: a discovery that finds nothing exits 0 on some interpreters.
+if out=$(cd "$CS" && PYTHONDONTWRITEBYTECODE=1 "$PYBIN" -m unittest discover -s tests 2>&1) &&
+  printf '%s\n' "$out" | grep -qE '^Ran [1-9][0-9]* tests'; then
+  ok "cs unit tests pass under $PYBIN"
+else
+  printf '%s\n' "$out"
+  bad "cs unit tests pass under $PYBIN"
+fi
+
+echo "== the plugin shell =="
+assert_has "the manifest names the plugin \`cs\`" "$PJ" '"name": "cs"'
+assert_has "hooks.json registers \`UserPromptSubmit\`" "$HK" '"UserPromptSubmit"'
+assert_has "hooks.json registers \`Stop\`" "$HK" '"Stop"'
+assert_count "both hooks run \`cs-hook.sh\` under \`CLAUDE_PLUGIN_ROOT\`" "$HK" 1 "$(total_lines "$HK")" \
+  'bash ..[$][{]CLAUDE_PLUGIN_ROOT[}]/hooks/cs-hook[.]sh' 2
+assert_present "the wrapper probes each interpreter by running it for 3.10+" "$SH" 1 "$(total_lines "$SH")" \
+  'sys[.]version_info >= \(3, 10\)'
+assert_present "the done command is hidden from the model" "$DONE" 1 "$(total_lines "$DONE")" \
+  '^disable-model-invocation: true$'
+
+echo "== the hook wrapper, executed =="
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+PAYLOAD='{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":".","prompt":"hello"}'
+# stub <dir> <name>...: an interpreter that is on PATH and fails, like the Store alias.
+stub() {
+  local dir=$1 name; shift
+  mkdir -p "$dir"
+  for name in "$@"; do
+    printf '#!/bin/sh\nexit 1\n' > "$dir/$name"
+    chmod +x "$dir/$name"
+  done
+}
+# hook <cs home> <PATH>
+hook() {
+  printf '%s' "$PAYLOAD" |
+    env -u CS_INTERNAL CLAUDE_CODE_SESSION_ATTENDED=1 CS_HOME="$1" PATH="$2" "$BASH" "$SH" 2>&1
+}
+recorded() { [ -n "$(grep -rlF '"hello"' "$1" 2>/dev/null)" ]; }
+
+if out=$(hook "$TMP/a" "$PATH") && [ -z "$out" ] && recorded "$TMP/a"; then
+  ok "the wrapper passes the payload to cs.py and the prompt is recorded"
+else
+  bad "the wrapper passes the payload to cs.py and the prompt is recorded ($out)"
+fi
+
+# A broken python3 first on PATH: the next candidate must be used.
+stub "$TMP/alias" python3
+mkdir -p "$TMP/real"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$PYBIN")" > "$TMP/real/python"
+chmod +x "$TMP/real/python"
+if out=$(hook "$TMP/b" "$TMP/alias:$TMP/real:$PATH") && [ -z "$out" ] && recorded "$TMP/b"; then
+  ok "a failing python3 is skipped for the next interpreter"
+else
+  bad "a failing python3 is skipped for the next interpreter ($out)"
+fi
+
+stub "$TMP/none" python3 python py
+if out=$(hook "$TMP/c" "$TMP/none:$PATH") && [ -z "$out" ] && [ ! -e "$TMP/c" ]; then
+  ok "no qualifying interpreter: exit 0, silent, nothing written"
+else
+  bad "no qualifying interpreter: exit 0, silent, nothing written ($out)"
+fi
+
+if [ "$fails" -eq 0 ]; then
+  echo "ALL CHECKS PASSED"
+else
+  echo "$fails CHECK(S) FAILED"
+fi
+exit $(( fails > 0 ? 1 : 0 ))

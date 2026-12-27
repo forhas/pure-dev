@@ -32,7 +32,7 @@ def _prompt(sid, payload):
     text = payload.get("prompt") or ""
     if INJECTED.match(text):
         return ""
-    if text.strip() == "/done":
+    if text.strip() in ("/done", "/cs:done"):  # plain command, or namespaced plugin command
         def close(rec):
             if rec:
                 rec["state"] = "done"
