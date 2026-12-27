@@ -135,6 +135,29 @@ class Base(unittest.TestCase):
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
+class StatusQueryTests(Base):
+    """The query `/notion-dev:status` tells the model to run must be one the hook counts as full."""
+
+    def test_the_status_commands_query_refreshes_the_list(self):
+        text = (ROOT / "plugins/notion-dev/commands/status.md").read_text(encoding="utf-8")
+        template = [line.strip() for line in text.split("\n") if line.strip().startswith('SELECT url,')]
+        self.assertEqual(len(template), 1, template)
+        sql = template[0]
+        for placeholder, value in (("<idProperty>", "ID"), ("<title property>", TITLE),
+                                   ("<statusProperty>", "Status"), ("<typeProperty>", "Task type"),
+                                   ("<parentTaskProperty>", "Parent task"), ("<epicMarkerProperty>", "Is Epic"),
+                                   ("<dataSourceId>", DS), ("<every status>", "'Backlog','Done'")):
+            sql = sql.replace(placeholder, value)
+        self.assertNotIn("<", sql)
+        rows = [{"url": url(1), "id": 1, "title": "[STO-1] Widget", "status": "Done", "type": "Bug",
+                 "parent": None, "epic_marker": "__NO__"}]
+        self.send(query(rows, sql=sql))
+        self.assertTrue(self.listed()["synced"])
+        entry = self.entries()["STO-1"]
+        self.assertEqual((entry["title"], entry["status"], entry["type"], entry["url"]),
+                         ("Widget", "Done", "Bug", url(1)))
+
+
 class QueryTests(Base):
     def test_a_full_query_records_sets_synced_and_self_ignores(self):
         self.send(query([row(1, "In Progress")]))

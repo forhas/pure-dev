@@ -581,11 +581,6 @@ class GuardTests(unittest.TestCase):
         self.write_marker("X-1.json", claude_session="sess-B")
         self.assertFalse(self.check('"f" --offer')[0])
 
-    def test_carlos_blocks(self):
-        block, reason = self.check('"f" --offer', agent="notion-dev:carlos")
-        self.assertTrue(block)
-        self.assertIn("Carlos", reason)
-
     def test_apply_requires_confirmation(self):
         made = offer.make_card(self.repo, "sess-A", {"facts": [you()]}, T0)
         args = "--apply " + made["card"]

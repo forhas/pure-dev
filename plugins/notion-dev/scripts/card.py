@@ -50,7 +50,7 @@ LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat 
 TICKET_MARKER = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
 TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim`'s branch shape
 ANY_KEY = r"[A-Za-z0-9_-]+?"
-GIT_FAST = 5              # the SessionStart hook has 15 s; a local git read that takes longer is skipped
+GIT_FAST = 5              # a local git read that takes longer is skipped
 MARKER_ERRORS = (TypeError, AttributeError, ValueError, KeyError)
 KIND_ORDER = ("epic-run", "ticket-run", "worktree", "leftover-worktree")
 
@@ -203,11 +203,6 @@ def inflight(root, now=None):
     items += [i for i in worktree_items(root, markers) if i["ticket"] not in launched]
     items.sort(key=lambda i: (KIND_ORDER.index(i["kind"]), i.get("epic") or i.get("ticket") or ""))
     return {"items": items}
-
-
-def inflight_count(result):
-    return sum(1 for item in result.get("items", []) if item["kind"] != "leftover-worktree")
-
 
 
 # ---------------------------------------------------------------- card

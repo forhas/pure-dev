@@ -228,18 +228,16 @@ assert_present "lean-intake: the claim command runs under \`MSYS_NO_PATHCONV=1\`
 assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
   '^Write `knowledge[.]python` as `PYTHON_CMD`'
 
-assert_has "carlos.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
-  "$ND/scripts/carlos.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
-assert_has "carlos.py: the state file is written LF, so a CRLF checkout never changes its bytes" \
-  "$ND/scripts/carlos.py" 'write_lf(directory / "MEMORY.md", TEMPLATE)'
 assert_has "card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 assert_has "card.py: on Windows a source's bash is Git for Windows', located from \`git --exec-path\`, never PATH's" \
   "$ND/scripts/card.py" 'ok, out, _ = git(["--exec-path"], root, timeout=GIT_FAST)'
 assert_has "card.py: a timed-out source's whole process tree is killed on Windows too" \
   "$ND/scripts/card.py" '["taskkill", "/T", "/F", "/PID", str(process.pid)]'
-assert_has "the Carlos hook wrapper skips a python3 that is the Windows Store stub" \
-  "$ND/hooks/carlos-hook.sh" "sys.version_info[0] == 3"
+assert_has "the ticket-list hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
+  "$ND/hooks/tickets-hook.sh" "sys.version_info[0] == 3"
+assert_has "the ticket-list hook wrapper tries python3, python and py in turn" \
+  "$ND/hooks/tickets-hook.sh" 'for candidate in python3 python py; do'
 assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \

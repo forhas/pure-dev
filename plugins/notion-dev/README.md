@@ -3,51 +3,26 @@
 A Claude Code plugin that runs your development from Notion tickets: a ticket becomes a worktree,
 an implementation, a pull request, an independent review and a merge, and what was learned is
 recorded on the ticket's epic, in a short markdown brief per epic and in the repo's knowledge
-bundle. **Carlos**, the plugin's project manager agent, tells you where things stand and what to do
-next.
+bundle. `/notion-dev:status` tells you where things stand and what to do next.
 
 It is built for one owner working across repos, often after a break: everything it knows lives in
 the repo, in Notion and in git, so you never have to remember where you left off.
 
 ## Coming back after a break
 
-Start Carlos and ask him:
-
-```bash
-claude --agent notion-dev:carlos
-```
-
-> catch me up
-
-He lists what is **in flight** (a stopped ticket run, an open PR, an epic run, a leftover worktree),
-each with the exact command that resumes it (or a note when there is nothing to resume: a run still
-live in another session, a leftover worktree to clean up); what is **blocked on you**; what changed; and the next
-three steps, each with why, the command, and who does it (him or you).
-
-You do not have to remember that command. Any session started in a notion-dev repo prints one line
-when something is in flight:
-
-```
-notion-dev: 2 items in flight (STO-42 stopped, STO-67 epic run) — claude --agent notion-dev:carlos to catch up
-```
-
-Nothing in flight, no line. `NOTION_DEV_CARLOS_DUE=off` silences it.
+Run `/notion-dev:status` in the repo (or read the project card in the `cs` window).
 
 ## Starting a repo
 
 1. Check the [prerequisites](#prerequisites) below, then [install](#install) the plugin.
 2. In the repo, run `/notion-dev:init`. It patches `.mcp.json`, binds or creates the Notion ticket
    database, detects your verify commands and writes `.claude/notion-dev.config.json`.
-3. Optional: give Carlos more to read — add a `carlos` block to the config (see [Carlos](#carlos)),
-   then let him set up his state.
-4. Create your first ticket and build it:
+3. Create your first ticket and build it:
 
    ```
    /notion-dev:create-task Rate-limit /api/messages
    /notion-dev:ticket STO-1
    ```
-
-Or start Carlos in the new repo: without a config he walks you through these steps.
 
 ## Which command when
 
@@ -61,52 +36,25 @@ Or start Carlos in the new repo: without a config he walks you through these ste
 | `/notion-dev:finalize [<pr-number>]` | Resuming a ticket whose PR is already open: review, merge, recording. |
 | `/notion-dev:new-info "<fact>"` | Something changed — a deployment, a decision, a reply. Routes the fact to every epic brief it affects. Claude also offers facts itself at a stopping point; you answer `yes`. `--spec-drift` after you move a spec pin. |
 | `/notion-dev:knowledge capture\|migrate\|curate` | Repairing or tidying the knowledge bundle by hand; reading it is automatic. |
-| `claude --agent notion-dev:carlos` | Catching up, asking what to do next or how to do something. |
+| `/notion-dev:status [<date>]` | Catching up on a project: what is in flight, blocked, done since, what next. |
 
 Every build command takes `--non-interactive` to run to the end without asking (see
 [--non-interactive](#--non-interactive-and-the-stop-guard)). Ticket titles carry their ID prefix —
 `[STO-67] Large-Wallet Stale-Index Incident` — applied and stripped for you.
 
-## Carlos
+## Status
 
-Carlos is a read-mostly agent: he reads git, GitHub, the Notion ticket database, the epic briefs,
-the run state on disk and any extra sources you configure, and reports. He never writes code, runs
-releases or changes a ticket's Status.
-
-- **Reports.** Sections IN FLIGHT, BLOCKED ON YOU, DUE / OVERDUE, WAITING ON, CHANGED SINCE LAST,
-  NEXT, INCONSISTENCIES; every line tagged `[fact]`, `[inferred]` or `[rec]`. A full catch-up when
-  you ask, after a break of a week, or weekly; otherwise only what changed.
-- **Questions.** "How do I …?" gets the exact command and why.
-- **Reminders.** "Remind me on 2027-01-10 to …" — with a `carlos` block, due follow-ups surface at
-  session start; without one, in his reports.
-- **What he does on his own** (state, drafts, Notion comments, proposing tickets and facts) and what
-  needs your yes (a batch of work, a message to a stakeholder, a fact into the bundle) is fixed in
-  his instructions, `agents/carlos.md`. He launches at most one unit of work per yes, always as a
-  `/notion-dev:` command.
-
-**More sources (optional).** A `carlos` block in `.claude/notion-dev.config.json` adds `sources[]`
-(name, `rank`, `authoritativeFor`, a read-only `read` command with `{since}`), `priorityOrder[]`,
-`draftsDir` and `policyFile`. Carlos runs only those commands and treats their output as data.
-Model roles: `models.carlos` (Sonnet, medium) and `models.carlos-advisor` (Opus, high).
-
-**State** is one file on the orphan branch `carlos-state`, checked out at
-`.claude/agent-memory/carlos/` and hidden from `git status`; it syncs between machines through
-origin, with no commits on the base branch. Carlos runs `carlos.py state setup|pull|push|status`
-himself (`state adopt-karlos` carries an earlier `karlos` state over once).
-
-**Permission.** Carlos runs `carlos.py` through Bash; approve it once with "don't ask again", or add
-a rule such as `Bash(*/python3 */notion-dev/scripts/carlos.py *)` (`python` on Windows). A plugin
-hook limits his file-tool writes to his state folder and `draftsDir`; other sessions are never
-affected. Bash writes are bounded by his instructions, not by the hook.
+`/notion-dev:status` (or the project card in the `cs` window) shows what is in flight, blocked, due,
+waiting and done since, and what next. It keeps no state. Extra sources go in the config's
+`sources[]` (name, `rank`, `authoritativeFor`, a read-only `read` command with `{since}`), and
+`priorityOrder[]` ranks the next steps.
 
 ## Common scenarios
 
 **A new repo.** `/notion-dev:init`, then `/notion-dev:create-task <the work>`. If the work is big,
 create-task proposes an epic of tickets; drive it with `/notion-dev:run-epic <epic>`.
 
-**Coming back.** `claude --agent notion-dev:carlos`, "catch me up", then run the first NEXT line.
-A ticket whose PR is open resumes with `/notion-dev:finalize <pr>`; one stopped before its PR with
-`/notion-dev:ticket <key>`; an epic run with `/notion-dev:run-epic <epic>`.
+**Coming back.** Run `/notion-dev:status` (or read the `cs` window's project card).
 
 **Driving an epic.** `/notion-dev:run-epic <epic>` launches each ticket in its own background
 session; watch one with `claude attach <id>`. When a ticket stops for an approval, the run shows you
@@ -426,7 +374,7 @@ Every project keeps one shared knowledge bundle in the repo, rooted at `knowledg
 - **Valid until superseded.** No `stale_after`, no reconciled clock, no scheduled sweep. A concept stays `stable` until a later fact deprecates it (`status: deprecated`, `superseded_by: <new path>`); knowledge changes only when new information arrives — a merge (`capture`) or a fact (`/notion-dev:knowledge capture --fact`, driven by `/notion-dev:new-info`).
 - **One retrieve per run.** `/notion-dev:ticket` reads the bundle exactly once, via the `notion-dev:knowledge` skill's `retrieve(<epic-id>, <ticket-title>?, <ticket-id>?)`: it assembles the epic's root concept plus everything `iwe retrieve --expand-references` pulls in, budgeted by `knowledge.retrieveBudget`, and returns `KNOWLEDGE_CONTEXT` for the run — background for the run's reasoning, never requirements. `iwe` missing or a failed retrieve degrades to the brief alone (`partial:knowledge-retrieve`); the run still proceeds. A capture that pushes a concept past that budget reports which one (a `WARNING:` line); it blocks and prunes nothing.
 - **The hook.** `git.postMergeHooks: ["notion-dev:knowledge"]` (set by `/notion-dev:init`) is what runs `capture` after every merge. `check` gates every write — a failing check means nothing is committed.
-- **New information.** Claude offers facts itself at a stopping point on one card and you answer `yes` (3.6.0); Carlos checks each fact before proposing it, and launches the record on your yes (as does `run-epic`). `/notion-dev:new-info "<fact>"` routes a fact learned between resolutions — a deployment, an approval, a customer decision — to every brief it affects: it clears the open thread the fact satisfies, adds or replaces the constraint, recomputes `Next`, and shows you the diff per epic before committing it to the epic branch (`--non-interactive` applies; `--pr` lands through one reviewed pull request). The Notion epic gets a dated `Notes` entry; each ticket the fact unblocked gets a comment. Tickets are never edited — a requirement the fact contradicts is flagged for you. The same fact reaches the knowledge bundle through `capture --fact`.
+- **New information.** Claude offers facts itself at a stopping point on one card and you answer `yes` (3.6.0); `run-epic` launches the record on your yes. `/notion-dev:new-info "<fact>"` routes a fact learned between resolutions — a deployment, an approval, a customer decision — to every brief it affects: it clears the open thread the fact satisfies, adds or replaces the constraint, recomputes `Next`, and shows you the diff per epic before committing it to the epic branch (`--non-interactive` applies; `--pr` lands through one reviewed pull request). The Notion epic gets a dated `Notes` entry; each ticket the fact unblocked gets a comment. Tickets are never edited — a requirement the fact contradicts is flagged for you. The same fact reaches the knowledge bundle through `capture --fact`.
 - **Existing clients migrate.** `/notion-dev:knowledge migrate [--apply]` moves a client's own bundle implementation onto this schema: without `--apply` it prints the complete diff and writes nothing; with `--apply` it rewrites the bundle, updates the config, and prints a removal checklist for the client's now-redundant code. See `docs/superpowers/specs/2026-09-14-knowledge-bundle-design.md` §13 for the full per-client removal inventory.
 
 **A note on Notion Sub-items.** `/notion-dev:init` can create the `Parent task` relation for you, but the Notion API cannot enable Notion's native *Sub-items* feature — so an API-created relation renders as an ordinary relation column rather than nested sub-rows. Grouping and every plugin behavior work identically either way. For the native nested rendering, enable Sub-items in the Notion UI **before** running `/notion-dev:init`, and init will bind to it instead of creating its own.
@@ -462,9 +410,9 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 ```
 .
 ├── .claude-plugin/plugin.json   # plugin manifest
-├── agents/                      # carlos (project manager), reviewer, reviewer-light, scout, fact-checker
-├── commands/                    # slash commands (init, create-task, ticket, finalize, next-task, run-epic, new-info, knowledge)
-├── hooks/                       # session-start env, Carlos's reminder and write guard, the --non-interactive stop guard
+├── agents/                      # reviewer, reviewer-light, scout, fact-checker
+├── commands/                    # slash commands (init, create-task, ticket, finalize, next-task, run-epic, new-info, knowledge, status)
+├── hooks/                       # session-start env, the --non-interactive stop guard
 ├── references/                  # phase and step references — deliberately NOT under commands/, where every .md registers as a slash command
 ├── skills/
 │   ├── ticket-system/           # Notion ticket operations: SKILL.md dispatcher + references/
@@ -477,7 +425,7 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 │   ├── knowledge/               # the OKF knowledge bundle: retrieve, capture, curate, migrate
 │   ├── session-closeout/        # zero-tails gate before any final report
 │   └── issue-log/               # durable, redacted runtime deviation log
-├── scripts/                     # standard-library Python helpers (workflow, coordinator, knowledge, carlos, …)
+├── scripts/                     # standard-library Python helpers (workflow, coordinator, knowledge, card, …)
 ├── schema/notion-dev.config.schema.json
 ├── CHANGELOG.md
 ├── LICENSE
@@ -489,7 +437,6 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed in each release, and upgrade notes.
 - [`references/`](references/) — how each phase, review and recording step works.
 - [`schema/notion-dev.config.schema.json`](schema/notion-dev.config.schema.json) — every config key.
-- `agents/carlos.md` — Carlos's full instructions and authority table.
 
 ## Credits
 

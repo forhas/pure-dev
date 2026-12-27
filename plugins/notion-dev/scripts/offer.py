@@ -38,7 +38,6 @@ import uuid
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from runtime import Invalid, Runtime, atomic_json, read_json, require
-from carlos import is_carlos
 from workflow import local_dir, primary
 import facts as factlib
 
@@ -391,8 +390,6 @@ def guard(payload, env):
 def judge(payload, env, tool_input):
     session = payload.get("session_id") or ""
     cwd = payload.get("cwd") or os.getcwd()
-    if is_carlos(payload.get("agent_type")):
-        return True, "Carlos records a fact by launching new-info (agents/carlos.md §8), never through --offer."
     root = checkout(cwd)
     if env.get("NOTION_DEV_LAUNCHED") == "1" or (root is not None and blocking_marker(root, session)):
         return True, ("This session was launched by the plugin or runs a live non-interactive run, "

@@ -10,7 +10,6 @@ verify-coordinator.sh 53
 verify-evidence.sh 44
 verify-stop-guard.sh 42
 verify-parallel.sh 35
-verify-carlos.sh 24
 verify-spec-sources.sh 23
 verify-catchup.sh 18
 verify-session-convergence.sh 18

@@ -763,7 +763,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "--model", "haiku",
                                                      "/notion-dev:ticket STO-8 --non-interactive --phase build"])
         before = len(self.fresh_launches())
-        for phase, role, ticket in (("build", None, "STO-7"), ("build", "carlos", "STO-7"), ("deploy", "record", "STO-7"),
+        for phase, role, ticket in (("build", None, "STO-7"), ("build", "no-such-role", "STO-7"), ("deploy", "record", "STO-7"),
                                     ("review", "review-product", None)):
             with self.assertRaises(Invalid):
                 coordinator.record_launch(self.state, "phase", self.BUILD, ticket, None, phase=phase, role=role)

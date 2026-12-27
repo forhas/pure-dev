@@ -6,7 +6,7 @@ A [Claude Code plugin marketplace](https://docs.claude.com/en/docs/claude-code/p
 
 | Plugin | What it does |
 |---|---|
-| [`notion-dev`](plugins/notion-dev/) | Development workflow with Notion-backed tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic, with an external-reviewer-with-local-fallback review loop and Carlos, a project-manager agent (`claude --agent notion-dev:carlos`) for catching up after a break. |
+| [`notion-dev`](plugins/notion-dev/) | Development workflow with Notion-backed tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic, with an external-reviewer-with-local-fallback review loop and `/notion-dev:status` for catching up after a break. |
 
 The plugin's README covers its prerequisites, configuration, and usage in detail.
 

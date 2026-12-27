@@ -177,8 +177,8 @@ def model_args(model=None, effort=None):
 def launch_settings(kind, phase):
     """`--settings` for every session the plugin launches or resumes.
 
-    `env.NOTION_DEV_LAUNCHED` marks the session as plugin-launched, so the SessionStart
-    reminder stays silent in it (`probe-background-sessions.sh env`). A --bg session may not
+    `env.NOTION_DEV_LAUNCHED` marks the session as plugin-launched, so the new-info
+    guard refuses a card nobody could answer there (`probe-background-sessions.sh env`). A --bg session may not
     edit the primary checkout, so the sessions that record there, a record phase, a new-info
     session and a follow-up (a whole ticket run), also get that guard off
     (`probe-background-sessions.sh iso`)."""

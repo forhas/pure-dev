@@ -12,7 +12,7 @@
     {
       "name": "notion-dev",
       "source": "./plugins/notion-dev",
-      "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with Carlos, a project-manager agent for catching up and deciding what's next."
+      "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with /notion-dev:status for catching up and deciding what's next."
     },
     {
       "name": "cs",

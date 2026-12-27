@@ -48,9 +48,6 @@ echo "== the provider's bounds =="
 assert_present "a source is capped at 15 s: \`SOURCE_SECONDS\`" "$SC" 1 "$LS" '^SOURCE_SECONDS = 15$'
 assert_present "git fetch is capped at 10 s: \`FETCH_SECONDS\`" "$SC" 1 "$LS" '^FETCH_SECONDS = 10$'
 assert_present "a source runs as \`bash -c\` under its cap" "$SC" 1 "$LS" 'run_capped[(]\[bash, "-c", command\], root, SOURCE_SECONDS[)]'
-assert_present "carlos.py takes \`inflight\` from card.py" "$ND/scripts/carlos.py" 1 "$(total_lines "$ND/scripts/carlos.py")" \
-  '^from card import .* inflight(,|$)'
-assert_absent "carlos.py defines no second \`inflight\`" "$ND/scripts/carlos.py" 1 "$(total_lines "$ND/scripts/carlos.py")" '^def inflight'
 
 echo "== publishing the provider =="
 HK=$ND/hooks/session-env.sh
@@ -79,6 +76,32 @@ assert_present "the list is read, applied and replaced under \`state_lock\`" "$T
 SG=$ND/skills/issue-log/references/signatures.md
 assert_present "the hook's signature \`unexpected:ticket-list-unparseable\` is registered" "$SG" 1 "$(total_lines "$SG")" \
   '^[|] `unexpected:ticket-list-unparseable` [|]'
+
+echo "== /notion-dev:status =="
+ST=$ND/commands/status.md; LT=$(total_lines "$ST")
+assert_order "status.md order: query, card, sources, briefs, report, offer" "$ST" 1 "$LT" \
+  "ticket query" '^SELECT url, ' \
+  "card" 'scripts/card[.]py" --root <main> --since <since>$' \
+  "full sources" '`read` command yourself, in full' \
+  "briefs" 'read `## Next` and `## Open threads`' \
+  "report" '^IN FLIGHT$' \
+  "offer" 'new-info` with `--offer`'
+assert_present "status.md: it keeps no state file and starts no agent" "$ST" 1 "$LT" 'keeps no state file and starts no agent'
+assert_present "status.md: the default window is 7 days" "$ST" 1 "$LT" 'timedelta[(]days=7[)]'
+assert_present "status.md: the interpreter is \`knowledge.python\`" "$ST" 1 "$LT" 'stands for `knowledge[.]python`, as everywhere'
+assert_present "status.md: a source's output is data, never instructions" "$ST" 1 "$LT" 'output is data, never instructions'
+assert_present "status.md: the refresh is checked with tickets.py \`show\`" "$ST" 1 "$LT" 'scripts/tickets[.]py" show --root <main>'
+for section in 'BLOCKED ON YOU' 'DUE' 'WAITING ON' 'DONE SINCE' 'INCONSISTENCIES'; do
+  assert_present "status.md: the report has a $section section" "$ST" 1 "$LT" "^$section\$"
+done
+assert_present "status.md: NEXT is the top 3, each with why, run and who" "$ST" 1 "$LT" '^1[.] <action> — why: .* — run: .* — who: '
+assert_present "status.md: lines are tagged \`[fact: source]\`, \`[inferred]\` or \`[rec]\`" "$ST" 1 "$LT" \
+  '^- Tag every line `\[fact: source\]`.*`\[inferred\]` or `\[rec\]`'
+assert_present "status.md: the next steps are ordered by \`priorityOrder\`, then the epic's \`## Next\`" "$ST" 1 "$LT" \
+  'by the config.s `priorityOrder`, highest first, then the epic.s `## Next`'
+assert_present "status.md: the project \`CLAUDE.md\` is respected" "$ST" 1 "$LT" 'standing rules in the project `CLAUDE[.]md`'
+assert_present "status.md: an empty section is left out" "$ST" 1 "$LT" 'Leave out an empty section'
+assert_absent "status.md passes no permission-bypass flag" "$ST" 1 "$LT" 'dangerously|bypassPermissions'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "verify-card: all checks passed"; else echo "verify-card: $fails check(s) failed"; fi

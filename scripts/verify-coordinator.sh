@@ -130,9 +130,12 @@ assert_has "run-epic judges a new-info session by its own contract, not §5" "$R
 assert_has "ticket may run inside a \`run-epic\` run" "$ND/commands/ticket.md" 'authorized next-task or run-epic run'
 assert_has "finalize may run inside a \`run-epic\` run" "$ND/commands/finalize.md" 'authorized ticket/next-task/run-epic run'
 
+assert_present "every launch marks its session with \`NOTION_DEV_LAUNCHED\`" "$ND/scripts/coordinator.py" 1 \
+  "$(total_lines "$ND/scripts/coordinator.py")" 'settings = [{]"env": [{]"NOTION_DEV_LAUNCHED": "1"[}][}]'
+
 echo "== policy paths that admit run-epic =="
 assert_has "review-accounting admits a \`run-epic\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a `run-epic` relay'
-assert_has "new-info: a \`run-epic\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "or \`run-epic\` background launch on the owner's explicit yes"
+assert_has "new-info: a \`run-epic\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "\`run-epic\` background launch on the owner's explicit yes"
 assert_has "fact-routing: a handed-off fact can reach new-info through a \`run-epic\` launch" "$ND/references/fact-routing.md" 'or through a `run-epic` launch'
 assert_has "README documents \`/notion-dev:run-epic\`" "$ND/README.md" '| `/notion-dev:run-epic <epic-id>` |'
 assert_lacks "README no longer offers \`--depth\` on next-task" "$ND/README.md" 'next-task <epic> --depth'
