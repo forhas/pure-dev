@@ -49,7 +49,7 @@ assert_present "a source is capped at 15 s: \`SOURCE_SECONDS\`" "$SC" 1 "$LS" '^
 assert_present "git fetch is capped at 10 s: \`FETCH_SECONDS\`" "$SC" 1 "$LS" '^FETCH_SECONDS = 10$'
 assert_present "a source runs as \`bash -c\` under its cap" "$SC" 1 "$LS" 'run_capped[(]\[bash, "-c", command\], root, SOURCE_SECONDS[)]'
 assert_present "carlos.py takes \`inflight\` from card.py" "$ND/scripts/carlos.py" 1 "$(total_lines "$ND/scripts/carlos.py")" \
-  '^from card import .*inflight'
+  '^from card import .* inflight(,|$)'
 assert_absent "carlos.py defines no second \`inflight\`" "$ND/scripts/carlos.py" 1 "$(total_lines "$ND/scripts/carlos.py")" '^def inflight'
 
 echo

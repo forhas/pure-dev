@@ -294,6 +294,13 @@ class SourceTests(Repo):
         self.assertGreaterEqual(elapsed, 15)
         self.assertLess(elapsed, 28, "sources run in parallel and their children are killed")
 
+    @unittest.skipIf(os.name == "nt", "taskkill cannot follow every MSYS fork; pinned by mechanism in verify-windows.sh")
+    def test_a_timed_out_source_leaves_no_child_running(self):
+        survivor = self.root / "survived"
+        self.sources("sh -c 'sleep 17; echo x > survived'; true")
+        time.sleep(4)
+        self.assertFalse(survivor.exists())
+
     def test_terminal_control_bytes_never_reach_the_card(self):
         lines = self.sources("printf '\\033[31mred\\007\\n'")
         self.assertEqual(lines[1]["text"], "  [31mred")
