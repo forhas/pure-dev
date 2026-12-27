@@ -1,0 +1,390 @@
+"""The Slack source (`slack_source.py`): output lines, token handling, deadline and resolve.
+
+Slack is a stub opener: nothing here touches the network or the real home directory.
+"""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from unittest import mock
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "plugins/notion-dev/scripts"
+sys.path.insert(0, str(SCRIPTS))
+import slack_source
+
+TEAM = "T042WLGL74Y"
+TOKEN = "xoxp-1111-2222-SECRETSECRET"
+SINCE = "2026-05-10"
+BASE = datetime(2026, 5, 10).timestamp()        # local midnight, what `--since` means
+
+
+def ts(offset):
+    return "%.6f" % (BASE + offset)
+
+
+def message(offset, user="U1", text="hello", **extra):
+    return dict(ts=ts(offset), user=user, text=text, **extra)
+
+
+class Response:
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class Slack:
+    """A stub opener. `replies` maps a method to a list of bodies or (status, headers), used in
+    order with the last one repeating; `handlers` overrides with a function of the params."""
+
+    def __init__(self):
+        self.queues = {}
+        self.handlers = {
+            "users.info": lambda p: {"ok": True, "user": {"name": p["user"].lower(), "profile": {
+                "display_name": {"U1": "Saar", "U2": "Dana", "U0DM": "saar-dm"}.get(p["user"], "")}}},
+            "conversations.info": lambda p: {"ok": True, "channel": {"name": "general" if p["channel"] == "C1" else "dev"}},
+            "conversations.list": lambda p: {"ok": True, "channels": [{"id": "D9", "user": "U0DM"}]},
+            "conversations.history": lambda p: {"ok": True, "messages": []},
+            "conversations.replies": lambda p: {"ok": True, "messages": []},
+        }
+        self.calls = []
+        self.requests = []
+
+    def open(self, request, timeout=None):
+        parts = urlsplit(request.full_url)
+        method = parts.path.rsplit("/", 1)[1]
+        params = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        self.calls.append((method, params, timeout))
+        self.requests.append(request)
+        queue = self.queues.get(method)
+        body = (queue.pop(0) if len(queue) > 1 else queue[0]) if queue else self.handlers[method](params)
+        if isinstance(body, Exception):
+            raise body
+        if isinstance(body, tuple):
+            status, headers = body
+            raise HTTPError(request.full_url, status, "limited", headers, io.BytesIO(b""))
+        return Response(body if isinstance(body, bytes) else json.dumps(body).encode("utf-8"))
+
+    def named(self, method):
+        return [params for name, params, _ in self.calls if name == method]
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        env = mock.patch.dict(os.environ, {"HOME": temp.name, "USERPROFILE": temp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.slack = Slack()
+        self.slept = []
+        for name, value in (("OPENER", self.slack), ("SLEEP", self.slept.append)):
+            patch = mock.patch.object(slack_source, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.output = ""
+
+    def token_file(self):
+        return self.home / ".claude" / "notion-dev" / ("slack-%s.token" % TEAM)
+
+    def with_token(self, token=TOKEN):
+        self.token_file().parent.mkdir(parents=True, exist_ok=True)
+        self.token_file().write_text(token + "\n", encoding="utf-8")
+
+    def run_main(self, *argv, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(sys, "stdin", io.StringIO(stdin)):
+            code = slack_source.main(list(argv))
+        self.output += out.getvalue() + err.getvalue()
+        return code, out.getvalue(), err.getvalue()
+
+    def read(self, *argv):
+        return self.run_main("read", "--since", SINCE, "--team", TEAM,
+                             *(argv or ("--channel", "C1")))
+
+
+class Read(Case):
+    def setUp(self):
+        super().setUp()
+        self.with_token()
+
+    def history(self, by_channel):
+        self.slack.handlers["conversations.history"] = lambda p: {"ok": True, "messages": by_channel.get(p["channel"], [])}
+
+    def test_lines_newest_first_across_channels_and_dms(self):
+        self.history({"C1": [message(100, text="older\n  and\tspaced")],
+                      "D9": [message(200, "U2", "x" * 200)]})
+        code, out, err = self.read("--channel", "C1", "--dm", "U0DM")
+        self.assertEqual((code, err), (0, ""))
+        rows = out.splitlines()
+        self.assertEqual([r.split(" \u00b7 ")[1:3] for r in rows], [["@saar-dm", "Dana"], ["#general", "Saar"]])
+        self.assertEqual(rows[0].split(" \u00b7 ", 3)[3], "x" * 120)
+        self.assertEqual(rows[1].split(" \u00b7 ", 3)[3], "older and spaced")
+        stamp = datetime.fromisoformat(rows[0].split(" \u00b7 ")[0])
+        self.assertEqual(stamp.timestamp(), BASE + 200)
+        self.assertIsNotNone(stamp.tzinfo)
+
+    def test_since_is_local_midnight_and_the_token_goes_in_a_header(self):
+        self.read()
+        params = self.slack.named("conversations.history")[0]
+        self.assertEqual(float(params["oldest"]), BASE)
+        request = self.slack.requests[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer " + TOKEN)
+        self.assertNotIn(TOKEN, request.full_url)
+
+    def test_no_messages_is_no_output(self):
+        self.assertEqual(self.read("--channel", "C1", "--dm", "U0DM"), (0, "", ""))
+
+    def test_thread_replies_of_parents_in_range(self):
+        parent = message(100, text="parent", reply_count=2, thread_ts=ts(100))
+        self.history({"C1": [parent, message(50, text="no replies")]})
+        self.slack.handlers["conversations.replies"] = lambda p: {"ok": True, "messages": [
+            parent, message(300, "U2", "a reply", thread_ts=ts(100))]}
+        code, out, _ = self.read()
+        self.assertEqual(code, 0)
+        self.assertEqual([r.split(" \u00b7 ")[3] for r in out.splitlines()], ["a reply", "parent", "no replies"])
+        self.assertEqual([p["ts"] for p in self.slack.named("conversations.replies")], [ts(100)])
+
+    def test_a_reply_also_sent_to_the_channel_shows_once(self):
+        reply = message(300, "U2", "broadcast", thread_ts=ts(100), subtype="thread_broadcast")
+        self.history({"C1": [reply, message(100, text="parent", reply_count=1)]})
+        self.slack.handlers["conversations.replies"] = lambda p: {"ok": True, "messages": [reply]}
+        self.assertEqual(self.read()[1].count("broadcast"), 1)
+
+    def test_join_and_leave_are_skipped(self):
+        self.history({"C1": [message(i, text=s, subtype=s) for i, s in enumerate(
+            ("channel_join", "channel_leave", "group_join", "group_leave"), 1)] + [message(9, text="kept")]})
+        self.assertEqual([r.split(" \u00b7 ")[3] for r in self.read()[1].splitlines()], ["kept"])
+
+    def test_bot_and_unknown_authors(self):
+        self.history({"C1": [{"ts": ts(2), "username": "deploybot", "text": "built", "bot_id": "B1"},
+                             message(1, "U404", "external")]})
+        inner = self.slack.handlers["users.info"]
+        self.slack.handlers["users.info"] = lambda p: {"ok": False, "error": "user_not_found"} \
+            if p["user"] == "U404" else inner(p)
+        code, out, _ = self.read()
+        self.assertEqual(code, 0)
+        self.assertEqual([r.split(" \u00b7 ")[2] for r in out.splitlines()], ["deploybot", "U404"])
+
+    def test_pagination_follows_the_cursor_and_names_are_cached(self):
+        pages = {"": ([message(3)], "c2"), "c2": ([message(2)], "")}
+        self.slack.handlers["conversations.history"] = lambda p: {"ok": True, "messages": pages[p.get("cursor", "")][0],
+            "response_metadata": {"next_cursor": pages[p.get("cursor", "")][1]}}
+        self.assertEqual(len(self.read()[1].splitlines()), 2)
+        self.assertEqual(len(self.slack.named("users.info")), 1)
+        self.assertEqual(len(self.slack.named("conversations.info")), 1)
+
+    def test_dm_is_found_through_conversations_list_im(self):
+        self.history({"D9": [message(1)]})
+        self.read("--dm", "U0DM")
+        self.assertEqual(self.slack.named("conversations.list")[0]["types"], "im")
+        self.assertEqual(self.slack.named("conversations.history")[0]["channel"], "D9")
+        self.assertNotIn("conversations.open", [name for name, _, _ in self.slack.calls])
+
+    def test_a_dm_that_does_not_exist_fails(self):
+        code, out, err = self.read("--dm", "U999")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "slack: conversations.list: no DM with U999\n")
+
+    def test_429_waits_retry_after_and_retries(self):
+        self.slack.queues["conversations.history"] = [(429, {"Retry-After": "3"}), {"ok": True, "messages": [message(1)]}]
+        code, out, _ = self.read()
+        self.assertEqual((code, len(out.splitlines()), self.slept), (0, 1, [3.0]))
+
+    def test_retry_after_past_the_deadline_times_out_at_once(self):
+        self.slack.queues["conversations.history"] = [(429, {"Retry-After": "30"})]
+        self.assertEqual(self.read(), (1, "", "slack: timed out\n"))
+        self.assertEqual(self.slept, [])
+
+    def test_the_deadline_stops_pagination(self):
+        def endless(p):
+            time.sleep(0.02)
+            return {"ok": True, "messages": [], "response_metadata": {"next_cursor": "more"}}
+        self.slack.handlers["conversations.history"] = endless
+        start = time.monotonic()
+        code, _, err = self.read("--channel", "C1", "--deadline", "0.1")
+        self.assertEqual((code, err), (1, "slack: timed out\n"))
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertTrue(all(0 < timeout <= 0.1 for _, _, timeout in self.slack.calls))
+
+    def test_the_default_deadline_fits_inside_the_cards_cap(self):
+        self.read()
+        self.assertTrue(10 < self.slack.calls[0][2] <= 12)
+
+    def test_a_socket_timeout_is_timed_out(self):
+        for error in (socket.timeout(), URLError(socket.timeout())):
+            self.slack.queues["conversations.history"] = [error]
+            self.assertEqual(self.read()[2], "slack: timed out\n")
+
+    def test_other_errors_name_the_method(self):
+        for body, expected in (({"ok": False, "error": "channel_not_found"}, "channel_not_found"),
+                               ((500, {}), "HTTP 500"),
+                               (b"<html>", "invalid response"),
+                               (URLError("no route"), "no route")):
+            self.slack.queues["conversations.history"] = [body]
+            code, out, err = self.read()
+            self.assertEqual((code, out, err), (1, "", "slack: conversations.history: %s\n" % expected))
+
+    def test_a_rejected_token_names_set_token(self):
+        for error in ("invalid_auth", "not_authed", "token_revoked"):
+            self.slack.queues["conversations.history"] = [{"ok": False, "error": error}]
+            code, out, err = self.read()
+            self.assertEqual((code, out, err.count("\n")), (1, "", 1))
+            self.assertIn(error, err)
+            self.assertIn("slack_source.py set-token --team " + TEAM, err)
+            self.assertNotIn(TOKEN, self.output)
+
+    def test_a_rejected_token_at_any_method_names_set_token(self):
+        self.slack.queues["conversations.list"] = [{"ok": False, "error": "token_revoked"}]
+        self.assertIn("set-token --team", self.read("--dm", "U0DM")[2])
+
+    def test_nothing_to_read_is_a_usage_error(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_main("read", "--since", SINCE, "--team", TEAM)
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_an_unexpected_failure_prints_no_message_text(self):
+        self.slack.queues["conversations.history"] = [RuntimeError("leaks " + TOKEN)]
+        self.assertEqual(self.read(), (1, "", "slack: unexpected RuntimeError\n"))
+
+
+class MissingToken(Case):
+    def test_missing_token_is_one_line_naming_set_token(self):
+        code, out, err = self.read()
+        self.assertEqual((code, out, err.count("\n")), (1, "", 1))
+        self.assertIn("no token for team " + TEAM, err)
+        self.assertIn("slack_source.py set-token --team " + TEAM, err[:120])
+        self.assertEqual(self.slack.calls, [])
+
+    def test_a_damaged_token_file_is_refused_without_echoing_it(self):
+        for damaged in ("xoxp-abc def", "xoxp-abc\ndef", "not-a-token"):
+            self.with_token(damaged)
+            code, _, err = self.read()
+            self.assertEqual((code, err.count("\n")), (1, 1))
+            self.assertIn("set-token --team", err)
+            self.assertNotIn("abc", err)
+            self.assertNotIn("not-a-token", err)
+        self.assertEqual(self.slack.calls, [])
+
+    def test_the_script_runs_as_a_program(self):
+        done = subprocess.run([sys.executable, str(SCRIPTS / "slack_source.py"), "read", "--since", SINCE,
+                               "--team", TEAM, "--channel", "C1"], capture_output=True, timeout=30,
+                              stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertEqual((done.returncode, done.stdout), (1, b""))
+        self.assertEqual(done.stderr.count(b"\n"), 1)
+        self.assertNotIn(b"\r", done.stderr)
+
+    def test_a_team_id_cannot_leave_the_token_directory(self):
+        code, _, err = self.run_main("set-token", "--team", "../../x", stdin=TOKEN)
+        self.assertEqual(code, 1)
+        self.assertIn("team id", err)
+
+
+class SetToken(Case):
+    def auth(self, team=TEAM):
+        self.slack.queues["auth.test"] = [{"ok": True, "team_id": team}]
+
+    def set_token(self, text=TOKEN + "\n"):
+        return self.run_main("set-token", "--team", TEAM, stdin=text)
+
+    def test_stores_a_verified_token_for_the_owner_only(self):
+        self.auth()
+        code, _, _ = self.set_token("  " + TOKEN + "  \nsecond line\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.token_file().read_text(encoding="utf-8"), TOKEN + "\n")
+        self.assertEqual([p.name for p in self.token_file().parent.iterdir()], [self.token_file().name])
+        self.assertEqual(self.slack.requests[0].get_header("Authorization"), "Bearer " + TOKEN)
+        self.assertNotIn(TOKEN, self.output)
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_the_token_file_is_mode_600(self):
+        self.auth()
+        old = os.umask(0)
+        self.addCleanup(os.umask, old)
+        self.set_token()
+        self.assertEqual(stat.S_IMODE(self.token_file().stat().st_mode), 0o600)
+
+    def test_on_a_tty_the_token_is_read_without_echo(self):
+        self.auth()
+        stdin = io.StringIO()
+        stdin.isatty = lambda: True
+        with mock.patch.object(sys, "stdin", stdin), mock.patch("getpass.getpass", return_value=TOKEN), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(slack_source.main(["set-token", "--team", TEAM]), 0)
+        self.assertEqual(self.token_file().read_text(encoding="utf-8"), TOKEN + "\n")
+
+    def test_not_a_slack_token(self):
+        for text in ("sk-secretvalue", "", "xoxp-two words"):
+            code, _, err = self.set_token(text)
+            self.assertEqual(code, 1)
+            self.assertNotIn("secretvalue", err)
+        self.assertEqual(self.slack.calls, [])
+        self.assertFalse(self.token_file().exists())
+
+    def test_another_teams_token_is_refused(self):
+        self.auth("TOTHER")
+        code, _, err = self.set_token()
+        self.assertEqual(code, 1)
+        self.assertIn("TOTHER", err)
+        self.assertFalse(self.token_file().exists())
+        self.assertNotIn(TOKEN, self.output)
+
+    def test_a_token_slack_rejects_is_not_stored(self):
+        self.slack.queues["auth.test"] = [{"ok": False, "error": "invalid_auth"}]
+        code, _, err = self.set_token()
+        self.assertEqual(code, 1)
+        self.assertIn("invalid_auth", err)
+        self.assertFalse(self.token_file().exists())
+        self.assertNotIn(TOKEN, self.output)
+
+
+class Resolve(Case):
+    def setUp(self):
+        super().setUp()
+        self.with_token()
+        self.slack.handlers["conversations.list"] = lambda p: {"ok": True, "channels": [{"id": "C0456", "name": "general"}]}
+        self.slack.queues["users.list"] = [
+            {"ok": True, "members": [{"id": "U0123", "name": "saar.b", "profile": {"display_name": "Saar",
+                                                                                 "real_name": "Saar B"}}],
+             "response_metadata": {"next_cursor": "p2"}},
+            {"ok": True, "members": [{"id": "U7", "name": "gone", "deleted": True, "profile": {}},
+                                     {"id": "U8", "name": "dana", "real_name": "Dana K", "profile": {}}]}]
+
+    def resolve(self, *names):
+        return self.run_main("resolve", "--team", TEAM, *names)
+
+    def test_prints_one_line_per_argument_in_order(self):
+        code, out, err = self.resolve("#General", "@saar", "@dana k")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, '"#General" C0456\n"@saar" U0123\n"@dana k" U8\n')
+        self.assertEqual(self.slack.named("conversations.list")[0]["types"], "public_channel,private_channel")
+
+    def test_unmatched_names_are_listed(self):
+        code, out, err = self.resolve("#general", "#nope", "@gone", "plain")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "slack: no match for: #nope, @gone, plain\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
