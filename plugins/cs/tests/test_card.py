@@ -5,8 +5,10 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import unittest
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -24,6 +26,16 @@ DAY = 86400
 def git(*args, cwd):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
                    capture_output=True)
+
+
+def can_symlink():
+    """Windows needs a privilege to make symlinks."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            os.symlink(folder, os.path.join(folder, "link"), target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            return False
+    return True
 
 
 class RepoCase(HomeCase):
@@ -136,6 +148,28 @@ class RunProviderTest(RepoCase):
         self.provider(root)
         git("add", "-f", ".claude/notion-dev/card-provider.json", cwd=root)
         self.assertEqual(card.run_provider(root, "x"), {"error": "card-provider.json is tracked by git"})
+        self.assertFalse((self.tmp / "args.json").exists())
+
+    @unittest.skipUnless(can_symlink(), "symlinks")
+    def test_a_provider_behind_a_symlinked_directory_is_not_run(self):
+        for link in (".claude", os.path.join(".claude", "notion-dev")):
+            root = self.repo("linked-%d" % len(link))
+            self.provider(root)
+            path, payload = Path(root) / link, Path(root) / "payload"
+            path.rename(payload)
+            os.symlink(os.path.relpath(payload, path.parent), path, target_is_directory=True)
+            git("add", "-f", ".claude", "payload", cwd=root)
+            self.assertEqual(card.run_provider(root, "x"), {"error": "card-provider.json path contains a symlink"}, link)
+            self.assertFalse((self.tmp / "args.json").exists(), link)
+
+    @unittest.skipUnless(can_symlink(), "symlinks")
+    def test_a_symlinked_provider_file_is_not_run(self):
+        root = self.repo()
+        self.provider(root)
+        pointer = Path(root) / ".claude" / "notion-dev" / "card-provider.json"
+        pointer.rename(Path(root) / "payload.json")
+        os.symlink(Path(root) / "payload.json", pointer)
+        self.assertEqual(card.run_provider(root, "x"), {"error": "card-provider.json path contains a symlink"})
         self.assertFalse((self.tmp / "args.json").exists())
 
     def test_a_script_that_is_gone_says_how_to_republish_it(self):

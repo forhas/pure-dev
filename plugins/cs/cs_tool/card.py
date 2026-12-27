@@ -21,6 +21,11 @@ def has_provider(root) -> bool:
     return (Path(root) / PROVIDER).is_file()
 
 
+def _linked(root) -> bool:
+    """A symlink on the way to the file: git's index says nothing about where it leads."""
+    return any(os.path.islink(os.path.join(str(root), *PROVIDER.parts[:n])) for n in range(1, len(PROVIDER.parts) + 1))
+
+
 def _tracked(root) -> bool:
     try:
         return subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", PROVIDER.as_posix()],
@@ -34,6 +39,8 @@ def run_provider(root, since):
     """The card dict, {"error": reason}, or None if the repository publishes no card."""
     if not has_provider(root):
         return None
+    if _linked(root):
+        return {"error": "card-provider.json path contains a symlink"}
     if _tracked(root):      # it names a program to run: only one written on this machine counts
         return {"error": "card-provider.json is tracked by git"}
     try:
