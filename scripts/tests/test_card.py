@@ -562,6 +562,14 @@ class SourceTests(Repo):
         self.assertEqual(lines[1]["text"], "  2026-12-20|py -3|" + str(SCRIPTS).replace("\\", "/"))
         self.assertEqual(lines[3]["text"], "  .claude")
 
+    @unittest.skipIf(os.name == "nt", "a shebang stand-in for python; the quoting is platform-independent")
+    def test_a_python_path_with_a_space_runs_as_one_word(self):
+        python = Path(self.temp.name) / "Program Files" / "python3"
+        write(python, "#!/bin/sh\necho ran \"$@\"\n")
+        os.chmod(str(python), 0o755)
+        lines = self.sources("{python} -V", python=str(python))
+        self.assertEqual(lines[1]["text"], "  ran -V")
+
     def test_slow_sources_time_out_together(self):
         started = time.monotonic()
         lines = self.sources("sleep 40", "sleep 40; echo late", "echo quick")

@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -517,6 +518,11 @@ def source_lines(name, command, bash, root):
     return [line("%s: %d new" % (name, len(items)))] + [line("  " + clean(r).strip()) for r in items[:SOURCE_LINES]]
 
 
+def shell_python(python):
+    """`knowledge.python` as shell words: an existing path is one quoted word, `py -3` stays two."""
+    return shlex.quote(slashed(python)) if os.path.isfile(python) else python
+
+
 def run_sources(root, since):
     """Every configured source in parallel, shown in rank order: `N new` and the newest lines."""
     root = Path(root)
@@ -527,7 +533,7 @@ def run_sources(root, since):
     sources.sort(key=lambda s: s["rank"] if isinstance(s.get("rank"), (int, float)) else float("inf"))
     when = parse_iso(since)
     values = {"{since}": when.strftime("%Y-%m-%d") if when else str(since),
-              "{python}": dictionary(settings.get("knowledge")).get("python") or "python3",
+              "{python}": shell_python(dictionary(settings.get("knowledge")).get("python") or "python3"),
               "{plugin}": slashed(Path(__file__).resolve().parent)}
     bash = source_bash(root)
     results = [None] * len(sources)
