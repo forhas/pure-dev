@@ -67,7 +67,7 @@ starts from the same card.
 - **3.x migration** (`scripts/migrate.py check|plan|apply-config|drop-sources|unexclude`), run by
   init on a 3.x config, each step shown first and applied on the owner's yes: the config keys move
   (`draftsDir`, `policyFile` and `models.carlos*` dropped); each unchecked follow-up and open item
-  in Carlos's memory becomes a `cs add … --due … --project …` note, a `create-task` line, or is
+  in Carlos's memory becomes a `cs add … --due …` note (run from the project), a `create-task` line, or is
   dropped; sources that repeat a card section are offered for removal; the `carlos-state` worktree
   is removed (uncommitted notes committed first, never `--force`), then the branch, local and
   remote, each on its own yes; the stale `.git/info/exclude` line goes. Every other command,
