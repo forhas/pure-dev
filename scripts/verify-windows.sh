@@ -228,12 +228,16 @@ assert_present "lean-intake: the claim command runs under \`MSYS_NO_PATHCONV=1\`
 assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
   '^Write `knowledge[.]python` as `PYTHON_CMD`'
 
-assert_has "carlos.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
-  "$ND/scripts/carlos.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
-assert_has "carlos.py: the state file is written LF, so a CRLF checkout never changes its bytes" \
-  "$ND/scripts/carlos.py" 'write_lf(directory / "MEMORY.md", TEMPLATE)'
-assert_has "the Carlos hook wrapper skips a python3 that is the Windows Store stub" \
-  "$ND/hooks/carlos-hook.sh" "sys.version_info[0] == 3"
+assert_has "card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
+  "$ND/scripts/card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
+assert_has "card.py: on Windows a source's bash is Git for Windows', located from \`git --exec-path\`, never PATH's" \
+  "$ND/scripts/card.py" 'ok, out, _ = git(["--exec-path"], root, timeout=GIT_FAST)'
+assert_has "card.py: a timed-out source's whole process tree is killed on Windows too" \
+  "$ND/scripts/card.py" '["taskkill", "/T", "/F", "/PID", str(process.pid)]'
+assert_has "the ticket-list hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
+  "$ND/hooks/tickets-hook.sh" "sys.version_info[0] == 3"
+assert_has "the ticket-list hook wrapper tries python3, python and py in turn" \
+  "$ND/hooks/tickets-hook.sh" 'for candidate in python3 python py; do'
 assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \
@@ -255,6 +259,14 @@ assert_has "specs.py: knowledge.python that names an existing file is one execut
   "$ND/scripts/specs.py" 'out.extend([python] if os.path.exists(python) else python.split())'
 assert_has "specs.py: drift unpacks git's archive with tarfile, never a tar binary" \
   "$ND/scripts/specs.py" 'with tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:'
+CARD=$ND/scripts/card.py
+assert_present "card.py: the published argv has forward slashes (\`slashed\`)" "$CARD" 1 "$(total_lines "$CARD")" \
+  'argv = \[slashed[(]word[)] for word in words [+] \[os.path.abspath[(]__file__[)]\]\]'
+assert_present "card.py: the configured interpreter splits into words, a path to an existing file stays one" "$CARD" 1 "$(total_lines "$CARD")" \
+  'words = \[python\] if os.path.isfile[(]python[)] else python.split[(][)]$'
+SENV=$ND/hooks/session-env.sh
+assert_present "session-env.sh: publishes through the launcher's -3 flag where only py exists" "$SENV" 1 "$(total_lines "$SENV")" \
+  '\[ "[$]card_py" != py \] \|\| card_args=[(]-3[)]'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

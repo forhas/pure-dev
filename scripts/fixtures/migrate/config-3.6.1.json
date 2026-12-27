@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/forhas/pure-dev/main/plugins/notion-dev/schema/notion-dev.config.schema.json",
+  "project": { "key": "ZZQ", "name": "lantern" },
+  "ticketSystem": { "databaseId": "11111111-aaaa-4bbb-8ccc-000000000001" },
+  "git": { "baseBranch": "main" },
+  "verify": { "steps": [] },
+  "reviewer": "codex",
+  "models": {
+    "record": { "effort": "low" },
+    "carlos": { "model": "sonnet" },
+    "carlos-advisor": { "model": "opus", "effort": "high" }
+  },
+  "carlos": {
+    "sources": [
+      { "name": "harbor mail", "rank": 3, "authoritativeFor": "what the client decided", "read": "node tools/mail.js --since {since}" },
+      { "name": "git history", "rank": 2, "read": "git -C . log --oneline --since={since}" },
+      { "name": "epic briefs", "rank": 1, "read": "cat knowledge/epic/*.md" }
+    ],
+    "priorityOrder": ["the launch checklist", "bugs a user reported"],
+    "draftsDir": "drafts",
+    "policyFile": "docs/pm-policy.md",
+    "stateBranch": "carlos-state"
+  }
+}

@@ -1,7 +1,8 @@
 # pure-dev
 
-This repository ships one Claude Code plugin, `plugins/notion-dev`,
-primarily Markdown instructions, plus standard-library Python helpers and shell hooks.
+This repository ships two Claude Code plugins: `plugins/notion-dev`,
+primarily Markdown instructions, plus standard-library Python helpers and shell hooks, and
+`plugins/cs`, a standard-library Python session tracker (Python 3.10+).
 Test both the instruction contracts and the executable mechanisms; textual assertions
 alone do not validate agent lifecycle behavior.
 
@@ -91,7 +92,7 @@ a claim that something works on Windows is worth exactly what re-checks it.
 
 ## Repo-local skills (`.claude/skills/`)
 
-This repo ships **one** plugin, `plugins/notion-dev`. `quick-dev` was retired in notion-dev 2.0.0.
+This repo ships **two** plugins, `plugins/notion-dev` and `plugins/cs`. `quick-dev` was retired in notion-dev 2.0.0.
 Every directory under `.claude/skills/` is a **repo-local maintainer skill** — a workflow that
 belongs to no shipped plugin — declared by name in `.claude/skills/REPO-LOCAL`:
 `feedback-harvest`, `review-and-merge`, `session-closeout`, `local-code-review` and
@@ -101,7 +102,7 @@ re-sync step; edit them in place.
 `scripts/verify-mirror.sh` enforces the manifest: each declared skill must exist on disk and
 every file of it must be tracked by git, and a directory or loose file under `.claude/skills/`
 that is not declared fails — which is what keeps the un-ignored root safe to `git add -A`. It
-also pins that the marketplace lists exactly `notion-dev` and that `plugins/quick-dev` is
+also pins that the marketplace lists exactly `notion-dev` and `cs`, and that `plugins/quick-dev` is
 absent.
 
 `plugins/notion-dev` carries its own adapted `review-and-merge` and `session-closeout`. They
@@ -137,7 +138,7 @@ sentence.
 
 ## Versions
 
-The plugin carries `.claude-plugin/plugin.json`. Bump the manifest `version` **exactly once per
-PR**: breaking → major, new capability → minor,
+Each plugin carries `.claude-plugin/plugin.json`. Bump the manifest `version` **exactly once per
+PR** that touches the plugin: breaking → major, new capability → minor,
 fix/docs/refactor/internal-only → patch. Never merge a plugin PR whose version
 equals the base's.

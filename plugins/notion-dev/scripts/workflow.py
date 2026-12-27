@@ -17,6 +17,7 @@ import tempfile
 import time
 import uuid
 
+from migrate import require_current
 from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock, supported
 
 
@@ -119,8 +120,11 @@ def local_dir(root):
     path.mkdir(parents=True, exist_ok=True)
     ignore = path / ".gitignore"
     if not ignore.exists():
-        with ignore.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write("*\n")
+        try:
+            with ignore.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write("*\n")
+        except FileExistsError:
+            pass                              # another session created it just now
     return path
 
 
@@ -139,6 +143,7 @@ def preflight(project, session, non_interactive=False):
     atomic_json(marker, body)
     try:
         config = read_json(root / ".claude/notion-dev.config.json")
+        require_current(config)
         require(isinstance(config, dict) and config.get("ticketSystem", {}).get("databaseId"),
                 "Notion database config missing; run /notion-dev:init")
         status = subprocess.check_output(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "-z"], encoding="utf-8")

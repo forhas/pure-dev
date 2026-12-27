@@ -12,7 +12,12 @@
     {
       "name": "notion-dev",
       "source": "./plugins/notion-dev",
-      "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with Carlos, a project-manager agent for catching up and deciding what's next."
+      "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with /notion-dev:status for catching up and deciding what's next."
+    },
+    {
+      "name": "cs",
+      "source": "./plugins/cs",
+      "description": "One list of the open topics across your Claude Code sessions: what each waits on, what you do next, and how to get back into it."
     }
   ]
 }

@@ -4,6 +4,8 @@
 # (flow-triage, plan-review, local-code-review) and pre-schema-5 runtime resumes.
 # This harness pins that they stay gone and that every entry point refuses with the
 # one message naming 1.x as the version that can finish an old run.
+# notion-dev 4.0.0 retired the project-manager agent Carlos; the card, the ticket list
+# and /notion-dev:status took his jobs, and no live file names him.
 #
 # Run from anywhere: ./scripts/verify-retirement.sh
 set -uo pipefail
@@ -23,7 +25,8 @@ PYBIN=${KNOWLEDGE_PY:-python3}
 echo "== retired paths stay deleted =="
 # assert.sh has no file-existence helper; absence is the plain test.
 for path in "$ND/references/legacy" "$ND/skills/flow-triage" "$ND/skills/plan-review" \
-            "$ND/skills/local-code-review"; do
+            "$ND/skills/local-code-review" "$ND/agents/carlos.md" "$ND/hooks/carlos-hook.sh" \
+            "$ND/scripts/carlos.py" scripts/verify-carlos.sh scripts/tests/test_carlos.py; do
   if [ -e "$path" ]; then bad "retired path is gone: $path"; else ok "retired path is gone: $path"; fi
 done
 
@@ -67,6 +70,24 @@ hits=$(grep -rnE 'references/legacy/|notion-dev:(flow-triage|plan-review|local-c
   "$ND" 2>/dev/null || true)
 if [ -z "$hits" ]; then ok "no live notion-dev file names a retired path"
 else bad "no live notion-dev file names a retired path:"; printf '%s\n' "$hits" | sed 's/^/        /'; fi
+
+echo "== no live file names Carlos =="
+# History keeps the name: changelogs, the design docs and cs's own. This harness has to spell it,
+# and so does the 3.x migration, file by file: init, the helper, its test, harness and fixtures.
+MENTIONS=$(mktemp)
+trap 'rm -f "$MENTIONS"' EXIT
+git grep --untracked -niI -e carlos -- . ':(exclude)*CHANGELOG.md' ':(exclude)docs/superpowers' \
+  ':(exclude)plugins/cs/docs' ':(exclude)scripts/verify-retirement.sh' \
+  ':(exclude)plugins/notion-dev/commands/init.md' ':(exclude)plugins/notion-dev/scripts/migrate.py' \
+  ':(exclude)scripts/tests/test_migrate.py' ':(exclude)scripts/verify-migration.sh' \
+  ':(exclude)scripts/fixtures/migrate/config-3.6.1.json' ':(exclude)scripts/fixtures/migrate/MEMORY.md' >"$MENTIONS"
+scanned=$?
+if [ "$scanned" -gt 1 ]; then bad "git grep could not scan the tree (exit $scanned)"; fi
+assert_absent "no live file mentions carlos, in any case" "$MENTIONS" 1 "$(total_lines "$MENTIONS")" '.'
+sed 's/^/        /' "$MENTIONS"
+# init.md is excluded above for its migration section; its mentions are pinned by count instead.
+IN=$ND/commands/init.md
+assert_count "init.md: its deliberate mentions of carlos, in any case" "$IN" 1 "$(total_lines "$IN")" '[Cc][Aa][Rr][Ll][Oo][Ss]' 8
 
 echo "== behaviour: refusals and legacy-runs =="
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_lean_workflow.py' \

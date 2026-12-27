@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open topics - cs</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d2421'/%3E%3Ccircle cx='9' cy='11' r='3' fill='%23ff9d6b'/%3E%3Ccircle cx='9' cy='21' r='3' fill='%238fcba4'/%3E%3Cpath d='M15 11h10M15 21h7' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f4f5f3; --panel:#fff; --ink:#1d2421; --soft:#56615b; --faint:#66706b; --line:#dfe3df;
+  --you:#b4430f; --other:#2a5d9c; --other-bg:#e6eef8; --none:#3f6b4f;
+  --run:#1f9d57; --hover:#eef1ee; --btn:#1d2421; --btn-ink:#fff; --focus:#2a5d9c; --warn-bg:#fbeae1;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#151917; --panel:#1d2320; --ink:#e8ece9; --soft:#a5b0aa; --faint:#929d97; --line:#303833;
+  --you:#ff9d6b; --other:#8fbcf2; --other-bg:#1e2c3f; --none:#8fcba4;
+  --run:#3ccf7f; --hover:#252c28; --btn:#e8ece9; --btn-ink:#151917; --focus:#8fbcf2; --warn-bg:#3b261b;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+header,main{max-width:1100px;margin:auto;padding-inline:24px}
+header{display:flex;align-items:center;gap:10px;padding-top:18px;padding-bottom:12px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:650;margin:0 auto 0 0;white-space:nowrap}
+h1 small{font-size:13px;font-weight:400;color:var(--faint);margin-left:10px}
+input,textarea,select{padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+#q{width:240px;max-width:100%}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:14px}
+.card h2{font-size:17px;font-weight:650;margin:0 auto 0 0}
+.card h3{margin:13px 0 4px;font-size:13px;color:var(--soft);font-weight:600}
+.card h3 small{font-weight:400;margin-left:8px}
+.card ul{margin:0;padding:0;list-style:none} .card li{margin:2px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.card .warn{margin:10px 0 0}
+li.l-warn{background:var(--warn-bg);border-radius:5px;padding:1px 7px}
+li.l-stale{color:var(--faint)}
+.chead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.b{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 13px;font-size:14px;white-space:nowrap}
+.b:hover{border-color:var(--soft)}
+.b.main{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
+.link{background:none;border:0;padding:2px 6px;font-size:13.5px;font-weight:600;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+main{padding-bottom:90px}
+.warn{background:var(--warn-bg);border-radius:9px;padding:9px 14px;margin:0 0 12px;font-size:14px;overflow-wrap:anywhere}
+.last{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;gap:20px;align-items:center}
+.last>div{flex:1;min-width:0}
+.last small{color:var(--soft);font-size:13px}
+.last h2{font-size:18px;font-weight:650;margin:1px 0 0;overflow-wrap:anywhere}
+.last p{margin:3px 0 0;color:var(--soft)}
+.group{margin-top:24px}
+.ghead{display:flex;align-items:baseline;gap:9px;margin-bottom:7px}
+.ghead h2{font-size:15px;font-weight:650;margin:0}
+.ghead span{color:var(--soft)}
+.ghead .link{margin-left:auto}
+.g-you h2{color:var(--you)} .g-other h2{color:var(--other)} .g-none h2{color:var(--none)} .g-closed h2{color:var(--soft)}
+.rows{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.row+.row{border-top:1px solid var(--line)}
+.line{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:0 12px;padding:11px 14px;align-items:center;cursor:pointer}
+.line:hover{background:var(--hover)}
+.dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--faint);align-self:start;margin-top:6px;display:inline-block}
+.dot.open,.dot.running{border-color:var(--run);background:var(--run)}
+.dot.running{animation:pulse 1.5s infinite}
+.dot.unknown{border-style:dotted}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--run) 55%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.dot.running{animation:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--run) 35%,transparent)}}
+.title{background:none;border:0;padding:0;text-align:left;font-weight:600;overflow-wrap:anywhere;margin-right:9px}
+.place{color:var(--faint);font-size:13px;display:inline-block;overflow-wrap:anywhere}
+.act{color:var(--soft);overflow-wrap:anywhere}
+.side{display:flex;gap:10px;align-items:center}
+.who{font-size:13px;font-weight:600;color:var(--other);background:var(--other-bg);border-radius:5px;padding:2px 9px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.when{color:var(--faint);font-size:13px;white-space:nowrap;min-width:66px;text-align:right}
+.side .b{min-width:66px}
+.det{padding:2px 16px 17px 38px}
+.det h3{margin:13px 0 4px;font-size:13px;color:var(--soft);font-weight:600}
+.det p{margin:0;overflow-wrap:anywhere}
+.det ul{margin:0;padding-left:18px} .det li{margin:3px 0;overflow-wrap:anywhere}
+code{font:13px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;background:var(--hover);border-radius:5px;padding:2px 7px;overflow-wrap:anywhere}
+.refs{display:flex;gap:6px;flex-wrap:wrap}
+.acts,.form{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.form textarea{flex:1 1 100%;resize:vertical}
+details{margin-top:14px} summary{cursor:pointer;color:var(--soft);font-size:13.5px;width:max-content}
+.cmd{display:flex;gap:8px;align-items:center;margin-top:8px}
+.cmd code{flex:1;padding:8px 11px;user-select:all}
+.key{color:var(--faint);font-size:13px;margin-top:22px;display:flex;gap:18px;flex-wrap:wrap}
+.key .dot{margin:0 6px 0 0;vertical-align:-1px;animation:none}
+.empty{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:26px;color:var(--soft)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--btn);color:var(--btn-ink);border-radius:9px;padding:11px 17px;display:flex;gap:16px;width:max-content;max-width:92vw}
+#toast button{background:none;border:0;color:inherit;font-weight:650;text-decoration:underline;padding:0}
+@media (max-width:680px){
+  header,main{padding-inline:14px} #q{order:9;width:100%}
+  .line{grid-template-columns:12px minmax(0,1fr);row-gap:8px} .side{grid-column:2} .when{min-width:0;order:-1;text-align:left} .side .b{margin-left:auto}
+  .last{flex-direction:column;align-items:stretch;gap:12px} .det{padding-left:16px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Open topics<small id="busy" role="status"></small></h1>
+  <select id="proj" aria-label="Project" data-k="proj"></select>
+  <input id="q" type="search" placeholder="Search topics" aria-label="Search topics">
+  <button class="b" id="add">Add note</button>
+  <button class="b" id="closed" aria-pressed="false">Show closed</button>
+</header>
+<main>
+  <form class="form" id="addform" hidden style="margin:0 0 14px">
+    <input id="addtext" aria-label="Note" placeholder="What do you need to remember?" style="flex:1" maxlength="1000">
+    <input id="adddue" type="date" aria-label="Due date">
+    <select id="addproj" aria-label="Project of the note"></select>
+    <button class="b main">Add</button><button class="b" type="button" id="addcancel">Cancel</button>
+  </form>
+  <div id="app"><p class="empty">Loading topics...</p></div>
+</main>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.search).get("k") || "";
+const GROUPS = [["you", "Needs you"], ["other", "Waiting for someone else"], ["none", "Nothing left to do"]];
+const RUNTIME = {running: "Claude is working", open: "Open in a terminal", stopped: "Not running", unknown: "Running state unknown"};
+const $ = id => document.getElementById(id);
+let project = "", shown = null, data = null, connected = false, expanded = null, form = null, manual = null, showClosed = false, undo = null, pending = false;
+
+// Element builder. Text always goes through text nodes, so topic text can never become markup.
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, "");
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  el.append(...children.flat().filter(c => c != null && c !== false && c !== ""));
+  return el;
+}
+
+async function api(body) {
+  try {
+    const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});
+    const out = await r.json();
+    if (!out.ok) toast(out.message);
+    else if (!["refresh", "visible", "card"].includes(body.action)) getSelection().removeAllRanges();  // or the result stays invisible
+    return out;
+  } catch {
+    toast("The cs server is not running. Run \"cs ui\" again.");
+    return {ok: false};
+  }
+}
+
+function toast(message, undoWith) {
+  undo = undoWith || null;
+  $("toast").firstElementChild.textContent = message;
+  $("toast").lastElementChild.hidden = !undo;
+  $("toast").hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $("toast").hidden = true; }, undo ? 9000 : 6000);
+}
+
+function when(seconds) {
+  const d = new Date(seconds * 1000), now = new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days <= 0) return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  if (days === 1) return "Yesterday";
+  if (days < 7) return d.toLocaleDateString("en", {weekday: "long"});
+  return d.toLocaleDateString("en", {month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric"});
+}
+
+const place = t => [t.project, t.worktree].filter(Boolean).join(" / ") || (t.kind === "note" ? "Note" : "");
+const dot = state => h("span", {class: "dot " + state, role: "img", "aria-label": RUNTIME[state], title: RUNTIME[state]});
+const button = (label, key, onclick, cls = "b") => h("button", {class: cls, "data-k": key, type: "button", onclick: e => { e.stopPropagation(); onclick(e); }}, label);
+
+const isLive = t => t.runtime === "running" || t.runtime === "open";
+
+async function open(t) {
+  const out = await api({action: "open", id: t.id});
+  if (out.ok) toast(out.message);
+  else if (out.message) {
+    expanded = t.id;
+    if (!isLive(data.topics.find(x => x.id === t.id) || t)) manual = t.id;
+    draw(true);
+  }
+}
+async function done(list) {
+  const ids = list.map(t => t.id);
+  const out = await api({action: "done", ids});
+  if (out.ok) toast(list.length > 1 ? list.length + " topics closed" : "Closed: " + list[0].title, () => api({action: "reopen", ids}));
+}
+async function save(body) { if ((await api(body)).ok) { form = null; draw(true); } }
+
+// Counts as a look at the project: the server decides whether that starts a new visit.
+const look = () => { if (project) api({action: "card", project}); };
+
+function projectOptions() {
+  const list = data.projects.slice();
+  if (project && !list.some(p => p.id === project)) list.push({id: project, name: project.split(/[\\/]/).pop()});
+  const label = p => list.filter(x => x.name === p.name).length > 1 ? p.name + " (" + p.id + ")" : p.name;
+  const fill = (select, first, value) => {
+    const options = [["", first], ...list.map(p => [p.id, label(p)])];
+    const key = JSON.stringify(options);
+    if (select.dataset.options !== key) {  // replacing them would close an open list
+      select.dataset.options = key;
+      select.replaceChildren(...options.map(([id, name]) => h("option", {value: id}, name)));
+    }
+    select.value = value;
+  };
+  fill($("proj"), "All projects", project);
+  fill($("addproj"), "No project", $("addproj").value || "");
+}
+
+async function act(index, key) {
+  const out = await api({action: "card_action", project, index});
+  if (out.ok) toast(out.message);
+  else if (out.message) { shown = key; draw(true); }
+}
+
+function cardBox() {
+  const c = project && data.cards[project];
+  if (!c) return null;
+  const name = project.split(/[\\/]/).pop();
+  return h("section", {class: "card", "aria-label": "Project card"},
+    h("div", {class: "chead"},
+      h("h2", {}, name), h("span", {class: "place"}, "since " + new Date(c.since).toLocaleDateString("en", {month: "short", day: "numeric"}) + (c.loading ? " · updating..." : "")),
+      button("Mark seen", "seen", () => api({action: "seen", project}), "link"),
+      c.actions.map((a, i) => button(a.label, "ac" + i, () => act(i, project + i), "b main"))),
+    c.error && h("p", {class: "warn"}, "card unavailable: " + c.error),
+    c.actions.map((a, i) => shown === project + i && h("div", {class: "cmd"}, h("code", {}, a.command), button("Copy", "acp" + i, () => copy(a.command)))),
+    c.sections.flatMap(s => [h("h3", {}, s.title, s.note && h("small", {}, s.note)),
+      h("ul", {}, s.lines.map(l => h("li", {class: "l-" + (["warn", "stale"].includes(l.tag) ? l.tag : "fact"), title: l.ref}, l.text)))]));
+}
+
+function mainButton(t, prefix) {
+  const cls = prefix === "last" ? "b main" : "b";
+  if (t.closed) return button("Reopen", prefix + "re" + t.id, () => api({action: "reopen", id: t.id}));
+  if (t.kind === "note" || t.group === "none") return button("Done", prefix + "do" + t.id, () => done([t]));
+  return button("Open", prefix + "op" + t.id, () => open(t), cls);
+}
+
+function editForm(t) {
+  const text = h("textarea", {rows: 2, "aria-label": "Next action", "data-k": "edit", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text ?? t.action);
+  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "next", id: t.id, text: text.value}); }},
+    text, h("button", {class: "b main"}, "Save"), button("Cancel", "ec", () => { form = null; draw(true); }),
+    t.manual_action && button("Use Claude's text", "ea", () => save({action: "next", id: t.id, text: ""})));
+}
+
+function statusForm(t) {
+  const person = h("input", {placeholder: "Who?", "aria-label": "Person", "data-k": "person", maxlength: 60,
+    value: form.person ?? (t.person === "someone" ? "" : t.person), hidden: (form.status ?? t.group) !== "other", oninput: () => { form.person = person.value; }});
+  const select = h("select", {"aria-label": "Status", "data-k": "status", onchange: () => { form.status = select.value; person.hidden = select.value !== "other"; }},
+    GROUPS.map(([k, name]) => h("option", {value: k, selected: k === (form.status ?? t.group)}, name)));
+  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "status", id: t.id, status: select.value, person: person.value}); }},
+    select, person, h("button", {class: "b main"}, "Save"), button("Cancel", "sc", () => { form = null; draw(true); }),
+    t.manual_status && button("Let Claude decide", "sa", () => save({action: "status", id: t.id, status: ""})));
+}
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied"); }
+  catch { toast("Copy failed. Select the text and press Ctrl+C."); }
+}
+
+function details(t) {
+  const editing = form && form.id === t.id && form.kind;
+  return h("div", {class: "det"},
+    editing === "next" && editForm(t), editing === "status" && statusForm(t),
+    (t.manual_action || t.manual_status) && !editing && h("p", {class: "place"}, "You set the " + [t.manual_action && "next action", t.manual_status && "status"].filter(Boolean).join(" and ") + "."),
+    !editing && t.action !== t.short && [h("h3", {}, "Next action"), h("p", {}, t.action)],
+    t.later.length > 0 && [h("h3", {}, "After that"), h("ul", {}, t.later.map(x => h("li", {}, x)))],
+    t.context && [h("h3", {}, "Context"), h("p", {}, t.context)],
+    t.refs.length > 0 && [h("h3", {}, "Commands and files"), h("div", {class: "refs"}, t.refs.map(x => h("code", {}, x)))],
+    t.folder && [h("h3", {}, "Folder"), h("p", {}, h("code", {}, t.folder))],
+    !editing && h("div", {class: "acts"},
+      t.kind !== "note" && t.group === "none" && !t.closed && button("Open", "dop" + t.id, () => open(t)),
+      !t.closed && t.group !== "none" && t.kind !== "note" && button("Done", "ddo" + t.id, () => done([t])),
+      !t.closed && t.kind !== "note" && button("Edit next action", "den" + t.id, () => { form = {id: t.id, kind: "next"}; draw(true, "edit"); }),
+      !t.closed && t.kind !== "note" && button("Change status", "dst" + t.id, () => { form = {id: t.id, kind: "status"}; draw(true, "status"); })),
+    t.command && h("details", {open: manual === t.id, ontoggle: e => { manual = e.target.open ? t.id : manual === t.id ? null : manual; }},
+      h("summary", {"data-k": "man" + t.id}, "Open manually"),
+      isLive(t) && h("p", {class: "warn", style: "margin:8px 0 0"}, "This session is already running. This command starts a second copy."),
+      h("div", {class: "cmd"}, h("code", {}, t.command), button("Copy", "cp" + t.id, () => copy(t.command)))));
+}
+
+function row(t) {
+  const isOpen = expanded === t.id;
+  const toggle = e => {
+    const s = getSelection();
+    if (e.detail > 0 && String(s) && e.currentTarget.contains(s.anchorNode)) return;  // the owner selects text here
+    s.removeAllRanges(); expanded = isOpen ? null : t.id; form = null; draw(true); };
+  return h("div", {class: "row"},
+    h("div", {class: "line", onclick: toggle}, dot(t.runtime),
+      h("div", {}, h("button", {class: "title", type: "button", "data-k": "t" + t.id, "aria-expanded": String(isOpen)}, t.title),
+        h("span", {class: "place"}, place(t)), t.action && t.group !== "none" && h("div", {class: "act"}, t.short)),
+      h("div", {class: "side"}, t.due_mark && h("span", {class: "who"}, t.due_mark), t.person && h("span", {class: "who", title: t.person}, t.person),
+        h("span", {class: "when", title: new Date(t.updated * 1000).toLocaleString()}, when(t.updated)), mainButton(t, "r"))),
+    isOpen && details(t));
+}
+
+function group(key, name, list) {
+  return list.length > 0 && h("section", {class: "group g-" + key},
+    h("div", {class: "ghead"}, h("h2", {}, name), h("span", {}, String(list.length)),
+      key === "none" && list.length > 1 && button("Close all " + list.length, "all", () => done(list), "link")),
+    h("div", {class: "rows"}, list.map(row)));
+}
+
+function draw(force, focusKey) {
+  if (!data) return;
+  // Do not replace a form or selected text while the owner works with it.
+  if (!force && (form || String(getSelection()))) { pending = true; return; }
+  pending = false;
+  const key = focusKey || document.activeElement?.dataset?.k;
+  const q = $("q").value.trim().toLowerCase();
+  projectOptions();
+  const all = data.topics.filter(t => (showClosed || !t.closed) && (!project || t.project_path === project));
+  const list = all.filter(t => !q || [t.title, place(t), t.action, t.person, t.context, ...t.later, ...t.refs].join(" ").toLowerCase().includes(q));
+  const live = list.filter(t => !t.closed);
+  const last = !q && live.filter(t => t.kind !== "note" && t.runtime !== "running").sort((a, b) => b.updated - a.updated)[0];
+  $("app").replaceChildren(...[
+    !connected && h("p", {class: "warn", role: "alert"}, "Not connected. Run \"cs ui\" again if this stays."),
+    ...data.warnings.map(w => h("p", {class: "warn"}, w)),
+    cardBox(),
+    last && h("section", {class: "last", "aria-label": "Last worked on"},
+      h("div", {}, h("small", {}, ["Last worked on", when(last.updated), place(last)].filter(Boolean).join(" · ")),
+        h("h2", {}, last.title), h("p", {}, last.group === "other" ? "Waiting for " + last.person + ": " + last.short : last.short || last.context)),
+      mainButton(last, "last")),
+    ...GROUPS.map(([k, name]) => group(k, name, live.filter(t => t.group === k))),
+    showClosed && group("closed", "Closed", list.filter(t => t.closed)),
+    list.length === 0 && h("p", {class: "empty"}, q ? "No topic matches your search." : project ? "No open topics in this project." : "No open topics. A topic appears here after your first prompt in a Claude Code session."),
+    live.length > 0 && h("div", {class: "key"}, ["running", "open", "stopped"].map(s => h("span", {}, dot(s), RUNTIME[s]))),
+  ].filter(Boolean));
+  $("busy").textContent = data.updating ? "Updating summaries..." : "";
+  if (key) [...document.querySelectorAll("[data-k]")].find(e => e.dataset.k === key)?.focus({preventScroll: !focusKey});
+}
+
+function connect() {
+  const events = new EventSource("/events?k=" + encodeURIComponent(KEY));
+  events.onmessage = e => { data = JSON.parse(e.data); connected = true; draw(); };
+  events.onerror = () => { if (connected) { connected = false; draw(true); } if (events.readyState === 2) setTimeout(connect, 3000); };
+}
+
+$("q").addEventListener("input", () => draw(true));
+$("closed").addEventListener("click", e => { showClosed = !showClosed; e.target.setAttribute("aria-pressed", showClosed); e.target.textContent = showClosed ? "Hide closed" : "Show closed"; draw(true); });
+$("proj").addEventListener("change", () => { project = $("proj").value; shown = null; draw(true); look(); });
+$("add").addEventListener("click", () => { $("addform").hidden = false; $("addproj").value = project; $("addtext").focus(); });
+$("addcancel").addEventListener("click", () => { $("addform").hidden = true; });
+$("addform").addEventListener("submit", async e => { e.preventDefault(); if ($("addtext").value.trim() && (await api({action: "add", text: $("addtext").value, due: $("adddue").value, project: $("addproj").value})).ok) { $("addtext").value = ""; $("adddue").value = ""; $("addform").hidden = true; } });
+$("toast").lastElementChild.addEventListener("click", () => { $("toast").hidden = true; if (undo) undo(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (form) { form = null; draw(true); } else if (expanded) { expanded = null; draw(true); } } });
+document.addEventListener("selectionchange", () => { if (pending && !form && !String(getSelection())) draw(); });
+document.addEventListener("visibilitychange", () => api({action: "visible", value: !document.hidden}));
+addEventListener("focus", () => { api({action: "refresh"}); look(); });
+setInterval(() => draw(), 60000);
+connect();
+api({action: "refresh"});
+</script>
+</body>
+</html>

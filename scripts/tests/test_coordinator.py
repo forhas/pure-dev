@@ -36,7 +36,7 @@ BYPASS = {"-p", "--print", "--dangerously-skip-permissions", "bypassPermissions"
 
 
 
-# Every launch and resume marks the session as plugin-launched (the reminder stays silent there).
+# Every launch and resume marks the session as plugin-launched (the new-info guard refuses the card there).
 MARK = ["--settings", '{"env": {"NOTION_DEV_LAUNCHED": "1"}}']
 
 class CoordinatorBase(unittest.TestCase):
@@ -763,7 +763,7 @@ class PhaseTests(ProjectBase):
         self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "--model", "haiku",
                                                      "/notion-dev:ticket STO-8 --non-interactive --phase build"])
         before = len(self.fresh_launches())
-        for phase, role, ticket in (("build", None, "STO-7"), ("build", "carlos", "STO-7"), ("deploy", "record", "STO-7"),
+        for phase, role, ticket in (("build", None, "STO-7"), ("build", "no-such-role", "STO-7"), ("deploy", "record", "STO-7"),
                                     ("review", "review-product", None)):
             with self.assertRaises(Invalid):
                 coordinator.record_launch(self.state, "phase", self.BUILD, ticket, None, phase=phase, role=role)

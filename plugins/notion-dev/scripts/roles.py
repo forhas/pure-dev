@@ -24,8 +24,6 @@ DEFAULTS = {
     "exploration": ("opus", "high"),
     "scout": ("haiku", None),
     "fact-check": ("sonnet", None),
-    "carlos": ("sonnet", "medium"),
-    "carlos-advisor": ("opus", "high"),
 }
 
 

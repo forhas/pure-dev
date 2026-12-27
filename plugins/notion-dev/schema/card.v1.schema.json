@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "notion-dev project card, version 1",
+  "description": "What scripts/card.py prints and the cs window renders. card.py's validate() checks this shape without a jsonschema library.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "project", "generated", "since", "sections", "actions"],
+  "properties": {
+    "version": { "const": 1 },
+    "project": { "type": "string", "minLength": 1 },
+    "generated": { "type": "string", "minLength": 1, "description": "ISO 8601 time the card was computed." },
+    "since": { "type": "string", "minLength": 1, "description": "ISO 8601 last look; Done since and source counts start here." },
+    "sections": {
+      "type": "array",
+      "description": "Empty sections are omitted by the provider.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "lines"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "note": { "type": "string" },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "tag"],
+              "properties": {
+                "text": { "type": "string", "minLength": 1 },
+                "tag": { "enum": ["fact", "stale", "warn"] },
+                "ref": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "prompt"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "prompt": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

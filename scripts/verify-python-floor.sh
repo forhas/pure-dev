@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Standing invariant: the Python version floor this plugin ADVERTISES is the floor
+# Standing invariant: the Python version floor the notion-dev plugin ADVERTISES is the floor
 # its shipped scripts are actually CHECKED against, by a harness rather than by
 # someone remembering.
 #
@@ -78,10 +78,11 @@ if not m:
 floor = (int(m.group(1)), int(m.group(2)))
 print("  PASS  floor read from the README: %d.%d" % floor)
 
-# Shipped scripts are what the claim is about. Test files are included because the
+# notion-dev's shipped scripts are what the claim is about: plugins/cs requires 3.10, so the floor
+# does not cover it. Test files are included because the
 # execution job below runs them: if a test used newer syntax the job would fail for
 # a reason that says nothing about the shipped code.
-targets = sorted(pathlib.Path("plugins").rglob("*.py")) + sorted(pathlib.Path("scripts/tests").glob("*.py"))
+targets = sorted(pathlib.Path("plugins/notion-dev").rglob("*.py")) + sorted(pathlib.Path("scripts/tests").glob("*.py"))
 targets = [p for p in targets if "__pycache__" not in p.parts]
 if not targets:
     print("  FAIL  no Python files discovered — the glob is wrong, not the code")
@@ -113,6 +114,8 @@ assert_has "the floor job runs the test suite on that interpreter" \
   "$WORKFLOW" "unittest discover -s scripts/tests"
 assert_has "the floor job runs knowledge.py, which the README names for the floor" \
   "$WORKFLOW" 'bash scripts/verify-knowledge-py.sh'
+assert_has "the floor job syntax-checks notion-dev only (cs requires 3.10)" \
+  "$WORKFLOW" 'pathlib.Path("plugins/notion-dev").rglob("*.py")'
 assert_has "the floor job asserts the interpreter it actually got" \
   "$WORKFLOW" 'expected a 3.8 interpreter'
 # This harness calls Python, so it must itself run on the floor. The other two jobs only

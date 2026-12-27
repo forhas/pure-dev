@@ -4,7 +4,7 @@
 #   new-info-hook.sh guard    PreToolUse on Skill: vet a model-started new-info call
 #   new-info-hook.sh prompt   UserPromptSubmit: record whether the latest prompt is a plain yes (silent)
 #
-# Same probe as carlos-hook.sh: `command -v python3` is not enough, since on Windows an unconfigured
+# Each candidate is probed: `command -v python3` is not enough, since on Windows an unconfigured
 # `python3` is a Microsoft Store alias that exits non-zero. Each candidate is run to prove it.
 # No interpreter: exit 0, since a missing interpreter must not block a session.
 mode=${1:-}

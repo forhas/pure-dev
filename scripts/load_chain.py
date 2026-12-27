@@ -1,6 +1,6 @@
 """Measure the instruction bytes one notion-dev phase session loads; stdlib, Python 3.8+.
 
-    load_chain.py --plugin-root R --phase build|review|record [--max BYTES] [--require FILE]...
+    load_chain.py --plugin-root R --phase build|review|record|status [--max BYTES] [--require FILE]...
 
 prints one JSON object: {"phase", "entry", "files", "sizes", "bytes", "via", "conditional",
 "other_phase", "unresolved"} and exits 1 when bytes exceeds --max or a --require file is not
@@ -8,7 +8,7 @@ in the chain (so a budget cannot be met by a gate that silently drops the phase'
 
 The chain starts at the phase's entry (commands/finalize.md for review and record; for build the
 larger of commands/ticket.md alone and commands/next-task.md followed by commands/ticket.md, the
-build that next-task selects) and follows, transitively:
+build that next-task selects; commands/status.md for status) and follows, transitively:
 
 - every backticked `*.md` path (with or without `${CLAUDE_PLUGIN_ROOT}/`) in a sentence with a
   reading verb — read(s), load(s), follow(s), consult(s), per — except in a sentence that reads
@@ -47,7 +47,8 @@ import subprocess
 import sys
 
 ENTRIES = {"build": [["commands/ticket.md"], ["commands/next-task.md", "commands/ticket.md"]],
-           "review": [["commands/finalize.md"]], "record": [["commands/finalize.md"]]}
+           "review": [["commands/finalize.md"]], "record": [["commands/finalize.md"]],
+           "status": [["commands/status.md"]]}
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 HEADING = re.compile(r"^(#{1,6})\s")
 BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")

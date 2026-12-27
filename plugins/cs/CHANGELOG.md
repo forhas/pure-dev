@@ -1,0 +1,47 @@
+# cs changelog
+
+Newest first.
+
+## 1.0.0
+
+`cs` moved into the pure-dev marketplace as a plugin. It was a standalone repository
+(forhas/claude-sessions), installed from a clone with `cs.py install`; its history came along.
+
+**Moving from the standalone install.** `/plugin install cs@pure-dev`, `/reload-plugins`, then
+`/cs:setup`. Setup removes the old hooks from `~/.claude/settings.json` and the old
+`~/.claude/commands/done.md`, so nothing is recorded twice, points the `cs` wrapper at the plugin
+and keeps every record in `~/.claude/cs/`. Restart open sessions; the old clone can then go.
+
+- **Plugin hooks.** `UserPromptSubmit` and `Stop` record each session from `hooks/hooks.json`, no
+  longer from `~/.claude/settings.json`. They run through `hooks/cs-hook.sh`, which picks the first
+  of `python3`, `python` and `py -3` that is really Python 3.10 or later; with none, a hook exits 0
+  and never blocks a session. A `SessionStart` step points the `cs` wrapper at the current plugin
+  root after an update moves it.
+- **`/cs:setup`**, once per machine and safe to repeat: writes the wrapper (`~/.local/bin/cs`, plus
+  `cs.ps1` and `cs.cmd` on Windows), sets `cleanupPeriodDays: 365` only if unset (backup first),
+  removes a standalone install's hooks and `/done` (only an exact copy of the file `cs` wrote), and
+  imports the last 30 days of sessions once per machine, skipped after a standalone install. It
+  prints one line per change.
+- **`/cs:done`** is a plugin command. The hook still closes the topic on `/done` or `/cs:done`
+  (with or without arguments) before Claude sees the prompt.
+- **Project selector** in the window: All projects, or one. A project is the main checkout of a
+  topic's folder.
+- **Project card.** A repo that publishes `.claude/notion-dev/card-provider.json` (notion-dev 4.0.0
+  does) gets a card above its topics. `cs` runs the named program without a shell, at most once a
+  minute, with a 20 s limit, renders its card JSON v1 and knows nothing else about it. A failure
+  shows `card unavailable: <reason>`. `cs` adds **Due** and **Closed topics** from its own records.
+- A `card-provider.json` tracked by git is not run. One that names a script which is gone says to
+  start a session in the project, which republishes it. `--project` and `cs card` also take a
+  folder, so a project `cs` has no record of works. `cs uninstall` deletes only wrappers `cs` wrote.
+- **Talk it through**, and any other card action, opens a new terminal in the project's main
+  checkout running `claude "<prompt>"`, or shows the command where Open is unsupported. Only
+  prompts of plain characters are accepted, so nothing can reach `cmd.exe` as a metacharacter or
+  become an option.
+- **Visits.** "Since your last look" stays fixed while you read; a new visit starts after two hours
+  away or on **Mark seen**. The first visit looks back 7 days. Kept in `~/.claude/cs/projects.json`.
+- **Dated notes.** `cs add "<text>" [--due YYYY-MM-DD] [--project <name>]`, and the same two fields
+  in the window's Add note. A note sits under **Waiting** until its date, then under **Needs you**,
+  marked due or overdue.
+- **`cs card [<project>]`** prints the card in the terminal.
+- `cs install` now only says to run `/cs:setup`. `cs uninstall` removes the wrapper and anything
+  a standalone install left in the settings; records stay.

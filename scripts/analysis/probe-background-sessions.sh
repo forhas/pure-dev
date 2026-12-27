@@ -353,7 +353,7 @@ fi
 fi
 
 # 13. A --settings env value reaches a plugin SessionStart hook in a --bg session: a session
-# coordinator.launch starts is marked NOTION_DEV_LAUNCHED, so the in-flight reminder stays silent there.
+# coordinator.launch starts is marked NOTION_DEV_LAUNCHED, so the new-info guard refuses the card there.
 if [ "$only" = env ] || [ -z "$only" ]; then
   total=$((total + 1))
   mkdir -p "$work/envplugin/.claude-plugin" "$work/envplugin/hooks"

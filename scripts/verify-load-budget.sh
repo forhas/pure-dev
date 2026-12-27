@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Standing invariant: each notion-dev phase session loads at most its budget of instruction bytes,
+# Standing invariant: each notion-dev phase session, and /notion-dev:status, loads at most its budget of instruction bytes,
 # measured over the whole load chain the phase reads (scripts/load_chain.py), not over entry files.
 # A cap on entry files alone rewarded moving text into references rather than cutting it.
 #
@@ -52,6 +52,7 @@ done <<CAPS
 build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
 review  109568  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
 record  148480  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE $REFRESH
+status  28672   commands/status.md references/offer.md
 CAPS
 
 echo

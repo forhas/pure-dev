@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import sys
 
+from migrate import require_current
 from runtime import Invalid, require
 
 PROPERTIES = (("idProperty", "ID"), ("statusProperty", "Status"), ("typeProperty", "Type"), ("prProperty", "PR"),
@@ -102,6 +103,7 @@ def resolve(project, schema_file=None):
         config = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise Invalid(str(path) + " is missing; run /notion-dev:init")
+    require_current(config)
     ticket_system = config.get("ticketSystem") if isinstance(config, dict) else None
     require(isinstance(ticket_system, dict) and ticket_system.get("databaseId"),
             "ticketSystem.databaseId is missing from " + str(path) + "; run /notion-dev:init")

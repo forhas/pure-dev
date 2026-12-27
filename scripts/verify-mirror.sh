@@ -15,8 +15,8 @@
 #     mirror set there is no parity to dodge. notion-dev ships its own adapted
 #     review-and-merge and session-closeout, so a same-name counterpart is now
 #     legitimate rather than a smell.
-#   - marketplace lists exactly one plugin, notion-dev; plugins/quick-dev is
-#     absent                                            -> added
+#   - marketplace lists exactly two plugins, notion-dev and cs;
+#     plugins/quick-dev is absent                       -> added
 #
 # A repo-local skill named like a plugin skill (review-and-merge, session-closeout) is
 # legitimate and may shadow it in this repo.
@@ -64,8 +64,9 @@ if [ -e plugins/quick-dev ]; then
 else
   ok "plugins/quick-dev is absent"
 fi
-assert_count "marketplace lists exactly one plugin source" "$MARKETPLACE" 1 99999 '"source":' 1
+assert_count "marketplace lists exactly two plugin sources" "$MARKETPLACE" 1 99999 '"source":' 2
 assert_present "marketplace lists the notion-dev plugin" "$MARKETPLACE" 1 99999 '"source": "\./plugins/notion-dev"'
+assert_present "marketplace lists the cs plugin" "$MARKETPLACE" 1 99999 '"source": "\./plugins/cs"'
 assert_lacks "marketplace no longer lists quick-dev" "$MARKETPLACE" 'quick-dev'
 
 echo "== repo-local skill manifest =="
