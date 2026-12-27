@@ -319,6 +319,39 @@ class WriteTests(Base):
             self.assertEqual(workflow.local_dir(self.root), directory)
 
 
+class MissingResponseTests(Base):
+    def test_update_page_applies_its_input_without_a_readable_response(self):
+        self.send(query([row(1)]))
+        absent = object()
+        for status, response in (("In Progress", None), ("Implemented", absent), ("Done", "Updated the page {")):
+            payload = dict(update(1, Status=status), tool_response=response)
+            if response is absent:
+                del payload["tool_response"]
+            self.send(payload)
+            self.assertEqual(self.entries()["STO-1"]["status"], status, response)
+        self.assertEqual(self.log(), "")
+
+    def test_an_update_flagged_as_an_error_applies_nothing(self):
+        self.send(query([row(1)]))
+        payload = update(1, Status="In Progress")
+        for flagged in (dict(payload, tool_response=None, is_error=True),
+                        dict(payload, tool_response={"isError": True, "content": "nope"}),
+                        dict(payload, tool_response={"is_error": True}),
+                        dict(payload, tool_response=blocks({"code": "validation_error", "message": "no"}))):
+            self.send(flagged)
+            self.assertEqual(self.entries()["STO-1"]["status"], "Backlog", flagged)
+
+    def test_a_null_response_to_the_other_tools_is_nothing_read(self):
+        self.send(query([row(1)]))
+        before = self.path.read_bytes()
+        for payload in (fetch(2), query([row(2)]), create(2, properties={TITLE: "[STO-2] New"})):
+            self.send(dict(payload, tool_response=None))
+            del payload["tool_response"]
+            self.send(payload)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.log(), "")
+
+
 class FailureTests(Base):
     def test_garbage_leaves_the_file_unchanged_and_logs(self):
         self.send(query([row(1)]))

@@ -217,6 +217,25 @@ def record(data, settings, page, url, properties, now, explicit=None, create=Tru
 
 # ------------------------------------------------------------ the tools
 
+def failed(value):
+    """An explicit error flag."""
+    return bool(value.get("isError") or value.get("is_error"))
+
+
+def answered(handler, payload):
+    """The body to apply, or None for nothing. A successful update-page can arrive with a null or
+    unreadable response and needs only its input; the other tools have then read nothing."""
+    if failed(payload):
+        return None
+    response = payload.get("tool_response")
+    if handler is not on_update:
+        return None if response is None else response_body(response)
+    try:
+        return {} if response is None else response_body(response)
+    except Unreadable:
+        return {}
+
+
 def response_body(response):
     """The JSON object a tool answered: a content-block list, a string, or already parsed."""
     value = response
@@ -229,14 +248,14 @@ def response_body(response):
         elif isinstance(value, list) and value and all(isinstance(b, dict) and b.get("type") == "text" for b in value):
             value = "".join(str(b.get("text", "")) for b in value)
         elif isinstance(value, dict) and "content" in value and "metadata" not in value and "results" not in value:
-            if value.get("isError"):
+            if failed(value):
                 return None
             value = value["content"]
         else:
             break
     if not isinstance(value, dict):
         raise Unreadable("the tool response is not an object")
-    if value.get("isError") or ("code" in value and "message" in value):
+    if failed(value) or ("code" in value and "message" in value):
         return None                                        # an MCP error: nothing was read or written
     return value
 
@@ -493,7 +512,7 @@ def hook(raw):
             return
         args = dictionary(decoded(payload.get("tool_input")))
         args = dictionary(decoded(args["data"])) if "data" in args else args
-        body = response_body(payload.get("tool_response"))
+        body = answered(handler, payload)
         if body is not None:
             update_list(root, settings, handler, args, body)
     except Unreadable as error:
