@@ -112,9 +112,16 @@ class RunProviderTest(RepoCase):
     def test_a_prompt_over_500_characters_is_refused(self):
         self.assert_refused("x" * 501)
 
+    def test_a_prompt_with_a_cmd_metacharacter_or_other_character_is_refused(self):
+        root = self.repo()
+        for prompt in ("x&calc", "a|b", "a^b", "a<b", "a`b", "caf\u00e9", "status\n", " x", ""):
+            self.assertEqual(self.prompted(root, prompt), {"error": "invalid card"}, repr(prompt))
+
     def test_the_status_prompt_passes(self):
-        result = self.prompted(self.repo(), "/notion-dev:status")
-        self.assertEqual(result["actions"][0]["prompt"], "/notion-dev:status")
+        root = self.repo()
+        for prompt in ("/notion-dev:status", "/notion-dev:status 2026-12-20", "x" * 500):
+            result = self.prompted(root, prompt)
+            self.assertEqual(result["actions"][0]["prompt"], prompt)
 
     def test_bad_provider_file_and_missing_program(self):
         root = self.repo()

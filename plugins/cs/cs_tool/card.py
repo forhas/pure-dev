@@ -1,9 +1,9 @@
 """The project card: the provider a repository publishes, the sections cs adds, and the text form."""
 import json
 import os
+import re
 import subprocess
 import tempfile
-import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -12,7 +12,9 @@ from cs_tool import opener, projects, topics
 PROVIDER = Path(".claude", "notion-dev", "card-provider.json")
 TIMEOUT = 20
 DUE_DAYS = 7
-MAX_PROMPT = 500
+# A prompt becomes an argument of claude, and on Windows may pass through cmd.exe (claude.cmd): only these
+# characters, at most 500, and no leading "-", which would be an option.
+PROMPT = re.compile(r"[A-Za-z0-9/][A-Za-z0-9 /:._,@#=+-]{0,499}")
 
 
 def has_provider(root) -> bool:
@@ -54,13 +56,6 @@ def run_provider(root, since):
     return result if _renderable(result) else {"error": "invalid card"}
 
 
-def _safe_prompt(prompt) -> bool:
-    """A prompt becomes an argument of claude. Below PowerShell, Windows passes `"` unescaped and claude.cmd
-    runs through cmd.exe (`"`, `%`); on every platform a leading `-` is an option."""
-    return len(prompt) <= MAX_PROMPT and not prompt.startswith("-") and not any(
-        c in '"%' or unicodedata.category(c) == "Cc" for c in prompt)
-
-
 def _renderable(result) -> bool:
     """What cs reads, has the types cs expects."""
     def rows(value, *keys):
@@ -68,7 +63,7 @@ def _renderable(result) -> bool:
             isinstance(row, dict) and all(isinstance(row.get(k), str) for k in keys) for row in value)
 
     return rows(result.get("sections"), "title") and rows(result.get("actions"), "label", "prompt") and all(
-        _safe_prompt(a["prompt"]) for a in result["actions"]) and all(
+        PROMPT.fullmatch(a["prompt"]) for a in result["actions"]) and all(
         rows(s.get("lines"), "text", "tag") and isinstance(s.get("note", ""), str) for s in result["sections"])
 
 
