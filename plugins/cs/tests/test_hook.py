@@ -74,6 +74,15 @@ class HookTest(HomeCase):
             self.assertEqual(hook.handle(prompt(text, sid=sid), {}), "", text)
             self.assertEqual(store.load(sid)["state"], "open", text)
 
+    def test_the_setup_command_is_not_recorded(self):
+        for text in ("/cs:setup", "/cs:setup now", "  /cs:setup\n"):
+            self.assertEqual(hook.handle(prompt(text), {}), "", text)
+            self.assertIsNone(store.load("s1"), text)
+
+    def test_a_longer_setup_command_is_recorded(self):
+        hook.handle(prompt("/cs:setups"), {})
+        self.assertIsNotNone(store.load("s1"))
+
     def test_new_prompt_reopens(self):
         hook.handle(prompt("a"), {})
         hook.handle(prompt("/done"), {})

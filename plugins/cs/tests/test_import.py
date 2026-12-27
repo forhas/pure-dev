@@ -42,6 +42,12 @@ class ImportTest(HomeCase):
         self.assertEqual([(t["role"], t["text"]) for t in rec["turns"]],
                          [("user", "plan litecoin"), ("assistant", "send the email")])
 
+    def test_the_setup_command_is_not_a_prompt(self):
+        self.write("su", [user("<command-message>cs:setup</command-message>\n<command-name>/cs:setup</command-name>"),
+                          reply("wrote the wrapper")])
+        self.assertEqual(self.run_import(), (0, 1))
+        self.assertIsNone(store.load("su"))
+
     def test_skill_command_counts_as_a_prompt(self):
         self.write("sk", [user("<command-message>x</command-message>\n<command-name>/notion-dev:ticket</command-name>\n"
                                "<command-args>STO-1</command-args>")])

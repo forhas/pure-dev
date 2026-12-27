@@ -20,7 +20,7 @@ USAGE = """usage:
   cs add <text>              add a note with no session
   cs import [days]           add sessions of the last 30 days
   cs setup                   set up this machine for the cs plugin (/cs:setup)
-  cs install | uninstall     set up or remove hooks, command and wrapper"""
+  cs uninstall               remove the wrapper, old hooks and the old /done"""
 
 
 def _last_list_path() -> Path:
@@ -209,9 +209,11 @@ def _command(argv) -> int:
         added, skipped = importer.import_sessions(config_dir() / "projects", *map(int, args))
         print("Imported %d sessions, skipped %d." % (added, skipped))
         return 0
-    if cmd in ("install", "uninstall") and not args:
-        action = install.install if cmd == "install" else install.uninstall
-        return action(config_dir(), install.bin_dir_default())
+    if cmd == "install":
+        print("cs is a plugin now: run /cs:setup inside Claude Code", file=sys.stderr)
+        return 2
+    if cmd == "uninstall" and not args:
+        return install.uninstall(config_dir(), install.bin_dir_default())
     if cmd == "setup" and not args:
         return setup.setup(config_dir(), install.bin_dir_default(), install.SCRIPT.parent)
     print(USAGE)

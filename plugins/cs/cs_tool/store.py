@@ -1,6 +1,7 @@
 """One JSON record per topic under CS_HOME/sessions, with a lock file per record."""
 import json
 import os
+import re
 import time
 import uuid
 from contextlib import contextmanager
@@ -9,6 +10,8 @@ from pathlib import Path
 STALE_LOCK_SECONDS = 10
 MAX_TURN_CHARS = 6000
 MAX_TOTAL_CHARS = 16000
+# /cs:setup is about cs itself, not a topic: neither the hook nor the import records it.
+SETUP_COMMAND = re.compile(r"\s*/cs:setup(\s|$)")
 
 
 def home() -> Path:

@@ -9,7 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
-from cs_tool import install, setup, store
+from cs_tool import hook, install, setup, store
 from tests.base import ROOT, HomeCase
 
 OTHER = {"hooks": [{"type": "command", "command": "other"}]}
@@ -130,18 +130,37 @@ class SetupTest(SetupCase):
         self.assertEqual(self.settings.read_text(encoding="utf-8"), "{oops")
         self.assertFalse(self.bin.exists())
 
-    def test_import_runs_when_there_are_no_records(self):
+    def marker(self):
+        return store.home() / "setup-imported"
+
+    def test_import_runs_after_the_hook_has_recorded_prompts(self):
         self.transcript()
+        hook.handle({"hook_event_name": "UserPromptSubmit", "session_id": "now1", "cwd": ".",
+                     "prompt": "typed before setup"}, {})
         code, out = self.run_setup()
         self.assertEqual(code, 0, out)
-        self.assertEqual([r["id"] for r in store.all_records()[0]], ["abc"])
+        self.assertEqual(sorted(r["id"] for r in store.all_records()[0]), ["abc", "now1"])
+        self.assertIn("imported 1 sessions", out)
 
-    def test_import_is_skipped_when_records_exist(self):
-        self.transcript()
-        store.add_note("already here")
+    def test_import_runs_once_per_machine(self):
         self.run_setup()
-        self.assertEqual(len(store.all_records()[0]), 1)
+        self.assertTrue(self.marker().exists())
+        self.transcript()
+        self.run_setup()
         self.assertIsNone(store.load("abc"))
+
+    def test_a_pre_plugin_install_skips_the_import_and_writes_the_marker(self):
+        traces = {"hooks": lambda: self.settings.write_text(json.dumps({"hooks": {"Stop": [OLD]}}), encoding="utf-8"),
+                  "done.md": lambda: (self.done.parent.mkdir(exist_ok=True),
+                                      self.done.write_text(install.DONE_MD, encoding="utf-8"))}
+        self.transcript()
+        for name, leave in traces.items():
+            self.marker().unlink(missing_ok=True)
+            leave()
+            code, out = self.run_setup()
+            self.assertEqual(code, 0, out)
+            self.assertIsNone(store.load("abc"), name)
+            self.assertTrue(self.marker().exists(), name)
 
     def test_second_run_changes_nothing(self):
         self.settings.write_text(json.dumps({"hooks": {"Stop": [OLD]}}), encoding="utf-8")

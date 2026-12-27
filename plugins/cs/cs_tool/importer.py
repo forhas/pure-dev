@@ -53,7 +53,7 @@ def _read(path):
             text = _text(message.get("content")) if isinstance(message, dict) else ""
             if role == "user":
                 text = _command(text)
-                if NOT_A_PROMPT.match(text):
+                if NOT_A_PROMPT.match(text) or store.SETUP_COMMAND.match(text):
                     continue
             if text.strip():
                 turns.append((role, text))

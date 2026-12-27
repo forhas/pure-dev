@@ -30,6 +30,9 @@ def setup(config_dir: Path, bin_dir: Path, plugin_root: Path, now=None) -> int:
     changes += ["wrote %s" % p for p in install.write_wrappers(bin_dir, script, names=names)]
 
     edits = []
+    done = config_dir / "commands" / "done.md"
+    old_done = done.is_file() and done.read_text(encoding="utf-8", errors="replace") in OLD_DONE_MD
+    pre_plugin = old_done or install._has_ours(settings)
     if install._has_ours(settings):
         install._without_ours(settings)
         edits.append("removed the old cs hooks from %s" % path)
@@ -41,16 +44,21 @@ def setup(config_dir: Path, bin_dir: Path, plugin_root: Path, now=None) -> int:
         backup = install._save_settings(path, settings, now)
         changes += edits + (["backed up the old settings to %s" % backup] if backup else [])
 
-    done = config_dir / "commands" / "done.md"
-    if done.is_file() and done.read_text(encoding="utf-8", errors="replace") in OLD_DONE_MD:
+    if old_done:
         done.unlink()
         changes.append("removed the old /done command %s" % done)
 
-    if not any(store.all_records()):  # a damaged record is a record too
-        from cs_tool import importer
-        added = importer.import_sessions(config_dir / "projects")[0]
-        if added:
-            changes.append("imported %d sessions" % added)
+    # Once per machine. Records are no sign of an earlier import: the hooks write them from the
+    # moment the plugin is installed. A pre-plugin install's records already cover the history.
+    marker = store.home() / "setup-imported"
+    if not marker.exists():
+        if not pre_plugin:
+            from cs_tool import importer
+            added = importer.import_sessions(config_dir / "projects")[0]
+            if added:
+                changes.append("imported %d sessions" % added)
+        store.home().mkdir(parents=True, exist_ok=True)
+        marker.write_bytes(b"")
 
     for line in changes or ["nothing to change"]:
         print(line)

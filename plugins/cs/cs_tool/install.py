@@ -1,4 +1,4 @@
-"""Add or remove the hooks, the /done command and the `cs` wrapper."""
+"""The `cs` wrapper, and removal of what the pre-plugin `cs install` added (hooks, /done)."""
 import json
 import os
 import re
@@ -11,6 +11,7 @@ from cs_tool import store
 
 SCRIPT = Path(__file__).resolve().parent.parent / "cs.py"
 EVENTS = ("UserPromptSubmit", "Stop")
+# DONE_MD is the text `cs install` wrote. setup matches it exactly, so it must not be edited.
 MARKER = "<!-- cs-managed -->"
 DONE_MD = """---
 description: Close this topic in cs
@@ -135,37 +136,6 @@ def path_warning(bin_dir):
     on_path = [os.path.normcase(os.path.normpath(p)) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     if os.path.normcase(os.path.normpath(str(bin_dir))) not in on_path:
         print("warning: add %s to PATH" % bin_dir)
-
-
-def install(config_dir: Path, bin_dir: Path) -> int:
-    path = config_dir / "settings.json"
-    try:
-        settings = _load_settings(path)
-    except ValueError as e:
-        print("%s is not valid (%s). Nothing was changed." % (path, e), file=sys.stderr)
-        return 1
-    before = json.dumps(settings, sort_keys=True)
-    _without_ours(settings)
-    command = '"%s" "%s" hook' % (_posix(sys.executable), _posix(SCRIPT))
-    for event in EVENTS:
-        settings.setdefault("hooks", {}).setdefault(event, []).append(
-            {"hooks": [{"type": "command", "command": command, "timeout": 10}]})
-    settings.setdefault("cleanupPeriodDays", 365)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    if json.dumps(settings, sort_keys=True) != before:
-        _save_settings(path, settings)
-
-    done = config_dir / "commands" / "done.md"
-    if done.exists() and MARKER not in done.read_text(encoding="utf-8", errors="replace"):
-        print("warning: %s exists and is not from cs. /done was not installed." % done)
-    else:
-        done.parent.mkdir(exist_ok=True)
-        done.write_text(DONE_MD, encoding="utf-8")
-
-    write_wrappers(bin_dir)
-    path_warning(bin_dir)
-    print("Installed. Records: %s" % store.home())
-    return 0
 
 
 def uninstall(config_dir: Path, bin_dir: Path) -> int:

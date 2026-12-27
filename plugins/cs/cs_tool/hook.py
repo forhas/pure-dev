@@ -32,7 +32,7 @@ def handle(payload: dict, env: dict) -> str:
 
 def _prompt(sid, payload):
     text = payload.get("prompt") or ""
-    if INJECTED.match(text):
+    if INJECTED.match(text) or store.SETUP_COMMAND.match(text):
         return ""
     if DONE.fullmatch(text.strip()):
         def close(rec):
