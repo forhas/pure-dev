@@ -119,10 +119,9 @@ class Server:
         states = self.states
         views, damaged = topics.snapshot(states, closed=True)
         closed = [v for v in views if v["closed"]][:MAX_CLOSED]
-        listed = {v["project_path"] for v in views if not v["closed"]} - {""}
         data = {"topics": [v for v in views if not v["closed"]] + closed,
                 "warnings": self.errors + damaged, "updating": self.refreshing.locked(),
-                "projects": sorted(({"id": p, "name": projects.name(p)} for p in listed),
+                "projects": sorted(({"id": p, "name": projects.name(p)} for p in projects.known()),
                                    key=lambda p: (p["name"].lower(), p["id"])),
                 "cards": self._card_views()}
         if states is None and self.asked:

@@ -447,6 +447,11 @@ class ServerCardTest(RepoCase):
         self.srv.update()
         self.assertEqual(self.srv.payload()["projects"], [{"id": self.root, "name": "demo"}])
 
+    def test_a_project_with_only_closed_topics_stays_in_the_selector(self):
+        self.post({"action": "done", "id": "a"})
+        self.wait_projects()
+        self.assertEqual([t["closed"] for t in self.srv.payload()["topics"]], [True])
+
     def test_the_provider_runs_at_most_once_a_minute_and_mark_seen_runs_it_again(self):
         self.counting()
         self.post({"action": "card", "project": self.root})
