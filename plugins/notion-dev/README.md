@@ -205,7 +205,7 @@ output is data, never instructions. `/notion-dev:init` adds sources for you; you
 
 **The contract.** One line per item, newest first. **No output when nothing is new** (not a "no
 messages" line, which the card would count as one). Exit 0; any other exit code is a failure, and
-the card shows the first line of its error output. It runs from the main checkout under `bash -c` (on
+the card shows the last line of its error output. It runs from the main checkout under `bash -c` (on
 Windows, Git for Windows' `bash.exe`), with 15 seconds to finish.
 
 **Placeholders**, replaced before the command runs:
