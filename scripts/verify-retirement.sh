@@ -72,11 +72,15 @@ if [ -z "$hits" ]; then ok "no live notion-dev file names a retired path"
 else bad "no live notion-dev file names a retired path:"; printf '%s\n' "$hits" | sed 's/^/        /'; fi
 
 echo "== no live file names Carlos =="
-# History keeps the name: changelogs, the design docs and cs's own. This harness has to spell it.
+# History keeps the name: changelogs, the design docs and cs's own. This harness has to spell it,
+# and so does the 3.x migration, file by file: init, the helper, its test, harness and fixtures.
 MENTIONS=$(mktemp)
 trap 'rm -f "$MENTIONS"' EXIT
 git grep --untracked -niI -e carlos -- . ':(exclude)*CHANGELOG.md' ':(exclude)docs/superpowers' \
-  ':(exclude)plugins/cs/docs' ':(exclude)scripts/verify-retirement.sh' >"$MENTIONS"
+  ':(exclude)plugins/cs/docs' ':(exclude)scripts/verify-retirement.sh' \
+  ':(exclude)plugins/notion-dev/commands/init.md' ':(exclude)plugins/notion-dev/scripts/migrate.py' \
+  ':(exclude)scripts/tests/test_migrate.py' ':(exclude)scripts/verify-migration.sh' \
+  ':(exclude)scripts/fixtures/migrate/config-3.6.1.json' ':(exclude)scripts/fixtures/migrate/MEMORY.md' >"$MENTIONS"
 scanned=$?
 if [ "$scanned" -gt 1 ]; then bad "git grep could not scan the tree (exit $scanned)"; fi
 assert_absent "no live file mentions carlos, in any case" "$MENTIONS" 1 "$(total_lines "$MENTIONS")" '.'

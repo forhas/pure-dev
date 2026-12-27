@@ -17,6 +17,7 @@ import tempfile
 import time
 import uuid
 
+from migrate import require_current
 from runtime import RETIRED, RETIRED_SCHEMAS, Runtime, Invalid, atomic_json, git, read_json, require, state_lock, supported
 
 
@@ -142,6 +143,7 @@ def preflight(project, session, non_interactive=False):
     atomic_json(marker, body)
     try:
         config = read_json(root / ".claude/notion-dev.config.json")
+        require_current(config)
         require(isinstance(config, dict) and config.get("ticketSystem", {}).get("databaseId"),
                 "Notion database config missing; run /notion-dev:init")
         status = subprocess.check_output(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "-z"], encoding="utf-8")

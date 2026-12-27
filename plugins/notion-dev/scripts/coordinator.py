@@ -32,6 +32,7 @@ import time
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import lanes
+from migrate import require_current
 import parallel
 from result import read as result_read, result_path, view as result_view
 import roles
@@ -349,6 +350,7 @@ def start(project, epic, session, non_interactive):
     require(re.fullmatch(r"[A-Za-z0-9_-]+", epic or ""), "epic must be a ticket key such as STO-67")
     require(session, "NOTION_DEV_SESSION_ID missing; the SessionStart hook publishes it")
     root = primary(project)
+    require_current(lanes.load_config(root))
     agents()                            # claude present and new enough, before anything is written
     marker_path, states = paths(root, epic)
     with state_lock(marker_path.with_suffix(".claim.lock"), 5):
