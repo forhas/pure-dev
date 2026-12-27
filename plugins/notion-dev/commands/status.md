@@ -54,7 +54,8 @@ date (`YYYY-MM-DD`), `{python}` with `knowledge.python` and `{plugin}` with
 `${CLAUDE_PLUGIN_ROOT}/scripts`. Run only those commands.
 
 For dated notes, when `command -v cs` succeeds, run `(cd <main> && cs card)`: its
-**Due** lines under DUE as `[fact: cs]` and its **Closed topics** lines under DONE SINCE.
+**Due** lines under DUE as `[fact: cs]` and its **Closed topics** lines under DONE SINCE,
+marked with the card's own `since` date (cs counts from your last look, not from this report's date).
 No card from `cs` → say that DUE does not include notes.
 
 ## 3. The epic briefs

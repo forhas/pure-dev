@@ -52,7 +52,7 @@ done <<CAPS
 build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
 review  109568  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
 record  148480  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE $REFRESH
-status  27648   commands/status.md references/offer.md
+status  28672   commands/status.md references/offer.md
 CAPS
 
 echo
