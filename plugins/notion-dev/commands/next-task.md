@@ -13,6 +13,7 @@ in 1.0.0; use `/notion-dev:run-epic <epic>`".
 Pass `--phase build`, `--non-interactive` and guidance to ticket.
 
 Use the primary checkout's config and configured `knowledge.python` (`python3` in examples).
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" check --root <main>` fails → stop with its line.
 Probe GitHub access and required local tools as in `references/lean-intake.md`; cache successful
 read-only probes for this invocation, not across plugin reloads.
 Confirm the epic via ticket-system: empty parent relation AND

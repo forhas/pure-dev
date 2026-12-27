@@ -24,7 +24,7 @@ else
 fi
 
 echo "== commands that load the config themselves =="
-for name in status new-info knowledge create-task; do
+for name in status new-info knowledge create-task next-task; do
   file=$ND/commands/$name.md
   assert_present "$name.md: a 3.x config stops at \`migrate.py\` \`check\`" "$file" 1 "$(total_lines "$file")" \
     'scripts/migrate[.]py" check --root .* fails → stop with its line'
@@ -84,8 +84,6 @@ assert_order "init.md migration order: config, items, sources, state, exclude, c
   "exclude" 'scripts/migrate[.]py" unexclude --root <main>$' \
   "card" '^6[.] \*\*Card[.]\*\* Run steps 9b .*, 9c .* and 9a ' \
   "report" '^7[.] \*\*Report:\*\*'
-assert_present "init.md: never asking applies steps 1, 3, 5, 6 and no branch deletion or item choice" "$IN" "$S" "$E" \
-  '`--non-interactive` never ask: apply steps 1, 3, 5 and 6, only the worktree removal of step 4 [(]with its commit[)], and none of step 2'
 assert_present "init.md: each step is shown, then applied on the owner's yes" "$IN" "$S" "$E" \
   'Show each step before applying it and apply it on the owner.s yes'
 assert_present "init.md: a note runs its \`cs\` command when \`command -v cs\` finds it" "$IN" "$S" "$E" \
@@ -93,12 +91,13 @@ assert_present "init.md: a note runs its \`cs\` command when \`command -v cs\` f
 assert_present "init.md: a ticket prints its \`ticket\` line" "$IN" "$S" "$E" '\*\*ticket\*\* \(print its `ticket` line\)'
 assert_present "init.md: a non-empty \`dirty\` is shown and committed onto \`carlos-state\` on its own yes, then removed again" "$IN" "$S" "$E" \
   'Refused with a non-empty `dirty` .*on its own yes commit them onto `carlos-state`, then run the removal again'
-assert_present "init.md: under \`--non-interactive\` the commit needs no asking, then the removal is retried" "$IN" "$S" "$E" \
-  '^   Under `--non-interactive` commit without asking .*retry, and report it'
 assert_present "init.md: \`unpushed\` is read again, from a new \`plan\`, before the branch goes" "$IN" "$S" "$E" \
   'run `plan` again \(its `unpushed` now counts that commit\)'
 assert_absent "init.md: the worktree removal is never given \`--force\`" "$IN" "$S" "$E" 'worktree remove .*(--force| -f( |$))'
 assert_present "init.md: each branch deletion takes its own yes" "$IN" "$S" "$E" 'on a separate yes, delete the local branch'
+assert_present "init.md: \`unpushed\` null with no \`remote_branch\` is said to be the only copy before \`branch -D\`" "$IN" "$S" "$E" \
+  '`unpushed` null and `remote_branch` false → the local `carlos-state` is the only copy; say so before `branch -D`'
+assert_present "init.md: a printed note command is run from \`<main>\`" "$IN" "$S" "$E" 'print it, to be run from `<main>`'
 assert_present "init.md: the remote branch takes another yes, on \`remote_branch\`" "$IN" "$S" "$E" 'on another yes, when `remote_branch`'
 assert_present "init.md: a refused removal is never forced with \`--force\`" "$IN" "$S" "$E" 'never `--force`'
 assert_present "init.md: only the config, \`.claude/notion-dev.config.json\`, is to be committed" "$IN" "$S" "$E" \

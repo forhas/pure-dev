@@ -71,6 +71,10 @@ assert_present "hooks.json runs \`tickets-hook.sh\` through \`bash\`" "$HJ" 1 "$
   '"command": "bash .*/hooks/tickets-hook[.]sh'
 assert_present "the hook script silences the script's \`hook\` mode" "$TH" 1 "$(total_lines "$TH")" \
   '"[$]script" hook >/dev/null 2>&1$'
+assert_present "tickets-hook.sh probes \`python3\`, \`python\` and \`py\` in turn" "$TH" 1 "$(total_lines "$TH")" \
+  '^for candidate in python3 python py; do$'
+assert_present "tickets-hook.sh fails open: with no interpreter it ends with \`exit 0\`" "$TH" 1 "$(total_lines "$TH")" \
+  '^exit 0$'
 assert_present "the list is read, applied and replaced under \`state_lock\`" "$TS" 1 "$(total_lines "$TS")" \
   'with state_lock[(]path[.]with_suffix[(]"[.]lock"[)], LOCK_WAIT[)]:'
 SG=$ND/skills/issue-log/references/signatures.md
@@ -86,6 +90,12 @@ assert_order "status.md order: query, card, sources, briefs, report, offer" "$ST
   "briefs" 'read `## Next` and `## Open threads`' \
   "report" '^IN FLIGHT$' \
   "offer" 'new-info` with `--offer`'
+assert_present "status.md: dated notes come from \`cs card\`, run when \`command -v cs\` succeeds" "$ST" 1 "$LT" \
+  'when `command -v cs` succeeds, run `[(]cd <main> && cs card[)]`'
+assert_present "status.md: the notes' **Due** lines go under DUE as \`[fact: cs]\`" "$ST" 1 "$LT" \
+  '^[*][*]Due[*][*] lines under DUE as `\[fact: cs\]` and its [*][*]Closed topics[*][*] lines under DONE SINCE'
+assert_present "status.md: without a card from cs, DUE is said not to include notes" "$ST" 1 "$LT" \
+  'say that DUE does not include notes'
 assert_present "status.md: it keeps no state file and starts no agent" "$ST" 1 "$LT" 'keeps no state file and starts no agent'
 assert_present "status.md: the default window is 7 days" "$ST" 1 "$LT" 'timedelta[(]days=7[)]'
 assert_present "status.md: the interpreter is \`knowledge.python\`" "$ST" 1 "$LT" 'stands for `knowledge[.]python`, as everywhere'

@@ -85,6 +85,9 @@ scanned=$?
 if [ "$scanned" -gt 1 ]; then bad "git grep could not scan the tree (exit $scanned)"; fi
 assert_absent "no live file mentions carlos, in any case" "$MENTIONS" 1 "$(total_lines "$MENTIONS")" '.'
 sed 's/^/        /' "$MENTIONS"
+# init.md is excluded above for its migration section; its mentions are pinned by count instead.
+IN=$ND/commands/init.md
+assert_count "init.md: its deliberate mentions of carlos, in any case" "$IN" 1 "$(total_lines "$IN")" '[Cc][Aa][Rr][Ll][Oo][Ss]' 8
 
 echo "== behaviour: refusals and legacy-runs =="
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_lean_workflow.py' \
