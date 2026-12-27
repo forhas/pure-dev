@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugins/notion-dev/scripts"
@@ -19,6 +20,7 @@ HOOK = ROOT / "plugins/notion-dev/hooks/tickets-hook.sh"
 sys.path.insert(0, str(SCRIPTS))
 import card
 import tickets
+import workflow
 
 DB = "11111111-aaaa-4bbb-8ccc-000000000001"
 DS = "22222222-aaaa-4bbb-8ccc-000000000002"
@@ -306,6 +308,15 @@ class WriteTests(Base):
         for process in processes:
             self.assertEqual(process.communicate(timeout=60)[0], b"")
         self.assertEqual(len(self.entries()), 8)
+
+
+    def test_a_first_writer_that_loses_the_gitignore_race_still_writes(self):
+        real = Path.exists
+        directory = self.root / ".claude/notion-dev"
+        directory.mkdir(parents=True)
+        (directory / ".gitignore").write_text("*\n", encoding="utf-8")
+        with unittest.mock.patch.object(Path, "exists", lambda p: p.name != ".gitignore" and real(p)):
+            self.assertEqual(workflow.local_dir(self.root), directory)
 
 
 class FailureTests(Base):

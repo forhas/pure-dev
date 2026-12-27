@@ -119,8 +119,11 @@ def local_dir(root):
     path.mkdir(parents=True, exist_ok=True)
     ignore = path / ".gitignore"
     if not ignore.exists():
-        with ignore.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write("*\n")
+        try:
+            with ignore.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write("*\n")
+        except FileExistsError:
+            pass                              # another session created it just now
     return path
 
 
