@@ -38,6 +38,26 @@ def manual_command(rec) -> str:
     return "cd %s && claude --resume %s" % (shlex.quote(folder(rec)), rec["id"])
 
 
+def prompt_command(root, prompt) -> str:
+    """What the owner can paste to start a session with this prompt in root."""
+    if platform() == "windows":
+        return "Set-Location -LiteralPath %s; claude %s" % (ps_quote(root), ps_quote(prompt))
+    return "cd %s && claude %s" % (shlex.quote(str(root)), shlex.quote(prompt))
+
+
+def open_prompt(root, prompt):
+    """Start a new session with this prompt in a new terminal in root. Return (ok, message)."""
+    if not os.path.isdir(root):
+        return False, "The project folder no longer exists."
+    if platform() == "linux":
+        return False, "This system has no known terminal. Use the manual command."
+    try:
+        new_terminal({"cwd": root, "repo_root": root, "prompt": prompt})
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, "No terminal opened (%s). Use the manual command." % e
+    return True, "Opening a new session."
+
+
 def clean_env():
     """Environment for a child that must not look like part of this Claude Code session."""
     return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
@@ -81,19 +101,22 @@ def focus_session(live) -> bool:
 
 
 def new_terminal(rec):
+    """Resume rec's session, or start one with rec["prompt"], in a new terminal."""
     exe = shutil.which("claude")
     if not exe:
         raise OSError("claude not found on PATH")
     if platform() == "windows":
         shell = subprocess.Popen(
-            ["powershell.exe", "-NoLogo", "-NoExit", "-Command", "& %s --resume %s" % (ps_quote(exe), rec["id"])],
+            ["powershell.exe", "-NoLogo", "-NoExit", "-Command", "& %s %s" % (
+                ps_quote(exe), ps_quote(rec["prompt"]) if "prompt" in rec else "--resume %s" % rec["id"])],
             cwd=folder(rec), env=clean_env(), creationflags=subprocess.CREATE_NEW_CONSOLE)
         try:
             _focus_helper(shell.pid)
         except (OSError, subprocess.SubprocessError):
             pass  # the terminal runs, only not in front
         return shell
-    script = "cd %s && claude --resume %s; exec bash" % (shlex.quote(folder(rec)), rec["id"])
+    claude_args = shlex.quote(rec["prompt"]) if "prompt" in rec else "--resume %s" % rec["id"]
+    script = "cd %s && claude %s; exec bash" % (shlex.quote(folder(rec)), claude_args)
     packed = base64.b64encode(script.encode("utf-8")).decode("ascii")
     # wsl.exe takes quotes around the distribution name literally.
     args = '-d %s -e bash -lic "source <(echo %s|base64 -d)"' % (os.environ["WSL_DISTRO_NAME"], packed)

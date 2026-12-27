@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 STALE_LOCK_SECONDS = 10
@@ -32,7 +33,9 @@ def new_record(sid, kind="session"):
             # Structured summary. waiting_on and next_step are from the first version; a refresh
             # converts them. manual_* are set by the owner and win.
             "status": "", "person": "", "action": "", "later": [], "context": "", "refs": [],
-            "manual_status": "", "manual_person": ""}
+            "manual_status": "", "manual_person": "",
+            # A note's due date (YYYY-MM-DD) and project (main checkout). closed_at: when it was closed.
+            "due": "", "project": "", "closed_at": 0}
 
 
 def add_turn(rec, role, text):
@@ -63,7 +66,7 @@ def _checked(rec, path):
     defaults = new_record(rec["id"])
     rec = {**defaults, **rec}
     for key, default in defaults.items():
-        if key in ("created", "updated", "seq"):
+        if key in ("created", "updated", "seq", "closed_at"):
             ok = isinstance(rec[key], (int, float))
         elif key == "repo_root":
             ok = rec[key] is None or isinstance(rec[key], str)
@@ -92,8 +95,12 @@ def update(sid, fn):
     """Apply fn(record or None) under the record's lock. fn returning None writes nothing."""
     path = _sessions() / (sid + ".json")
     with _lock(path.with_suffix(".lock")):
-        rec = fn(load(sid))
+        old = load(sid)
+        was = old and old["state"]  # fn may change old in place
+        rec = fn(old)
         if rec is not None:
+            if was == "open" and rec["state"] == "done":
+                rec["closed_at"] = time.time()
             write_json(path, rec)
         return rec
 
@@ -102,9 +109,17 @@ def change(sid, **fields):
     return update(sid, lambda rec: rec and dict(rec, **fields))
 
 
-def add_note(text):
+def check_due(due):
+    """A due date is YYYY-MM-DD or nothing. Raises ValueError."""
+    if due and not (re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) and date.fromisoformat(due)):
+        raise ValueError("not a date (YYYY-MM-DD): %s" % due)
+    return due or ""
+
+
+def add_note(text, due=None, project=None):
     sid = "note-" + uuid.uuid4().hex[:12]
-    return update(sid, lambda _: dict(new_record(sid, "note"), first_prompt=text))
+    fields = {"first_prompt": text, "due": check_due(due), "project": project or ""}
+    return update(sid, lambda _: dict(new_record(sid, "note"), **fields))
 
 
 def write_json(path: Path, data):

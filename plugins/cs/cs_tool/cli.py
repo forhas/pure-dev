@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from cs_tool import importer, install, opener, server, setup, store, summarize, topics
+from cs_tool import card, importer, install, opener, projects, server, setup, store, summarize, topics
 
 USAGE = """usage:
   cs ui                      open the window
@@ -17,7 +17,9 @@ USAGE = """usage:
   cs done <n>...             close topics
   cs reopen <n>...           reopen topics
   cs next <n> [text]         set the next step by hand (no text: clear it)
-  cs add <text>              add a note with no session
+  cs add <text> [--due YYYY-MM-DD] [--project <name>]
+                             add a note with no session
+  cs card [<project>]        show a project's card
   cs import [days]           add sessions of the last 30 days
   cs setup                   set up this machine for the cs plugin (/cs:setup)
   cs uninstall               remove the wrapper, old hooks and the old /done"""
@@ -55,7 +57,7 @@ def show(include_done, refresh):
         for v in members:
             number += 1
             place = " / ".join(p for p in (v["project"], v["worktree"]) if p) or "note"
-            facts = [v["person"], place, time.strftime("%m-%d", time.localtime(v["updated"])),
+            facts = [v["due_mark"], v["person"], place, time.strftime("%m-%d", time.localtime(v["updated"])),
                      {"running": "Claude is working", "open": "open now"}.get(v["runtime"], "")]
             print("%3d  %s  [%s]" % (number, v["title"], ", ".join(f for f in facts if f)))
             if v["action"] and v["group"] != "none":
@@ -105,6 +107,64 @@ def set_state(numbers, state):
         rec = store.change(sid, state=state)
         if rec:
             print("%s: %s" % ("Closed" if state == "done" else "Reopened", topic_of(rec)))
+    return 0
+
+
+def find_project(wanted):
+    """The main checkout of a known project with this name, or None (with a message)."""
+    fold = os.path.normcase
+    found = [p for p in projects.known() if fold(wanted) in (fold(projects.name(p)), fold(p))]
+    if len(found) == 1:
+        return found[0]
+    print("No project %s." % wanted if not found else
+          "Several projects are named %s. Give the folder: %s" % (wanted, ", ".join(found)), file=sys.stderr)
+    return None
+
+
+def add(args) -> int:
+    options, words = {"--due": None, "--project": None}, []
+    args = list(args)
+    while args:
+        word = args.pop(0)
+        if word not in options:
+            words.append(word)
+        elif not args:
+            print("%s needs a value." % word, file=sys.stderr)
+            return 2
+        else:
+            options[word] = args.pop(0)
+    if not " ".join(words).strip():
+        print(USAGE)
+        return 2
+    wanted = options["--project"]
+    project = find_project(wanted) if wanted else projects.main_checkout(os.getcwd())
+    if project is None:
+        return 2
+    try:
+        store.add_note(" ".join(words), due=options["--due"], project=project)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+    print("Added.")
+    return 0
+
+
+def show_card(wanted) -> int:
+    root = find_project(wanted) if wanted else projects.main_checkout(os.getcwd())
+    if not root:
+        if root == "":
+            print("This folder is in no repository. Name a project: cs card <project>", file=sys.stderr)
+            return 1
+        return 2
+    if not card.has_provider(root):
+        print("No card: %s publishes none." % projects.name(root))
+        return 1
+    since = projects.visit(root)
+    result = card.run_provider(root, since)
+    if result is None or "error" in result:
+        print("card unavailable: %s" % (result["error"] if result else "the provider is gone"))
+        return 1
+    print(card.text(root, since, result, card.cs_sections(root, since, store.all_records()[0])))
     return 0
 
 
@@ -189,9 +249,9 @@ def _command(argv) -> int:
     if cmd == "show" and len(args) == 1:
         return details(args[0])
     if cmd == "add" and args:
-        store.add_note(" ".join(args))
-        print("Added.")
-        return 0
+        return add(args)
+    if cmd == "card" and len(args) <= 1:
+        return show_card(args[0] if args else None)
     if cmd.isdigit() and not args:
         ids = listed_ids([cmd])
         rec = store.load(ids[0]) if ids else None

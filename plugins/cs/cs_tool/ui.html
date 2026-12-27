@@ -29,6 +29,15 @@ h1{font-size:20px;font-weight:650;margin:0 auto 0 0;white-space:nowrap}
 h1 small{font-size:13px;font-weight:400;color:var(--faint);margin-left:10px}
 input,textarea,select{padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
 #q{width:240px;max-width:100%}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:14px}
+.card h2{font-size:17px;font-weight:650;margin:0 auto 0 0}
+.card h3{margin:13px 0 4px;font-size:13px;color:var(--soft);font-weight:600}
+.card h3 small{font-weight:400;margin-left:8px}
+.card ul{margin:0;padding:0;list-style:none} .card li{margin:2px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.card .warn{margin:10px 0 0}
+li.l-warn{background:var(--warn-bg);border-radius:5px;padding:1px 7px}
+li.l-stale{color:var(--faint)}
+.chead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .b{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 13px;font-size:14px;white-space:nowrap}
 .b:hover{border-color:var(--soft)}
 .b.main{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
@@ -89,6 +98,7 @@ details{margin-top:14px} summary{cursor:pointer;color:var(--soft);font-size:13.5
 <body>
 <header>
   <h1>Open topics<small id="busy" role="status"></small></h1>
+  <select id="proj" aria-label="Project" data-k="proj"></select>
   <input id="q" type="search" placeholder="Search topics" aria-label="Search topics">
   <button class="b" id="add">Add note</button>
   <button class="b" id="closed" aria-pressed="false">Show closed</button>
@@ -96,6 +106,8 @@ details{margin-top:14px} summary{cursor:pointer;color:var(--soft);font-size:13.5
 <main>
   <form class="form" id="addform" hidden style="margin:0 0 14px">
     <input id="addtext" aria-label="Note" placeholder="What do you need to remember?" style="flex:1" maxlength="1000">
+    <input id="adddue" type="date" aria-label="Due date">
+    <select id="addproj" aria-label="Project of the note"></select>
     <button class="b main">Add</button><button class="b" type="button" id="addcancel">Cancel</button>
   </form>
   <div id="app"><p class="empty">Loading topics...</p></div>
@@ -107,7 +119,7 @@ const KEY = new URLSearchParams(location.search).get("k") || "";
 const GROUPS = [["you", "Needs you"], ["other", "Waiting for someone else"], ["none", "Nothing left to do"]];
 const RUNTIME = {running: "Claude is working", open: "Open in a terminal", stopped: "Not running", unknown: "Running state unknown"};
 const $ = id => document.getElementById(id);
-let data = null, connected = false, expanded = null, form = null, manual = null, showClosed = false, undo = null, pending = false;
+let project = "", shown = null, data = null, connected = false, expanded = null, form = null, manual = null, showClosed = false, undo = null, pending = false;
 
 // Element builder. Text always goes through text nodes, so topic text can never become markup.
 function h(tag, props, ...children) {
@@ -126,7 +138,7 @@ async function api(body) {
     const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});
     const out = await r.json();
     if (!out.ok) toast(out.message);
-    else if (!["refresh", "visible"].includes(body.action)) getSelection().removeAllRanges();  // or the result stays invisible
+    else if (!["refresh", "visible", "card"].includes(body.action)) getSelection().removeAllRanges();  // or the result stays invisible
     return out;
   } catch {
     toast("The cs server is not running. Run \"cs ui\" again.");
@@ -173,6 +185,47 @@ async function done(list) {
   if (out.ok) toast(list.length > 1 ? list.length + " topics closed" : "Closed: " + list[0].title, () => api({action: "reopen", ids}));
 }
 async function save(body) { if ((await api(body)).ok) { form = null; draw(true); } }
+
+// Counts as a look at the project: the server decides whether that starts a new visit.
+const look = () => { if (project) api({action: "card", project}); };
+
+function projectOptions() {
+  const list = data.projects.slice();
+  if (project && !list.some(p => p.id === project)) list.push({id: project, name: project.split(/[\\/]/).pop()});
+  const label = p => list.filter(x => x.name === p.name).length > 1 ? p.name + " (" + p.id + ")" : p.name;
+  const fill = (select, first, value) => {
+    const options = [["", first], ...list.map(p => [p.id, label(p)])];
+    const key = JSON.stringify(options);
+    if (select.dataset.options !== key) {  // replacing them would close an open list
+      select.dataset.options = key;
+      select.replaceChildren(...options.map(([id, name]) => h("option", {value: id}, name)));
+    }
+    select.value = value;
+  };
+  fill($("proj"), "All projects", project);
+  fill($("addproj"), "No project", $("addproj").value || "");
+}
+
+async function act(index, key) {
+  const out = await api({action: "card_action", project, index});
+  if (out.ok) toast(out.message);
+  else if (out.message) { shown = key; draw(true); }
+}
+
+function cardBox() {
+  const c = project && data.cards[project];
+  if (!c) return null;
+  const name = project.split(/[\\/]/).pop();
+  return h("section", {class: "card", "aria-label": "Project card"},
+    h("div", {class: "chead"},
+      h("h2", {}, name), h("span", {class: "place"}, "since " + new Date(c.since).toLocaleDateString("en", {month: "short", day: "numeric"}) + (c.loading ? " · updating..." : "")),
+      button("Mark seen", "seen", () => api({action: "seen", project}), "link"),
+      c.actions.map((a, i) => button(a.label, "ac" + i, () => act(i, project + i), "b main"))),
+    c.error && h("p", {class: "warn"}, "card unavailable: " + c.error),
+    c.actions.map((a, i) => shown === project + i && h("div", {class: "cmd"}, h("code", {}, a.command), button("Copy", "acp" + i, () => copy(a.command)))),
+    c.sections.flatMap(s => [h("h3", {}, s.title, s.note && h("small", {}, s.note)),
+      h("ul", {}, s.lines.map(l => h("li", {class: "l-" + (["warn", "stale"].includes(l.tag) ? l.tag : "fact"), title: l.ref}, l.text)))]));
+}
 
 function mainButton(t, prefix) {
   const cls = prefix === "last" ? "b main" : "b";
@@ -234,7 +287,7 @@ function row(t) {
     h("div", {class: "line", onclick: toggle}, dot(t.runtime),
       h("div", {}, h("button", {class: "title", type: "button", "data-k": "t" + t.id, "aria-expanded": String(isOpen)}, t.title),
         h("span", {class: "place"}, place(t)), t.action && t.group !== "none" && h("div", {class: "act"}, t.short)),
-      h("div", {class: "side"}, t.person && h("span", {class: "who", title: t.person}, t.person),
+      h("div", {class: "side"}, t.due_mark && h("span", {class: "who"}, t.due_mark), t.person && h("span", {class: "who", title: t.person}, t.person),
         h("span", {class: "when", title: new Date(t.updated * 1000).toLocaleString()}, when(t.updated)), mainButton(t, "r"))),
     isOpen && details(t));
 }
@@ -253,20 +306,22 @@ function draw(force, focusKey) {
   pending = false;
   const key = focusKey || document.activeElement?.dataset?.k;
   const q = $("q").value.trim().toLowerCase();
-  const all = data.topics.filter(t => showClosed || !t.closed);
+  projectOptions();
+  const all = data.topics.filter(t => (showClosed || !t.closed) && (!project || t.project_path === project));
   const list = all.filter(t => !q || [t.title, place(t), t.action, t.person, t.context, ...t.later, ...t.refs].join(" ").toLowerCase().includes(q));
   const live = list.filter(t => !t.closed);
   const last = !q && live.filter(t => t.kind !== "note" && t.runtime !== "running").sort((a, b) => b.updated - a.updated)[0];
   $("app").replaceChildren(...[
     !connected && h("p", {class: "warn", role: "alert"}, "Not connected. Run \"cs ui\" again if this stays."),
     ...data.warnings.map(w => h("p", {class: "warn"}, w)),
+    cardBox(),
     last && h("section", {class: "last", "aria-label": "Last worked on"},
       h("div", {}, h("small", {}, ["Last worked on", when(last.updated), place(last)].filter(Boolean).join(" · ")),
         h("h2", {}, last.title), h("p", {}, last.group === "other" ? "Waiting for " + last.person + ": " + last.short : last.short || last.context)),
       mainButton(last, "last")),
     ...GROUPS.map(([k, name]) => group(k, name, live.filter(t => t.group === k))),
     showClosed && group("closed", "Closed", list.filter(t => t.closed)),
-    list.length === 0 && h("p", {class: "empty"}, q ? "No topic matches your search." : "No open topics. A topic appears here after your first prompt in a Claude Code session."),
+    list.length === 0 && h("p", {class: "empty"}, q ? "No topic matches your search." : project ? "No open topics in this project." : "No open topics. A topic appears here after your first prompt in a Claude Code session."),
     live.length > 0 && h("div", {class: "key"}, ["running", "open", "stopped"].map(s => h("span", {}, dot(s), RUNTIME[s]))),
   ].filter(Boolean));
   $("busy").textContent = data.updating ? "Updating summaries..." : "";
@@ -281,14 +336,15 @@ function connect() {
 
 $("q").addEventListener("input", () => draw(true));
 $("closed").addEventListener("click", e => { showClosed = !showClosed; e.target.setAttribute("aria-pressed", showClosed); e.target.textContent = showClosed ? "Hide closed" : "Show closed"; draw(true); });
-$("add").addEventListener("click", () => { $("addform").hidden = false; $("addtext").focus(); });
+$("proj").addEventListener("change", () => { project = $("proj").value; shown = null; draw(true); look(); });
+$("add").addEventListener("click", () => { $("addform").hidden = false; $("addproj").value = project; $("addtext").focus(); });
 $("addcancel").addEventListener("click", () => { $("addform").hidden = true; });
-$("addform").addEventListener("submit", async e => { e.preventDefault(); if ($("addtext").value.trim() && (await api({action: "add", text: $("addtext").value})).ok) { $("addtext").value = ""; $("addform").hidden = true; } });
+$("addform").addEventListener("submit", async e => { e.preventDefault(); if ($("addtext").value.trim() && (await api({action: "add", text: $("addtext").value, due: $("adddue").value, project: $("addproj").value})).ok) { $("addtext").value = ""; $("adddue").value = ""; $("addform").hidden = true; } });
 $("toast").lastElementChild.addEventListener("click", () => { $("toast").hidden = true; if (undo) undo(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { if (form) { form = null; draw(true); } else if (expanded) { expanded = null; draw(true); } } });
 document.addEventListener("selectionchange", () => { if (pending && !form && !String(getSelection())) draw(); });
 document.addEventListener("visibilitychange", () => api({action: "visible", value: !document.hidden}));
-addEventListener("focus", () => api({action: "refresh"}));
+addEventListener("focus", () => { api({action: "refresh"}); look(); });
 setInterval(() => draw(), 60000);
 connect();
 api({action: "refresh"});

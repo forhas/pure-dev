@@ -5,8 +5,9 @@ import re
 import shutil
 import subprocess
 import textwrap
+from datetime import date
 
-from cs_tool import opener, store
+from cs_tool import opener, projects, store
 
 GROUPS = (("you", "Needs you"), ("other", "Waiting for someone else"), ("none", "Nothing left to do"))
 
@@ -44,13 +45,22 @@ def _place(rec):
     return project, name[len(project) + 1:] if name.startswith(project + "-") else name
 
 
-def view(rec, states) -> dict:
+def view(rec, states, today=None) -> dict:
     first = next((s for s in rec["first_prompt"].splitlines() if s.strip() and not s.startswith("<")), "")
     group = rec["manual_status"] or rec["status"] or "you"
     if rec["kind"] == "note" or (rec["manual_next"] and not rec["manual_status"] and group == "none"):
         group = "you"
     person = (rec["manual_person"] if rec["manual_status"] else rec["person"]) or "someone"
+    due, due_mark = rec["due"], ""
+    if rec["kind"] == "note" and due:
+        now = (today or date.today()).isoformat()
+        if due > now:
+            group, person, due_mark = "other", "", "due " + due
+        else:
+            due_mark = "due today" if due == now else "overdue since " + due
     project, worktree = _place(rec)
+    main = projects.of(rec)
+    project = projects.name(main) if main else project
     action = " ".join((rec["manual_next"] or rec["action"] or rec["next_step"]).split())
     context = rec["context"]
     if rec["kind"] == "note":
@@ -61,7 +71,8 @@ def view(rec, states) -> dict:
     return {
         "id": rec["id"], "kind": rec["kind"], "closed": rec["state"] == "done",
         "title": rec["name"] or rec["topic"] or textwrap.shorten(first, 70, placeholder="...") or rec["id"][:8],
-        "project": project, "worktree": worktree, "group": group,
+        "project": project, "project_path": main, "worktree": worktree, "group": group,
+        "due": due, "due_mark": due_mark,
         "person": person if group == "other" else "",
         "action": action, "short": textwrap.shorten(action, 160, placeholder="..."),
         "later": rec["later"], "context": context, "refs": rec["refs"],

@@ -14,13 +14,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from cs_tool import opener, store, summarize, topics
+from cs_tool import card, opener, projects, store, summarize, topics
 
 PAGE = Path(__file__).with_name("ui.html")
 MAX_BODY = 64 * 1024
 MAX_CLOSED = 50
 OPENING_SECONDS = 120  # where the new terminal cannot be watched (WSL)
 RETRY_SECONDS = 60
+CARD_SECONDS = 60  # a provider runs at most this often per project
 
 
 class BadRequest(Exception):
@@ -51,7 +52,7 @@ class _Http(ThreadingHTTPServer):
 
 
 class Server:
-    def __init__(self, port=0, idle=15, first_idle=60, poll=3):
+    def __init__(self, port=0, idle=15, first_idle=60, poll=3, clock=time.time):
         self.key = secrets.token_urlsafe(24)
         self.idle, self.first_idle, self.poll = idle, first_idle, poll
         self.changed = threading.Condition()
@@ -62,6 +63,7 @@ class Server:
         self.refreshing, self.retry_at, self.errors = threading.Lock(), 0, []
         self.open_lock, self.starting = threading.Lock(), {}  # id -> (shell or None, time)
         self.states, self.asked = None, False
+        self.clock, self.cards, self.cards_lock = clock, {}, threading.Lock()  # project -> card state
         self.http = _Http(("127.0.0.1", port), _handler(self))
         self.port = self.http.server_address[1]
         # Windows reaches a server inside WSL through "localhost".
@@ -111,14 +113,18 @@ class Server:
     # -- data --
 
     def payload(self):
-        return self.data or {"topics": [], "warnings": [], "updating": False}
+        return self.data or {"topics": [], "warnings": [], "updating": False, "projects": [], "cards": {}}
 
     def update(self):
         states = self.states
         views, damaged = topics.snapshot(states, closed=True)
         closed = [v for v in views if v["closed"]][:MAX_CLOSED]
+        listed = {v["project_path"] for v in views if not v["closed"]} - {""}
         data = {"topics": [v for v in views if not v["closed"]] + closed,
-                "warnings": self.errors + damaged, "updating": self.refreshing.locked()}
+                "warnings": self.errors + damaged, "updating": self.refreshing.locked(),
+                "projects": sorted(({"id": p, "name": projects.name(p)} for p in listed),
+                                   key=lambda p: (p["name"].lower(), p["id"])),
+                "cards": self._card_views()}
         if states is None and self.asked:
             data["warnings"] = ["Could not read which sessions are running."] + data["warnings"]
         with self.changed:
@@ -150,6 +156,64 @@ class Server:
         threading.Thread(target=work, daemon=True).start()
         self.wake.set()
 
+    # -- cards --
+
+    def _show_card(self, project, seen=False):
+        """The owner looks at this project: count the render, and run its provider if that is due."""
+        if not card.has_provider(project):
+            with self.cards_lock:
+                self.cards.pop(project, None)
+            return
+        since = (projects.mark_seen if seen else projects.visit)(project, self.clock())
+        with self.cards_lock:
+            entry = self.cards.setdefault(project, {"result": None, "ran": None, "running": False})
+            entry["since"] = since
+            if entry["running"] or not (seen or entry["ran"] is None or self.clock() - entry["ran"] >= CARD_SECONDS):
+                return
+            entry["running"], entry["ran"] = True, self.clock()
+
+        def work():
+            used = None
+            while True:
+                with self.cards_lock:
+                    if used == entry["since"]:  # "mark seen" during a run needs one more
+                        entry["running"] = False
+                        break
+                    used = entry["since"]
+                try:
+                    result = card.run_provider(project, used)
+                except Exception as e:
+                    result = {"error": str(e)}
+                entry["result"] = result
+            self.wake.set()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _card_views(self):
+        with self.cards_lock:
+            entries = {p: dict(e) for p, e in self.cards.items()}
+        records = store.all_records()[0] if entries else []
+        views = {}
+        for project, entry in entries.items():
+            result = entry["result"]
+            good = result is not None and "error" not in result
+            views[project] = {
+                "since": entry["since"], "loading": entry["running"],
+                "error": "" if good or result is None else result["error"],
+                "sections": result["sections"] + card.cs_sections(project, entry["since"], records) if good else [],
+                "actions": [{"label": a["label"], "command": opener.prompt_command(project, a["prompt"])}
+                            for a in result["actions"]] if good else []}
+        return views
+
+    def _card_action(self, project, index):
+        with self.cards_lock:
+            result = self.cards.get(project, {}).get("result") or {}
+        actions = result.get("actions", [])
+        if type(index) is not int or not 0 <= index < len(actions):
+            raise BadRequest("index")
+        ok, message = opener.open_prompt(project, actions[index]["prompt"])
+        return {"ok": ok, "message": message}
+
     # -- actions --
 
     def act(self, body):
@@ -161,7 +225,13 @@ class Server:
         elif action == "visible":
             self.hidden = body.get("value") is False
         elif action == "add":
-            store.add_note(self._text(body, required=True))
+            due = self._text(body, "due")
+            project = self._project(body) if body.get("project") else ""
+            store.add_note(self._text(body, required=True), due=due, project=project)
+        elif action in ("card", "seen"):
+            self._show_card(self._project(body), seen=action == "seen")
+        elif action == "card_action":
+            return self._card_action(self._project(body), body.get("index"))
         elif action == "open":
             return self._open(self._record(body.get("id")))
         elif action in ("done", "reopen"):
@@ -198,6 +268,14 @@ class Server:
                 rec, states, lambda new: self.starting.__setitem__(rec["id"], (new, time.monotonic())))
         self.wake.set()
         return {"ok": ok, "message": message}
+
+    @staticmethod
+    def _project(body):
+        """Only a project that a record belongs to: the card runs a program from its folder."""
+        value = body.get("project")
+        if not isinstance(value, str) or value not in projects.known():
+            raise BadRequest("unknown project")
+        return value
 
     @staticmethod
     def _record(sid):
