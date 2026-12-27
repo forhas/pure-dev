@@ -230,7 +230,8 @@ class Read(Case):
         code, _, err = self.read("--channel", "C1", "--deadline", "0.1")
         self.assertEqual((code, err), (1, "slack: timed out\n"))
         self.assertLess(time.monotonic() - start, 3)
-        self.assertTrue(all(0 < timeout <= 0.1 for _, _, timeout in self.slack.calls))
+        # 1e-6: Windows' clock ticks ~15.6 ms, so `deadline - monotonic()` can exceed 0.1 by float error
+        self.assertTrue(all(0 < timeout <= 0.1 + 1e-6 for _, _, timeout in self.slack.calls))
 
     def test_the_default_deadline_fits_inside_the_cards_cap(self):
         self.read()
