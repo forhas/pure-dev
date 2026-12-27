@@ -43,7 +43,8 @@ Run `/cs:setup` once on each machine. Each machine keeps its own list: the dev b
 WSL each have their own.
 
 If `/cs:setup` warns that `~/.local/bin` is not on `PATH`, add it and open a new terminal. Then
-`cs ui` works from PowerShell, the Windows command prompt, Git Bash and Ubuntu.
+`cs ui` works from PowerShell, the Windows command prompt, Git Bash and Ubuntu (after `/cs:setup` on
+each machine). On Windows, `~/.local/bin` must be on `PATH` for both Git Bash and PowerShell.
 
 ### What `/cs:setup` changes
 
@@ -64,10 +65,11 @@ else in your settings changes.
 
 Used `cs` from its own clone (`cs.py install`) before? Install the plugin as above and run
 `/cs:setup`. It removes the old hooks from `~/.claude/settings.json` (so nothing is recorded
-twice) and the old `~/.claude/commands/done.md`, points the `cs` wrapper at the plugin, and keeps
+twice) and the old `~/.claude/commands/done.md` (only if you never edited it), points the `cs` wrapper at the plugin, and keeps
 all your records. It skips the first import, since your records already cover the history.
 
-Restart open Claude Code sessions afterwards. You may then delete the old clone.
+Restart open Claude Code sessions afterwards. Then you may delete the old clone, unless
+`/cs:setup` warned that a `cs` wrapper is not from `cs`: that one may still run the clone.
 
 ## The window
 
@@ -105,8 +107,8 @@ is the main checkout of a topic's folder, so a ticket worktree counts as its rep
 
 When a repo publishes a card (notion-dev does, from `/notion-dev:init` on), picking the project
 shows the card above its topics. `cs` runs the repo's card program, renders what it prints and
-knows nothing else about it. The program runs at most once a minute per project, with a 20 second
-limit, and costs no tokens. If it fails, the card says `card unavailable: <reason>` and the topics
+knows nothing else about it. The window runs the program at most once a minute per project
+(`cs card` runs it every time), with a 20 second limit, and costs no tokens. If it fails, the card says `card unavailable: <reason>` and the topics
 show as usual. A repo without a card just shows its topics.
 
 `cs` adds two sections of its own: **Due** (this project's notes due within 7 days) and **Closed
@@ -147,7 +149,7 @@ cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
 | `cs` | List open topics here, in the same groups |
 | `cs show 2` | Details of topic 2 and its manual command |
 | `cs 2` | Resume topic 2 here, or bring it to the front if it is open |
-| `/done` | Inside a session: close its topic (`/cs:done` works too) |
+| `/cs:done` | Inside a session: close its topic (`/done` works too, where Claude Code accepts the short name) |
 | `cs done 2 5` | Close topics |
 | `cs all` | List closed topics too |
 | `cs reopen 2` | Reopen a topic (numbers from `cs all`) |
@@ -195,7 +197,8 @@ close it.
   changes at every start.
 - A project card runs the program named in that repo's `.claude/notion-dev/card-provider.json`,
   from the repo's folder and never through a shell. The window runs it only for projects your
-  records belong to.
+  records belong to. A `card-provider.json` that git tracks is refused: only one written on your
+  machine can name a program.
 - `cleanupPeriodDays` controls how long Claude Code keeps transcripts. A topic can only be resumed
   while its transcript exists. Do not lower this value.
 

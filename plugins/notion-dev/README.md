@@ -23,7 +23,7 @@ sessions. notion-dev works without `cs` (run `/notion-dev:status` instead), but 
 | A task with no ticket | Just start a session. `cs` tracks it. |
 | Switch to another session | `cs ui` → **Open**. |
 | Resume unfinished work | The card's **In flight** line gives the command. Or **Open** the session in `cs`. |
-| Finish a task | A ticket run sets the Notion status itself. Close the topic with `/done` or **Done**. |
+| Finish a task | A ticket run sets the Notion status itself. Close the topic with `/cs:done` or **Done**. |
 | A reminder or a promise | `cs add "…" --due YYYY-MM-DD`, from the repo folder. |
 | Something changed (a mail, a decision) | Answer `yes` when Claude offers the fact, or run `/notion-dev:new-info "…"`. |
 
@@ -79,8 +79,8 @@ leftover worktree of a merged ticket is something to clean up, not to resume.
 ### Finishing, and the topic in `cs`
 
 A ticket run finishes itself: merge, recording, Notion status. The session stays on the `cs` list
-until you close its topic: `/done` in the session, or **Done** in the window. Any other session
-works the same way.
+until you close its topic: `/cs:done` in the session (`/done` works too, where Claude Code accepts
+the short name), or **Done** in the window. Any other session works the same way.
 
 ### Reminders and promises
 
@@ -168,8 +168,8 @@ shows one warning line, and the rest of the card still shows.
 | In flight | Stopped and live ticket runs, epic runs (their background sessions too), ticket worktrees, each with its resume command | run markers in `.claude/notion-dev/runs/` and `git worktree list` |
 | Waiting | An epic run that waits for your approval or an answer | the epic run's state |
 | Epics | Per open epic: the next ready ticket, `In progress:`, `Blocked:`, and the brief's last commit date | each brief's `## Next` |
-| Tickets | Open tickets no epic line shows, by status; "tickets as of <date>", marked stale after 7 days | the ticket list |
-| Done since | First-parent commits on `origin/<base>` (merges, tags, pulled reports), then tickets that reached a resolved status | `git fetch` (10 s; local refs if it fails, and the card says so) and the ticket list |
+| Tickets | Open tickets of no briefed epic, and none an epic line shows (a closed brief does not count), by status; "tickets as of <date>", marked stale after 7 days | the ticket list |
+| Done since | First-parent commits on `origin/<base>` (merges, tags, pushed reports), then tickets that reached a resolved status | `git fetch` (10 s; local refs if it fails, and the card says so) and the ticket list |
 | Sources | Per source: `N new` and the newest three lines, or the reason it failed | each source's `read` command (15 s each, in parallel) |
 | Due | Your `cs` notes for this project due within 7 days, overdue first | `cs` itself |
 | Closed topics | `cs` topics of this project closed since your last visit | `cs` itself |
@@ -271,11 +271,15 @@ query of the database also sets the "as of" time and drops tickets that are gone
 **Talk it through** always refreshes it. A response the hook cannot read changes nothing and is
 logged to the [issue log](#runtime-issue-log); it never fails the tool call.
 
+With no `tickets.json` yet, the card has no Tickets section at all. `/notion-dev:init` (step 9b) or
+`/notion-dev:status` fills it.
+
 **It can be behind.** A ticket created or edited only in the Notion web app shows on the card after
 the next notion-dev command reads it. The Tickets section says "tickets as of <date>", and marks it
 stale after 7 days. To refresh, use **Talk it through** or run `/notion-dev:status`.
 From the main checkout, `<python> <plugin>/scripts/tickets.py show --root .` prints the list
-(`<python>` is your `knowledge.python`, `<plugin>` the plugin's folder).
+(`<python>` is your `knowledge.python`; `<plugin>` is the installed plugin's folder,
+`~/.claude/plugins/cache/pure-dev/notion-dev/<version>`). Or ask any session to run `tickets.py show`.
 
 ## Upgrading from 3.x
 

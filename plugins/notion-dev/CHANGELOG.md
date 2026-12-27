@@ -26,7 +26,7 @@ starts from the same card.
 - **Project card** (`scripts/card.py`, card JSON v1 in `schema/card.v1.schema.json`): In flight
   (the `inflight` listing moved from `carlos.py`, unchanged), Waiting (an epic run that waits on an
   approval or an answer), Epics (each open brief's next ticket, `In progress:`, `Blocked:`),
-  Tickets (open tickets no epic line shows; `tickets as of <date>`, stale after 7 days), Done since
+  Tickets (open tickets of no briefed epic, and none an epic line shows; `tickets as of <date>`, stale after 7 days), Done since
   (first-parent commits on `origin/<base>` after a 10 s `git fetch`, and tickets resolved since),
   and Sources (`N new` and the newest three lines per source). Read-only, offline except `git
   fetch` and the sources; a failing section is one `warn` line and the rest still shows.
@@ -57,7 +57,8 @@ starts from the same card.
 - **`/notion-dev:status`** replaces the agent: a command with no state. It runs one full ticket
   query with no status filter, the card, each source in full and the open briefs' `## Next` and
   `## Open threads`, then reports IN FLIGHT, BLOCKED ON YOU, DUE, WAITING ON, DONE SINCE, NEXT (top
-  3, with why, command and who) and INCONSISTENCIES, ordered by `priorityOrder`. New facts from
+  3, with why, command and who) and INCONSISTENCIES, ordered by `priorityOrder`. Dated notes come
+  from `cs card` when `cs` is installed; without it the report says DUE has none. New facts from
   sources go on the `--offer` card.
 - **`/notion-dev:init`** gains four steps after the existing ones: sources (none, email, Slack via
   `resolve`; prints the `set-token` command and the scopes when no token exists, then smoke-tests
@@ -69,8 +70,9 @@ starts from the same card.
   in Carlos's memory becomes a `cs add … --due … --project …` note, a `create-task` line, or is
   dropped; sources that repeat a card section are offered for removal; the `carlos-state` worktree
   is removed (uncommitted notes committed first, never `--force`), then the branch, local and
-  remote, each on its own yes; the stale `.git/info/exclude` line goes. Every other command refuses
-  a 3.x config and names init.
+  remote, each on its own yes; the stale `.git/info/exclude` line goes. Every other command,
+  `next-task` included, refuses a 3.x config and names init. Background git never opens a Git
+  Credential Manager window (`GCM_INTERACTIVE=never`).
 - **Removed:** `agents/carlos.md`; `scripts/carlos.py` (state, due, guard, launch, new-info prompt,
   adopt-karlos); `hooks/carlos-hook.sh` and its `SessionStart` and `PreToolUse` entries; the "N
   items in flight" startup line and `NOTION_DEV_CARLOS_DUE`; the `carlos-state` branch mechanism;

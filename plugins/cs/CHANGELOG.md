@@ -30,6 +30,9 @@ and keeps every record in `~/.claude/cs/`. Restart open sessions; the old clone 
   does) gets a card above its topics. `cs` runs the named program without a shell, at most once a
   minute, with a 20 s limit, renders its card JSON v1 and knows nothing else about it. A failure
   shows `card unavailable: <reason>`. `cs` adds **Due** and **Closed topics** from its own records.
+- A `card-provider.json` tracked by git is not run. One that names a script which is gone says to
+  start a session in the project, which republishes it. `--project` and `cs card` also take a
+  folder, so a project `cs` has no record of works. `cs uninstall` deletes only wrappers `cs` wrote.
 - **Talk it through**, and any other card action, opens a new terminal in the project's main
   checkout running `claude "<prompt>"`, or shows the command where Open is unsupported. Only
   prompts of plain characters are accepted, so nothing can reach `cmd.exe` as a metacharacter or

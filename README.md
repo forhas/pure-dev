@@ -48,7 +48,7 @@ Python 3.8 checks pass. The tag identifies the exact tested push SHA, not a late
 
 Rerunning a successful release is safe: an existing tag at the same commit is a
 no-op; a conflicting tag fails and is never moved. A push with no notion-dev changes
-does not create a tag. Changed plugin files require a version bump; versions must
+does not create a tag. `cs` is not tagged; its version is the manifest's. Changed plugin files require a version bump; versions must
 increase. A batched push tags its final verified version, not intermediate commits.
 The helper requires available history and a normal ancestor-to-descendant push;
 missing history or a force-push boundary fails closed. Retry a failed tagging job
