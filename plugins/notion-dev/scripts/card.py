@@ -403,7 +403,8 @@ def ticket_text(key, ticket):
 
 
 def tickets(root, shown=()):
-    """Unresolved tickets whose key no epic line shows, by status."""
+    """Unresolved tickets outside any epic, by status: no `epic` field, and no epic line shows the key
+    (that covers the epic's own ticket, and a child the list has not tagged)."""
     listed = ticket_list(root)
     if listed is None:
         return None
@@ -412,7 +413,7 @@ def tickets(root, shown=()):
     stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
     done = resolved_statuses(root)
     rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
-                   if k not in shown and t.get("status") not in done), key=lambda row: row[:2])
+                   if not t.get("epic") and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
     lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
              for status, _, key, t in rows]
     note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")

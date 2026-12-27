@@ -195,9 +195,11 @@ class EpicTests(Repo):
 
 
 class TicketTests(Repo):
-    def test_open_tickets_not_shown_under_an_epic_by_status(self):
+    def test_open_tickets_outside_any_epic_by_status(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
         self.tickets_file(STO_70={"title": "shown", "status": "Backlog"},
+                          STO_71={"title": "unshown child", "status": "Backlog", "epic": "STO-60"},
+                          STO_90={"title": "child of a briefless epic", "status": "Backlog", "epic": "STO-99"},
                           STO_10={"title": "ten", "status": "In Progress", "url": "https://n/10"},
                           STO_9={"title": "nine", "status": "Backlog"},
                           STO_8={"title": "eight", "status": "Done"},
