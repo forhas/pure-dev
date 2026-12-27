@@ -132,8 +132,9 @@ def _apply(rec, fields):
     facts = {} if rec["repo_root"] or not rec["cwd"] else hook.place(rec["cwd"])
 
     def apply(cur):
-        if cur:
-            cur.update(fields, waiting_on="", next_step="")
+        # An older snapshot that finishes last must not replace a newer summary.
+        if cur and cur.get("summarized_seq", 0) <= sent:
+            cur.update(fields, waiting_on="", next_step="", summarized_seq=sent)
             cur["repo_root"] = cur["repo_root"] or facts.get("repo_root")
             cur["turns"] = [t for t in cur["turns"] if t["seq"] > sent]
         return cur

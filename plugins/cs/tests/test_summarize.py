@@ -26,6 +26,21 @@ class SummarizeTest(HomeCase):
                          ("Litecoin", "you", "Send the email.", ["Record it"], ["STO-29"]))
         self.assertEqual(rec["turns"], [])
 
+    def test_an_older_snapshot_never_overwrites_a_newer_summary(self):
+        old = self.record()
+
+        def add(rec):
+            store.add_turn(rec, "user", "newer question")
+            return rec
+
+        store.update("s1", add)
+        newer = json.dumps({**json.loads(GOOD), "action": "Answer the newer question."})
+        summarize.refresh([store.load("s1")], run=lambda p: newer)
+        summarize.refresh([old], run=lambda p: GOOD)
+        rec = store.load("s1")
+        self.assertEqual(rec["action"], "Answer the newer question.")
+        self.assertEqual(rec["turns"], [])
+
     def test_turn_added_during_call_survives(self):
         def run(prompt):
             def add(rec):
