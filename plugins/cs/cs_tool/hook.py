@@ -11,6 +11,8 @@ from pathlib import Path
 from cs_tool import store
 
 INJECTED = re.compile(r"\s*<(task-notification|system-reminder)\b")
+# /done or the namespaced /cs:done, with or without arguments.
+DONE = re.compile(r"/(cs:)?done(\s.*)?", re.S)
 DONE_REPLY = json.dumps({"decision": "block", "reason": "cs: topic closed."})
 
 
@@ -32,7 +34,7 @@ def _prompt(sid, payload):
     text = payload.get("prompt") or ""
     if INJECTED.match(text):
         return ""
-    if text.strip() in ("/done", "/cs:done"):  # plain command, or namespaced plugin command
+    if DONE.fullmatch(text.strip()):
         def close(rec):
             if rec:
                 rec["state"] = "done"

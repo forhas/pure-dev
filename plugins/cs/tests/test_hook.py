@@ -59,6 +59,21 @@ class HookTest(HomeCase):
         self.assertEqual(rec["state"], "done")
         self.assertEqual(len(rec["turns"]), 1)
 
+    def test_done_with_arguments_closes_and_blocks(self):
+        for i, text in enumerate(("/done now", "/cs:done 3", "/cs:done\nthanks")):
+            sid = "a%d" % i
+            hook.handle(prompt("a", sid=sid), {})
+            out = hook.handle(prompt(text, sid=sid), {})
+            self.assertEqual(json.loads(out)["decision"], "block", text)
+            rec = store.load(sid)
+            self.assertEqual((rec["state"], len(rec["turns"])), ("done", 1), text)
+
+    def test_a_longer_command_name_is_an_ordinary_prompt(self):
+        for i, text in enumerate(("/done-later", "/cs:donex now", "please /done")):
+            sid = "b%d" % i
+            self.assertEqual(hook.handle(prompt(text, sid=sid), {}), "", text)
+            self.assertEqual(store.load(sid)["state"], "open", text)
+
     def test_new_prompt_reopens(self):
         hook.handle(prompt("a"), {})
         hook.handle(prompt("/done"), {})

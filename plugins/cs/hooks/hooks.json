@@ -1,6 +1,18 @@
 {
-  "description": "cs: record each session's prompts and replies, and close the topic on /done.",
+  "description": "cs: record each session's prompts and replies, close the topic on /done, and keep the cs command pointed at this version.",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/cs-hook.sh\" refresh-wrapper",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "matcher": "*",

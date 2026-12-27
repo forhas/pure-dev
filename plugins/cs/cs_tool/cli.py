@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from cs_tool import importer, install, opener, server, store, summarize, topics
+from cs_tool import importer, install, opener, server, setup, store, summarize, topics
 
 USAGE = """usage:
   cs ui                      open the window
@@ -19,6 +19,7 @@ USAGE = """usage:
   cs next <n> [text]         set the next step by hand (no text: clear it)
   cs add <text>              add a note with no session
   cs import [days]           add sessions of the last 30 days
+  cs setup                   set up this machine for the cs plugin (/cs:setup)
   cs install | uninstall     set up or remove hooks, command and wrapper"""
 
 
@@ -210,6 +211,8 @@ def _command(argv) -> int:
         return 0
     if cmd in ("install", "uninstall") and not args:
         action = install.install if cmd == "install" else install.uninstall
-        return action(config_dir(), Path.home() / ".local" / "bin")
+        return action(config_dir(), install.bin_dir_default())
+    if cmd == "setup" and not args:
+        return setup.setup(config_dir(), install.bin_dir_default(), install.SCRIPT.parent)
     print(USAGE)
     return 0 if cmd in ("help", "-h", "--help") else 2
