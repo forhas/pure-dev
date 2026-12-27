@@ -250,6 +250,26 @@ class Read(Case):
             code, out, err = self.read()
             self.assertEqual((code, out, err), (1, "", "slack: conversations.history: %s\n" % expected))
 
+    def test_every_http_error_is_closed(self):
+        closed = []
+
+        class Recorded(HTTPError):
+            def close(self):
+                closed.append((self.code, self.headers.get("Retry-After")))
+                super().close()
+
+        def error(status, after=None):
+            headers = {"Retry-After": after} if after else {}
+            return Recorded("https://slack.com/api/", status, "limited", headers, io.BytesIO(b""))
+
+        for queue, expected in (([error(500)], [(500, None)]),
+                                ([error(429, "30")], [(429, "30")]),
+                                ([error(429, "3"), {"ok": True, "messages": []}], [(429, "3")])):
+            del closed[:]
+            self.slack.queues["conversations.history"] = queue
+            self.read()
+            self.assertEqual(closed, expected)
+
     def test_a_rejected_token_names_set_token(self):
         for error in ("invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"):
             self.slack.queues["conversations.history"] = [{"ok": False, "error": error}]

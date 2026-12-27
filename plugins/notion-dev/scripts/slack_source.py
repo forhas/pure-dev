@@ -76,12 +76,15 @@ def call(method, params, token, deadline, opener=None):
             with (opener or OPENER).open(request, timeout=remaining) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            if error.code != 429:
-                raise ApiError(method, "HTTP %d" % error.code)
             try:
-                wait = max(float(error.headers.get("Retry-After")), 0)
-            except (TypeError, ValueError):
-                wait = 1.0
+                if error.code != 429:
+                    raise ApiError(method, "HTTP %d" % error.code)
+                try:
+                    wait = max(float(error.headers.get("Retry-After")), 0)
+                except (TypeError, ValueError):
+                    wait = 1.0
+            finally:
+                error.close()           # it holds the response; unclosed, Python 3.14 warns
             if wait >= deadline - time.monotonic():
                 raise timed_out()
             SLEEP(wait)
