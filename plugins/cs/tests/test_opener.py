@@ -1,4 +1,5 @@
 import base64
+import os
 import subprocess
 import sys
 import unittest
@@ -30,7 +31,8 @@ class CommandTest(HomeCase):
         if sys.platform == "win32":
             out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", cmd.split("; claude")[0] + "; (Get-Location).Path"],
                                  capture_output=True, text=True, timeout=60).stdout
-            self.assertEqual(out.strip(), str(self.odd))
+            # by identity: TEMP may be an 8.3 short path, which PowerShell prints in full
+            self.assertTrue(os.path.samefile(out.strip(), str(self.odd)), out)
 
     @unittest.skipIf(sys.platform == "win32", "POSIX shell")
     def test_manual_command_posix_runs_with_odd_folder(self):
