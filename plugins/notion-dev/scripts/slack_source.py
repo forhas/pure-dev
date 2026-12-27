@@ -16,6 +16,7 @@ import getpass
 import json
 import os
 import re
+import shlex
 import socket
 import sys
 import tempfile
@@ -35,6 +36,7 @@ SKIPPED = ("channel_join", "channel_leave", "group_join", "group_leave")
 AUTH_ERRORS = ("invalid_auth", "not_authed", "token_revoked")
 TOKEN = re.compile(r"xox[!-~]+")          # printable ASCII, no spaces: safe in an HTTP header
 TEAM = re.compile(r"[A-Za-z0-9]+")        # it names a file
+PTY_PIPE = re.compile(r"\\(msys|cygwin)-[0-9a-f]+-pty[0-9]+-")   # mintty's stdin, as Windows names it
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -121,8 +123,39 @@ def token_path(team):
 
 
 def set_token_command(team):
-    """The command first: the card keeps only the start of a source's error line."""
-    return "slack_source.py set-token --team %s (in %s)" % (team, Path(__file__).resolve().parent.as_posix())
+    """`set-token` with this interpreter and script, as a shell takes it."""
+    words = [Path(sys.executable).as_posix(), Path(__file__).resolve().as_posix()]
+    return " ".join([shlex.quote(word) for word in words] + ["set-token", "--team", shlex.quote(team)])
+
+
+def pipe_name(handle):
+    """Windows' name for the pipe or file behind a handle, or "" when it has none."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FileNameInfo(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("name", wintypes.WCHAR * 1024)]
+
+    query = ctypes.WinDLL("kernel32").GetFileInformationByHandleEx
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    query.restype = wintypes.BOOL
+    info = FileNameInfo()
+    if not query(handle, 2, ctypes.byref(info), ctypes.sizeof(info)):      # 2: FileNameInfo
+        return ""
+    return info.name[:info.length // 2]                                    # the length is in bytes
+
+
+def echoing_terminal():
+    """Is stdin an MSYS or Cygwin terminal that native Python sees as a plain pipe? Such a
+    terminal shows what is typed, and `isatty()` is False there."""
+    if os.name != "nt":
+        return False
+    try:
+        import msvcrt
+        name = pipe_name(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(PTY_PIPE.search(name))
 
 
 def read_token(team):
@@ -141,6 +174,9 @@ def set_token(team):
     path = token_path(team)
     if sys.stdin.isatty():
         token = getpass.getpass("Slack user token (xoxp-..., input hidden): ").strip()
+    elif echoing_terminal():
+        raise Failure("slack: this terminal would show the token; run this, paste the token, press Enter: "
+                      "read -rs T && printf '%%s\\n' \"$T\" | %s; unset T" % set_token_command(team))
     else:
         token = sys.stdin.readline().strip()
     if not TOKEN.fullmatch(token):
@@ -315,7 +351,7 @@ def main(argv=None):
         reason = str(failure)
         if args.command != "set-token" and getattr(failure, "code", None) in AUTH_ERRORS:
             reason = "slack: %s; run %s" % (failure.code, set_token_command(args.team))
-        print(" ".join(reason.split()), file=sys.stderr)
+        print(" ".join(reason.splitlines()), file=sys.stderr)      # a printed command keeps its spaces
         return 1
     except KeyboardInterrupt:
         return 130

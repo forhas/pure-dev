@@ -7,6 +7,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import socket
 import stat
 import subprocess
@@ -253,12 +255,13 @@ class Read(Case):
             code, out, err = self.read()
             self.assertEqual((code, out, err.count("\n")), (1, "", 1))
             self.assertIn(error, err)
-            self.assertIn("slack_source.py set-token --team " + TEAM, err)
+            self.assertTrue(err.startswith("slack: %s; run " % error))
+            self.assertIn(slack_source.set_token_command(TEAM), err)
             self.assertNotIn(TOKEN, self.output)
 
     def test_a_rejected_token_at_any_method_names_set_token(self):
         self.slack.queues["conversations.list"] = [{"ok": False, "error": "token_revoked"}]
-        self.assertIn("set-token --team", self.read("--dm", "U0DM")[2])
+        self.assertIn(slack_source.set_token_command(TEAM), self.read("--dm", "U0DM")[2])
 
     def test_nothing_to_read_is_a_usage_error(self):
         with self.assertRaises(SystemExit) as caught:
@@ -274,8 +277,8 @@ class MissingToken(Case):
     def test_missing_token_is_one_line_naming_set_token(self):
         code, out, err = self.read()
         self.assertEqual((code, out, err.count("\n")), (1, "", 1))
-        self.assertIn("no token for team " + TEAM, err)
-        self.assertIn("slack_source.py set-token --team " + TEAM, err[:120])
+        self.assertIn("no token for team " + TEAM, err[:120])
+        self.assertIn(slack_source.set_token_command(TEAM), err)
         self.assertEqual(self.slack.calls, [])
 
     def test_a_damaged_token_file_is_refused_without_echoing_it(self):
@@ -283,7 +286,7 @@ class MissingToken(Case):
             self.with_token(damaged)
             code, _, err = self.read()
             self.assertEqual((code, err.count("\n")), (1, 1))
-            self.assertIn("set-token --team", err)
+            self.assertIn(slack_source.set_token_command(TEAM), err)
             self.assertNotIn("abc", err)
             self.assertNotIn("not-a-token", err)
         self.assertEqual(self.slack.calls, [])
@@ -358,6 +361,71 @@ class SetToken(Case):
         self.assertIn("invalid_auth", err)
         self.assertFalse(self.token_file().exists())
         self.assertNotIn(TOKEN, self.output)
+
+
+class EchoingTerminal(Case):
+    """mintty without ConPTY: stdin is a pipe to Python, and the terminal shows what is typed."""
+
+    def refusal(self):
+        stdin = mock.Mock()
+        stdin.isatty.return_value = False
+        err = io.StringIO()
+        with mock.patch.object(slack_source, "echoing_terminal", return_value=True), \
+                mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stderr(err):
+            code = slack_source.main(["set-token", "--team", TEAM])
+        self.assertEqual(stdin.readline.call_count + stdin.read.call_count, 0)
+        return code, err.getvalue()
+
+    def test_refuses_before_reading_and_prints_the_command_that_works_there(self):
+        code, err = self.refusal()
+        self.assertEqual((code, err.count("\n"), self.slack.calls), (1, 1, []))
+        self.assertTrue(err.startswith("slack: this terminal would show the token"))
+        self.assertTrue(err.rstrip("\n").endswith(
+            "read -rs T && printf '%%s\\n' \"$T\" | %s; unset T" % slack_source.set_token_command(TEAM)))
+        self.assertFalse(self.token_file().exists())
+
+    def test_the_command_names_this_interpreter_and_script_quoted_only_when_needed(self):
+        script = (SCRIPTS / "slack_source.py").resolve().as_posix()
+        for python in ("/usr/bin/python3", "C:/Program Files/Python/python.exe"):
+            with mock.patch.object(sys, "executable", python):
+                command = slack_source.set_token_command(TEAM)
+            self.assertEqual(shlex.split(command), [python, script, "set-token", "--team", TEAM])
+            self.assertEqual(command.startswith(python + " "), " " not in python)
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "a bare `bash` on Windows may be WSL's")
+    def test_the_printed_command_runs_as_printed(self):
+        command = "read -rs T" + self.refusal()[1].rstrip("\n").split("read -rs T", 1)[1]
+        done = subprocess.run(["bash", "-c", command], input=b"not-a-token\n", capture_output=True, timeout=30,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertIn(b"that is not a Slack token", done.stderr)
+        self.assertNotIn(b"not-a-token", done.stdout + done.stderr)
+
+    def test_a_real_pipe_is_read_as_before(self):
+        self.slack.queues["auth.test"] = [{"ok": True, "team_id": TEAM}]
+        with mock.patch.object(slack_source, "echoing_terminal", return_value=False):
+            self.assertEqual(self.run_main("set-token", "--team", TEAM, stdin=TOKEN + "\n")[0], 0)
+        self.assertEqual(self.token_file().read_text(encoding="utf-8"), TOKEN + "\n")
+
+    @unittest.skipIf(os.name == "nt", "the point is the other platforms")
+    def test_off_windows_no_windows_call_is_made(self):
+        with mock.patch.object(slack_source, "pipe_name") as named, \
+                mock.patch("ctypes.WinDLL", create=True) as dll:
+            self.assertFalse(slack_source.echoing_terminal())
+        self.assertEqual((named.call_count, dll.call_count), (0, 0))
+
+    @unittest.skipUnless(os.name == "nt", "calls Windows")
+    def test_on_windows_an_ordinary_pipe_is_not_a_terminal(self):
+        read_end, write_end = os.pipe()
+        self.addCleanup(os.close, write_end)
+        with os.fdopen(read_end) as stream, mock.patch.object(sys, "stdin", stream):
+            self.assertFalse(slack_source.echoing_terminal())
+
+    def test_only_terminal_pipe_names_match(self):
+        for name in ("\\msys-1888ae32e00d56aa-pty0-from-master", "\\cygwin-e022582115c10879-pty12-from-master"):
+            self.assertTrue(slack_source.PTY_PIPE.search(name), name)
+        for name in ("", "\\Win32Pipes.0000.0001", "\\msys-1888ae32e00d56aa-13680-pipe-0x1",
+                     "\\Users\\me\\msys-notes-pty.txt"):
+            self.assertFalse(slack_source.PTY_PIPE.search(name), name)
 
 
 class Resolve(Case):
