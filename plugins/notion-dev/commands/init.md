@@ -448,7 +448,7 @@ Print a short summary:
 
 ## Migrating a 3.x project
 
-4.0.0 retired the Carlos agent: his config keys move to the top level and his state is offered to the owner before it goes. Show each step before applying it and apply it on the owner's yes. Under `--non-interactive` never ask: apply steps 1, 3, 5 and 6, only the worktree removal of step 4, and none of step 2; the report lists what is left with its commands. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" plan --root <main>` (step 1's plan) is the input of every step.
+4.0.0 retired the Carlos agent: his config keys move to the top level and his state is offered to the owner before it goes. Show each step before applying it and apply it on the owner's yes. Under `--non-interactive` never ask: apply steps 1, 3, 5 and 6, only the worktree removal of step 4 (with its commit), and none of step 2; the report lists what is left with its commands. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" plan --root <main>` (step 1's plan) is the input of every step.
 
 1. **Config.** Show the plan's `changes`, a `conflict:` line first. On yes:
    ```bash
@@ -464,7 +464,14 @@ Print a short summary:
    ```bash
    git -C <main> worktree remove .claude/agent-memory/carlos
    ```
-   Refused (uncommitted changes) → show why and keep it; never `--force`. Then, on a separate yes, delete the local branch — name `unpushed` commits first:
+   Refused with a non-empty `dirty` (uncommitted notes) → show `dirty` and the diff, and on its own yes commit them onto `carlos-state`, then run the removal again:
+   ```bash
+   git -C <main>/.claude/agent-memory/carlos diff HEAD
+   ```
+   ```bash
+   git -C <main>/.claude/agent-memory/carlos add -A && git -C <main>/.claude/agent-memory/carlos commit -m "carlos: uncommitted state, kept by the migration"
+   ```
+   Under `--non-interactive` commit without asking (it only preserves the owner's notes), retry, and report it. Declined, or refused for another reason → keep the worktree and say why; never `--force`. Then run `plan` again (its `unpushed` now counts that commit) and, on a separate yes, delete the local branch — name `unpushed` commits first:
    ```bash
    git -C <main> branch -D carlos-state
    ```

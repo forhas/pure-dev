@@ -5,6 +5,7 @@ Fixtures are SYNTHETIC: invented project, people and items.
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -139,6 +140,8 @@ class Project(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], check=True, capture_output=True)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
         git(self.root, "remote", "add", "origin", str(self.remote))
+        git(self.root, "config", "user.name", "t")
+        git(self.root, "config", "user.email", "t@example.com")
         (self.root / ".claude").mkdir()
         self.config = self.root / ".claude/notion-dev.config.json"
         shutil.copyfile(str(FIXTURES / "config-3.6.1.json"), str(self.config))
@@ -213,6 +216,52 @@ class CliTests(Project):
         self.assertEqual(self.cli("check", code=2)[1].strip(), LINE)
         self.cli("apply-config")
         self.assertEqual(self.cli("check"), ("", ""))
+
+
+def step_four(main):
+    """The commands `/notion-dev:init` step 4 gives, as argument lists for this fixture."""
+    text = (ROOT / "plugins/notion-dev/commands/init.md").read_text(encoding="utf-8")
+    step = text.split("\n4. **State.**")[1].split("\n5. **Exclude line.**")[0]
+    found = {}
+    for block in re.findall(r"```bash\n(.*?)```", step, re.S):
+        commands = [shlex.split(part.replace("<main>", main.as_posix()))
+                    for part in block.strip().split(" && ")]
+        found["commit" if "commit" in commands[-1] else commands[0][3] + " " + commands[0][4]] = commands
+    return found
+
+
+class DirtyWorktreeTests(Project):
+    """Carlos left uncommitted notes: the plain removal refuses, committing them clears the way."""
+
+    def run_commands(self, commands):
+        return [subprocess.run(command, capture_output=True, encoding="utf-8") for command in commands]
+
+    def test_plan_reports_the_uncommitted_state(self):
+        self.assertEqual(json.loads(self.cli("plan")[0])["dirty"], [])
+        with open(str(self.state / "MEMORY.md"), "a", encoding="utf-8") as stream:
+            stream.write("- a late note\n")
+        (self.state / "draft.md").write_text("draft\n", encoding="utf-8")
+        dirty = json.loads(self.cli("plan")[0])["dirty"]
+        self.assertEqual(sorted(line.split()[-1] for line in dirty), ["MEMORY.md", "draft.md"])
+
+    def test_the_init_commands_commit_the_edit_then_remove_the_worktree(self):
+        commands = step_four(self.root)
+        self.assertFalse([word for block in commands.values() for command in block for word in command
+                          if word in ("--force", "-f") and "worktree" in command])
+        with open(str(self.state / "MEMORY.md"), "a", encoding="utf-8") as stream:
+            stream.write("- a late note\n")
+        (self.state / "draft.md").write_text("draft\n", encoding="utf-8")
+        refused = self.run_commands(commands["worktree remove"])[0]
+        self.assertNotEqual(refused.returncode, 0, "uncommitted notes must block the removal")
+        self.assertTrue(self.state.is_dir())
+        for done in self.run_commands(commands["commit"]):
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(self.cli("plan")[0])["unpushed"], 1)
+        removed = self.run_commands(commands["worktree remove"])[0]
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertFalse(self.state.exists())
+        self.assertIn("- a late note", git(self.root, "show", "carlos-state:MEMORY.md"))
+        self.assertIn("draft", git(self.root, "show", "carlos-state:draft.md"))
 
 
 class LoadPointTests(Project):

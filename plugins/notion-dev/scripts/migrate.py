@@ -165,9 +165,15 @@ def plan(root):
         ahead = int(out) if ok else None
     exclude = exclude_file(root)
     drafts = (config.get("carlos") or {}).get("draftsDir") or "carlos-drafts"
+    worktree, dirty = None, []
+    if (root / STATE / ".git").exists():
+        worktree = str(root / STATE)
+        ok, out, error = git(["status", "--porcelain"], worktree)
+        require(ok, "git status failed in " + worktree + ": " + error)
+        dirty = [line.strip() for line in out.splitlines()]      # what would block the removal
     return {"needed": is_old(config), "changes": changes, "project": root.name, "memory": memory, "items": items,
             "duplicate_sources": duplicates,
-            "worktree": str(root / STATE) if (root / STATE / ".git").exists() else None,
+            "worktree": worktree, "dirty": dirty,
             "branch": branch, "remote_branch": bool(listed) if remote else has_tracking, "unpushed": ahead,
             "exclude": exclude.is_file() and any(map(excludes, exclude.read_text(encoding="utf-8").splitlines())),
             "drafts": str(root / drafts) if (root / drafts).is_dir() else None}

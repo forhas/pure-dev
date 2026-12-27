@@ -77,18 +77,27 @@ assert_order "init.md migration order: config, items, sources, state, exclude, c
   "items" '^2[.] \*\*Open items[.]\*\*' \
   "duplicate sources" 'scripts/migrate[.]py" drop-sources --root <main> --name' \
   "worktree" '^   git -C <main> worktree remove [.]claude/agent-memory/carlos$' \
+  "diff" '^   git -C <main>/[.]claude/agent-memory/carlos diff HEAD$' \
+  "commit" '^   git -C <main>/[.]claude/agent-memory/carlos add -A && git -C <main>/[.]claude/agent-memory/carlos commit -m ' \
   "local branch" '^   git -C <main> branch -D carlos-state$' \
   "remote branch" '^   git -C <main> push origin --delete carlos-state$' \
   "exclude" 'scripts/migrate[.]py" unexclude --root <main>$' \
   "card" '^6[.] \*\*Card[.]\*\* Run steps 9b .*, 9c .* and 9a ' \
   "report" '^7[.] \*\*Report:\*\*'
 assert_present "init.md: never asking applies steps 1, 3, 5, 6 and no branch deletion or item choice" "$IN" "$S" "$E" \
-  '`--non-interactive` never ask: apply steps 1, 3, 5 and 6, only the worktree removal of step 4, and none of step 2'
+  '`--non-interactive` never ask: apply steps 1, 3, 5 and 6, only the worktree removal of step 4 [(]with its commit[)], and none of step 2'
 assert_present "init.md: each step is shown, then applied on the owner's yes" "$IN" "$S" "$E" \
   'Show each step before applying it and apply it on the owner.s yes'
 assert_present "init.md: a note runs its \`cs\` command when \`command -v cs\` finds it" "$IN" "$S" "$E" \
   '\*\*note\*\* \(run its `note` command from `<main>` when `command -v cs` succeeds'
 assert_present "init.md: a ticket prints its \`ticket\` line" "$IN" "$S" "$E" '\*\*ticket\*\* \(print its `ticket` line\)'
+assert_present "init.md: a non-empty \`dirty\` is shown and committed onto \`carlos-state\` on its own yes, then removed again" "$IN" "$S" "$E" \
+  'Refused with a non-empty `dirty` .*on its own yes commit them onto `carlos-state`, then run the removal again'
+assert_present "init.md: under \`--non-interactive\` the commit needs no asking, then the removal is retried" "$IN" "$S" "$E" \
+  '^   Under `--non-interactive` commit without asking .*retry, and report it'
+assert_present "init.md: \`unpushed\` is read again, from a new \`plan\`, before the branch goes" "$IN" "$S" "$E" \
+  'run `plan` again \(its `unpushed` now counts that commit\)'
+assert_absent "init.md: the worktree removal is never given \`--force\`" "$IN" "$S" "$E" 'worktree remove .*(--force| -f( |$))'
 assert_present "init.md: each branch deletion takes its own yes" "$IN" "$S" "$E" 'on a separate yes, delete the local branch'
 assert_present "init.md: the remote branch takes another yes, on \`remote_branch\`" "$IN" "$S" "$E" 'on another yes, when `remote_branch`'
 assert_present "init.md: a refused removal is never forced with \`--force\`" "$IN" "$S" "$E" 'never `--force`'
