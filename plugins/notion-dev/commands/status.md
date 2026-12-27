@@ -21,16 +21,17 @@ cannot show; go on with the rest.
 
 ## 1. Refresh the ticket list
 
-Run one full ticket query over the configured data source, in the call shape of
-`${CLAUDE_PLUGIN_ROOT}/skills/ticket-system/references/query.md`. The plugin's hook reads the
-result and rewrites `tickets.json`; write nothing yourself.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ticket-system/references/query.md` for the call shape, then run
+one full ticket query over the configured data source. The plugin's hook takes the result and
+rewrites `tickets.json`; write nothing yourself.
 
 ```sql
-SELECT url, "userDefined:<idProperty>" AS id, "<title property>" AS title, "<statusProperty>" AS status, "<typeProperty>" AS type, "<parentTaskProperty>" AS parent, "<epicMarkerProperty>" AS epic_marker FROM "collection://<dataSourceId>" WHERE "<statusProperty>" IN (<every status>) LIMIT 1000
+SELECT url, "userDefined:<idProperty>" AS id, "<title property>" AS title, "<statusProperty>" AS status, "<typeProperty>" AS type, "<parentTaskProperty>" AS parent, "<epicMarkerProperty>" AS epic_marker FROM "collection://<dataSourceId>" LIMIT 1000
 ```
 
-- `<every status>` is every open and resolved status, quoted: all options of the status property.
-- Add `AND "<name>" = '<value>'` for each `ticketSystem.scopeProperties` pair, and no other filter.
+- With `ticketSystem.scopeProperties`, add `WHERE "<scope name>" = '<scope value>'` before the
+  LIMIT, further pairs joined with `AND`.
+- Filter nothing else, the status included: a status left out would drop its tickets from the list.
 - Leave out a column the live database does not have.
 - The LIMIT stays above the expected ticket count: a truncated answer is not a full one.
 
@@ -90,7 +91,6 @@ Questions afterwards are an ordinary conversation.
 ## 5. New facts
 
 A fact found in a source that changes an epic brief or the knowledge bundle, and that they do not
-hold yet, is offered after the report on the one card of
-`${CLAUDE_PLUGIN_ROOT}/references/offer.md` (`notion-dev:new-info` with `--offer`, its `--source`
-the pointer to the message or commit). Never write it anywhere yourself, and never offer a fact you
-inferred.
+hold yet, is offered after the report. Read `${CLAUDE_PLUGIN_ROOT}/references/offer.md` and put
+every such fact on its one card (`notion-dev:new-info` with `--offer`, its `--source` the pointer to
+the message or commit). Never write it anywhere yourself, and never offer a fact you inferred.

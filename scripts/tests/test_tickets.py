@@ -7,6 +7,7 @@ update-page calls (content blocks or a plain string, relations as URL lists or J
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -138,24 +139,49 @@ class Base(unittest.TestCase):
 class StatusQueryTests(Base):
     """The query `/notion-dev:status` tells the model to run must be one the hook counts as full."""
 
-    def test_the_status_commands_query_refreshes_the_list(self):
+    def status_query(self, scope=None):
+        """The command's SQL template, filled in; `scope` = (name, value) adds its documented WHERE."""
         text = (ROOT / "plugins/notion-dev/commands/status.md").read_text(encoding="utf-8")
         template = [line.strip() for line in text.split("\n") if line.strip().startswith('SELECT url,')]
         self.assertEqual(len(template), 1, template)
         sql = template[0]
+        self.assertNotIn("WHERE", sql)          # no filter of its own: a status list could be incomplete
+        if scope:
+            clause = re.findall(r"`(WHERE [^`]+)`", text)
+            self.assertEqual(len(clause), 1, clause)
+            where = clause[0].replace("<scope name>", scope[0]).replace("<scope value>", scope[1])
+            sql = sql.replace(" LIMIT ", " %s LIMIT " % where)
         for placeholder, value in (("<idProperty>", "ID"), ("<title property>", TITLE),
                                    ("<statusProperty>", "Status"), ("<typeProperty>", "Task type"),
                                    ("<parentTaskProperty>", "Parent task"), ("<epicMarkerProperty>", "Is Epic"),
-                                   ("<dataSourceId>", DS), ("<every status>", "'Backlog','Done'")):
+                                   ("<dataSourceId>", DS)):
             sql = sql.replace(placeholder, value)
         self.assertNotIn("<", sql)
+        return sql
+
+    def check_full(self, sql):
+        """The query is a full one: absent tickets are dropped whatever their status."""
+        self.send(query([row(2), row(3, "Done"), row(4, "Parked")], where=None))
         rows = [{"url": url(1), "id": 1, "title": "[STO-1] Widget", "status": "Done", "type": "Bug",
                  "parent": None, "epic_marker": "__NO__"}]
         self.send(query(rows, sql=sql))
         self.assertTrue(self.listed()["synced"])
+        self.assertEqual(sorted(self.entries()), ["STO-1"])
         entry = self.entries()["STO-1"]
         self.assertEqual((entry["title"], entry["status"], entry["type"], entry["url"]),
                          ("Widget", "Done", "Bug", url(1)))
+
+    def test_the_status_commands_query_refreshes_the_list(self):
+        self.check_full(self.status_query())
+
+    def test_the_status_commands_scoped_query_is_full_too(self):
+        self.configure(scopeProperties={"Project": "Demo"})
+        sql = self.status_query(("Project", "Demo"))
+        self.send(query([row(2, Project="Demo")], where="Project = 'Demo'"))
+        rows = [{"url": url(1), "id": 1, "title": "[STO-1] Widget", "status": "Done", "type": "Bug",
+                 "parent": None, "epic_marker": "__NO__"}]
+        self.send(query(rows, sql=sql))
+        self.assertEqual(sorted(self.entries()), ["STO-1"])
 
 
 class QueryTests(Base):
