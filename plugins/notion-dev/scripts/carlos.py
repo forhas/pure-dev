@@ -24,6 +24,7 @@ from pathlib import Path
 
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from card import GIT_FAST, config, git, inflight, inflight_count, main_root
 from runtime import Invalid, require
 
 BRANCH = "carlos-state"
@@ -57,30 +58,6 @@ Dated follow-ups only under "## Follow-ups", one per line, in the form
 ## Last report
 none yet
 """
-
-
-def git(args, cwd, timeout=60):
-    """(ok, stdout, stderr); never prompts, UTF-8 whatever the platform's code page."""
-    try:
-        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return False, "", str(error)
-    return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
-
-
-def main_root(cwd, timeout=60):
-    """The primary checkout's root, also from inside a ticket worktree (one common dir)."""
-    ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, timeout=timeout)
-    return Path(out).parent if ok and out else None
-
-
-def config(root):
-    try:
-        return json.loads((Path(root) / ".claude" / "notion-dev.config.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
 
 
 def carlos_config(root):
@@ -386,169 +363,6 @@ def due_report(payload, env=None, now=None):
         return None
     today = (now or datetime.now()).strftime("%Y-%m-%d")
     return render_due(due_items(memory.read_text(encoding="utf-8"), today), synced)
-
-
-LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat window
-TICKET_MARKER = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
-TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim`'s branch shape
-ANY_KEY = r"[A-Za-z0-9_-]+?"
-GIT_FAST = 5              # the SessionStart hook has 15 s; a local git read that takes longer is skipped
-MARKER_ERRORS = (TypeError, AttributeError, ValueError, KeyError)
-KIND_ORDER = ("epic-run", "ticket-run", "worktree", "leftover-worktree")
-
-
-def read_object(path):
-    try:
-        value = json.loads(Path(path).read_text(encoding="utf-8-sig"))     # a Windows pipe may add a BOM
-    except (OSError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def age_minutes(stamp, now):
-    """Minutes since an ISO stamp (`Z` or an offset); None when it does not parse (counts as stale)."""
-    try:
-        when = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    return (now - when).total_seconds() / 60
-
-
-def is_live(marker, now):
-    age = age_minutes(marker.get("heartbeat"), now)
-    return marker.get("state") == "running" and age is not None and age < LIVE_MINUTES
-
-
-def days(marker, now):
-    age = age_minutes(marker.get("heartbeat"), now)
-    return None if age is None else int(age // 1440)
-
-
-def slashed(path):
-    return str(path).replace("\\", "/")
-
-
-def latest_pr(local, ticket):
-    """The PR of the newest result file for a ticket, or None."""
-    found = []
-    for path in (local / "results").glob("*.json") if (local / "results").is_dir() else []:
-        body = read_object(path)
-        if body and body.get("ticket") == ticket and isinstance(body.get("pr"), int):
-            found.append((path.stat().st_mtime, body["pr"]))
-    return max(found)[1] if found else None
-
-
-def epic_runs(local, markers, now):
-    """Unfinished run-epic coordinators: (items, tickets they launched)."""
-    items, launched = [], set()
-    for name, marker in markers.items():
-        if not name.startswith("coordinator-"):
-            continue
-        try:
-            item, tickets = epic_run(name[len("coordinator-"):], marker, now)
-        except MARKER_ERRORS:
-            continue                    # a mistyped field skips this marker, never the listing
-        if item:
-            items.append(item)
-            launched.update(tickets)
-    return items, launched
-
-
-def epic_run(epic, marker, now):
-    """(item, launched tickets) for one coordinator marker, or (None, []) when it is finished."""
-    state = read_object(marker["state_path"]) if marker.get("state_path") else None
-    unfinished = marker.get("state") == "running" or (state is not None and state.get("status") != "complete")
-    if not unfinished:
-        return None, []
-    tickets = sorted({str(l.get("ticket")) for l in (state or {}).get("launches", [])
-                      if isinstance(l, dict) and l.get("ticket")})
-    item = {"kind": "epic-run", "epic": epic, "label": epic + " epic run", "state": marker.get("state"),
-            "age_days": days(marker, now), "tickets": tickets,
-            "resume": "/notion-dev:run-epic " + epic, "note": None}
-    if is_live(marker, now):
-        session = str(marker.get("claude_session") or "?")[:8]
-        item.update(resume=None, note="running in session " + session
-                    + " (claude attach " + session + " if it is a background session)")
-    return item, tickets
-
-
-def ticket_item(ticket, marker, local, now):
-    item = {"kind": "ticket-run", "ticket": ticket, "state": marker.get("state"), "phase": marker.get("phase"),
-            "age_days": days(marker, now), "label": ticket + " " + str(marker.get("state")), "note": None}
-    pr = None if is_live(marker, now) else latest_pr(local, ticket)
-    if is_live(marker, now):
-        item.update(resume=None, note="running in another session")
-    elif pr is not None:                # a PR is open, whatever phase the marker stopped at
-        item["resume"] = "/notion-dev:finalize " + str(pr)
-    elif marker.get("phase") in ("review", "record"):
-        item.update(resume="/notion-dev:finalize",
-                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --state all --head "
-                         + str(marker.get("branch")))
-    else:
-        item["resume"] = "/notion-dev:ticket " + ticket
-    return item
-
-
-def worktree_items(root, markers):
-    ok, out, _ = git(["worktree", "list", "--porcelain"], root, timeout=GIT_FAST)
-    if not ok:
-        return []
-    key = (config(root).get("project") or {}).get("key")
-    branch_re = re.compile(TICKET_BRANCH.format(key=re.escape(key) if isinstance(key, str) and key else ANY_KEY))
-    container = os.path.normcase(os.path.realpath(str(root.parent / (root.name + "-worktrees"))))
-    items = []
-    for block in out.split("\n\n"):
-        fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
-        path, branch = fields.get("worktree"), branch_re.match(fields.get("branch", ""))
-        if not path or not branch:
-            continue
-        if os.path.dirname(os.path.normcase(os.path.realpath(path))) != container:
-            continue
-        ticket = branch.group(1)
-        marker = markers.get(ticket)
-        if marker and marker.get("state") in ("running", "stopped"):
-            continue                    # its ticket-run item already reports it
-        item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") == "complete":
-            item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
-                        note="merged; worktree left behind")
-        else:
-            item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:ticket " + ticket, note=None)
-        items.append(item)
-    return items
-
-
-def inflight(root, now=None):
-    """What is in flight in this checkout, each item with the command that resumes it.
-
-    Offline and read-only: run markers under `.claude/notion-dev/runs/`, run-epic state, and
-    `git worktree list`. No `gh`, no Notion, no network, nothing created."""
-    root = Path(root)
-    now = now or datetime.now(timezone.utc)
-    local = root / ".claude" / "notion-dev"
-    markers = {}
-    runs = local / "runs"
-    for path in sorted(runs.glob("*.json")) if runs.is_dir() else []:
-        body = read_object(path)
-        if body is not None and not path.stem.startswith("preflight-"):
-            markers[path.stem] = body
-    items, launched = epic_runs(local, markers, now)
-    for ticket, marker in markers.items():
-        if (TICKET_MARKER.fullmatch(ticket) and not ticket.startswith("coordinator-")
-                and marker.get("state") in ("running", "stopped") and ticket not in launched):
-            try:
-                items.append(ticket_item(ticket, marker, local, now))
-            except MARKER_ERRORS:
-                continue
-    items += [i for i in worktree_items(root, markers) if i["ticket"] not in launched]
-    items.sort(key=lambda i: (KIND_ORDER.index(i["kind"]), i.get("epic") or i.get("ticket") or ""))
-    return {"items": items}
-
-
-def inflight_count(result):
-    return sum(1 for item in result.get("items", []) if item["kind"] != "leftover-worktree")
 
 
 def is_carlos(agent_type):

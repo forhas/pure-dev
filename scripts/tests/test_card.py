@@ -1,0 +1,311 @@
+"""The project card provider (`card.py`): sections, sources, git and the JSON v1 shape.
+
+Fixture repositories are built in a temp dir; sources are tiny shell commands. `inflight()`'s own
+behaviour is covered through `carlos.inflight` in test_carlos.py, which imports it from card.py.
+"""
+from datetime import datetime, timedelta, timezone
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "plugins/notion-dev/scripts"
+FIXTURE = ROOT / "scripts/fixtures/card/basic.json"
+sys.path.insert(0, str(SCRIPTS))
+import card
+
+SINCE = "2026-01-01T00:00:00Z"
+ORDER = ["In flight", "Waiting", "Epics", "Tickets", "Done since", "Sources"]
+BRIEF = """---
+type: Epic
+---
+# [STO-60] Wallet Indexing
+Epic: https://notion.so/STO-60 · Status: %s · Updated: 2026-12-18 after [STO-67]
+
+## Why
+x
+
+## Next
+1. **[STO-70] Backfill historic wallets** — unblocked; depends on
+   nothing open.
+2. [STO-71] Cache metrics — after STO-70
+In progress: [STO-72] Backfill v2 — since 2026-12-15
+Blocked: STO-22, STO-23 (see Open threads).
+"""
+
+
+def run(*args, cwd):
+    return subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, encoding="utf-8")
+
+
+def iso(minutes_ago=0):
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+class Repo(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        parent = Path(self.temp.name)
+        self.bare = parent / "origin.git"
+        run("init", "--bare", "-q", str(self.bare), cwd=parent)
+        run("init", "-q", "-b", "main", str(parent / "repo"), cwd=parent)
+        self.root = (parent / "repo").resolve()
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
+            run("config", key, value, cwd=self.root)
+        run("remote", "add", "origin", str(self.bare), cwd=self.root)
+        self.config()
+        self.commit("init")
+        run("push", "-q", "-u", "origin", "main", cwd=self.root)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def config(self, **extra):
+        body = dict({"project": {"name": "Demo", "key": "STO"}, "git": {"baseBranch": "main"}}, **extra)
+        write(self.root / ".claude/notion-dev.config.json", json.dumps(body))
+
+    def commit(self, message):
+        run("add", "-A", cwd=self.root)
+        run("commit", "-q", "--allow-empty", "-m", message, cwd=self.root)
+
+    def marker(self, name, **body):
+        write(self.root / ".claude/notion-dev/runs" / (name + ".json"), json.dumps(body))
+
+    def tickets_file(self, synced=None, **tickets):
+        body = {"version": 1, "database": "d", "synced": synced or iso(), "tickets": {
+            key.replace("_", "-"): value for key, value in tickets.items()}}
+        write(self.root / ".claude/notion-dev/tickets.json", json.dumps(body))
+
+    def cli(self, since=SINCE):
+        done = subprocess.run([sys.executable, str(SCRIPTS / "card.py"), "--root", str(self.root), "--since", since],
+                              capture_output=True, cwd=self.temp.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn(b"\r\n", done.stdout)
+        body = json.loads(done.stdout.decode("utf-8"))
+        self.assertEqual(card.validate(body), [])
+        return body
+
+    def section(self, body, title):
+        found = [s for s in body["sections"] if s["title"] == title]
+        return found[0] if found else None
+
+    def texts(self, body, title):
+        return [line["text"] for line in (self.section(body, title) or {"lines": []})["lines"]]
+
+
+class ShapeTests(Repo):
+    def test_header_and_action(self):
+        body = self.cli()
+        self.assertEqual((body["version"], body["project"], body["since"]), (1, "Demo", SINCE))
+        self.assertEqual(body["actions"], [{"label": "Talk it through", "prompt": "/notion-dev:status"}])
+
+    def test_sections_appear_in_order_and_empty_ones_are_omitted(self):
+        self.assertEqual([s["title"] for s in self.cli()["sections"]], ["Done since"])
+        state = self.root / ".claude/notion-dev/coordinator/x.json"
+        write(state, json.dumps({"status": "stopped", "cause": "approval needed: merge it (protected)",
+                                 "launches": []}))
+        self.marker("coordinator-STO-67", state="stopped", state_path=str(state), heartbeat=iso(5))
+        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
+        self.tickets_file(STO_80={"title": "Metrics", "status": "Backlog"})
+        self.config(sources=[{"name": "mail", "read": "echo hi"}])
+        self.assertEqual([s["title"] for s in self.cli()["sections"]], ORDER)
+
+    def test_a_since_that_is_no_time_is_refused(self):
+        done = subprocess.run([sys.executable, str(SCRIPTS / "card.py"), "--root", str(self.root),
+                               "--since", "yesterdayish"], capture_output=True)
+        self.assertEqual((done.returncode, done.stdout), (2, b""))
+
+    def test_validate_rejects_what_the_schema_rejects(self):
+        good = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        self.assertEqual(card.validate(good), [])
+        for spoil in (lambda c: c.update(version=2), lambda c: c.pop("since"), lambda c: c.update(extra=1),
+                      lambda c: c["sections"][0].pop("title"), lambda c: c["sections"][0].update(lines=[]),
+                      lambda c: c["sections"][0]["lines"][0].update(tag="info"),
+                      lambda c: c["sections"][0]["lines"][0].pop("text"),
+                      lambda c: c["sections"][0]["lines"][0].update(ref=1),
+                      lambda c: c["actions"][0].pop("prompt")):
+            bad = copy.deepcopy(good)
+            spoil(bad)
+            self.assertTrue(card.validate(bad), bad)
+        self.assertTrue(card.validate([]))
+
+
+class InflightTests(Repo):
+    def test_in_flight_lines_carry_the_resume_command_and_stale_ones_say_so(self):
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5))
+        self.marker("STO-43", state="stopped", phase="implementation", heartbeat=iso(60 * 24 * 9))
+        lines = self.section(self.cli(), "In flight")["lines"]
+        self.assertEqual([(l["ref"], l["tag"]) for l in lines], [("STO-42", "fact"), ("STO-43", "stale")])
+        self.assertIn("/notion-dev:ticket STO-42", lines[0]["text"])
+
+    def test_waiting_only_for_an_epic_run_stopped_on_an_approval_or_question(self):
+        state = self.root / ".claude/notion-dev/coordinator/x.json"
+        self.marker("coordinator-STO-67", state="stopped", state_path=str(state), heartbeat=iso(5))
+        for cause, waits in (("owner question: which db?", True), ("approval needed: go (x)", True),
+                             ("blocked: provider outage", False), (None, False)):
+            write(state, json.dumps({"status": "stopped", "cause": cause, "launches": []}))
+            got = self.texts(self.cli(), "Waiting")
+            self.assertEqual(bool(got), waits, cause)
+            if waits:
+                self.assertIn(cause, got[0])
+
+
+class EpicTests(Repo):
+    def test_an_open_brief_shows_next_in_progress_blocked_and_its_commit_date(self):
+        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
+        self.commit("brief")
+        texts = self.texts(self.cli(), "Epics")
+        today = run("log", "-1", "--format=%cs", cwd=self.root).stdout.strip()
+        self.assertEqual(texts, [
+            "STO-60 Wallet Indexing (brief %s)" % today,
+            "  next: [STO-70] Backfill historic wallets — unblocked; depends on nothing open.",
+            "  In progress: [STO-72] Backfill v2 — since 2026-12-15",
+            "  Blocked: STO-22, STO-23 (see Open threads)."])
+
+    def test_a_closed_brief_is_skipped_and_knowledge_dir_is_honoured(self):
+        write(self.root / "kb/epic/STO-60-x.md", BRIEF % "closed")
+        write(self.root / "kb/epic/STO-61-x.md", (BRIEF % "open").replace("STO-60", "STO-61"))
+        self.config(knowledge={"dir": "kb"})
+        texts = self.texts(self.cli(), "Epics")
+        self.assertIn("STO-61 Wallet Indexing", texts[0])
+        self.assertNotIn("STO-60", " ".join(texts))
+
+    def test_a_broken_brief_is_one_warn_line(self):
+        write(self.root / "knowledge/epic/STO-9-x.md", "# [STO-9] Broken\nno next heading\n")
+        (self.root / "knowledge/epic/STO-8-x.md").write_bytes(b"\xff\xfe\x00bad")
+        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
+        lines = self.section(self.cli(), "Epics")["lines"]
+        warns = [l["text"] for l in lines if l["tag"] == "warn"]
+        self.assertEqual(len(warns), 2, warns)
+        self.assertIn("STO-8-x.md", warns[0])
+        self.assertIn("STO-9-x.md", warns[1])
+        self.assertIn("next:", " ".join(l["text"] for l in lines))
+
+
+class TicketTests(Repo):
+    def test_open_tickets_not_shown_under_an_epic_by_status(self):
+        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
+        self.tickets_file(STO_70={"title": "shown", "status": "Backlog"},
+                          STO_10={"title": "ten", "status": "In Progress", "url": "https://n/10"},
+                          STO_9={"title": "nine", "status": "Backlog"},
+                          STO_8={"title": "eight", "status": "Done"},
+                          STO_7={"title": "seven", "status": "Implemented"},
+                          STO_6={"title": "six", "status": "Cancelled"})
+        section = self.section(self.cli(), "Tickets")
+        self.assertEqual([l["text"] for l in section["lines"]],
+                         ["Backlog · [STO-9] nine", "In Progress · [STO-10] ten"])
+        self.assertEqual(section["lines"][1]["ref"], "https://n/10")
+        self.assertEqual(section["note"], "tickets as of " + iso()[:10])
+        self.assertEqual({l["tag"] for l in section["lines"]}, {"fact"})
+
+    def test_an_old_list_is_marked_stale_and_the_status_map_sets_the_resolved_set(self):
+        self.config(ticketSystem={"statusMap": {"done": "Shipped"}})
+        self.tickets_file(synced=iso(60 * 24 * 8), STO_1={"title": "a", "status": "Shipped"},
+                          STO_2={"title": "b", "status": "Done"})
+        section = self.section(self.cli(), "Tickets")
+        self.assertEqual([l["text"] for l in section["lines"]], ["Done · [STO-2] b"])
+        self.assertTrue(section["note"].endswith("(stale)"), section["note"])
+        self.assertEqual(section["lines"][0]["tag"], "stale")
+
+    def test_no_list_omits_the_section_and_a_corrupt_one_warns(self):
+        self.assertIsNone(self.section(self.cli(), "Tickets"))
+        write(self.root / ".claude/notion-dev/tickets.json", "{nope")
+        self.assertEqual([l["tag"] for l in self.section(self.cli(), "Tickets")["lines"]], ["warn"])
+
+
+class DoneSinceTests(Repo):
+    def test_first_parent_commits_after_since_and_newly_resolved_tickets(self):
+        run("checkout", "-q", "-b", "side", cwd=self.root)
+        self.commit("side work")
+        run("checkout", "-q", "main", cwd=self.root)
+        run("merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=self.root)
+        run("tag", "v1", cwd=self.root)
+        run("push", "-q", "--tags", "origin", "main", cwd=self.root)
+        self.tickets_file(STO_1={"title": "new", "status": "Done", "statusChanged": iso(1), "url": "https://n/1"},
+                          STO_2={"title": "old", "status": "Done", "statusChanged": "2025-01-01T00:00:00Z"},
+                          STO_3={"title": "open", "status": "Backlog", "statusChanged": iso(1)})
+        section = self.section(self.cli(), "Done since")
+        texts = [l["text"] for l in section["lines"]]
+        self.assertIn("Merge side (tag v1)", texts[0])
+        self.assertNotIn("side work", " ".join(texts))
+        self.assertEqual(texts[-1], "[STO-1] new — Done")
+        self.assertNotIn("old", " ".join(texts))
+        self.assertNotIn("note", section)
+        self.assertIsNone(self.section(self.cli(since="2099-01-01T00:00:00Z"), "Done since"))
+
+    def test_a_commit_pushed_elsewhere_is_fetched(self):
+        other = Path(self.temp.name) / "other"
+        run("clone", "-q", "-b", "main", str(self.bare), str(other), cwd=self.temp.name)
+        run("-c", "user.name=o", "-c", "user.email=o@x", "commit", "-q", "--allow-empty", "-m", "pushed report",
+            cwd=other)
+        run("push", "-q", "origin", "main", cwd=other)
+        self.assertIn("pushed report", self.texts(self.cli(), "Done since")[0])
+
+    def test_a_failed_fetch_uses_local_refs_and_says_so(self):
+        run("remote", "set-url", "origin", str(self.bare) + "-gone", cwd=self.root)
+        section = self.section(self.cli(), "Done since")
+        self.assertEqual(section["note"], "local refs")
+        self.assertIn("init", section["lines"][0]["text"])
+
+
+class SourceTests(Repo):
+    def sources(self, *reads, **knowledge):
+        self.config(sources=[{"name": "s%d" % i, "rank": i, "read": read} for i, read in enumerate(reads)],
+                    knowledge=knowledge)
+        return self.section(self.cli(since="2026-12-20T10:00:00Z"), "Sources")["lines"]
+
+    def test_counts_the_newest_three_and_an_empty_source_is_zero(self):
+        lines = self.sources("printf 'a\\nb\\nc\\nd\\n'", "true")
+        self.assertEqual([l["text"] for l in lines], ["s0: 4 new", "  a", "  b", "  c", "s1: 0 new"])
+
+    def test_sources_follow_rank(self):
+        self.config(sources=[{"name": "late", "rank": 2, "read": "true"}, {"name": "first", "rank": 1, "read": "true"}])
+        self.assertEqual(self.texts(self.cli(), "Sources"), ["first: 0 new", "late: 0 new"])
+
+    def test_a_failing_source_is_one_warn_line_with_the_reason(self):
+        lines = self.sources("echo partial; echo 'token missing' >&2; exit 3", "echo ok")
+        self.assertEqual(lines[0], {"text": "s0: exit 3: token missing", "tag": "warn"})
+        self.assertEqual(lines[1]["text"], "s1: 1 new")
+
+    def test_placeholders_are_substituted_and_the_command_runs_in_the_main_checkout(self):
+        lines = self.sources("echo '{since}|{python}|{plugin}'", "ls -d .claude", python="py -3")
+        self.assertEqual(lines[1]["text"], "  2026-12-20|py -3|" + str(SCRIPTS).replace("\\", "/"))
+        self.assertEqual(lines[3]["text"], "  .claude")
+
+    def test_slow_sources_time_out_together(self):
+        started = time.monotonic()
+        lines = self.sources("sleep 40", "sleep 40; echo late", "echo quick")
+        elapsed = time.monotonic() - started
+        self.assertEqual([(l["text"], l["tag"]) for l in lines[:2]],
+                         [("s0: timed out", "warn"), ("s1: timed out", "warn")])
+        self.assertEqual(lines[2]["text"], "s2: 1 new")
+        self.assertGreaterEqual(elapsed, 15)
+        self.assertLess(elapsed, 28, "sources run in parallel and their children are killed")
+
+    def test_terminal_control_bytes_never_reach_the_card(self):
+        lines = self.sources("printf '\\033[31mred\\007\\n'")
+        self.assertEqual(lines[1]["text"], "  [31mred")
+
+    def test_git_bash_is_found_from_gits_exec_path(self):
+        base = Path(self.temp.name) / "Git"
+        write(base / "bin/bash.exe", "")
+        exec_path = base / "mingw64/libexec/git-core"
+        exec_path.mkdir(parents=True)
+        self.assertEqual(Path(card.git_bash(str(exec_path))), base / "bin/bash.exe")
+        self.assertIsNone(card.git_bash(str(Path(self.temp.name) / "nowhere/a/b")))
+
+
+if __name__ == "__main__":
+    unittest.main()
