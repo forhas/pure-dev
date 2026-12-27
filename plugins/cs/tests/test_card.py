@@ -89,6 +89,33 @@ class RunProviderTest(RepoCase):
         time.sleep(2.2)
         self.assertFalse(mark.exists())
 
+    def prompted(self, root, prompt):
+        data = {"version": 1, "sections": [], "actions": [{"label": "Go", "prompt": prompt}]}
+        self.provider(root, "print(%r)" % json.dumps(data))
+        return card.run_provider(root, "x")
+
+    def assert_refused(self, prompt):
+        self.assertEqual(self.prompted(self.repo(), prompt), {"error": "invalid card"})
+
+    def test_a_prompt_that_reads_as_an_option_is_refused(self):
+        self.assert_refused("--mcp-config=x.json")
+
+    def test_a_prompt_with_a_double_quote_is_refused(self):
+        self.assert_refused('x" & calc & "y')
+
+    def test_a_prompt_with_a_percent_sign_is_refused(self):
+        self.assert_refused("say %PATH%")
+
+    def test_a_prompt_with_a_control_character_is_refused(self):
+        self.assert_refused("one\ntwo")
+
+    def test_a_prompt_over_500_characters_is_refused(self):
+        self.assert_refused("x" * 501)
+
+    def test_the_status_prompt_passes(self):
+        result = self.prompted(self.repo(), "/notion-dev:status")
+        self.assertEqual(result["actions"][0]["prompt"], "/notion-dev:status")
+
     def test_bad_provider_file_and_missing_program(self):
         root = self.repo()
         self.provider(root, argv="python card.py")
