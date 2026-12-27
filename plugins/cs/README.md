@@ -1,7 +1,7 @@
 # cs: open topics for Claude Code sessions
 
-`cs` keeps one list of the things you have not finished in Claude Code: what each topic is, who it
-waits on, what you do next, and one command to go back into the session.
+`cs` keeps one list of the things you have not finished in Claude Code, across all your projects:
+what each topic is, who it waits on, what you do next, and one click to go back into the session.
 
 ```
 cs ui
@@ -11,53 +11,63 @@ opens a window with three groups: **Needs you**, **Waiting for someone else** an
 Each topic shows one short next action. Select it for the details. **Open** takes you into the session.
 `cs` prints the same groups in the terminal.
 
+Pick a project at the top to see only its topics. For a project set up with
+[notion-dev](../notion-dev/), its **project card** shows above them: what is in flight, what each
+epic does next, open tickets, what was done and what came in by mail or Slack since your last look.
+
 A topic stays on the list until **you** close it.
 
 ## Requirements
 
 - Claude Code (`claude` on `PATH`), signed in. Developed with 2.1.353.
-- Python 3.10 or later (`python` on Windows, `python3` on Ubuntu).
-- Git 2.31 or later (optional; used to resume after a worktree is deleted).
+- Python 3.10 or later (`python` on Windows, `python3` on Ubuntu). `py -3` works too.
+- Git 2.31 or later. Optional, but without it there are no projects and no cards, and a session
+  whose worktree was deleted cannot be resumed from its repository.
+- On Windows, Git for Windows: Claude Code runs the plugin's hooks through Git Bash.
 
 No Python packages.
 
 ## Install
 
-Install once on each machine. Each machine keeps its own list.
+`cs` is a plugin in the [pure-dev](https://github.com/forhas/pure-dev) marketplace. Inside Claude
+Code:
 
-Keep the clone where it is: the hooks and the `cs` command point to it.
-
-### Windows (PowerShell)
-
-```powershell
-git clone https://github.com/forhas/claude-sessions.git $HOME\dev\claude-sessions
-python $HOME\dev\claude-sessions\cs.py install
-cs import
-cs
+```
+/plugin marketplace add forhas/pure-dev
+/plugin install cs@pure-dev
+/reload-plugins
+/cs:setup
 ```
 
-### Ubuntu (plain Linux or WSL)
+Run `/cs:setup` once on each machine. Each machine keeps its own list: the dev box (Windows) and
+WSL each have their own.
 
-```bash
-git clone https://github.com/forhas/claude-sessions.git ~/dev/claude-sessions
-python3 ~/dev/claude-sessions/cs.py install
-cs import
-cs
-```
+If `/cs:setup` warns that `~/.local/bin` is not on `PATH`, add it and open a new terminal. Then
+`cs ui` works from PowerShell, the Windows command prompt, Git Bash and Ubuntu.
 
-The repository is private, so `git clone` needs your GitHub sign-in (`gh auth login`).
+### What `/cs:setup` changes
 
-If `install` warns that `~/.local/bin` is not on `PATH`, add it and open a new terminal.
-Open Claude Code sessions may need a restart before they use the new hooks.
-
-### What install changes
+It prints one line per change, or `nothing to change`. Running it again is safe.
 
 | Change | Where |
 |---|---|
-| Two hooks (`UserPromptSubmit`, `Stop`) | `~/.claude/settings.json` (a backup is written first) |
-| `cleanupPeriodDays: 365`, only if not set | `~/.claude/settings.json` |
-| `/done` command | `~/.claude/commands/done.md` |
 | `cs` wrapper (also `cs.ps1` and `cs.cmd` on Windows) | `~/.local/bin` |
+| `cleanupPeriodDays: 365`, only if not set | `~/.claude/settings.json` (a backup is written first) |
+| The hooks and `/done` of a standalone install, removed | `~/.claude/settings.json`, `~/.claude/commands/done.md` |
+| Existing sessions of the last 30 days imported, once per machine | `~/.claude/cs/` |
+
+The hooks themselves come with the plugin (`UserPromptSubmit` and `Stop` record each session;
+`SessionStart` keeps the wrapper pointed at the current plugin version after an update). Nothing
+else in your settings changes.
+
+### Moving from the standalone install
+
+Used `cs` from its own clone (`cs.py install`) before? Install the plugin as above and run
+`/cs:setup`. It removes the old hooks from `~/.claude/settings.json` (so nothing is recorded
+twice) and the old `~/.claude/commands/done.md`, points the `cs` wrapper at the plugin, and keeps
+all your records. It skips the first import, since your records already cover the history.
+
+Restart open Claude Code sessions afterwards. You may then delete the old clone.
 
 ## The window
 
@@ -74,6 +84,7 @@ Open Claude Code sessions may need a restart before they use the new hooks.
   Open does not work. Use it only if the session is not running, or you get a second copy.
 - **Done** closes a topic. The message at the bottom has Undo for a few seconds; "Show closed" has Reopen.
 - **Edit next action** and **Change status** replace Claude's text with yours until you remove it.
+- **Add note** adds a topic with no session, with an optional due date and project.
 
 The window uses Chrome or Edge without tabs. A small server runs on your computer while the window is
 open and stops about 15 seconds after you close it.
@@ -87,6 +98,47 @@ open and stops about 15 seconds after you close it.
 With Windows Terminal, Open brings its window to the front but cannot select the tab. From WSL it finds a
 session only if its tab is the selected one.
 
+## Projects and the project card
+
+The selector at the top lists **All projects** and each project your topics belong to. A project
+is the main checkout of a topic's folder, so a ticket worktree counts as its repo.
+
+When a repo publishes a card (notion-dev does, from `/notion-dev:init` on), picking the project
+shows the card above its topics. `cs` runs the repo's card program, renders what it prints and
+knows nothing else about it. The program runs at most once a minute per project, with a 20 second
+limit, and costs no tokens. If it fails, the card says `card unavailable: <reason>` and the topics
+show as usual. A repo without a card just shows its topics.
+
+`cs` adds two sections of its own: **Due** (this project's notes due within 7 days) and **Closed
+topics** (closed since your last look). The notion-dev README says what the other sections show
+and where they come from.
+
+- **Since your last look.** The card header says "since <date>". That date stays fixed while you
+  read, so nothing disappears under you. Picking the project again after more than two hours away
+  starts a new visit. **Mark seen** starts one now. The first visit looks back 7 days.
+- **Talk it through** (or any other button the card offers) opens a new terminal in the project's
+  main checkout running `claude "/notion-dev:status"`: a normal session that starts from the same
+  card. Where Open is not supported, it shows the command to paste instead.
+
+`cs card` prints the card of the project of the current folder; `cs card <project>` any known
+project. It uses the same visit as the window.
+
+## Notes and reminders
+
+A note is a topic with no session: a reminder, a promise, a call to make.
+
+```
+cs add "send Dana the report" --due 2027-01-08
+cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
+```
+
+- With no `--project`, the note belongs to the project of the current folder (none outside a repo).
+  `--project` takes the name of a project `cs` already lists.
+- Before its due date it sits under **Waiting** with its date. On the day it moves to **Needs
+  you**, marked due, and later overdue.
+- It shows in that project's card under **Due** from 7 days before.
+- Close it with **Done** or `cs done <n>`.
+
 ## Daily use
 
 | Command | Effect |
@@ -95,12 +147,13 @@ session only if its tab is the selected one.
 | `cs` | List open topics here, in the same groups |
 | `cs show 2` | Details of topic 2 and its manual command |
 | `cs 2` | Resume topic 2 here, or bring it to the front if it is open |
-| `/done` | Inside a session: close its topic |
+| `/done` | Inside a session: close its topic (`/cs:done` works too) |
 | `cs done 2 5` | Close topics |
 | `cs all` | List closed topics too |
 | `cs reopen 2` | Reopen a topic (numbers from `cs all`) |
 | `cs next 2 "call Dana first"` | Set the next step yourself. `cs next 2` clears it. |
-| `cs add "check the invoice Monday"` | A note with no session |
+| `cs add "check the invoice" --due 2027-01-11` | A note with no session; `--due` and `--project` are optional |
+| `cs card` / `cs card <project>` | Print a project's card |
 | `cs --no-refresh` | List without updating summaries (no tokens) |
 | `cs import` / `cs import 90` | Add existing sessions of the last 30 (or 90) days |
 
@@ -121,57 +174,62 @@ close it.
    action and details of sessions that changed. Sessions where Claude still works are skipped. The call runs without your project context (about 1,000 input tokens plus the new
    turns, per changed session). It adds nothing to your sessions.
 3. If that call fails or takes more than 45 seconds, the list still prints and the saved turns are used next time.
+4. `/done` never reaches Claude: the hook closes the topic and blocks the prompt.
 
 ## What is not listed
 
-- Background sessions (`claude --bg`) and headless runs (`claude -p`, Agent SDK).
+- Background sessions (`claude --bg`) and headless runs (`claude -p`, Agent SDK). A notion-dev
+  project's card shows its background epic runs under **In flight**.
 - Subagents.
 - A session with no prompt from you (for example, only `/config`).
 - Cloud sessions and sessions on other machines.
 
 ## Data and privacy
 
-- Records are in `~/.claude/cs/` (`CS_HOME` overrides). They hold prompt and reply text in plain
-  text, like the Claude Code transcripts do.
+- Records are in `~/.claude/cs/` (`CS_HOME` overrides), outside the plugin, so uninstalling the
+  plugin never deletes them. They hold prompt and reply text in plain text, like the Claude Code
+  transcripts do.
 - Each record keeps at most 16,000 characters of text since the last summary.
 - Summaries send that text to Claude, under the account you are signed in with.
 - The window's server accepts connections only from your own computer and needs a random key that
   changes at every start.
+- A project card runs the program named in that repo's `.claude/notion-dev/card-provider.json`,
+  from the repo's folder and never through a shell. The window runs it only for projects your
+  records belong to.
 - `cleanupPeriodDays` controls how long Claude Code keeps transcripts. A topic can only be resumed
   while its transcript exists. Do not lower this value.
 
 ## Update
 
-```powershell
-git -C $HOME\dev\claude-sessions pull     # Windows
-```
-
-```bash
-git -C ~/dev/claude-sessions pull         # Ubuntu
-```
-
-Run `cs install` again if you moved the clone or changed the Python installation.
+`/plugin marketplace update pure-dev`, then `/plugin` → **Installed** → cs → **Update now** (or
+`claude plugin update cs@pure-dev` in a shell). The next session moves the `cs` wrapper to the new
+version by itself.
 
 ## Uninstall
 
 ```
 cs uninstall
+/plugin uninstall cs@pure-dev
 ```
 
-This removes the hooks, `/done` and the wrapper. It keeps your records and `cleanupPeriodDays`.
-Delete `~/.claude/cs` to remove the records.
+`cs uninstall` removes the wrapper (and any hooks or `/done` left from a standalone install). It
+keeps your records and `cleanupPeriodDays`. Delete `~/.claude/cs` to remove the records.
 
 ## Troubleshooting
 
 | Problem | Check |
 |---|---|
-| A session does not appear | `~/.claude/cs/errors.log`; `/hooks` inside Claude Code shows both hooks. Run `cs import`. |
+| A session does not appear | `~/.claude/cs/errors.log`; `/hooks` inside Claude Code shows the cs hooks. Run `cs import`. |
 | Open does nothing useful | Expand the topic and use "Open manually". |
 | The window does not open | `cs ui` prints an address if it finds no Chrome or Edge. See `~/.claude/cs/errors.log`. |
-| `cs` not found | `~/.local/bin` is on `PATH`; open a new terminal. |
+| `cs` not found | Run `/cs:setup`. Check `~/.local/bin` is on `PATH`; open a new terminal. |
+| `cs install` says to run `/cs:setup` | `cs` is a plugin now. Run `/cs:setup` inside Claude Code. |
 | `warning: ... summary failed` | `claude` is signed in and online. The topic stays listed. |
 | PowerShell blocks `cs.ps1` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
-| `/done` got a reply from Claude | The hook did not run. Use `cs done <n>` and run `cs install`. |
+| `/done` got a reply from Claude | The hook did not run: it needs Python 3.10+ as `python3`, `python` or `py -3`. Use `cs done <n>`. |
+| `/hooks` lists the cs hooks twice | A standalone install's hooks are still in `~/.claude/settings.json`. Run `/cs:setup`. |
+| `card unavailable: …` | The reason names it. In that repo, run `/notion-dev:init` again, or start a session there once (it rewrites the card's pointer). |
+| No card for a notion-dev project | The repo needs `/notion-dev:init` from notion-dev 4.0.0 or later. |
 | `warning: damaged record skipped` | Delete that file, then run `cs import`. |
 
 ## Limits
@@ -180,11 +238,14 @@ Delete `~/.claude/cs` to remove the records.
 - The session name and `cs import` read transcript files. Anthropic can change that format in any
   release. Then names or import stop working; the list and resume still work.
 - Resuming a session whose worktree was deleted starts it from the main repository folder.
+- One list per machine and per platform: WSL and Windows do not share one.
 
 ## Develop
+
+From `plugins/cs`:
 
 ```
 python -m unittest discover -s tests
 ```
 
-Design and plan: `docs/superpowers/`.
+The repository's `scripts/verify-cs.sh` runs the same suite. Design and plans: `docs/superpowers/`.

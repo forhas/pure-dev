@@ -3,6 +3,84 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 4.0.0
+
+**Breaking: Carlos is retired.** Nothing wrote to his state but the owner, so he went stale and
+had to be told what each session did. The **project card** replaces him: computed from the files,
+git, Notion's mirrored ticket list and the project's sources at the moment you look, so nothing
+has to be kept up to date. The card shows in the window of `cs`, the session tracker that now
+ships from this marketplace as its own plugin. `/notion-dev:status` is the conversation that
+starts from the same card.
+
+**Upgrading from 3.x.**
+
+1. Update the plugin: `/plugin marketplace update pure-dev`, then `/plugin` → Installed →
+   notion-dev → Update now (or `claude plugin update notion-dev@pure-dev` in a shell).
+2. `/plugin install cs@pure-dev`, `/reload-plugins`, then `/cs:setup` once per machine. It also
+   moves a standalone `cs` install over.
+3. Re-run `/notion-dev:init` in each project. Until then every command stops with "run
+   /notion-dev:init to migrate". Init moves the config and offers each of Carlos's open items as a
+   `cs` note, a ticket or a drop, then removes his state worktree and branch on your yes.
+4. Commit `.claude/notion-dev.config.json`. Delete nothing by hand.
+
+- **Project card** (`scripts/card.py`, card JSON v1 in `schema/card.v1.schema.json`): In flight
+  (the `inflight` listing moved from `carlos.py`, unchanged), Waiting (an epic run that waits on an
+  approval or an answer), Epics (each open brief's next ticket, `In progress:`, `Blocked:`),
+  Tickets (open tickets no epic line shows; `tickets as of <date>`, stale after 7 days), Done since
+  (first-parent commits on `origin/<base>` after a 10 s `git fetch`, and tickets resolved since),
+  and Sources (`N new` and the newest three lines per source). Read-only, offline except `git
+  fetch` and the sources; a failing section is one `warn` line and the rest still shows.
+- **Card provider pointer.** `card.py publish` writes `.claude/notion-dev/card-provider.json`
+  (self-ignored), which is how `cs` finds the card. The `SessionStart` hook rewrites it after a
+  plugin update or a `knowledge.python` change; `/notion-dev:init` writes it too.
+- **On-disk ticket list** (`scripts/tickets.py`, `.claude/notion-dev/tickets.json`). A
+  `PostToolUse` hook on `notion-fetch`, `notion-query-data-sources`, `notion-create-pages` and
+  `notion-update-page` upserts the configured database's tickets from each tool response; a full
+  query also sets `synced` and drops tickets no longer returned. Nothing writes it by instruction.
+  A response it cannot read changes nothing and logs `unexpected:ticket-list-unparseable`; the hook
+  never fails the call.
+- **Per-project sources.** `carlos.sources[]` and `carlos.priorityOrder[]` move to top-level
+  `sources[]` and `priorityOrder[]`. A source's `read` command takes `{since}` (`YYYY-MM-DD`),
+  `{python}` (`knowledge.python`) and `{plugin}` (the plugin's scripts folder, so configs survive
+  updates). Contract: one line per item, newest first, no output when nothing is new, exit 0. The
+  card runs each from the main checkout, in parallel, 15 s each, under Git for Windows' `bash.exe`
+  on Windows (located from `git --exec-path`, never System32's WSL launcher); a failure keeps its
+  reason up to 400 characters, so a fix command survives.
+- **Slack source** (`scripts/slack_source.py`): `read` (channels and DMs, thread replies included,
+  one line per message, inside a 12 s deadline, honouring `Retry-After`), `set-token` (stdin,
+  never echoed; checked with `auth.test`; stored at `~/.claude/notion-dev/slack-<team>.token`, mode
+  600 where supported) and `resolve` (`#channel` and `@person` to ids, used by init). A Slack app
+  **user** token with `channels:history`, `groups:history`, `im:history`, `mpim:history`,
+  `channels:read`, `groups:read`, `im:read`, `users:read`. `set-token` refuses a Git Bash (mintty)
+  terminal that would echo the token and prints a `read -rs` pipeline instead. Redirects are not
+  followed, so the token never leaves for another host.
+- **`/notion-dev:status`** replaces the agent: a command with no state. It runs one full ticket
+  query with no status filter, the card, each source in full and the open briefs' `## Next` and
+  `## Open threads`, then reports IN FLIGHT, BLOCKED ON YOU, DUE, WAITING ON, DONE SINCE, NEXT (top
+  3, with why, command and who) and INCONSISTENCIES, ordered by `priorityOrder`. New facts from
+  sources go on the `--offer` card.
+- **`/notion-dev:init`** gains four steps after the existing ones: sources (none, email, Slack via
+  `resolve`; prints the `set-token` command and the scopes when no token exists, then smoke-tests
+  each source), the ticket list (one full query), the card provider, and a `cs` check that prints
+  `/plugin install cs@pure-dev` and `/cs:setup` when `cs` is not enabled.
+- **3.x migration** (`scripts/migrate.py check|plan|apply-config|drop-sources|unexclude`), run by
+  init on a 3.x config, each step shown first and applied on the owner's yes: the config keys move
+  (`draftsDir`, `policyFile` and `models.carlos*` dropped); each unchecked follow-up and open item
+  in Carlos's memory becomes a `cs add … --due … --project …` note, a `create-task` line, or is
+  dropped; sources that repeat a card section are offered for removal; the `carlos-state` worktree
+  is removed (uncommitted notes committed first, never `--force`), then the branch, local and
+  remote, each on its own yes; the stale `.git/info/exclude` line goes. Every other command refuses
+  a 3.x config and names init.
+- **Removed:** `agents/carlos.md`; `scripts/carlos.py` (state, due, guard, launch, new-info prompt,
+  adopt-karlos); `hooks/carlos-hook.sh` and its `SessionStart` and `PreToolUse` entries; the "N
+  items in flight" startup line and `NOTION_DEV_CARLOS_DUE`; the `carlos-state` branch mechanism;
+  the `models.carlos*` roles; Carlos in `offer.md`, `new-info.md`, the schema and the README.
+- Harnesses: `verify-card.sh` replaces `verify-carlos.sh`; new `verify-slack-source.sh`,
+  `verify-migration.sh` and `verify-cs.sh`; `verify-retirement.sh` fails on any live file that
+  still names Carlos.
+- README: the guide is rewritten around coming back to a project with `cs` and the card; new
+  Project card, Sources, Ticket list and Upgrading from 3.x sections.
+
 ## 3.6.1
 
 - The new-info guard no longer refuses the card because of an old run marker. A run whose PR

@@ -6,9 +6,16 @@ A [Claude Code plugin marketplace](https://docs.claude.com/en/docs/claude-code/p
 
 | Plugin | What it does |
 |---|---|
-| [`notion-dev`](plugins/notion-dev/) | Development workflow with Notion-backed tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic, with an external-reviewer-with-local-fallback review loop and `/notion-dev:status` for catching up after a break. |
+| [`cs`](plugins/cs/) | One list of the open topics across all your Claude Code sessions and projects: what each waits on, what you do next, and one click back into the session. |
+| [`notion-dev`](plugins/notion-dev/) | Development from Notion tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic. It gives `cs` a project card and `/notion-dev:status` for catching up. |
 
-The plugin's README covers its prerequisites, configuration, and usage in detail.
+How they fit: `cs` tracks every session, ticket work or not, in every project. notion-dev runs
+the ticket and epic work in its repos and publishes a **project card** for each one: what is in
+flight, each epic's next ticket, open tickets, what was done and what came in by mail or Slack
+since you last looked. Pick the project in the `cs` window to see it; **Talk it through** opens a
+session that runs `/notion-dev:status` from the same card. Neither plugin needs the other.
+
+Each plugin's README covers its prerequisites, configuration, and usage in detail.
 
 ## Install
 
@@ -17,7 +24,11 @@ Inside Claude Code:
 ```
 /plugin marketplace add forhas/pure-dev
 /plugin install notion-dev@pure-dev
+/plugin install cs@pure-dev
 ```
+
+Run `/reload-plugins` (or restart Claude Code), then `/cs:setup` once per machine and
+`/notion-dev:init` in each repo.
 
 Or from a local clone:
 
@@ -25,7 +36,8 @@ Or from a local clone:
 /plugin marketplace add /absolute/path/to/pure-dev
 ```
 
-Run `/reload-plugins` (or restart Claude Code) after installing.
+Upgrading notion-dev from 3.x: see its
+[Upgrading from 3.x](plugins/notion-dev/README.md#upgrading-from-3x).
 
 ## notion-dev release tags
 
@@ -59,9 +71,10 @@ Workflow gating follows GitHub's [job dependencies and permissions](https://docs
 .claude-plugin/marketplace.json   # marketplace manifest
 .claude/skills/                   # repo-local maintainer skills (not shipped)
 plugins/
-  notion-dev/                     # plugin: commands + skills + config schema
+  cs/                             # plugin: session tracker, window, project selector and card
+  notion-dev/                     # plugin: commands + skills + config schema + card provider
 ```
 
 ## License
 
-MIT — see the plugin's LICENSE file.
+MIT, both plugins — see `plugins/notion-dev/LICENSE`.
