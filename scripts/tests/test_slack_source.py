@@ -218,9 +218,10 @@ class Read(Case):
         self.assertEqual(self.slept, [])
 
     def test_the_deadline_stops_pagination(self):
-        def endless(p):
+        def endless(p):                  # bounded, so a lost deadline fails instead of hanging
             time.sleep(0.02)
-            return {"ok": True, "messages": [], "response_metadata": {"next_cursor": "more"}}
+            more = "more" if len(self.slack.calls) < 100 else ""
+            return {"ok": True, "messages": [], "response_metadata": {"next_cursor": more}}
         self.slack.handlers["conversations.history"] = endless
         start = time.monotonic()
         code, _, err = self.read("--channel", "C1", "--deadline", "0.1")
