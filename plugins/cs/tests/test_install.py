@@ -63,6 +63,13 @@ class InstallTest(HomeCase):
         self.quiet(install.uninstall)
         self.assertEqual(self.done.read_text(encoding="utf-8"), "mine")
 
+    def test_uninstall_keeps_a_foreign_wrapper_that_names_cs_py(self):
+        self.bin.mkdir(parents=True, exist_ok=True)
+        mine = self.bin / "cs"
+        mine.write_text("#!/bin/sh\n# my own launcher for cs.py\necho mine\n", encoding="utf-8")
+        self.quiet(install.uninstall)
+        self.assertTrue(mine.exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows wrappers")
     def test_powershell_wrapper_keeps_special_characters(self):
         install.write_wrappers(self.bin)

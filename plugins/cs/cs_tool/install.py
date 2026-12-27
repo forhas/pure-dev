@@ -155,7 +155,7 @@ def uninstall(config_dir: Path, bin_dir: Path) -> int:
         done.unlink()
     for name in _wrappers():
         wrapper = bin_dir / name
-        if wrapper.exists() and "cs.py" in wrapper.read_text(encoding="utf-8", errors="replace"):
+        if wrapper_target(wrapper) is not None:
             wrapper.unlink()
     print("Removed. The records stay in %s" % store.home())
     return 0

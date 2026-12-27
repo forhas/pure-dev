@@ -111,11 +111,14 @@ def set_state(numbers, state):
 
 
 def find_project(wanted):
-    """The main checkout of a known project with this name, or None (with a message)."""
+    """The main checkout of a known project with this name, or of a folder; None (with a message) if neither."""
     fold = os.path.normcase
     found = [p for p in projects.known() if fold(wanted) in (fold(projects.name(p)), fold(p))]
     if len(found) == 1:
         return found[0]
+    # A name wins over a same-named folder; a folder also reaches a project cs has no record of yet.
+    if not found and projects.main_checkout(wanted):
+        return projects.main_checkout(wanted)
     print("No project %s." % wanted if not found else
           "Several projects are named %s. Give the folder: %s" % (wanted, ", ".join(found)), file=sys.stderr)
     return None

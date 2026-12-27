@@ -131,6 +131,20 @@ class RunProviderTest(RepoCase):
         self.assertIn("error", card.run_provider(root, "x"))
 
 
+    def test_a_provider_file_tracked_by_git_is_not_run(self):
+        root = self.repo()
+        self.provider(root)
+        git("add", "-f", ".claude/notion-dev/card-provider.json", cwd=root)
+        self.assertEqual(card.run_provider(root, "x"), {"error": "card-provider.json is tracked by git"})
+        self.assertFalse((self.tmp / "args.json").exists())
+
+    def test_a_script_that_is_gone_says_how_to_republish_it(self):
+        root = self.repo()
+        self.provider(root, argv=[sys.executable, str(self.tmp / "old-version" / "card.py")])
+        self.assertEqual(card.run_provider(root, "x")["error"], "the provider's plugin version is gone; "
+                         "start a Claude Code session in demo to republish it")
+
+
 class ProjectTest(RepoCase):
     def test_a_worktree_folder_belongs_to_the_main_checkout(self):
         root = self.repo()
@@ -256,6 +270,14 @@ class CliTest(RepoCase):
         self.cs("add", "outside")
         self.cs("add", "named", "--project", "demo")
         self.assertEqual(self.notes(), {"inside": ("2026-12-30", root), "outside": ("", ""), "named": ("", root)})
+
+    def test_add_takes_a_folder_of_a_project_cs_has_no_record_of(self):
+        root = self.repo()
+        inner = Path(root) / "inner"
+        inner.mkdir()
+        self.assertEqual(self.cs("add", "by folder", "--project", str(inner))[0], 0)
+        self.assertEqual(self.cs("add", "x", "--project", str(self.tmp))[0], 2)  # a folder in no repository
+        self.assertEqual(self.notes(), {"by folder": ("", root)})
 
     def test_add_refuses_a_bad_date_or_an_unknown_project(self):
         for argv in (("add", "x", "--due", "soon"), ("add", "x", "--project", "nope"), ("add", "x", "--due"),

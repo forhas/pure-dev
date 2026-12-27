@@ -21,10 +21,21 @@ def has_provider(root) -> bool:
     return (Path(root) / PROVIDER).is_file()
 
 
+def _tracked(root) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", PROVIDER.as_posix()],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=3,
+                              creationflags=opener.NO_WINDOW).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def run_provider(root, since):
     """The card dict, {"error": reason}, or None if the repository publishes no card."""
     if not has_provider(root):
         return None
+    if _tracked(root):      # it names a program to run: only one written on this machine counts
+        return {"error": "card-provider.json is tracked by git"}
     try:
         info = json.loads((Path(root) / PROVIDER).read_text(encoding="utf-8-sig"))
         argv = info["argv"]
@@ -32,6 +43,9 @@ def run_provider(root, since):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError):
         return {"error": "bad card-provider.json"}
+    if any(a.endswith(".py") and not os.path.exists(os.path.join(str(root), a)) for a in argv):
+        return {"error": "the provider's plugin version is gone; start a Claude Code session in %s to republish it"
+                         % projects.name(str(root))}
     # Files, not pipes: a grandchild that holds a pipe open must not outlast the timeout.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
