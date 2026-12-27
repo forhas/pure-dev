@@ -101,4 +101,17 @@ primary=$(git -C "$start" worktree list --porcelain 2>/dev/null | sed -n 's/^wor
 [ "$(printf '%s' "$primary" | wc -l | tr -d ' ')" = "0" ] || exit 0
 
 printf 'export NOTION_DEV_PRIMARY_ROOT=%s\n' "$(shquote "$primary")" >> "$CLAUDE_ENV_FILE" 2>/dev/null
+
+# Publish the project card provider (`card-provider.json`) so the `cs` window finds
+# this plugin version. Last, so hooks.json's timeout cannot cost an export above; it
+# reads two small files and writes at most one. Silent and fail-open.
+card_script="$(dirname "${BASH_SOURCE[0]}")/../scripts/card.py"
+for card_py in python3 python py; do
+  command -v "$card_py" >/dev/null 2>&1 || continue
+  card_args=()
+  [ "$card_py" != py ] || card_args=(-3)
+  if "$card_py" "${card_args[@]}" "$card_script" publish --root "$primary" </dev/null >/dev/null 2>&1; then
+    break
+  fi
+done
 exit 0

@@ -2,9 +2,11 @@
 """The project card: what is in flight, planned, open and new in one checkout (card JSON v1).
 
   card.py --root <main checkout> --since <ISO time of the last look>
+  card.py publish --root <main checkout>
 
 Standard library only, read-only, offline except for `git fetch` and the configured source
-commands. Prints one JSON object (shape: schema/card.v1.schema.json, checked by `validate`) and
+commands (`publish` alone writes: the `card-provider.json` pointer `cs` finds this script by).
+Without a subcommand, prints one JSON object (shape: schema/card.v1.schema.json, checked by `validate`) and
 exits 0; a section that fails becomes one `warn` line. The `cs` window renders it at look time,
 so nothing has to be maintained. Output is UTF-8 and LF on every platform.
 """
@@ -614,11 +616,42 @@ def validate(body):
     return errors
 
 
+def publish(root):
+    """Write `.claude/notion-dev/card-provider.json`, which tells `cs` how to run this script.
+
+    Only in a configured repository, and only when the argv differs from the file's: a plugin
+    update moves this script, a config change moves the interpreter."""
+    root = Path(root)
+    settings = read_object(root / ".claude" / "notion-dev.config.json")
+    if settings is None:
+        return
+    python = dictionary(settings.get("knowledge")).get("python")
+    if not isinstance(python, str) or not python.strip():
+        python = "python3"
+    # An existing file is one executable (a Windows path may hold spaces); else words, `py -3`.
+    words = [python] if os.path.isfile(python) else python.split()
+    argv = [slashed(word) for word in words + [os.path.abspath(__file__)]]
+    pointer = root / ".claude" / "notion-dev" / "card-provider.json"
+    current = read_object(pointer) or {}
+    if current.get("version") == 1 and current.get("argv") == argv:
+        return
+    from runtime import atomic_json          # lazy: the card itself needs neither
+    from workflow import local_dir
+    local_dir(root)                          # creates the self-ignoring directory
+    atomic_json(pointer, {"version": 1, "argv": argv,
+                          "written": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", newline="\n")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    if argv[:1] == ["publish"]:
+        parser.add_argument("--root", required=True, help="the project's main checkout")
+        publish(parser.parse_args(argv[1:]).root)
+        return 0
     parser.add_argument("--root", required=True, help="the project's main checkout")
     parser.add_argument("--since", required=True, help="ISO time of the last look")
     args = parser.parse_args(argv)

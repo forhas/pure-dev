@@ -52,6 +52,14 @@ assert_present "carlos.py takes \`inflight\` from card.py" "$ND/scripts/carlos.p
   '^from card import .* inflight(,|$)'
 assert_absent "carlos.py defines no second \`inflight\`" "$ND/scripts/carlos.py" 1 "$(total_lines "$ND/scripts/carlos.py")" '^def inflight'
 
+echo "== publishing the provider =="
+HK=$ND/hooks/session-env.sh
+assert_present "the SessionStart hook runs card.py \`publish\` on the primary checkout, silenced" \
+  "$HK" 1 "$(total_lines "$HK")" '"[$]card_script" publish --root "[$]primary" </dev/null >/dev/null 2>&1; then$'
+assert_order "session-env.sh order: the exports come before publishing" "$HK" 1 "$(total_lines "$HK")" \
+  "the primary export" "^printf 'export NOTION_DEV_PRIMARY_ROOT=" \
+  "publish" '"[$]card_script" publish --root'
+
 echo
 if [ "$fails" -eq 0 ]; then echo "verify-card: all checks passed"; else echo "verify-card: $fails check(s) failed"; fi
 [ "$fails" -eq 0 ]

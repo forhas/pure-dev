@@ -261,6 +261,14 @@ assert_has "specs.py: knowledge.python that names an existing file is one execut
   "$ND/scripts/specs.py" 'out.extend([python] if os.path.exists(python) else python.split())'
 assert_has "specs.py: drift unpacks git's archive with tarfile, never a tar binary" \
   "$ND/scripts/specs.py" 'with tarfile.open(fileobj=io.BytesIO(done.stdout)) as archive:'
+CARD=$ND/scripts/card.py
+assert_present "card.py: the published argv has forward slashes (\`slashed\`)" "$CARD" 1 "$(total_lines "$CARD")" \
+  'argv = \[slashed[(]word[)] for word in words [+] \[os.path.abspath[(]__file__[)]\]\]'
+assert_present "card.py: the configured interpreter splits into words, a path to an existing file stays one" "$CARD" 1 "$(total_lines "$CARD")" \
+  'words = \[python\] if os.path.isfile[(]python[)] else python.split[(][)]$'
+SENV=$ND/hooks/session-env.sh
+assert_present "session-env.sh: publishes through the launcher's -3 flag where only py exists" "$SENV" 1 "$(total_lines "$SENV")" \
+  '\[ "[$]card_py" != py \] \|\| card_args=[(]-3[)]'
 
 if [ "$fails" -gt 0 ]; then echo "verify-windows: $fails FAIL"; exit 1; fi
 echo "verify-windows: all PASS"

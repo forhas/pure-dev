@@ -8,6 +8,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,101 @@ class ShapeTests(Repo):
             spoil(bad)
             self.assertTrue(card.validate(bad), bad)
         self.assertTrue(card.validate([]))
+
+
+class PublishTests(Repo):
+    """`card.py publish`: the pointer file `cs` reads to find this provider."""
+
+    def pointer(self):
+        return self.root / ".claude/notion-dev/card-provider.json"
+
+    def publish(self):
+        done = subprocess.run([sys.executable, str(SCRIPTS / "card.py"), "publish", "--root", str(self.root)],
+                              capture_output=True, cwd=self.temp.name)
+        self.assertEqual((done.returncode, done.stdout), (0, b""), done.stderr)
+
+    def read(self):
+        raw = self.pointer().read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        return json.loads(raw.decode("utf-8"))
+
+    def test_writes_the_argv_with_forward_slashes_into_a_self_ignored_directory(self):
+        self.publish()
+        body = self.read()
+        self.assertEqual(body["version"], 1)
+        self.assertEqual(body["argv"], ["python3", (SCRIPTS / "card.py").as_posix()])
+        self.assertNotIn("\\", "".join(body["argv"]))
+        self.assertIsNotNone(card.parse_iso(body["written"]))
+        self.assertEqual((self.pointer().parent / ".gitignore").read_text(encoding="utf-8"), "*\n")
+        # cs appends its two flags to argv and runs it without a shell.
+        done = subprocess.run([sys.executable, *body["argv"][1:], "--since", SINCE, "--root", str(self.root)],
+                              capture_output=True, cwd=self.temp.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(card.validate(json.loads(done.stdout.decode("utf-8"))), [])
+
+    def test_the_configured_python_splits_into_words(self):
+        self.config(knowledge={"python": "py -3"})
+        self.publish()
+        self.assertEqual(self.read()["argv"][:-1], ["py", "-3"])
+
+    def test_a_python_path_with_a_space_stays_one_word(self):
+        python = Path(self.temp.name) / "Program Files" / "python.exe"
+        write(python, "")
+        self.config(knowledge={"python": str(python)})
+        self.publish()
+        self.assertEqual(self.read()["argv"][:-1], [python.as_posix()])
+
+    def test_a_stale_plugin_path_is_rewritten(self):
+        write(self.pointer(), json.dumps({"version": 1, "argv": ["python3", "/old/plugin/scripts/card.py"],
+                                          "written": "2026-01-01T00:00:00Z"}))
+        self.publish()
+        self.assertEqual(self.read()["argv"][1], (SCRIPTS / "card.py").as_posix())
+        self.assertNotEqual(self.read()["written"], "2026-01-01T00:00:00Z")
+
+    def test_a_damaged_pointer_is_rewritten(self):
+        write(self.pointer(), "{not json")
+        self.publish()
+        self.assertEqual(self.read()["version"], 1)
+
+    def test_an_unchanged_argv_leaves_the_file_alone(self):
+        self.publish()
+        body = dict(self.read(), written="2026-01-01T00:00:00Z")
+        write(self.pointer(), json.dumps(body))
+        os.utime(str(self.pointer()), (1, 1))
+        before = self.pointer().read_bytes()
+        self.publish()
+        self.assertEqual(self.pointer().read_bytes(), before)
+        self.assertEqual(self.pointer().stat().st_mtime, 1)
+
+    def test_a_repo_without_a_config_gets_nothing(self):
+        (self.root / ".claude/notion-dev.config.json").unlink()
+        self.publish()
+        self.assertFalse((self.root / ".claude/notion-dev").exists())
+
+
+class SessionStartTests(Repo):
+    """The SessionStart hook is what publishes; it never fails or speaks on publish's account."""
+    HOOK = ROOT / "plugins/notion-dev/hooks/session-env.sh"
+
+    def hook(self, script):
+        env = dict(os.environ, CLAUDE_ENV_FILE=(Path(self.temp.name) / "env").as_posix(),
+                   CLAUDE_PROJECT_DIR=self.root.as_posix())
+        return subprocess.run([shutil.which("bash") or "bash", script.as_posix()],
+                              input=b'{"session_id":"abc-123"}', capture_output=True, env=env, cwd=self.temp.name)
+
+    def test_the_hook_publishes_the_pointer_silently(self):
+        done = self.hook(self.HOOK)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+        pointer = self.root / ".claude/notion-dev/card-provider.json"
+        self.assertEqual(json.loads(pointer.read_text(encoding="utf-8"))["argv"][1], (SCRIPTS / "card.py").as_posix())
+
+    def test_a_failing_publish_neither_fails_nor_speaks(self):
+        plugin = Path(self.temp.name) / "plugin"
+        write(plugin / "hooks/session-env.sh", self.HOOK.read_text(encoding="utf-8"))
+        write(plugin / "scripts/card.py", "import sys\nprint('noise')\nsys.exit('boom')\n")
+        done = self.hook(plugin / "hooks/session-env.sh")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+        self.assertIn("NOTION_DEV_PRIMARY_ROOT", (Path(self.temp.name) / "env").read_text(encoding="utf-8"))
 
 
 class InflightTests(Repo):
