@@ -1,8 +1,11 @@
 import base64
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from cs_tool import opener, store
@@ -111,3 +114,43 @@ class OpenTest(HomeCase):
                 mock.patch("cs_tool.opener._focus_helper", side_effect=subprocess.TimeoutExpired("x", 1)):
             self.assertTrue(opener.open_topic(rec(), {})[0])
         self.assertEqual(popen.call_count, 1)
+
+
+class AppWindowTest(HomeCase):
+    """A browser that is installed but cannot start (WSL without interop) must not crash cs ui."""
+
+    def run_window(self, where):
+        err = io.StringIO()
+        broken = OSError(8, "Exec format error", "/mnt/c/x/chrome.exe")
+        with mock.patch("cs_tool.opener.platform", return_value=where), \
+                mock.patch.dict("os.environ", {"ProgramFiles": "C:/Program Files"}), \
+                mock.patch("cs_tool.opener.Path.exists", return_value=True), \
+                mock.patch("cs_tool.opener.subprocess.Popen", side_effect=broken) as popen, \
+                contextlib.redirect_stderr(err):
+            started = opener.app_window("http://127.0.0.1:1/x")
+        return started, err.getvalue(), popen.call_count
+
+    def test_wsl_browser_that_cannot_start_points_to_the_readme(self):
+        started, err, tries = self.run_window("wsl")
+        self.assertFalse(started)
+        self.assertEqual(tries, 4)  # Chrome and Edge under both roots, each tried once
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertIn("Exec format error", err)
+        self.assertIn("interop", err)
+        self.assertIn(opener.WSL_INTEROP_HELP, err)
+
+    def test_windows_browser_that_cannot_start_falls_back_quietly(self):
+        started, err, _ = self.run_window("windows")
+        self.assertFalse(started)
+        self.assertEqual(err, "")
+
+    def test_next_browser_is_tried_after_one_fails(self):
+        with mock.patch("cs_tool.opener.platform", return_value="wsl"), \
+                mock.patch("cs_tool.opener.Path.exists", return_value=True), \
+                mock.patch("cs_tool.opener.subprocess.Popen", side_effect=[OSError("bad"), None]) as popen:
+            self.assertTrue(opener.app_window("http://127.0.0.1:1/x"))
+        self.assertEqual(popen.call_count, 2)
+
+    def test_hint_names_a_readme_section_that_exists(self):
+        readme = (Path(opener.__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(readme.splitlines().count("### " + opener.WSL_INTEROP_HELP), 1)

@@ -2,6 +2,17 @@
 
 Newest first.
 
+## 1.0.1
+
+- **`cs ui` no longer crashes when the browser cannot start.** On WSL without interop, Chrome
+  exists under `/mnt/c` but starting it fails with `OSError: [Errno 8] Exec format error`, and
+  `cs ui` ended in a traceback. Now a browser that fails to start is skipped, the next one is
+  tried, and with none left `cs ui` prints the window's address. On WSL it adds one line saying
+  interop may be off.
+- **README: "Windows programs do not start from WSL"** under Troubleshooting: the check
+  (`cmd.exe /c ver`), the `binfmt_misc` registration, how to keep it after a restart, and
+  `wsl --shutdown` as the fallback. `cs` documents these commands and never runs them.
+
 ## 1.0.0
 
 `cs` moved into the pure-dev marketplace as a plugin. It was a standalone repository

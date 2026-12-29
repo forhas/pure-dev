@@ -138,3 +138,15 @@ class CliTest(CliCase):
             code, out = self.cs(*argv)
             self.assertEqual(code, 1, argv)
             self.assertIn("damaged", out)
+
+
+class WindowTest(CliCase):
+    def test_browser_that_cannot_start_prints_the_address(self):
+        with mock.patch("cs_tool.server.start", return_value=("http://127.0.0.1:9/k", False)), \
+                mock.patch("cs_tool.opener.platform", return_value="wsl"), \
+                mock.patch("cs_tool.opener.Path.exists", return_value=True), \
+                mock.patch("cs_tool.opener.subprocess.Popen", side_effect=OSError(8, "Exec format error")):
+            code, out = self.cs("ui")
+        self.assertEqual(code, 0)
+        self.assertIn("http://127.0.0.1:9/k", out)
+        self.assertNotIn("Traceback", out)
