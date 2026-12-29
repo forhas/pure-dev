@@ -73,7 +73,7 @@ def record(signature, kind, where, expected, observed, effect) -> bool:
     try:
         observed = clean(observed)
         key = (str(path()), signature, observed)
-        if key in _seen:
+        if key in _seen and _present(signature):
             return True
         store.home().mkdir(parents=True, exist_ok=True)
         stamp = "%s (cs %s)" % (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), version())
@@ -98,6 +98,14 @@ def record(signature, kind, where, expected, observed, effect) -> bool:
         _seen.add(key)
         return True
     except Exception:
+        return False
+
+
+def _present(signature) -> bool:
+    """A harvest removes a section it handled: a recurrence after that must be written again."""
+    try:
+        return "\n## %s\n" % signature in path().read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return False
 
 

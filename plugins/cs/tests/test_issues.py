@@ -23,6 +23,12 @@ class IssuesTest(HomeCase):
         self.assertIn("**Occurrences**: 1", second)
         self.assertNotIn("\r", text)
 
+    def test_a_repeat_after_a_harvest_removed_the_section_is_recorded_again(self):
+        issues.record("a:b", "failed", "here", "x", "one", "y")
+        issues.path().unlink()
+        issues.record("a:b", "failed", "here", "x", "one", "y")
+        self.assertIn("## a:b\n", self.log())
+
     def test_private_shapes_are_removed(self):
         text = issues.clean("at C:\\Users\\dana\\x.py and '/home/dana/a b/c' for dana@example.com "
                             "see https://example.com/p id 0123456789abcdef0123456789abcdef")
