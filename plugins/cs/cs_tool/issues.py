@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import traceback
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -129,6 +130,7 @@ def _platform() -> str:
 
 def report(text) -> bool:
     """The owner's own words about something cs did wrong. Each report is its own section."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S%f")
-    return record("report:%s" % stamp, "unexpected", "cs report", "what the owner expected", text,
+    # The random part: a Windows clock ticks in milliseconds, so two reports can share a time.
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return record("report:%s-%s" % (stamp, uuid.uuid4().hex[:6]), "unexpected", "cs report", "what the owner expected", text,
                   "the owner reported it")
