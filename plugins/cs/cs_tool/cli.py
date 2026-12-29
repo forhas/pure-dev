@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from cs_tool import card, importer, install, opener, projects, server, setup, store, summarize, topics
+from cs_tool import card, importer, install, issues, opener, projects, server, setup, store, summarize, topics
 
 USAGE = """usage:
   cs ui                      open the window
@@ -20,6 +20,8 @@ USAGE = """usage:
   cs add <text> [--due YYYY-MM-DD] [--project <name>]
                              add a note with no session
   cs card [<project>]        show a project's card
+  cs report <text>           record something cs did wrong (/cs:report in a session)
+  cs issues                  show what is recorded for the next feedback harvest
   cs import [days]           add sessions of the last 30 days
   cs setup                   set up this machine for the cs plugin (/cs:setup)
   cs uninstall               remove the wrapper, old hooks and the old /done"""
@@ -223,8 +225,12 @@ def main(argv) -> int:
     try:
         return _command(argv)
     except ValueError as e:  # a record that became damaged after the list was printed
+        issues.record("data:damaged", "failed", "cs", "readable records", issues.describe(e), "the command failed")
         print("damaged data: %s" % e, file=sys.stderr)
         return 1
+    except Exception as e:
+        issues.crash("cli", e, "the command failed")
+        raise
 
 
 def _command(argv) -> int:
@@ -255,6 +261,18 @@ def _command(argv) -> int:
         return add(args)
     if cmd == "card" and len(args) <= 1:
         return show_card(args[0] if args else None)
+    if cmd == "report" and args:
+        if not issues.report(" ".join(args)):
+            print("Could not write %s" % issues.path(), file=sys.stderr)
+            return 1
+        print("Recorded in %s" % issues.path())
+        return 0
+    if cmd == "issues" and not args:
+        try:
+            print(issues.path().read_text(encoding="utf-8").rstrip())
+        except FileNotFoundError:
+            print("Nothing recorded.")
+        return 0
     if cmd.isdigit() and not args:
         ids = listed_ids([cmd])
         rec = store.load(ids[0]) if ids else None

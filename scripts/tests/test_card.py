@@ -552,6 +552,14 @@ class SourceTests(Repo):
         lines = self.sources("echo 'Traceback:' >&2; echo 'KeyError: token' >&2; echo >&2; exit 1")
         self.assertEqual(lines[0]["text"], "s0: exit 1: KeyError: token")
 
+    def test_a_failing_source_is_logged_once_a_day_without_its_name_or_output(self):
+        self.sources("echo ok", "echo 'private words' >&2; exit 3")
+        self.sources("echo ok", "echo 'private words' >&2; exit 3")
+        log = (self.root / ".claude" / "notion-dev" / "notion-dev-issues.md").read_text(encoding="utf-8")
+        self.assertIn("## card:source-failed\n**Kind**: degraded · **Occurrences**: 1\n", log)
+        self.assertIn("**Observed**: source 2 of 2: exit 3\n", log)
+        self.assertNotIn("private words", log)
+
     def test_a_failing_source_is_one_warn_line_with_the_reason(self):
         lines = self.sources("echo partial; echo 'token missing' >&2; exit 3", "echo ok")
         self.assertEqual(lines[0], {"text": "s0: exit 3: token missing", "tag": "warn"})

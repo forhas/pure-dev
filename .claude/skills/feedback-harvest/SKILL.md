@@ -1,6 +1,6 @@
 ---
 name: feedback-harvest
-description: Use when picking up the notion-dev runtime issue logs from client repos and acting on them — "harvest client feedback", "apply the plugin feedback", "process notion-dev-issues", "pick up feedback from the clients". Reads each client's `.claude/notion-dev/notion-dev-issues.md`, forces every signature into one of five dispositions, applies the warranted fixes in a single pull request, archives the redacted evidence in this repo, and resets the client logs after the merge.
+description: Use when picking up the notion-dev and cs runtime issue logs and acting on them — "harvest client feedback", "apply the plugin feedback", "process notion-dev-issues", "harvest the cs issues", "pick up feedback from the clients". Reads each client's `.claude/notion-dev/notion-dev-issues.md` and each machine's `~/.claude/cs/issues.md`, forces every signature into one of five dispositions, applies the warranted fixes in a single pull request, archives the redacted evidence in this repo, and resets the client logs after the merge.
 ---
 
 # feedback-harvest — read the issue logs by mechanism, not by recall
@@ -18,7 +18,12 @@ rejection and an entry nobody ever opened are indistinguishable, and both get re
 ## Scope
 
 Runs in `pure-dev`, by the plugin author. It never ships to anyone who installs
-`notion-dev`, and it does not change the write side — `notion-dev:issue-log` is unaffected.
+`notion-dev` or `cs`, and it does not change the write sides — `notion-dev:issue-log` and
+`cs_tool/issues.py` are unaffected.
+
+**Two plugins, two kinds of log.** `notion-dev` writes one log per client repo. `cs` writes one per
+machine, `~/.claude/cs/issues.md`, in the same section format, so every phase below reads both.
+Wherever a phase says "client log" it means either.
 
 One harvest is **one pull request**, per this repo's convergence rule. Splitting requires a
 technical reason; a preference for small diffs is not one.
@@ -49,9 +54,14 @@ and this repo is public.
   `ssm:<profile>:<region>:<instance-id>:<path-to-notion-dev-issues.md>` — a machine this laptop
   cannot open as a directory (a Windows dev box reached through AWS SSM). It is a source like any
   other and is harvested **and reset** like any other; the remote rules below govern how.
+- A line ending in `.md` names a log file itself — how another `cs` log is listed, locally or in the
+  `ssm:` form (the Windows dev box: `…:C:\Users\<user>\.claude\cs\issues.md`). A `cs` log is not
+  inside a repo.
+- **This machine's `~/.claude/cs/issues.md` is always a source**, listed or not. A missing file means
+  nothing was recorded; say so. Under `CS_HOME`, it is `issues.md` there.
 - Explicit paths passed as arguments override the file entirely.
 - No file and no arguments → ask for the paths, and offer to write the file.
-- A path that is not a directory, or holds no `.claude/notion-dev/notion-dev-issues.md`, is
+- A repo path that is not a directory, or holds no `.claude/notion-dev/notion-dev-issues.md`, is
   **reported and skipped** — never silently dropped. A client that quietly stops being
   harvested is the failure this skill was built to end.
 
@@ -60,7 +70,17 @@ and this repo is public.
 The first command is **read-only**; it prints the file, or the heading list and the section
 text you need. Any later write needs the owner's explicit OK **for that write**, once per
 harvest — a read approval does not cover it. The box may be stopped by an idle guard; a failed
-send is reported, not skipped.
+send is reported, not skipped. **A stopped box is asked about, not passed over:** check its state
+first and ask the owner to start it (never start it yourself); it is where the work runs, so a harvest
+without it has read the smaller half.
+
+**A `cs` log beside its `errors.log`.** `errors.log` in the same folder holds raw tracebacks. Read
+it as context for a `crash:` section; it is never archived, quoted or reset.
+
+**Cross-plugin causes.** A `card:` section in a `cs` log records that notion-dev's card program
+failed; the fix usually belongs in `plugins/notion-dev`. A `report:` section is the owner's own
+words: reproduce it before choosing a disposition, and ask the owner when the words are not enough
+to reproduce it. `decline` for "could not tell what it meant" is not a disposition.
 
 **One client, several copies.** A client's log can exist on more than one machine (a laptop and
 a dev box). Treat each copy as its own source, then **group by signature across copies** exactly
@@ -90,7 +110,8 @@ without this, nothing brings one back once its named external cause clears.
 For each client, parse the `## <signature>` sections. Record per section: the signature,
 `Kind`, `Occurrences`, `First seen` and `Last seen` (timestamp **and** plugin version),
 `Where`, `Expected`, `Observed`, `Effect`, `Context`, every free-form recurrence or correction
-subsection appended below them, and the client's repo name.
+subsection appended below them, and the client's repo name (for a `cs` log: the machine, named by
+its kind, `dev box` or `laptop`).
 
 **Read the whole section, not its first ten lines.** A recurrence appended later routinely
 carries more than the original: one entry's third recurrence reports a *second consumer* of the

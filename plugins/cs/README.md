@@ -156,6 +156,8 @@ cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
 | `cs next 2 "call Dana first"` | Set the next step yourself. `cs next 2` clears it. |
 | `cs add "check the invoice" --due 2027-01-11` | A note with no session; `--due` and `--project` are optional |
 | `cs card` / `cs card <project>` | Print a project's card |
+| `/cs:report <text>`, `cs report <text>` | Record something `cs` did wrong, in a session or a terminal |
+| `cs issues` | Show what is recorded |
 | `cs --no-refresh` | List without updating summaries (no tokens) |
 | `cs import` / `cs import 90` | Add existing sessions of the last 30 (or 90) days |
 
@@ -185,6 +187,14 @@ close it.
 - Subagents.
 - A session with no prompt from you (for example, only `/config`).
 - Cloud sessions and sessions on other machines.
+
+## When something goes wrong
+
+`cs` records its own failures in `~/.claude/cs/issues.md`: what failed, where, how often and in
+which version. It never records prompt, reply or summary text, and it strips paths, addresses and
+ids from error messages. What raises no error, such as a wrong summary or an Open that did nothing,
+is only known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. The
+maintainer reads the file with the feedback harvest of the pure-dev repository.
 
 ## Data and privacy
 
@@ -222,6 +232,7 @@ keeps your records and `cleanupPeriodDays`. Delete `~/.claude/cs` to remove the 
 
 | Problem | Check |
 |---|---|
+| Something failed or looks wrong | `cs issues`; add what you saw with `/cs:report`. |
 | A session does not appear | `~/.claude/cs/errors.log`; `/hooks` inside Claude Code shows the cs hooks. Run `cs import`. |
 | Open does nothing useful | Expand the topic and use "Open manually". |
 | The window does not open | `cs ui` prints an address if it finds no Chrome or Edge. See `~/.claude/cs/errors.log`. |

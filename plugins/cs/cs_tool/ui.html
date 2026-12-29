@@ -133,6 +133,11 @@ function h(tag, props, ...children) {
   return el;
 }
 
+// An error in this page leaves no other trace: the server records it for the next feedback harvest.
+const scriptError = text => api({action: "script_error", text: String(text).slice(0, 300)});
+addEventListener("error", e => scriptError(e.message + " at line " + e.lineno));
+addEventListener("unhandledrejection", e => scriptError(e.reason));
+
 async function api(body) {
   try {
     const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});

@@ -56,6 +56,18 @@ assert_present "the wrapper probes each interpreter by running it for 3.10+" "$S
 assert_present "the done command is hidden from the model" "$DONE" 1 "$(total_lines "$DONE")" \
   '^disable-model-invocation: true$'
 
+echo "== the issue log =="
+IS=$CS/cs_tool/issues.py; LI=$(total_lines "$IS")
+assert_present "failures go to \`issues.md\` under the cs home" "$IS" 1 "$LI" 'return store[.]home[(][)] / "issues[.]md"$'
+assert_present "a section records the \`Occurrences\` field the harvest reads" "$IS" 1 "$LI" '"[*][*]Kind[*][*]: %s · [*][*]Occurrences[*][*]: 1" % kind,'
+assert_present "a crash is described without its message: the error type and the cs frames" "$IS" 1 "$LI" 'type[(]error[)][.]__name__, " < "[.]join'
+assert_present "a hook crash is recorded" "$CS/cs_tool/hook.py" 1 "$(total_lines "$CS/cs_tool/hook.py")" 'issues[.]crash[(]"hook"'
+assert_present "the report command is hidden from the model" "$CS/commands/report.md" 1 "$(total_lines "$CS/commands/report.md")" '^disable-model-invocation: true$'
+assert_present "the hook takes \`/cs:report\` before Claude does" "$CS/cs_tool/hook.py" 1 "$(total_lines "$CS/cs_tool/hook.py")" '^REPORT = re[.]compile[(]r"/cs:report'
+assert_present "the window reports its own script errors" "$CS/cs_tool/ui.html" 1 "$(total_lines "$CS/cs_tool/ui.html")" '^addEventListener[(]"error"'
+assert_present "the harvest always reads this machine's \`~/.claude/cs/issues.md\`" .claude/skills/feedback-harvest/SKILL.md 1 \
+  "$(total_lines .claude/skills/feedback-harvest/SKILL.md)" '[*][*]This machine.s `~/[.]claude/cs/issues[.]md` is always a source[*][*]'
+
 echo "== the hook wrapper, executed =="
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

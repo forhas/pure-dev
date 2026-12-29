@@ -10,6 +10,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+from cs_tool import issues
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # The README's troubleshooting section for a WSL that cannot start Windows programs.
 WSL_INTEROP_HELP = "Windows programs do not start from WSL"
@@ -56,6 +58,7 @@ def open_prompt(root, prompt):
     try:
         new_terminal({"cwd": root, "repo_root": root, "prompt": prompt})
     except (OSError, subprocess.SubprocessError) as e:
+        _no_terminal("Talk it through", e)
         return False, "No terminal opened (%s). Use the manual command." % e
     return True, "Opening a new session."
 
@@ -78,16 +81,23 @@ def open_topic(rec, states, started=None):
     if live:
         if focus_session(live):
             return True, "The session is open. Its terminal is in front."
+        issues.record("open:terminal-not-found", "degraded", "Open", "the running session's terminal in front",
+                      "no terminal window found", "the owner has to find the window")
         return False, "The session is running, but its terminal was not found. Look for it on the taskbar."
     if platform() == "linux":
         return False, "This system has no known terminal. Use the manual command."
     try:
         shell = new_terminal(rec)
     except (OSError, subprocess.SubprocessError) as e:
+        _no_terminal("Open", e)
         return False, "No terminal opened (%s). Use the manual command." % e
     if started:
         started(shell)
     return True, "Opening the session in a new terminal."
+
+
+def _no_terminal(where, error):
+    issues.record("open:no-terminal", "failed", where, "a new terminal", error, "nothing was opened")
 
 
 def focus_session(live) -> bool:
@@ -145,6 +155,8 @@ def app_window(url) -> bool:
                     failure = e
                     continue
                 return True
+    issues.record("window:no-browser", "degraded", "cs ui", "a Chrome or Edge window",
+                  failure or "no Chrome or Edge found", "only the window's address was printed")
     if failure and where == "wsl":
         print("cs ui: %s. WSL interop may be off: see \"%s\" in the cs README." % (failure, WSL_INTEROP_HELP),
               file=sys.stderr)

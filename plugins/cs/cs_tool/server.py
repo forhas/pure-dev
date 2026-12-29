@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from cs_tool import card, opener, projects, store, summarize, topics
+from cs_tool import issues, card, opener, projects, store, summarize, topics
 
 PAGE = Path(__file__).with_name("ui.html")
 MAX_BODY = 64 * 1024
@@ -146,6 +146,7 @@ class Server:
                            and states.get(r["id"], {}).get("state") != "running"]
                 self.errors = summarize.refresh(records) if records else []
             except Exception as e:
+                issues.crash("window-summaries", e, "no summary was updated")
                 self.errors = ["summary update failed (%s)" % e]
             finally:
                 self.retry_at = time.monotonic() + RETRY_SECONDS if self.errors else 0
@@ -182,6 +183,7 @@ class Server:
                 try:
                     result = card.run_provider(project, used)
                 except Exception as e:
+                    issues.crash("window-card", e, "the card is unavailable")
                     result = {"error": str(e)}
                 entry["result"] = result
             self.wake.set()
@@ -221,6 +223,9 @@ class Server:
         action = body.get("action")
         if action == "refresh":
             self.refresh()
+        elif action == "script_error":
+            issues.record("window:script-error", "failed", "cs ui page", "no script error",
+                          self._text(body, required=True), "part of the window may not work")
         elif action == "visible":
             self.hidden = body.get("value") is False
         elif action == "add":
@@ -369,7 +374,11 @@ def _handler(server):
             except (BadRequest, ValueError) as e:
                 result, code = {"ok": False, "message": "bad request: %s" % e}, 400
             except (OSError, subprocess.SubprocessError) as e:
+                issues.crash("window-action", e, "the click did nothing")
                 result, code = {"ok": False, "message": str(e)}, 500
+            except Exception as e:
+                issues.crash("window-action", e, "the click did nothing")
+                result, code = {"ok": False, "message": "cs failed: %s. Recorded in issues.md." % type(e).__name__}, 500
             self._send(code, json.dumps(result).encode("utf-8"), "application/json")
 
         def log_message(self, *args):

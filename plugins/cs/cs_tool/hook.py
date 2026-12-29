@@ -8,9 +8,11 @@ import time
 import traceback
 from pathlib import Path
 
-from cs_tool import store
+from cs_tool import issues, store
 
 INJECTED = re.compile(r"\s*<(task-notification|system-reminder)\b")
+# /cs:report <what went wrong>: recorded for feedback-harvest, never sent to Claude.
+REPORT = re.compile(r"/cs:report(?:\s+(.*))?", re.S)
 # /done or the namespaced /cs:done, with or without arguments.
 DONE = re.compile(r"/(cs:)?done(\s.*)?", re.S)
 DONE_REPLY = json.dumps({"decision": "block", "reason": "cs: topic closed."})
@@ -34,6 +36,15 @@ def _prompt(sid, payload):
     text = payload.get("prompt") or ""
     if INJECTED.match(text) or store.SETUP_COMMAND.match(text):
         return ""
+    report = REPORT.fullmatch(text.strip())
+    if report:
+        if not (report[1] or "").strip():
+            reason = "cs: say what went wrong: /cs:report <text>"
+        elif issues.report(report[1]):
+            reason = "cs: recorded in %s" % issues.path()
+        else:
+            reason = "cs: could not write %s" % issues.path()
+        return json.dumps({"decision": "block", "reason": reason})
     if DONE.fullmatch(text.strip()):
         def close(rec):
             if rec:
@@ -127,7 +138,8 @@ def main() -> int:
         out = handle(payload, dict(os.environ))
         if out:
             sys.stdout.write(out)
-    except Exception:
+    except Exception as e:
+        issues.crash("hook", e, "this turn was not recorded in the topic list")
         try:
             store.home().mkdir(parents=True, exist_ok=True)
             with open(store.home() / "errors.log", "a", encoding="utf-8") as log:

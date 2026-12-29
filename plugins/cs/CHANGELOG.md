@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 1.1.0
+
+- **`cs` records its own failures** in `~/.claude/cs/issues.md`, one section per signature: hook,
+  command and window crashes, failed summaries, cards and Opens, and script errors in the window.
+  Before, most of them were shown once or dropped. No prompt, reply or summary text is recorded;
+  paths, addresses and ids are stripped. pure-dev's feedback harvest reads the file.
+- **`/cs:report <text>`** and **`cs report <text>`** record what no error shows (a wrong summary,
+  an Open that did nothing). **`cs issues`** prints what is recorded.
+- An unexpected error on a window click now shows a message instead of dropping the connection.
+
 ## 1.0.1
 
 - **`cs ui` no longer crashes when the browser cannot start.** On WSL without interop, Chrome
