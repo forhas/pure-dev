@@ -53,6 +53,11 @@ Then run each `sources[]` entry's
 date (`YYYY-MM-DD`), `{python}` with `knowledge.python` and `{plugin}` with
 `${CLAUDE_PLUGIN_ROOT}/scripts`. Run only those commands.
 
+Append `--full` to a `read` command that runs `slack_source.py read`, and give that call a 120 s
+timeout. Each `== ` block it prints is one thread or message; the indented lines under it are the
+messages. Read a whole block before calling a question open. Its link is the `--source` pointer in
+step 5. A line starting `-- ` says what was not read: repeat it in the report.
+
 For dated notes, when `command -v cs` succeeds, run `(cd <main> && cs card)`: its
 **Due** lines under DUE as `[fact: cs]` and its **Closed topics** lines under DONE SINCE,
 marked with the card's own `since` date (cs counts from your last look, not from this report's date).
