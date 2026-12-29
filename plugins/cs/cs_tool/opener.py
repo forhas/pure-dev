@@ -11,6 +11,8 @@ import webbrowser
 from pathlib import Path
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# The README's troubleshooting section for a WSL that cannot start Windows programs.
+WSL_INTEROP_HELP = "Windows programs do not start from WSL"
 
 
 def platform() -> str:
@@ -130,14 +132,22 @@ def app_window(url) -> bool:
         return webbrowser.open(url)
     roots = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")] \
         if where == "windows" else ["/mnt/c/Program Files", "/mnt/c/Program Files (x86)"]
+    failure = None
     for name in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
         for root in filter(None, roots):
             exe = Path(root) / name
             if exe.exists():
-                subprocess.Popen([str(exe), "--app=" + url, "--window-size=1100,900"], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env(),
-                                 cwd="/mnt/c" if where == "wsl" else None)
+                try:
+                    subprocess.Popen([str(exe), "--app=" + url, "--window-size=1100,900"], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env(),
+                                     cwd="/mnt/c" if where == "wsl" else None)
+                except OSError as e:  # installed, but it does not start: try the next one
+                    failure = e
+                    continue
                 return True
+    if failure and where == "wsl":
+        print("cs ui: %s. WSL interop may be off: see \"%s\" in the cs README." % (failure, WSL_INTEROP_HELP),
+              file=sys.stderr)
     return False
 
 
