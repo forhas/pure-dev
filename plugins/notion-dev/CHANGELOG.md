@@ -3,6 +3,13 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 4.1.0
+
+`/notion-dev:status` now reads Slack in full (`slack_source.py read --full`, added by the command;
+no config change): whole message texts (not attachments or files) instead of the first 120 characters, grouped by thread with a
+link, mentions as names, and new replies in threads up to 30 days older than the period. The output
+is bounded and says what it left out. The project card is unchanged.
+
 ## 4.0.0
 
 **Breaking: Carlos is retired.** Nothing wrote to his state but the owner, so he went stale and

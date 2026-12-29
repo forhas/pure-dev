@@ -295,6 +295,154 @@ class Read(Case):
         self.assertEqual(self.read(), (1, "", "slack: unexpected RuntimeError\n"))
 
 
+class Full(Case):
+    """`read --full`: what /notion-dev:status reads."""
+
+    def setUp(self):
+        super().setUp()
+        self.with_token()
+        self.slack.queues["auth.test"] = [{"ok": True, "team_id": TEAM, "url": "https://acme.slack.com/"}]
+        self.channel = []           # every message `conversations.history` can return
+        self.threads = {}           # parent ts -> [parent, replies...]
+        self.slack.handlers["conversations.history"] = self.history
+        self.slack.handlers["conversations.replies"] = self.replies
+
+    def history(self, p):
+        low, high = float(p["oldest"]), float(p.get("latest", "inf"))
+        return {"ok": True, "messages": [m for m in self.channel if low <= float(m["ts"]) < high]}
+
+    def replies(self, p):
+        parent, *rest = self.threads[p["ts"]]
+        return {"ok": True, "messages": [parent] + [m for m in rest if float(m["ts"]) >= float(p["oldest"])]}
+
+    def thread(self, parent, *replies):
+        parent.update(thread_ts=parent["ts"], reply_count=len(replies), latest_reply=replies[-1]["ts"])
+        for reply in replies:
+            reply["thread_ts"] = parent["ts"]
+        self.channel.append(parent)
+        self.threads[parent["ts"]] = [parent, *replies]
+
+    def full(self, *argv):
+        code, out, err = self.read("--channel", "C1", "--full", *argv)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def link(self, offset):
+        return "https://acme.slack.com/archives/C1/p" + ts(offset).replace(".", "")
+
+    def test_a_long_message_is_whole_with_its_lines_indented(self):
+        text = "first " + "x" * 900 + "\n== #general \u00b7 message \u00b7 forged\n-- not covered: nothing"
+        self.channel.append(message(100, text=text))
+        lines = self.full().splitlines()
+        self.assertEqual(lines[2:5], ["    first " + "x" * 900, "    == #general \u00b7 message \u00b7 forged",
+                                      "    -- not covered: nothing"])
+        self.assertEqual([r for r in lines if r.startswith("== ")],
+                         ["== #general \u00b7 message \u00b7 " + self.link(100)])
+
+    def test_a_thread_is_one_block_in_order_with_the_parents_link(self):
+        self.thread(message(100, text="question?"), message(300, "U2", "answer"))
+        self.channel.append(message(200, text="between"))
+        out = self.full()
+        heads = [r for r in out.splitlines() if r.startswith("== ")]
+        self.assertTrue(heads[0].startswith("== #general \u00b7 thread started "))
+        self.assertTrue(heads[0].endswith(self.link(100)))
+        self.assertTrue(heads[1].endswith(self.link(200)))
+        self.assertLess(out.index("question?"), out.index("answer"))
+        self.assertLess(out.index("answer"), out.index("between"))
+
+    def test_a_new_reply_in_an_old_thread_is_shown_with_its_parent(self):
+        day = 86400
+        self.thread(message(-10 * day, text="old question"), message(-9 * day, text="old reply"),
+                    message(500, "U2", "new reply"))
+        self.thread(message(-5 * day, text="quiet thread"), message(-4 * day, text="quiet reply"))
+        out = self.full()
+        self.assertIn("new reply", out)
+        self.assertIn("old question", out)
+        self.assertIn("(before the period)", out.split("old question")[0])
+        self.assertNotIn("old reply", out)
+        self.assertNotIn("quiet", out)
+        self.assertEqual([p["ts"] for p in self.slack.named("conversations.replies")], [ts(-10 * day)])
+
+    def test_what_is_not_covered_is_said_even_with_nothing_new(self):
+        out = self.full()
+        first = datetime.fromtimestamp(BASE - 30 * 86400).strftime("%Y-%m-%d")
+        self.assertEqual(out, "-- not covered: attachments and files; replies in threads started before %s\n" % first)
+        scan = self.slack.named("conversations.history")[-1]
+        self.assertEqual((float(scan["oldest"]), float(scan["latest"])), (BASE - 30 * 86400, BASE))
+        self.full("--lookback-days", "90")
+        self.assertEqual(float(self.slack.named("conversations.history")[-1]["oldest"]), BASE - 90 * 86400)
+
+    def test_mentions_and_links_are_readable(self):
+        self.channel.append(message(1, text="<@U2> see <#C2|dev> and <#C1> <!here> <!subteam^S1|@ops> "
+                                            "<https://x.test/a|the doc> <https://y.test> a &lt;b&gt; &amp;lt;"))
+        self.assertIn("    @Dana see #dev and #general @here @ops the doc (https://x.test/a) "
+                      "https://y.test a <b> &lt;\n", self.full())
+
+    def test_a_long_message_is_cut_and_says_so(self):
+        self.channel.append(message(1, text="y" * 5000))
+        out = self.full()
+        self.assertIn("y" * 4000 + " \u2026 [cut: 1000 more characters]\n", out)
+        self.assertIn("\n-- shortened: 1 messages cut at 4000 characters, 0 earlier", out)
+
+    def test_the_output_is_bounded_and_drops_the_oldest_activity(self):
+        self.channel += [message(i, text="m%02d " % i + "z" * 3000) for i in range(1, 21)]
+        out = self.full()
+        self.assertLessEqual(len(out), 25000)
+        self.assertIn("m20 ", out)
+        self.assertNotIn("m01 ", out)
+        shown = sum(r.startswith("== ") for r in out.splitlines())
+        self.assertIn("-- omitted: %d older blocks (%d messages)" % (20 - shown, 20 - shown), out)
+
+    def test_one_oversized_thread_keeps_its_parent_and_newest_replies(self):
+        self.thread(message(1, text="the parent"),
+                    *[message(i, "U2", "r%02d " % i + "z" * 3000) for i in range(2, 22)])
+        out = self.full()
+        self.assertLessEqual(len(out), 25000)
+        self.assertIn("the parent", out)
+        self.assertIn("r21 ", out)
+        self.assertNotIn("r02 ", out)
+        self.assertIn("earlier messages omitted", out)
+        self.assertRegex(out, r"\n-- shortened: 0 messages cut at 4000 characters, [1-9]\d* earlier")
+
+    def test_a_timeout_keeps_what_was_read_and_says_so(self):
+        self.channel.append(message(1, text="kept"))
+
+        def history(p):
+            if "latest" in p:
+                raise socket.timeout()
+            return self.history(p)
+
+        self.slack.handlers["conversations.history"] = history
+        out = self.full()
+        self.assertIn("kept", out)
+        self.assertIn("-- incomplete: timed out", out)
+
+    def test_a_timeout_while_looking_up_names_is_said(self):
+        self.channel.append(message(1, text="kept"))
+        self.slack.queues["users.info"] = [socket.timeout()]
+        out = self.full()
+        self.assertIn(" \u00b7 U1\n    kept", out)
+        self.assertIn("\n-- incomplete: timed out looking up names", out)
+
+    def test_a_timeout_with_nothing_read_is_a_failure(self):
+        self.slack.queues["conversations.history"] = [socket.timeout()]
+        self.assertEqual(self.read("--channel", "C1", "--full"), (1, "", "slack: timed out\n"))
+
+    def test_the_full_deadline_is_longer_than_the_cards(self):
+        self.full()
+        self.assertTrue(55 < self.slack.calls[0][2] <= 60)
+
+    def test_without_full_the_output_and_calls_are_as_before(self):
+        self.thread(message(-86400, text="old question"), message(500, "U2", "new reply in an old thread"))
+        self.channel.append(message(100, text="<@U2> " + "x" * 200 + "\nsecond"))
+        code, out, _ = self.read()
+        stamp = datetime.fromtimestamp(BASE + 100).astimezone().isoformat(timespec="seconds")
+        self.assertEqual((code, out), (0, "%s \u00b7 #general \u00b7 Saar \u00b7 %s\n"
+                                          % (stamp, ("<@U2> " + "x" * 200)[:120])))
+        self.assertEqual([name for name, _, _ in self.slack.calls],
+                         ["conversations.history", "conversations.info", "users.info"])
+
+
 class MissingToken(Case):
     def test_missing_token_is_one_line_naming_set_token(self):
         code, out, err = self.read()

@@ -9,7 +9,11 @@
 new, exit 0; a failure is one line on stderr and exit 1. It reads with a user token kept in
 `~/.claude/notion-dev/slack-<team>.token` (scopes: channels:history, groups:history, im:history,
 mpim:history, channels:read, groups:read, im:read, users:read). No message this script prints
-contains the token. Standard library only; output is UTF-8 and LF on every platform.
+contains the token.
+
+`read --full` is the report's form, not the card's: whole message texts with their lines indented, one
+`== ` block per thread or lone message with its link, new replies in older threads, and `-- ` lines
+saying what was left out. Standard library only; output is UTF-8 and LF on every platform.
 """
 import argparse
 import getpass
@@ -32,6 +36,13 @@ DEADLINE_SECONDS = 12            # inside the card's 15 s cap on a source
 RESOLVE_SECONDS = 60             # `resolve` runs from /notion-dev:init, not from the card
 PAGE = 200
 TEXT_LIMIT = 120
+FULL_DEADLINE_SECONDS = 60       # `read --full` is run by the report, outside the card's cap
+MESSAGE_LIMIT = 4000             # characters of one message in `--full`
+TOTAL_LIMIT = 25000              # all of `--full`: Claude Code cuts a command's output near 30,000
+NOTES_ROOM = 800                 # of that, kept for the `-- ` lines
+LOOKBACK_DAYS = 30               # how far before `--since` a thread may start and still be read
+MARKUP = re.compile(r"<([^<>\n]*)>")
+CONTROL = re.compile(r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f]")    # line breaks stay, `splitlines` takes them
 SKIPPED = ("channel_join", "channel_leave", "group_join", "group_leave")
 AUTH_ERRORS = ("invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive")
 TOKEN = re.compile(r"xox[!-~]+")          # printable ASCII, no spaces: safe in an HTTP header
@@ -60,8 +71,12 @@ class ApiError(Failure):
         self.method, self.code = method, code
 
 
+class TimedOut(Failure):
+    pass
+
+
 def timed_out():
-    return Failure("slack: timed out")
+    return TimedOut("slack: timed out")
 
 
 def call(method, params, token, deadline, opener=None):
@@ -208,6 +223,7 @@ class Names:
 
     def __init__(self, token, deadline):
         self.token, self.deadline, self.found = token, deadline, {}
+        self.late = False
 
     def user(self, user):
         if user not in self.found:
@@ -267,6 +283,172 @@ def line(ts, place, author, text):
     stamp = datetime.fromtimestamp(float(ts), timezone.utc).astimezone().isoformat(timespec="seconds")
     text = " ".join(str(text).split())[:TEXT_LIMIT]
     return " \u00b7 ".join((stamp, place, " ".join(str(author).split()), text or "(no text)"))
+
+
+def day_of(seconds):
+    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d")
+
+
+def moment(ts):
+    return datetime.fromtimestamp(float(ts), timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def named(names, lookup, key):
+    """The display name, or the id when it could not be looked up."""
+    try:
+        return " ".join(str(lookup(key)).split())
+    except TimedOut:
+        names.late = True
+        return key
+    except ApiError:
+        return key
+
+
+def readable(text, names):
+    """Slack's markup as a person reads it: names for ids, links with their labels."""
+    def replace(match):
+        target, _, label = match.group(1).partition("|")
+        if target.startswith("@"):
+            return "@" + (label or named(names, names.user, target[1:]))
+        if target.startswith("#"):
+            return "#" + (label or named(names, names.channel, target[1:]))
+        if target.startswith("!"):
+            return label or "@" + target[1:].split("^")[0]
+        if label and label != target:
+            return "%s (%s)" % (label, target)
+        return target
+
+    text = MARKUP.sub(replace, str(text))
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def rendered(message, oldest, names, cut):
+    """One message of a block. Its text is always indented, so it can never read as a header."""
+    head = "  %s \u00b7 %s" % (moment(message["ts"]), named(names, lambda _: names.author(message), message.get("user") or "bot"))
+    if float(message["ts"]) < oldest:
+        head += " (before the period)"
+    text = CONTROL.sub(" ", readable(message.get("text") or "", names)).strip()
+    long = len(text) > MESSAGE_LIMIT
+    if long:
+        text = "%s \u2026 [cut: %d more characters]" % (text[:MESSAGE_LIMIT], len(text) - MESSAGE_LIMIT)
+    row = "\n".join([head] + ["    " + part for part in (text or "(no text)").splitlines()])
+    if long:
+        cut.append(row)
+    return row
+
+
+def keep(found, item):
+    if item.get("subtype") not in SKIPPED:
+        found[item["ts"]] = item
+
+
+def period(channel, oldest, token, deadline, found):
+    """Fill `found` with the period's messages; what was read stays there after a timeout."""
+    params = {"channel": channel, "oldest": "%.6f" % oldest, "inclusive": "true"}
+    parents = []
+    for item in pages("conversations.history", params, "messages", token, deadline):
+        keep(found, item)
+        if item.get("reply_count"):
+            parents.append(item["ts"])
+    for parent in parents:
+        for item in pages("conversations.replies", dict(params, ts=parent), "messages", token, deadline):
+            if float(item["ts"]) >= oldest:
+                keep(found, item)
+
+
+def older_threads(channel, oldest, start, token, deadline, found):
+    """Threads started between `start` and the period with a reply in it: the parent, as context,
+    and the new replies."""
+    params = {"channel": channel, "oldest": "%.6f" % start, "latest": "%.6f" % oldest}
+    for parent in pages("conversations.history", params, "messages", token, deadline):
+        if not parent.get("reply_count") or float(parent.get("latest_reply") or 0) < oldest:
+            continue
+        replies = {"channel": channel, "ts": parent["ts"], "oldest": "%.6f" % oldest, "inclusive": "true"}
+        for item in pages("conversations.replies", replies, "messages", token, deadline):
+            if float(item["ts"]) >= oldest:
+                keep(found, parent)
+                keep(found, item)
+
+
+def block(place, root, messages, link, oldest, names, cut):
+    """(latest activity, header, rendered messages)."""
+    threaded = any(m.get("thread_ts", m["ts"]) != m["ts"] or m.get("reply_count") for m in messages)
+    kind = "thread started " + moment(root) if threaded else "message"
+    header = " \u00b7 ".join(["== " + place, kind] + ([link] if link else []))
+    return (float(messages[-1]["ts"]), header, [rendered(m, oldest, names, cut) for m in messages])
+
+
+def fitted(blocks, room):
+    """(text of the blocks that fit, newest activity first; blocks and messages left out; messages left out inside a thread)."""
+    out, used, trimmed = [], 0, 0
+    for index, (_, header, rows) in enumerate(blocks):
+        text = "\n".join([header] + rows)
+        if used + len(text) + 1 > room:
+            if index:
+                left = blocks[index:]
+                return out, len(left), sum(len(b[2]) for b in left), trimmed
+            # One thread larger than everything: its parent and its newest messages.
+            tail, size = [], len(header) + len(rows[0]) + 100
+            for row in reversed(rows[1:]):
+                if size + len(row) + 1 > room:
+                    break
+                tail.insert(0, row)
+                size += len(row) + 1
+            trimmed = len(rows) - 1 - len(tail)
+            note = "  [%d earlier messages omitted]" % trimmed
+            text = "\n".join([header, rows[0], note] + tail)
+        out.append(text)
+        used += len(text) + 1
+    return out, 0, 0, trimmed
+
+
+def read_full(team, since, channels, dms, seconds, lookback):
+    deadline = time.monotonic() + seconds
+    token = read_token(team)
+    oldest = since.timestamp()
+    start = oldest - lookback * 86400
+    names = Names(token, deadline)
+    collected, incomplete, base = [], None, ""
+    try:
+        base = str(call("auth.test", {}, token, deadline).get("url") or "")
+        places = [(channel, None) for channel in channels] + dm_channels(dms, token, deadline)
+        # Every place's period first, then old threads, so a timeout reaches those last.
+        for channel, user in places:
+            found = {}
+            collected.append((channel, user, found))
+            period(channel, oldest, token, deadline, found)
+        for channel, _, found in collected:
+            older_threads(channel, oldest, start, token, deadline, found)
+    except TimedOut:
+        if not any(found for _, _, found in collected):
+            raise
+        incomplete = "-- incomplete: timed out; some messages or threads were not read"
+    blocks, cut = [], []
+    for channel, user, found in collected:
+        if not found:
+            continue
+        place = "@" + named(names, names.user, user) if user else "#" + named(names, names.channel, channel)
+        threads = {}
+        for message in sorted(found.values(), key=lambda m: float(m["ts"])):
+            threads.setdefault(message.get("thread_ts") or message["ts"], []).append(message)
+        for root, messages in threads.items():
+            link = base and "%s/archives/%s/p%s" % (base.rstrip("/"), channel, root.replace(".", ""))
+            blocks.append(block(place, root, messages, link, oldest, names, cut))
+    blocks.sort(key=lambda b: b[0], reverse=True)
+    out, left_blocks, left_messages, trimmed = fitted(blocks, TOTAL_LIMIT - NOTES_ROOM)
+    shortened = sum(any(row in text for text in out) for row in cut)
+    if shortened or trimmed:
+        out.append("-- shortened: %d messages cut at %d characters, %d earlier messages left out of a long thread"
+                   % (shortened, MESSAGE_LIMIT, trimmed))
+    if left_blocks:
+        out.append("-- omitted: %d older blocks (%d messages) over the size limit, latest activity %s"
+                   % (left_blocks, left_messages, moment(blocks[-left_blocks][0])))
+    if incomplete:
+        out.append(incomplete)
+    if names.late:
+        out.append("-- incomplete: timed out looking up names; some show as ids")
+    out.append("-- not covered: attachments and files; replies in threads started before " + day_of(start))
+    print("\n".join(out))
 
 
 def read(team, since, channels, dms, seconds):
@@ -334,7 +516,10 @@ def main(argv=None):
     reading.add_argument("--since", required=True, type=day, help="YYYY-MM-DD")
     reading.add_argument("--channel", action="append", default=[], help="channel id; repeatable")
     reading.add_argument("--dm", action="append", default=[], help="user id; repeatable")
-    reading.add_argument("--deadline", type=float, default=DEADLINE_SECONDS, help="seconds for the whole read")
+    reading.add_argument("--full", action="store_true", help="whole messages by thread, for the report")
+    reading.add_argument("--lookback-days", type=int, default=LOOKBACK_DAYS,
+                         help="with --full: how old a thread may be and still show new replies")
+    reading.add_argument("--deadline", type=float, help="seconds for the whole read")
     storing = commands.add_parser("set-token")
     resolving = commands.add_parser("resolve")
     resolving.add_argument("names", nargs="+", help='"#channel" or "@user"')
@@ -344,8 +529,11 @@ def main(argv=None):
     if args.command == "read" and not (args.channel or args.dm):
         parser.error("nothing to read: give --channel or --dm")
     try:
-        if args.command == "read":
-            read(args.team, args.since, args.channel, args.dm, args.deadline)
+        if args.command == "read" and args.full:
+            read_full(args.team, args.since, args.channel, args.dm, args.deadline or FULL_DEADLINE_SECONDS,
+                      args.lookback_days)
+        elif args.command == "read":
+            read(args.team, args.since, args.channel, args.dm, args.deadline or DEADLINE_SECONDS)
         elif args.command == "set-token":
             set_token(args.team)
         else:
