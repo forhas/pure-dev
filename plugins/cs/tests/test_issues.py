@@ -37,6 +37,16 @@ class IssuesTest(HomeCase):
                        "notion.so"):
             self.assertNotIn(secret, text)
 
+    def test_spaced_paths_hosts_and_request_ids_are_removed(self):
+        for text in ("C:\\Users\\Dana Smith\\x.py failed", "open /home/dana smith/a b/y failed",
+                     "no such folder C:\\Users\\Dana Smith", "D:\\Work Files\\dana smith\\z",
+                     "connect 10.0.0.5:5432 db.smith.corp:5432 req_011CSmith00 org_smith1234567"):
+            cleaned = issues.clean(text)
+            for secret in ("Dana", "dana", "Smith", "smith", "10.0.0.5"):
+                self.assertNotIn(secret, cleaned, text)
+        self.assertEqual(issues.clean("KeyError at store.py:57 < hook.py:90"), "KeyError at store.py:57 < hook.py:90")
+        self.assertEqual(issues.clean("timed out and/or failed"), "timed out and/or failed")
+
     def test_a_hook_crash_is_recorded_without_the_message(self):
         with mock.patch("cs_tool.hook.handle", side_effect=KeyError("secret prompt")), \
                 mock.patch("sys.stdin") as stdin:

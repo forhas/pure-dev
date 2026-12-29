@@ -47,7 +47,10 @@ class _Http(ThreadingHTTPServer):
     daemon_threads = True
 
     def handle_error(self, request, client_address):
-        if not isinstance(sys.exc_info()[1], OSError):  # a closed window drops its connections
+        error = sys.exc_info()[1]
+        if error is not None and not isinstance(error, OSError):
+            issues.crash("window-request", error, "a request of the window failed")
+        if not isinstance(error, OSError):  # a closed window drops its connections
             super().handle_error(request, client_address)
 
 
@@ -101,6 +104,13 @@ class Server:
 
     def _watch_states(self):
         """Ask which sessions run in a separate thread, so a slow answer never holds back topics."""
+        try:
+            self._watch()
+        except Exception as e:
+            issues.crash("window-states", e, "the window no longer says which sessions run")
+            raise
+
+    def _watch(self):
         while not self.stopping.is_set():
             self.states, self.asked = topics.runtime(), True
             for sid in self.states or ():

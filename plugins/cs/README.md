@@ -191,10 +191,10 @@ close it.
 ## When something goes wrong
 
 `cs` records its own failures in `~/.claude/cs/issues.md`: what failed, where, how often and in
-which version. It never records prompt, reply or summary text, and it strips paths, addresses and
-ids from error messages. What raises no error, such as a wrong summary or an Open that did nothing,
-is only known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. The
-maintainer reads the file with the feedback harvest of the pure-dev repository.
+which version. It never records prompt, reply or summary text, and it removes the paths,
+addresses and ids it recognises from error messages, so read the file before
+you pass it on. What raises no error, such as a wrong summary or an Open that did nothing, is only
+known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. The maintainer reads the file with the feedback harvest of the pure-dev repository.
 
 ## Data and privacy
 

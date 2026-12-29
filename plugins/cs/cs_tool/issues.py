@@ -2,7 +2,8 @@
 
 The section format is the one notion-dev writes into its own log, so one harvest reads both. Nothing
 here raises: a failure to record must not become a second failure. No prompt, reply or summary text
-is ever recorded; an error message is stripped of paths, addresses and ids first.
+is ever recorded; the paths, addresses and
+ids it recognises in an error message are removed first.
 """
 import json
 import os
@@ -30,7 +31,12 @@ REDACT = (
     (re.compile(r"\b(?=[A-Z0-9]*[0-9])[UWCGDBT][A-Z0-9]{8,10}\b"), "<id>"),
     # A quoted path may hold spaces.
     (re.compile(r"(['\"])(?:[A-Za-z]:[\\/]|\\\\|~?/)[^'\"]*\1"), "<path>"),
-    (re.compile(r"\b[A-Za-z]:[\\/][^\s'\"()]*|\\\\[^\s'\"()]+|(?<![\w.<-])~?/(?:[^\s/'\"()]+/)+[^\s'\"()]*"), "<path>"),
+    # A user folder's name may hold a space, at the end of a path too.
+    (re.compile(r"(?i)(?:\b[A-Za-z]:|(?<![\w.<-])~?)[\\/](?:users|home)[\\/][^\\/'\"():]+"), "<path>"),
+    # Folders may hold spaces: everything up to the last separator goes, then the last name.
+    (re.compile(r"(?:\b[A-Za-z]:|\\\\|<path>|(?<![\w.<-])~?(?=/[^\s/'\"()]+/))(?:[\\/][^\\/'\"():]{0,60}(?=[\\/]))*[\\/]?[^\s'\"()]*"), "<path>"),
+    (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d+)?|\b(?:[\w-]+\.)+(?!(?:py|js|md|json|html):)[A-Za-z]{2,}:\d+\b"), "<host>"),
+    (re.compile(r"\b(?:req|org|msg|user|acct|sess|key|sk)[_-][A-Za-z0-9_-]{8,}"), "<id>"),
     (re.compile(r"\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b|\b[0-9a-fA-F]{32}\b"), "<id>"),
 )
 _seen = set()  # the window server would otherwise count one fault at every poll
