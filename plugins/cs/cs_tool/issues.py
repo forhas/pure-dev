@@ -24,6 +24,9 @@ pure-dev reads this file and removes the sections it has dealt with.
 REDACT = (
     (re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://\S+|\bwww\.\S+"), "<url>"),
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "<email>"),
+    # A link without a scheme: a host of three labels, or of two that is not a source file's name.
+    (re.compile(r"(?<![\w.-])(?:(?:[\w-]+\.){2,}[A-Za-z]{2,}|[\w-]+\.(?:com|org|net|io|so|dev|app|ai|co))/\S*"), "<url>"),
+    (re.compile(r"\b(?=[A-Z0-9]*[0-9])[UWCGDBT][A-Z0-9]{8,10}\b"), "<id>"),
     # A quoted path may hold spaces.
     (re.compile(r"(['\"])(?:[A-Za-z]:[\\/]|\\\\|~?/)[^'\"]*\1"), "<path>"),
     (re.compile(r"\b[A-Za-z]:[\\/][^\s'\"()]*|\\\\[^\s'\"()]+|(?<![\w.<-])~?/(?:[^\s/'\"()]+/)+[^\s'\"()]*"), "<path>"),

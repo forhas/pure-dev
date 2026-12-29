@@ -31,8 +31,10 @@ class IssuesTest(HomeCase):
 
     def test_private_shapes_are_removed(self):
         text = issues.clean("at C:\\Users\\dana\\x.py and '/home/dana/a b/c' for dana@example.com "
-                            "see https://example.com/p id 0123456789abcdef0123456789abcdef")
-        for secret in ("dana", "example.com", "0123456789abcdef"):
+                            "see https://example.com/p id 0123456789abcdef0123456789abcdef "
+                            "in team.slack.com/archives/C1234567890 by U1234567890, notion.so/abc")
+        for secret in ("dana", "example.com", "0123456789abcdef", "slack.com", "C1234567890", "U1234567890",
+                       "notion.so"):
             self.assertNotIn(secret, text)
 
     def test_a_hook_crash_is_recorded_without_the_message(self):
