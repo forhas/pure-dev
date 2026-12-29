@@ -1,7 +1,7 @@
 {
   "name": "notion-dev",
   "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with /notion-dev:status for catching up and deciding what's next.",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "author": {
     "name": "Forhas",
     "email": "forhas@gmail.com"

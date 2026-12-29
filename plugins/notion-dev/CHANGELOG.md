@@ -3,6 +3,12 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 4.1.1
+
+A project card that could not read a source, or whose section raised, now writes it to the repo's
+issue log (`card:source-failed`, `card:section-failed`, once a day). The card showed the warning and
+left no record, so the plugin author never learned of it. Source names and output are not recorded.
+
 ## 4.1.0
 
 `/notion-dev:status` now reads Slack in full (`slack_source.py read --full`, added by the command;

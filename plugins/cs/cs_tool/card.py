@@ -7,7 +7,7 @@ import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from cs_tool import opener, projects, topics
+from cs_tool import issues, opener, projects, topics
 
 PROVIDER = Path(".claude", "notion-dev", "card-provider.json")
 TIMEOUT = 20
@@ -37,6 +37,14 @@ def _tracked(root) -> bool:
 
 def run_provider(root, since):
     """The card dict, {"error": reason}, or None if the repository publishes no card."""
+    result = _run_provider(root, since)
+    if result and "error" in result:
+        issues.record("card:" + issues.slug(result["error"]), "failed", "card provider of " + projects.name(str(root)),
+                      "a project card", result["error"], "the card is unavailable")
+    return result
+
+
+def _run_provider(root, since):
     if not has_provider(root):
         return None
     if _linked(root):

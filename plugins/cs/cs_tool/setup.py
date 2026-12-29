@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from cs_tool import install, store
+from cs_tool import issues, install, store
 
 # What `cs install` wrote to commands/done.md, now and in its first release. Only an exact copy
 # is removed: a file the owner wrote or edited is theirs.
@@ -88,6 +88,6 @@ def refresh_main() -> int:
     """The SessionStart step: silent, and never fails a session."""
     try:
         refresh(install.bin_dir_default(), install.SCRIPT.parent)
-    except Exception:
-        pass
+    except Exception as e:
+        issues.crash("refresh-wrapper", e, "the cs command may still run the previous version")
     return 0

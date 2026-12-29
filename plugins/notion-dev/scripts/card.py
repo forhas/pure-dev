@@ -523,6 +523,26 @@ def shell_python(python):
     return shlex.quote(slashed(python)) if os.path.isfile(python) else python
 
 
+def log_failure(root, signature, where, observed):
+    """One issue-log entry a day: the card is rendered every minute while the window is open, and
+    nobody else records what it could not read. The source's name and output stay out: they are the
+    owner's own, and the harvest publishes what it reads."""
+    try:
+        import issue_log
+        import workflow
+        path = workflow.local_dir(workflow.primary(str(root))) / issue_log.LOG_NAME
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if path.is_file():
+            section = path.read_text(encoding="utf-8", errors="replace").split("## " + signature + "\n")
+            if len(section) > 1 and "**Last seen**: " + today in section[-1].split("\n## ")[0]:
+                return
+        issue_log.record(str(root), signature, "degraded", where,
+                         {"expected": "the card section reads", "observed": observed,
+                          "effect": "the card shows a warning line instead"})
+    except Exception:                    # a log that cannot be written never costs the card
+        pass
+
+
 def run_sources(root, since):
     """Every configured source in parallel, shown in rank order: `N new` and the newest lines."""
     root = Path(root)
@@ -553,6 +573,12 @@ def run_sources(root, since):
         thread.start()
     for thread in threads:
         thread.join()
+    for index, rows in enumerate(results):
+        if rows is None or rows[0]["tag"] == "warn":
+            failed = re.search(r": (exit \d+|timed out|no `read` command)", rows[0]["text"] if rows else "")
+            log_failure(root, "card:source-failed", "card Sources",
+                        "source %d of %d: %s" % (index + 1, len(results),
+                                                 failed.group(1).replace("`", "") if failed else "did not run"))
     return section("Sources", [row for i, rows in enumerate(results)
                                for row in rows or [line("source %d failed" % (i + 1), "warn")]])
 
@@ -562,6 +588,7 @@ def guarded(title, build, *args):
     try:
         return build(*args)
     except Exception as error:
+        log_failure(args[0], "card:section-failed", "card " + title, title + " section: " + type(error).__name__)
         return section(title, [line("%s unavailable: %s: %s" % (title, type(error).__name__, error), "warn")])
 
 

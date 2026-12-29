@@ -49,6 +49,11 @@ assert_present "a source is capped at 15 s: \`SOURCE_SECONDS\`" "$SC" 1 "$LS" '^
 assert_present "git fetch is capped at 10 s: \`FETCH_SECONDS\`" "$SC" 1 "$LS" '^FETCH_SECONDS = 10$'
 assert_present "a source runs as \`bash -c\` under its cap" "$SC" 1 "$LS" 'run_capped[(]\[bash, "-c", command\], root, SOURCE_SECONDS[)]'
 
+assert_present "a failed source is written to the issue log as \`card:source-failed\`" "$SC" 1 "$LS" \
+  'log_failure[(]root, "card:source-failed"'
+assert_present "a raising section is written to the issue log as \`card:section-failed\`" "$SC" 1 "$LS" \
+  'log_failure[(]args.0., "card:section-failed"'
+
 echo "== publishing the provider =="
 HK=$ND/hooks/session-env.sh
 assert_present "the SessionStart hook runs card.py \`publish\` on the primary checkout, silenced" \
