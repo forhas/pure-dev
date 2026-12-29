@@ -412,7 +412,7 @@ def read_full(team, since, channels, dms, seconds, lookback):
     try:
         base = str(call("auth.test", {}, token, deadline).get("url") or "")
         places = [(channel, None) for channel in channels] + dm_channels(dms, token, deadline)
-        # Every place's period first, then old threads: a timeout costs the oldest material.
+        # Every place's period first, then old threads, so a timeout reaches those last.
         for channel, user in places:
             found = {}
             collected.append((channel, user, found))
