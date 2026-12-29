@@ -39,7 +39,7 @@ TEXT_LIMIT = 120
 FULL_DEADLINE_SECONDS = 60       # `read --full` is run by the report, outside the card's cap
 MESSAGE_LIMIT = 4000             # characters of one message in `--full`
 TOTAL_LIMIT = 25000              # all of `--full`: Claude Code cuts a command's output near 30,000
-NOTES_ROOM = 500                 # of that, kept for the `-- ` lines
+NOTES_ROOM = 800                 # of that, kept for the `-- ` lines
 LOOKBACK_DAYS = 30               # how far before `--since` a thread may start and still be read
 MARKUP = re.compile(r"<([^<>\n]*)>")
 CONTROL = re.compile(r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f]")    # line breaks stay, `splitlines` takes them
@@ -318,15 +318,19 @@ def readable(text, names):
     return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
-def rendered(message, oldest, names):
+def rendered(message, oldest, names, cut):
     """One message of a block. Its text is always indented, so it can never read as a header."""
     head = "  %s \u00b7 %s" % (moment(message["ts"]), named(lambda _: names.author(message), message.get("user") or "bot"))
     if float(message["ts"]) < oldest:
         head += " (before the period)"
     text = CONTROL.sub(" ", readable(message.get("text") or "", names)).strip()
-    if len(text) > MESSAGE_LIMIT:
+    long = len(text) > MESSAGE_LIMIT
+    if long:
         text = "%s \u2026 [cut: %d more characters]" % (text[:MESSAGE_LIMIT], len(text) - MESSAGE_LIMIT)
-    return "\n".join([head] + ["    " + row for row in (text or "(no text)").splitlines()])
+    row = "\n".join([head] + ["    " + part for part in (text or "(no text)").splitlines()])
+    if long:
+        cut.append(row)
+    return row
 
 
 def keep(found, item):
@@ -362,23 +366,23 @@ def older_threads(channel, oldest, start, token, deadline, found):
                 keep(found, item)
 
 
-def block(place, root, messages, link, oldest, names):
+def block(place, root, messages, link, oldest, names, cut):
     """(latest activity, header, rendered messages)."""
     threaded = any(m.get("thread_ts", m["ts"]) != m["ts"] or m.get("reply_count") for m in messages)
     kind = "thread started " + moment(root) if threaded else "message"
     header = " \u00b7 ".join(["== " + place, kind] + ([link] if link else []))
-    return (float(messages[-1]["ts"]), header, [rendered(m, oldest, names) for m in messages])
+    return (float(messages[-1]["ts"]), header, [rendered(m, oldest, names, cut) for m in messages])
 
 
 def fitted(blocks, room):
-    """(text of the blocks that fit, newest activity first; blocks and messages left out)."""
-    out, used = [], 0
+    """(text of the blocks that fit, newest activity first; blocks and messages left out; messages left out inside a thread)."""
+    out, used, trimmed = [], 0, 0
     for index, (_, header, rows) in enumerate(blocks):
         text = "\n".join([header] + rows)
         if used + len(text) + 1 > room:
             if index:
                 left = blocks[index:]
-                return out, len(left), sum(len(b[2]) for b in left)
+                return out, len(left), sum(len(b[2]) for b in left), trimmed
             # One thread larger than everything: its parent and its newest messages.
             tail, size = [], len(header) + len(rows[0]) + 100
             for row in reversed(rows[1:]):
@@ -386,11 +390,12 @@ def fitted(blocks, room):
                     break
                 tail.insert(0, row)
                 size += len(row) + 1
-            note = "  [%d earlier messages omitted]" % (len(rows) - 1 - len(tail))
+            trimmed = len(rows) - 1 - len(tail)
+            note = "  [%d earlier messages omitted]" % trimmed
             text = "\n".join([header, rows[0], note] + tail)
         out.append(text)
         used += len(text) + 1
-    return out, 0, 0
+    return out, 0, 0, trimmed
 
 
 def read_full(team, since, channels, dms, seconds, lookback):
@@ -414,7 +419,7 @@ def read_full(team, since, channels, dms, seconds, lookback):
         if not any(found for _, _, found in collected):
             raise
         incomplete = "-- incomplete: timed out; some messages or threads were not read"
-    blocks = []
+    blocks, cut = [], []
     for channel, user, found in collected:
         if not found:
             continue
@@ -424,9 +429,13 @@ def read_full(team, since, channels, dms, seconds, lookback):
             threads.setdefault(message.get("thread_ts") or message["ts"], []).append(message)
         for root, messages in threads.items():
             link = base and "%s/archives/%s/p%s" % (base.rstrip("/"), channel, root.replace(".", ""))
-            blocks.append(block(place, root, messages, link, oldest, names))
+            blocks.append(block(place, root, messages, link, oldest, names, cut))
     blocks.sort(key=lambda b: b[0], reverse=True)
-    out, left_blocks, left_messages = fitted(blocks, TOTAL_LIMIT - NOTES_ROOM)
+    out, left_blocks, left_messages, trimmed = fitted(blocks, TOTAL_LIMIT - NOTES_ROOM)
+    shortened = sum(any(row in text for text in out) for row in cut)
+    if shortened or trimmed:
+        out.append("-- shortened: %d messages cut at %d characters, %d earlier messages left out of a long thread"
+                   % (shortened, MESSAGE_LIMIT, trimmed))
     if left_blocks:
         out.append("-- omitted: %d older blocks (%d messages) over the size limit, latest activity %s"
                    % (left_blocks, left_messages, moment(blocks[-left_blocks][0])))

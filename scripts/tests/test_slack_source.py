@@ -380,7 +380,9 @@ class Full(Case):
 
     def test_a_long_message_is_cut_and_says_so(self):
         self.channel.append(message(1, text="y" * 5000))
-        self.assertIn("y" * 4000 + " \u2026 [cut: 1000 more characters]\n", self.full())
+        out = self.full()
+        self.assertIn("y" * 4000 + " \u2026 [cut: 1000 more characters]\n", out)
+        self.assertIn("\n-- shortened: 1 messages cut at 4000 characters, 0 earlier", out)
 
     def test_the_output_is_bounded_and_drops_the_oldest_activity(self):
         self.channel += [message(i, text="m%02d " % i + "z" * 3000) for i in range(1, 21)]
@@ -400,6 +402,7 @@ class Full(Case):
         self.assertIn("r21 ", out)
         self.assertNotIn("r02 ", out)
         self.assertIn("earlier messages omitted", out)
+        self.assertRegex(out, r"\n-- shortened: 0 messages cut at 4000 characters, [1-9]\d* earlier")
 
     def test_a_timeout_keeps_what_was_read_and_says_so(self):
         self.channel.append(message(1, text="kept"))
