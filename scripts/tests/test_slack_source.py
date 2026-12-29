@@ -366,7 +366,7 @@ class Full(Case):
     def test_what_is_not_covered_is_said_even_with_nothing_new(self):
         out = self.full()
         first = datetime.fromtimestamp(BASE - 30 * 86400).strftime("%Y-%m-%d")
-        self.assertEqual(out, "-- not covered: replies in threads started before %s\n" % first)
+        self.assertEqual(out, "-- not covered: attachments and files; replies in threads started before %s\n" % first)
         scan = self.slack.named("conversations.history")[-1]
         self.assertEqual((float(scan["oldest"]), float(scan["latest"])), (BASE - 30 * 86400, BASE))
         self.full("--lookback-days", "90")

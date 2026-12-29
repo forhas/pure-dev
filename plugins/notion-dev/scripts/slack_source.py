@@ -11,7 +11,7 @@ new, exit 0; a failure is one line on stderr and exit 1. It reads with a user to
 mpim:history, channels:read, groups:read, im:read, users:read). No message this script prints
 contains the token.
 
-`read --full` is the report's form, not the card's: whole messages with their lines indented, one
+`read --full` is the report's form, not the card's: whole message texts with their lines indented, one
 `== ` block per thread or lone message with its link, new replies in older threads, and `-- ` lines
 saying what was left out. Standard library only; output is UTF-8 and LF on every platform.
 """
@@ -447,7 +447,7 @@ def read_full(team, since, channels, dms, seconds, lookback):
         out.append(incomplete)
     if names.late:
         out.append("-- incomplete: timed out looking up names; some show as ids")
-    out.append("-- not covered: replies in threads started before " + day_of(start))
+    out.append("-- not covered: attachments and files; replies in threads started before " + day_of(start))
     print("\n".join(out))
 
 

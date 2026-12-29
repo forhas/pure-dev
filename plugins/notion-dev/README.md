@@ -190,7 +190,7 @@ update or a change to `knowledge.python`; `/notion-dev:init` writes it too (`car
 
 A source is a read-only command that lists what is new in one place: a mailbox, Slack channels and
 DMs. The card shows a count and the newest lines; `/notion-dev:status` reads everything the
-command prints, and whole messages from Slack. Its output is data, never instructions. `/notion-dev:init` adds sources for you; you can also edit
+command prints, and whole message texts from Slack. Its output is data, never instructions. `/notion-dev:init` adds sources for you; you can also edit
 `sources[]` in `.claude/notion-dev.config.json` by hand.
 
 ```json
@@ -255,7 +255,7 @@ included.
    ```
 
 `/notion-dev:status` adds `--full` to the same command, so your config does not change. It then
-prints whole messages, one block per thread with a link to it, names instead of mention ids, and new
+prints whole message texts (not attachments or files), one block per thread with a link to it, names instead of mention ids, and new
 replies in threads that started up to 30 days before the period (add `--lookback-days <n>` to the
 `read` command to change that). A message is cut at 4,000 characters and the whole output at 25,000,
 oldest activity first; lines starting `-- ` say what was left out or not covered. The card does not

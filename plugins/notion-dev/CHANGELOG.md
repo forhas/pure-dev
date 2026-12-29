@@ -6,7 +6,7 @@ plugin got there. Newest first.
 ## 4.1.0
 
 `/notion-dev:status` now reads Slack in full (`slack_source.py read --full`, added by the command;
-no config change): whole messages instead of the first 120 characters, grouped by thread with a
+no config change): whole message texts (not attachments or files) instead of the first 120 characters, grouped by thread with a
 link, mentions as names, and new replies in threads up to 30 days older than the period. The output
 is bounded and says what it left out. The project card is unchanged.
 
