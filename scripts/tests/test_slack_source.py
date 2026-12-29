@@ -235,7 +235,7 @@ class Read(Case):
 
     def test_the_default_deadline_fits_inside_the_cards_cap(self):
         self.read()
-        self.assertTrue(10 < self.slack.calls[0][2] <= 12)
+        self.assertTrue(10 < self.slack.calls[0][2] <= 12 + 1e-6)      # Windows' clock, as above
 
     def test_a_socket_timeout_is_timed_out(self):
         for error in (socket.timeout(), URLError(socket.timeout())):
@@ -430,7 +430,7 @@ class Full(Case):
 
     def test_the_full_deadline_is_longer_than_the_cards(self):
         self.full()
-        self.assertTrue(55 < self.slack.calls[0][2] <= 60)
+        self.assertTrue(55 < self.slack.calls[0][2] <= 60 + 1e-6)      # Windows' clock, as above
 
     def test_without_full_the_output_and_calls_are_as_before(self):
         self.thread(message(-86400, text="old question"), message(500, "U2", "new reply in an old thread"))
