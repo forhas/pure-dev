@@ -223,6 +223,7 @@ class Names:
 
     def __init__(self, token, deadline):
         self.token, self.deadline, self.found = token, deadline, {}
+        self.late = False
 
     def user(self, user):
         if user not in self.found:
@@ -292,11 +293,14 @@ def moment(ts):
     return datetime.fromtimestamp(float(ts), timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
-def named(lookup, key):
-    """The display name, or the id when the time for looking it up ran out."""
+def named(names, lookup, key):
+    """The display name, or the id when it could not be looked up."""
     try:
         return " ".join(str(lookup(key)).split())
-    except (TimedOut, ApiError):
+    except TimedOut:
+        names.late = True
+        return key
+    except ApiError:
         return key
 
 
@@ -305,9 +309,9 @@ def readable(text, names):
     def replace(match):
         target, _, label = match.group(1).partition("|")
         if target.startswith("@"):
-            return "@" + (label or named(names.user, target[1:]))
+            return "@" + (label or named(names, names.user, target[1:]))
         if target.startswith("#"):
-            return "#" + (label or named(names.channel, target[1:]))
+            return "#" + (label or named(names, names.channel, target[1:]))
         if target.startswith("!"):
             return label or "@" + target[1:].split("^")[0]
         if label and label != target:
@@ -320,7 +324,7 @@ def readable(text, names):
 
 def rendered(message, oldest, names, cut):
     """One message of a block. Its text is always indented, so it can never read as a header."""
-    head = "  %s \u00b7 %s" % (moment(message["ts"]), named(lambda _: names.author(message), message.get("user") or "bot"))
+    head = "  %s \u00b7 %s" % (moment(message["ts"]), named(names, lambda _: names.author(message), message.get("user") or "bot"))
     if float(message["ts"]) < oldest:
         head += " (before the period)"
     text = CONTROL.sub(" ", readable(message.get("text") or "", names)).strip()
@@ -423,7 +427,7 @@ def read_full(team, since, channels, dms, seconds, lookback):
     for channel, user, found in collected:
         if not found:
             continue
-        place = "@" + named(names.user, user) if user else "#" + named(names.channel, channel)
+        place = "@" + named(names, names.user, user) if user else "#" + named(names, names.channel, channel)
         threads = {}
         for message in sorted(found.values(), key=lambda m: float(m["ts"])):
             threads.setdefault(message.get("thread_ts") or message["ts"], []).append(message)
@@ -441,6 +445,8 @@ def read_full(team, since, channels, dms, seconds, lookback):
                    % (left_blocks, left_messages, moment(blocks[-left_blocks][0])))
     if incomplete:
         out.append(incomplete)
+    if names.late:
+        out.append("-- incomplete: timed out looking up names; some show as ids")
     out.append("-- not covered: replies in threads started before " + day_of(start))
     print("\n".join(out))
 

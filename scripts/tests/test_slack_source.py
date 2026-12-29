@@ -417,6 +417,13 @@ class Full(Case):
         self.assertIn("kept", out)
         self.assertIn("-- incomplete: timed out", out)
 
+    def test_a_timeout_while_looking_up_names_is_said(self):
+        self.channel.append(message(1, text="kept"))
+        self.slack.queues["users.info"] = [socket.timeout()]
+        out = self.full()
+        self.assertIn(" \u00b7 U1\n    kept", out)
+        self.assertIn("\n-- incomplete: timed out looking up names", out)
+
     def test_a_timeout_with_nothing_read_is_a_failure(self):
         self.slack.queues["conversations.history"] = [socket.timeout()]
         self.assertEqual(self.read("--channel", "C1", "--full"), (1, "", "slack: timed out\n"))
