@@ -92,7 +92,7 @@ class EndToEndTest(HomeCase):
         mine = [i for g in page["groups"] if g["move"] == "you" for i in g["matters"]]
         self.assertEqual({m["title"] for m in page["matters"] if m["id"] in mine}, {"Second provider", "Export timeouts"})
         self.assertEqual([(g["key"], [t["key"] for t in g["tickets"]]) for g in page["plan"]], [("SHOP-40", ["SHOP-44"])])
-        self.assertEqual((page["with"], page["talk"], page["can_apply"]), (["Client mail"], True, True))
+        self.assertEqual((page["with"], page["talk"]), (["Client mail"], True))
         self.assertNotIn("Below is the plan", "".join(
             f.read_text(encoding="utf-8") for f in (self.tmp / "cs").rglob("*") if f.is_file()))      # mail stays out of cs's files
 

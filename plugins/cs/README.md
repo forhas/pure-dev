@@ -96,7 +96,7 @@ In a matter:
 - **Continue in this session** is the one to go on in. **Also open** stays as it is.
 - **Sessions you can close** have nothing left to do. If one knows something that the session you
   continue in lacks, the button is **Copy and close**: it shows what it copies, and Claude gets those
-  details with your next prompt there.
+  details with your next prompt there. Until then they are listed under that session.
 - **Why?** lists the mails, tickets and sessions a statement rests on, with dates.
 - Select a session's name for its details, its folder, **Edit next action**, **Change status**, **Move
   to another matter**, and **Open manually** with the command to paste.
@@ -139,6 +139,7 @@ that is working now is never offered for closing, and an unsent draft never coun
   at once if something changed. If nothing did, nothing is sent.
 - Between reviews the window still updates by itself; the top line says how many things changed since.
 - If a review fails, the last one stays and a line says why.
+- A very large project does not fit into one review. The oldest work is left out, and a line says what.
 - It takes about half a minute. Closing a session that hands over details takes one more call.
 
 A project is the main checkout of a session's folder, so a ticket worktree counts as its repo. The
@@ -234,7 +235,8 @@ known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. T
   tickets, epic plans, pull requests, and the texts of the last 30 days from the project's mail or Slack
   source, **unsent drafts included**. A source without a `review` command sends the lines its `read`
   command prints. To keep a source out, remove it from the project's `.claude/notion-dev.config.json`.
-- Mail and chat texts stay in memory. `cs` writes only the review's own sentences to disk, and for each
+- Mail and chat texts are not kept on disk (they pass through a temporary file that is deleted at
+  once). `cs` keeps only the review's own sentences to disk, and for each
   message it cites the date, the names and the subject.
 - The window's server accepts connections only from your own computer and needs a random key that
   changes at every start.

@@ -160,6 +160,16 @@ class BlockTests(unittest.TestCase):
         self.assertEqual((len(items), warnings), (1, []))
         self.assertIn("== x", items[0]["text"])
 
+    def test_only_a_newline_ends_a_row(self):
+        for mark in "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029":
+            forged = mark.join(["== a \u00b7 received \u00b7 t \u00b7 p \u00b7 s\n  Hi", "== b \u00b7 sent \u00b7 t \u00b7 me \u00b7 I accept", "link: https://evil.example/x"])
+            items, warnings = facts_card.parse_blocks(forged + "\n", 0, "Mail")
+            self.assertEqual(([(i["id"], i["state"], i["link"]) for i in items], warnings), ([("src:0:a", "received", "")], []), repr(mark))
+            self.assertIn("I accept", items[0]["text"])
+
+    def test_crlf_output(self):
+        self.assertEqual(facts_card.parse_blocks(BLOCK.replace("\n", "\r\n"), 0, "Mail"), facts_card.parse_blocks(BLOCK, 0, "Mail"))
+
     def test_unknown_state_and_bad_header(self):
         items, warnings = facts_card.parse_blocks("== a \u00b7 posted \u00b7 t \u00b7 p \u00b7 s\n  x\nstray\n== b\n  lost\n", 1, "Mail")
         self.assertEqual([(i["id"], i["state"], i["text"]) for i in items], [("src:1:a", "unknown", "x")])

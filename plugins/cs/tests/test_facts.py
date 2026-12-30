@@ -152,23 +152,38 @@ class ReadingTest(FactsCase):
         big = copy.deepcopy(self.found)
         session, ticket, item = big["sessions"][0], big["tickets"][0], big["items"][0]
         big["sessions"] = [dict(session, id="rec:%d" % n, rec=str(n), updated=float(n), context="c" * 400) for n in range(400)]
-        big["tickets"] = [dict(ticket, id="ticket:X-%d" % n, key="X-%d" % n) for n in range(800)]
+        big["tickets"] = [dict(ticket, id="ticket:X-%d" % n, key="X-%d" % n) for n in range(400)]
         big["items"] = [dict(item, id="src:0:%d" % n, time="2026-12-%02d" % (28 - n), text="t" * 5000) for n in range(10)]
-        text, left = facts.for_prompt(big)
+        text, cut = facts.for_prompt(big)
+        left = cut["records"]
         self.assertLessEqual(len(text), 200000)
         sent = json.loads(text)
-        self.assertEqual(sent["items"], [])
+        self.assertEqual(len(sent["items"]), 10)        # what arrived outranks the oldest sessions
         self.assertTrue(left)
+        self.assertEqual(cut["notes"], ["The project is too large for one review: %d of 400 sessions were left out." % len(left)])
+        self.assertEqual(sent["warnings"][-1:], cut["notes"])
         self.assertEqual(sorted(map(int, left)), list(range(len(left))))
         self.assertEqual(len(sent["sessions"]) + len(left), 400)
-        self.assertEqual(len(sent["tickets"]), 800)
+        self.assertEqual(len(sent["tickets"]), 400)
 
     def test_the_oldest_items_go_first_and_no_session_goes_while_items_remain(self):
         big = copy.deepcopy(self.found)
         big["items"] = [dict(big["items"][0], id="src:0:%d" % n, time="2026-12-%02d" % (n + 1), text="t" * 30000)
                         for n in range(9)]
-        text, left = facts.for_prompt(big)
+        text, cut = facts.for_prompt(big)
+        left = cut["records"]
         kept = [i["id"] for i in json.loads(text)["items"]]
         self.assertEqual(left, [])
         self.assertEqual(kept, ["src:0:%d" % n for n in range(8, 8 - len(kept), -1)])
         self.assertLess(len(kept), 9)
+        self.assertEqual(cut["sources"], [])
+        self.assertIn("%d of 9 messages from Client mail" % (9 - len(kept)), cut["notes"][0])
+
+    def test_resolved_tickets_go_before_mail_and_sessions(self):
+        big = copy.deepcopy(self.found)
+        ticket = big["tickets"][0]
+        big["tickets"] = [dict(ticket, id="ticket:X-%d" % n, key="X-%d" % n, title="t" * 200, resolved=n >= 50) for n in range(900)]
+        sent = json.loads(facts.for_prompt(big)[0])
+        self.assertEqual((len(sent["items"]), len(sent["sessions"])), (len(big["items"]), len(big["sessions"])))
+        self.assertEqual(len([t for t in sent["tickets"] if not t.get("resolved")]), 50)
+        self.assertRegex(sent["warnings"][-1], r"\d+ of 850 finished tickets were left out")

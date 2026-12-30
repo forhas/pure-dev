@@ -40,6 +40,11 @@ def locate(root, name):
     return path
 
 
+def plain(text):
+    """The text becomes a quoted argument of a command: nothing in it may end the quote or start an option."""
+    return re.sub(r"(^| )-+(?=\S)", r"\1-", " ".join(text.split()).replace('"', "'"))
+
+
 def load(path):
     try:
         body = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -62,6 +67,9 @@ def load(path):
         source = fix["source"]
         require(isinstance(fix["reason"], str) and isinstance(source, dict)
                 and all(isinstance(source.get(k), str) for k in ("label", "link")), "a fix has no reason or source")
+        source["label"] = plain(source["label"])
+        if fix["kind"] == "add_fact":
+            args["fact"] = plain(args["fact"])
     return body
 
 

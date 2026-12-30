@@ -3,7 +3,7 @@ import hashlib
 import json
 import time
 
-from cs_tool import card, issues, projects, topics
+from cs_tool import card, issues, projects, summarize, topics
 
 TIMEOUT = 90
 CLOSED_DAYS = 14
@@ -40,7 +40,8 @@ def collect(project, records, states, since) -> dict:
                 "status": rec["manual_status"] or rec["status"], "person": v["person"],
                 "action": rec["action"] or rec["next_step"], "later": rec["later"], "context": v["context"],
                 "refs": rec["refs"], "typed_next": rec["manual_next"], "updated": rec["updated"],
-                "running": v["runtime"] == "running"})
+                "running": v["runtime"] == "running",
+                "unread": summarize.needs_refresh(rec)})     # newer turns that the summary does not know
     return found
 
 
@@ -123,8 +124,8 @@ def evidence(facts) -> dict:
 
 
 def for_prompt(facts):
-    """(the facts as JSON text, ids of the records left out): the oldest messages go first, then the oldest
-    sessions, then resolved tickets."""
+    """(the facts as JSON text, what was left out: {"records": ids, "sources": those without any message, "notes"}).
+    Resolved tickets go first, then the oldest sessions down to 50, then the oldest messages, then more sessions."""
     def lean(row):
         return {k: v[:FIELD_CHARS] if isinstance(v, str) and k != "text" else v for k, v in row.items()
                 if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind")}
@@ -140,16 +141,34 @@ def for_prompt(facts):
     sessions = sorted(facts["sessions"], key=lambda s: s["updated"], reverse=True)
     body["sessions"] = [dict(lean(s), last_active=stamp(s)) for s in sessions]
     body["items"] = [lean(i) for i in sorted(facts["items"], key=lambda i: i["time"].replace("T", " "), reverse=True)]
-    over, left = size(body) - PROMPT_CHARS, []
-    for name in ("items", "sessions"):
-        while over > 0 and body[name]:
-            row = body[name].pop()
+    over = size(body) + 1000 - PROMPT_CHARS       # room for the notes
+    left = {"tickets": [], "sessions": [], "items": []}
+
+    def drop(name, keep=0, rows=None):
+        nonlocal over
+        rows = body[name] if rows is None else rows
+        while over > 0 and len(rows) > keep:
+            row = rows.pop()
             over -= size(row)
-            if name == "sessions":
-                left.append(row["id"][len("rec:"):])
-    for row in [t for t in body["tickets"] if t.get("resolved")]:
-        if over <= 0:
-            break
-        body["tickets"].remove(row)
-        over -= size(row)
-    return json.dumps(body, ensure_ascii=False), left
+            left[name].append(row)
+
+    finished = [t for t in body["tickets"] if t.get("resolved")]
+    total = {"tickets": len(finished), "sessions": len(sessions)}
+    drop("tickets", rows=finished)
+    gone = {t["id"] for t in left["tickets"]}
+    body["tickets"] = [t for t in body["tickets"] if t["id"] not in gone]
+    drop("sessions", keep=50)
+    drop("items")
+    drop("sessions")
+    notes = ["%d of %d %s" % (len(left[name]), total[name], what)
+             for name, what in (("sessions", "sessions"), ("tickets", "finished tickets")) if left[name]]
+    sources = {}
+    for row in left["items"]:
+        sources[row["source"]] = sources.get(row["source"], 0) + 1
+    all_of = {name: sum(i["source"] == name for i in facts["items"]) for name in sources}
+    notes += ["%d of %d messages from %s" % (n, all_of[name], name) for name, n in sources.items()]
+    notes = ["The project is too large for one review: %s were left out." % ", ".join(notes)] if notes else []
+    body["warnings"] = body["warnings"] + notes
+    return json.dumps(body, ensure_ascii=False), {
+        "records": [row["id"][len("rec:"):] for row in left["sessions"]],
+        "sources": [name for name, n in sources.items() if n == all_of[name]], "notes": notes}

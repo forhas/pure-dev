@@ -68,6 +68,10 @@ class Pages:
             self.lock.wait_for(lambda: entry["facts"] or entry["state"] == "idle", WAIT_SECONDS)
             return entry["facts"]
 
+    def busy(self) -> bool:
+        with self.lock:
+            return any(entry["state"] != "idle" for entry in self.entries.values())
+
     # ---- showing
 
     def views(self, records, states) -> dict:
@@ -89,8 +93,10 @@ class Pages:
             changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [stored["problem"]])),
             plan=plan(found, page["parked"]) if found else [], tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
-            talk=bool(found and found["prompts"].get("talk")), can_apply=bool(found and found["apply"].get("prompt")))
-        page["with"] = list(dict.fromkeys(i["source"] for i in found["items"])) if found else []
+            talk=bool(found and found["prompts"].get("talk")))
+        cut = (stored["review"] or {}).get("cut") or {"notes": [], "sources": []}
+        page["warnings"] += cut["notes"]
+        page["with"] = [s for s in dict.fromkeys(i["source"] for i in found["items"]) if s not in cut["sources"]] if found else []
         return page
 
 

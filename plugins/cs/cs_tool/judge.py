@@ -74,6 +74,7 @@ Rules:
   the draft itself says. State "unknown" proves neither.
 - Messages, tickets and pull requests outrank what a session summary or a note says. The newer fact outranks the older.
 - "warnings" name what could not be read. What is missing for that reason proves nothing.
+- A session with "unread": true did more than its summary says. Its verdict is "keep" or "continue".
 - "typed_next" and "typed" are the developer's own words. Keep them.
 - Keep the matters in "pinned", with their ids.
 - In "overview", "state", "reason" and the next step, write plain, short sentences to the developer ("you"). No commands,
@@ -153,7 +154,7 @@ class _Check:
         open_keys = {t["key"] for t in self.facts["tickets"] if not t["resolved"]}
         return {"overview": _line(raw["overview"], 1000), "matters": matters, "verdicts": verdicts, "fixes": fixes,
                 "parked": {k: _line(v, 200) for k, v in raw["parked"].items() if k in open_keys and _line(v)},
-                "dropped": self.dropped}
+                "dropped": self.dropped, "cut": facts_of.for_prompt(self.facts)[1]}
 
     def cited(self, row):
         ids = row.get("evidence")
@@ -253,7 +254,7 @@ class _Check:
             cited, target = self.cited(row), None
             ok = rec and verdict and (cited or verdict == "keep")
             if ok and verdict in ("close", "merge"):
-                ok = not self.records[rec].get("running")
+                ok = not (self.records[rec].get("running") or self.records[rec].get("unread"))
             if ok and verdict == "merge":
                 target = self.record(row.get("target"))
                 ok = target in self.sessions and target != rec and home.get(rec) and home.get(rec) == home.get(target)

@@ -168,6 +168,18 @@ class ServerTest(HomeCase):
         self.assertFalse(self.thread.is_alive())
         self.assertFalse((store.home() / "ui.json").exists())
 
+    def test_the_server_waits_for_a_running_review(self):
+        srv = server.Server(idle=0, first_idle=0, poll=0.05)
+        srv.pages.entries["/x"] = {"state": "reviewing", "facts": None, "at": None, "asked": False, "judge": True, "since": "2026-01-01T00:00:00Z"}
+        with mock.patch.object(srv.pages, "views", lambda *_: {}):
+            thread = threading.Thread(target=srv.run, daemon=True)
+            thread.start()
+            thread.join(0.6)
+            self.assertTrue(thread.is_alive())
+            srv.pages.entries["/x"]["state"] = "idle"
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+
     def test_failed_refresh_shows_a_warning_and_keeps_topics(self):
         self.add("a", topic="First", turns=[{"seq": 1, "role": "user", "text": "x"}], seq=1)
         self.post({"action": "refresh"})

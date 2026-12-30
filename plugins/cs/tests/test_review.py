@@ -47,6 +47,31 @@ class ReviewCase(RepoCase):
         return {r["id"]: r for m in self.present(**options)["matters"] for r in m["members"]}
 
 
+class UncertainTest(ReviewCase):
+    def test_new_turns_without_a_summary_are_marked(self):
+        store.update("a", lambda r: dict(r, turns=[{"seq": 9, "role": "user", "text": "There is a bug"}]))
+        self.assertEqual({s["rec"]: s["unread"] for s in self.collect()["sessions"]}, {"a": True, "b": False, "c": False})
+
+    def test_no_close_while_the_running_state_is_unknown(self):
+        self.run_with(reply(matter(members="abc"), verdicts={"rec:a": verdict("close")}))
+        page = review.present(review.load(self.root), None, store.all_records()[0], None, TODAY, NOW)
+        self.assertEqual([r["verdict"] for r in page["matters"][0]["members"] if r["id"] == "a"], ["keep"])
+        self.assertEqual(self.rows()["a"]["verdict"], "close")
+
+    def test_what_did_not_fit_is_kept_with_the_review(self):
+        with mock.patch.object(facts, "PROMPT_CHARS", 3000):
+            self.run_with(reply(matter(members="abc")))
+        cut = review.load(self.root)["review"]["cut"]
+        self.assertEqual(cut["sources"], ["Client mail"])
+        self.assertIn("left out", cut["notes"][0])
+
+    def test_only_an_own_next_step_counts_as_typed(self):
+        self.run_with(reply(matter(members="abc", next={"text": "Go", "kind": "open_session", "target": "rec:a"})))
+        review.type_next(self.root, "m1", "", "parked", "")
+        m = self.matters()["m1"]
+        self.assertEqual((m["next"]["kind"], m["move"], m["typed"], m["typed_next"]), ("open_session", "parked", True, False))
+
+
 class DueTest(ReviewCase):
     def test_due(self):
         entry = review.load(self.root)

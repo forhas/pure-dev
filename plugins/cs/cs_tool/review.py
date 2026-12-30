@@ -261,7 +261,7 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
             move, person = (typed["move"], typed["person"] or "someone") if typed["move"] else (move, person)
         mark, now_due = _due([mine[r] for r in m["members"]], today)
         move = "you" if now_due else move
-        out.append(dict(m, next=step, move=move, person=person if move == "person" else "", due=mark, typed=bool(typed),
+        out.append(dict(m, next=step, move=move, person=person if move == "person" else "", due=mark, typed=bool(typed), typed_next=bool(typed and typed["next"]),
                         members=[_row(r, entry, mine, views, home) for r in m["members"]]))
     fixes, away = [], []
     for fix in review["fixes"]:
@@ -290,7 +290,7 @@ def _row(rec, entry, mine, views, home) -> dict:
     row = dict(entry["review"]["verdicts"].get(rec) or judge._keep(), id=rec)
     changed = mine[rec]["updated"] > entry["seen"].get(rec, 0)
     target = row["target"]
-    if row["verdict"] in ("close", "merge") and (changed or views[rec]["runtime"] == "running"
+    if row["verdict"] in ("close", "merge") and (changed or mine[rec]["kind"] == "session" and views[rec]["runtime"] in ("running", "unknown")
                                                  or _dismissed(entry, "verdict:" + rec)):
         row["verdict"] = "keep"
     if row["verdict"] == "merge" and (target not in mine or home.get(target) != home[rec]):
@@ -329,7 +329,7 @@ def _plain(mine, views, today) -> dict:
         for v in rows:
             matters.append(dict(judge.unsorted([dict(judge._keep(), id=v["id"])]), id="rec:" + v["id"], title=v["title"],
                                 state=v["context"], move=move, person=v["person"], due=_due([mine[v["id"]]], today)[0],
-                                typed=False, next={"text": v["action"], "kind": "none" if v["kind"] == "note" else "open_session",
+                                typed=False, typed_next=False, next={"text": v["action"], "kind": "none" if v["kind"] == "note" else "open_session",
                                                    "target": "" if v["kind"] == "note" else "rec:" + v["id"]}))
         if rows:
             groups.append({"title": title, "move": move, "matters": ["rec:" + v["id"] for v in rows]})

@@ -19,6 +19,7 @@ h1,h2,h3,p,ul{margin:0;padding:0} ul{list-style:none}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;text-align:left} button:disabled{opacity:.45;cursor:default}
 a{color:inherit;text-underline-offset:3px}
+h2,p,li,strong,.item b,.item span,.go b,.go span,.t,.tk div{unicode-bidi:plaintext}  /* Hebrew text reads right to left */
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 input,textarea,select{padding:7px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);max-width:100%}
 summary{cursor:pointer;width:max-content;max-width:100%}
@@ -288,8 +289,8 @@ function nextStep(m) {
     kind === "finish_run" && button("Finish it", "askfinish" + key, () => { ask = ask ? null : "finish" + key; draw(true, "dofinish" + key); }, "b p")];
   const line = m.move === "person" ? "Waiting for " + m.person : m.move === "parked" ? "Parked" : "Your move";
   return [h("div", {class: "next " + m.move},
-    h("div", {}, h("strong", {}, text || line), h("span", {class: "mut"}, [text && line, m.due, m.typed && "You wrote this"].filter(Boolean).join(" \u00b7 "))),
-    h("div", {class: "acts"}, acts, real(m) && button("Edit", "editm", () => { form = {kind: "matter", id: m.id, text: text, move: m.move, person: m.person}; draw(true, "mtext"); }, "link"))),
+    h("div", {}, h("strong", {}, text || line), h("span", {class: "mut"}, [text && line, m.due, m.typed_next && "You wrote this"].filter(Boolean).join(" \u00b7 "))),
+    h("div", {class: "acts"}, acts, real(m) && button("Edit", "editm", () => { form = {kind: "matter", id: m.id, text: text, was: m.typed_next ? null : text, move: m.move, person: m.person}; draw(true, "mtext"); }, "link"))),
     kind === "start_ticket" && startAsk(key),
     kind === "finish_run" && askBox("finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key),
     draft && [h("p", {class: "mut sm"}, "Draft, not sent. " + [draft.people, draft.subject].filter(Boolean).join(" \u00b7 ")), h("div", {class: "text", dir: "auto"}, draft.text),
@@ -301,7 +302,7 @@ function matterForm(m) {
   const person = h("input", {placeholder: "Who?", "aria-label": "Person", "data-k": "mperson", maxlength: 60, value: form.person, hidden: form.move !== "person", oninput: () => { form.person = person.value; }});
   const move = h("select", {"aria-label": "Whose move", "data-k": "mmove", onchange: () => { form.move = move.value; person.hidden = move.value !== "person"; }},
     MOVES.map(([k, name]) => h("option", {value: k, selected: k === form.move}, name)));
-  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "type", project, matter: m.id, next: form.text, move: form.move, person: form.person}); }},
+  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "type", project, matter: m.id, next: form.text === form.was ? "" : form.text, move: form.move, person: form.person}); }},
     text, move, person, h("button", {class: "b p"}, "Save"), cancel(),
     m.typed && button("Let the review decide", "mauto", () => save({action: "type", project, matter: m.id, next: "", move: "", person: ""}), "link"));
 }
@@ -348,7 +349,9 @@ function sessionRow(r, m) {
       h("span", {class: "when", title: new Date(t.updated * 1000).toLocaleString()}, when(t.updated)),
       r.reason && h("p", {}, r.reason), into && h("p", {}, "It first copies " + count(r.carry.length, "detail") + " to \u201c" + into.title + "\u201d."),
       into && fold("car" + t.id, "Show the " + count(r.carry.length, "detail"), "fold", false, h("ul", {}, r.carry.map(c => h("li", {}, c)))),
-      r.reason && why(t.id, r.evidence)),
+      r.reason && why(t.id, r.evidence),
+      t.carry.map((c, i) => fold("on" + i + t.id, count(c.facts.length, "detail") + " from \u201c" + c.title + "\u201d will be added when you next write in this session", "fold", false,
+        h("ul", {}, c.facts.map(x => h("li", {}, x)))))),
     h("div", {class: "acts"}, closing ? [button("Not this", "nt" + t.id, () => send("dismiss", {id: "verdict:" + t.id}), "link"), button(into ? "Copy and close" : "Close", "cl" + t.id, () => closeRows([r]))]
       : button("Open", "op" + t.id, () => openSession(t.id)))),
     isOpen && details(t, m));

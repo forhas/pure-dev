@@ -202,6 +202,13 @@ class ActionTest(PagesCase):
         self.post("reopen", ids=["a"])
         self.assertEqual((store.load("a")["state"], store.load("b")["carry"]), ("open", []))
 
+    def test_copy_and_close_refuses_a_session_that_changed(self):
+        self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("merge", "b")})
+        self.look()
+        store.change("a", updated=time.time() + 60)
+        self.assertEqual(self.post("close", ids=["a"], into="b")[0], 400)
+        self.assertEqual((store.load("a")["state"], store.load("b")["carry"]), ("open", []))
+
     def test_apply_start_and_the_owners_corrections(self):
         self.reply = reply(matter(members="ab"), fixes=[fix("clear_run", key="SHOP-31")])
         [one] = self.look()["fixes"]

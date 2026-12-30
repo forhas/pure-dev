@@ -84,7 +84,7 @@ class Server:
             while not self.stopping.is_set():
                 self.update()
                 quiet_since, limit = (self.last_client, self.idle) if self.last_client else (started, self.first_idle)
-                if not self.clients and time.monotonic() - quiet_since > limit:
+                if not self.clients and time.monotonic() - quiet_since > limit and not self.pages.busy():
                     break
                 self.wake.wait(self.poll)
                 self.wake.clear()
@@ -235,10 +235,13 @@ class Server:
             raise BadRequest("another project")
         if into is None:
             return merge.close([r["id"] for r in records])
-        verdicts = (review.load(self._project(body))["review"] or {"verdicts": {}})["verdicts"]
+        entry = review.load(self._project(body))
+        verdicts = (entry["review"] or {"verdicts": {}})["verdicts"]
         rows = {r["id"]: verdicts.get(r["id"], {}) for r in records}
         if any(row.get("verdict") != "merge" or row.get("target") != into for row in rows.values()):
             raise BadRequest("the review found nothing to copy")
+        if any(r["updated"] > entry["seen"].get(r["id"], 0) for r in records):
+            raise BadRequest("the session changed since the review")
         merge.close(list(rows), into, {i: row["carry"] for i, row in rows.items()})
 
     def _with_facts(self, action, project, body):

@@ -47,6 +47,13 @@ class CheckTest(unittest.TestCase):
     def next_of(self, kind, target, found=None):
         return self.check(reply(matter(next={"text": "Go", "kind": kind, "target": target})), found)["matters"][0]["next"]
 
+    def test_no_close_on_an_old_summary(self):
+        for kind, target in (("close", ""), ("merge", "b")):
+            found = facts()
+            found["sessions"][0]["unread"] = True
+            row = self.check(reply(verdicts={"rec:a": verdict(kind, target)}), found)["verdicts"]["a"]
+            self.assertEqual(row["verdict"], "keep")
+
     def test_unknown_member_dropped(self):
         out = self.check(reply(matter(members=("a", "b", "c", "n", "ghost"))))
         self.assertEqual(out["matters"][0]["members"], ["a", "b", "c", "n"])

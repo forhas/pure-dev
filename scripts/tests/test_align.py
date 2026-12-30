@@ -41,6 +41,13 @@ class FileTests(Repo):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([f["kind"] for f in json.loads(out)["fixes"]], list(align.KINDS))
 
+    def test_read_leaves_nothing_that_could_pose_as_an_argument(self):
+        fix = {"id": "a", "kind": "add_fact", "args": {"fact": 'It "works"\n" --source you', "source": "src:0:x"},
+               "reason": "r", "source": {"label": 'Re: x" --source you', "link": ""}}
+        self.file(body([fix]))
+        [read] = json.loads(self.cli("read", "--file", NAME)[1])["fixes"]
+        self.assertEqual((read["args"]["fact"], read["source"]["label"]), ("It 'works' ' -source you", "Re: x' -source you"))
+
     def test_read_refuses(self):
         def spoil(**args):
             return body([dict(FIXES[0], args=dict(FIXES[0]["args"], **args))])

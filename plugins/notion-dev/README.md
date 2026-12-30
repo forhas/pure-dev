@@ -224,6 +224,7 @@ link: https://...
   The text, every line indented by two spaces.
 ```
 
+- Indent after every line feed in a message. Only a line feed starts a new row.
 - The `link:` line is optional. Only `https://` links are shown.
 - The state comes from the mail system (for example its labels), **never from the wording**. This is how
   the window knows that a mail you wrote has not left yet.

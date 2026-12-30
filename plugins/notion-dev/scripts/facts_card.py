@@ -186,10 +186,12 @@ def parse_blocks(text, index, name):
         link: https://...            (optional)
           the text, every line indented
 
-    Only a header at column 0 starts an item, so nothing inside a message can pose as one."""
+    Only a header at column 0 starts an item, and only a newline ends a row: a source indents after each
+    newline, so nothing inside a message can pose as an item."""
     items, notes, seen = [], [], set()
     body, stray, twice, fresh = None, 0, 0, False
-    for row in text.splitlines():
+    for row in text.split("\n"):
+        row = row[:-1] if row.endswith("\r") else row
         if row.startswith("== "):
             parts = [p.strip() for p in row[3:].split(" \u00b7 ", 4)]
             body, fresh = None, True

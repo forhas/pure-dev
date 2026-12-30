@@ -217,6 +217,18 @@ await nav("New shipping rates"); await press("Edit"); const box = all(pane(), e 
 await all(pane(), e => e.tag === "form")[0].on.submit({preventDefault: () => {}}); await new Promise(r => setImmediate(r)); out.sent = last("type");""")
         self.assertEqual(out["sent"], {"action": "type", "project": self.project, "matter": "m4", "next": "Call Lee", "move": "person", "person": "Lee"})
 
+    def test_changing_only_the_move_keeps_the_reviews_step(self):
+        out = self.run_page("""
+await nav("Second payment provider"); await press("Edit"); const s = all(pane(), e => e.tag === "select")[0]; s.value = "parked"; s.on.change();
+await all(pane(), e => e.tag === "form")[0].on.submit({preventDefault: () => {}}); await new Promise(r => setImmediate(r)); out.sent = last("type");""")
+        self.assertEqual((out["sent"]["next"], out["sent"]["move"]), ("", "parked"))
+
+    def test_details_on_their_way_are_shown(self):
+        next(t for t in self.data["topics"] if t["id"] == "logs")["carry"] = [{"title": "Timeout", "facts": ["The filter is warn."]}]
+        out = self.run_page("""await nav("Export timeouts"); out.text = section("Continue in this session").textContent;""")
+        self.assertIn("1 detail from “Timeout” will be added when you next write in this session", out["text"])
+        self.assertIn("The filter is warn.", out["text"])
+
     def test_a_note_can_be_edited_and_done(self):
         note = next(t["id"] for t in self.data["topics"] if t["kind"] == "note")
         out = self.run_page("""
