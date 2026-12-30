@@ -80,11 +80,18 @@ def _valid(result) -> bool:
             and all(isinstance(result.get(k, ""), str) for k in ("project", "generated", "tickets_synced")))
 
 
+def _print(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def row_prints(facts) -> dict:
+    """Id -> what of the row a review could judge differently when it changes."""
+    return {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE})[:12]
+            for name in (*SECTIONS, "sessions", "notes") for row in facts[name]}
+
+
 def fingerprint(facts) -> str:
-    """The same while nothing that a review could judge differently has changed."""
-    rows = {name: sorted(({k: v for k, v in row.items() if k not in VOLATILE} for row in facts[name]),
-                         key=lambda row: row["id"]) for name in (*SECTIONS, "sessions", "notes")}
-    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+    return _print(row_prints(facts))
 
 
 def evidence(facts) -> dict:

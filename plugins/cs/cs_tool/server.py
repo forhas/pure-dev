@@ -14,14 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from cs_tool import issues, card, opener, projects, store, summarize, topics
+from cs_tool import fixes, issues, merge, opener, pages, projects, review, store, summarize, topics
 
 PAGE = Path(__file__).with_name("ui.html")
 MAX_BODY = 64 * 1024
 MAX_CLOSED = 50
 OPENING_SECONDS = 120  # where the new terminal cannot be watched (WSL)
 RETRY_SECONDS = 60
-CARD_SECONDS = 60  # a provider runs at most this often per project
 
 
 class BadRequest(Exception):
@@ -66,7 +65,7 @@ class Server:
         self.refreshing, self.retry_at, self.errors = threading.Lock(), 0, []
         self.open_lock, self.starting = threading.Lock(), {}  # id -> (shell or None, time)
         self.states, self.asked = None, False
-        self.clock, self.cards, self.cards_lock = clock, {}, threading.Lock()  # project -> card state
+        self.clock, self.pages = clock, pages.Pages(self._summaries, self.wake.set, clock)
         self.http = _Http(("127.0.0.1", port), _handler(self))
         self.port = self.http.server_address[1]
         # Windows reaches a server inside WSL through "localhost".
@@ -123,17 +122,19 @@ class Server:
     # -- data --
 
     def payload(self):
-        return self.data or {"topics": [], "warnings": [], "updating": False, "projects": [], "cards": {}}
+        return self.data or {"topics": [], "warnings": [], "updating": False, "projects": [], "pages": {}, "summary": []}
 
     def update(self):
         states = self.states
         views, damaged = topics.snapshot(states, closed=True)
         closed = [v for v in views if v["closed"]][:MAX_CLOSED]
+        known, records = projects.known(), store.all_records()[0]
         data = {"topics": [v for v in views if not v["closed"]] + closed,
                 "warnings": self.errors + damaged, "updating": self.refreshing.locked(),
-                "projects": sorted(({"id": p, "name": projects.name(p)} for p in projects.known()),
+                "projects": sorted(({"id": p, "name": projects.name(p)} for p in known),
                                    key=lambda p: (p["name"].lower(), p["id"])),
-                "cards": self._card_views()}
+                "pages": self.pages.views(records, states),
+                "summary": pages.summary(known, records, states, self.clock())}
         if states is None and self.asked:
             data["warnings"] = ["Could not read which sessions are running."] + data["warnings"]
         with self.changed:
@@ -146,84 +147,31 @@ class Server:
         """Update summaries in the background, one run at a time."""
         if time.monotonic() < self.retry_at or not self.refreshing.acquire(blocking=False):
             return
-
-        def work():
-            try:
-                states = topics.runtime()
-                if states is None:  # Claude may still work in any of them
-                    return
-                records = [r for r in store.all_records()[0] if r["state"] == "open" and summarize.needs_refresh(r)
-                           and states.get(r["id"], {}).get("state") != "running"]
-                self.errors = summarize.refresh(records) if records else []
-            except Exception as e:
-                issues.crash("window-summaries", e, "no summary was updated")
-                self.errors = ["summary update failed (%s)" % e]
-            finally:
-                self.retry_at = time.monotonic() + RETRY_SECONDS if self.errors else 0
-                self.refreshing.release()
-                self.wake.set()
-
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=self._summarize, daemon=True).start()
         self.wake.set()
 
-    # -- cards --
+    def _summaries(self, project):
+        """The summaries of one project, before its facts are collected."""
+        if self.refreshing.acquire(timeout=60):
+            self._summarize(project)
 
-    def _show_card(self, project, seen=False):
-        """The owner looks at this project: count the render, and run its provider if that is due."""
-        if not card.has_provider(project):
-            with self.cards_lock:
-                self.cards.pop(project, None)
-            return
-        since = (projects.mark_seen if seen else projects.visit)(project, self.clock())
-        with self.cards_lock:
-            entry = self.cards.setdefault(project, {"result": None, "ran": None, "running": False})
-            entry["since"] = since
-            if entry["running"] or not (seen or entry["ran"] is None or self.clock() - entry["ran"] >= CARD_SECONDS):
+    def _summarize(self, project=None):
+        """Holds `refreshing` when called, and gives it back."""
+        try:
+            states = topics.runtime()
+            if states is None:  # Claude may still work in any of them
                 return
-            entry["running"], entry["ran"] = True, self.clock()
-
-        def work():
-            used = None
-            while True:
-                with self.cards_lock:
-                    if used == entry["since"]:  # "mark seen" during a run needs one more
-                        entry["running"] = False
-                        break
-                    used = entry["since"]
-                try:
-                    result = card.run_provider(project, used)
-                except Exception as e:
-                    issues.crash("window-card", e, "the card is unavailable")
-                    result = {"error": str(e)}
-                entry["result"] = result
+            records = [r for r in store.all_records()[0] if r["state"] == "open" and summarize.needs_refresh(r)
+                       and states.get(r["id"], {}).get("state") != "running"
+                       and project in (None, projects.of(r))]
+            self.errors = summarize.refresh(records) if records else []
+        except Exception as e:
+            issues.crash("window-summaries", e, "no summary was updated")
+            self.errors = ["summary update failed (%s)" % e]
+        finally:
+            self.retry_at = time.monotonic() + RETRY_SECONDS if self.errors else 0
+            self.refreshing.release()
             self.wake.set()
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _card_views(self):
-        with self.cards_lock:
-            entries = {p: dict(e) for p, e in self.cards.items()}
-        records = store.all_records()[0] if entries else []
-        views = {}
-        for project, entry in entries.items():
-            result = entry["result"]
-            good = result is not None and "error" not in result
-            views[project] = {
-                "since": entry["since"], "loading": entry["running"],
-                "error": "" if good or result is None else result["error"],
-                "sections": result["sections"] + card.cs_sections(project, entry["since"], records) if good else [],
-                "actions": [{"label": a["label"], "command": opener.prompt_command(project, a["prompt"])}
-                            for a in result["actions"]] if good else []}
-        return views
-
-    def _card_action(self, project, index):
-        with self.cards_lock:
-            result = self.cards.get(project, {}).get("result") or {}
-        actions = result.get("actions", [])
-        if type(index) is not int or not 0 <= index < len(actions):
-            raise BadRequest("index")
-        ok, message = opener.open_prompt(project, actions[index]["prompt"])
-        return {"ok": ok, "message": message}
 
     # -- actions --
 
@@ -233,6 +181,8 @@ class Server:
         action = body.get("action")
         if action == "refresh":
             self.refresh()
+            if body.get("project"):
+                self.pages.look(self._project(body), lambda: self.states, judge=False)
         elif action == "script_error":
             issues.record("window:script-error", "failed", "cs ui page", "no script error",
                           self._text(body, required=True), "part of the window may not work")
@@ -242,18 +192,29 @@ class Server:
             due = self._text(body, "due")
             project = self._project(body) if body.get("project") else ""
             store.add_note(self._text(body, required=True), due=due, project=project)
-        elif action in ("card", "seen"):
-            self._show_card(self._project(body), seen=action == "seen")
-        elif action == "card_action":
-            return self._card_action(self._project(body), body.get("index"))
+        elif action in ("look", "review"):
+            self.pages.look(self._project(body), lambda: self.states, asked=action == "review")
+        elif action in ("apply", "start", "draft"):
+            return self._with_facts(action, self._project(body), body)
+        elif action == "close":
+            self._close(body)
+        elif action == "reopen":
+            merge.reopen(self._ids(body))
+        elif action == "dismiss":
+            review.dismiss(self._project(body), self._text(body, "id", required=True), back=body.get("back") is True)
+        elif action == "move":
+            review.move(self._project(body), self._record(body.get("id"))["id"], self._text(body, "matter", required=True))
+        elif action == "type":
+            review.type_next(self._project(body), self._text(body, "matter", required=True), self._text(body, "next"),
+                             self._text(body, "move"), self._text(body, "person"))
+        elif action == "edit_note":
+            rec = self._record(body.get("id"))
+            if rec["kind"] != "note":
+                raise BadRequest("not a note")
+            store.change(rec["id"], first_prompt=self._text(body, required=True), due=store.check_due(self._text(body, "due")),
+                         updated=time.time())
         elif action == "open":
             return self._open(self._record(body.get("id")))
-        elif action in ("done", "reopen"):
-            ids = body.get("ids") or [body.get("id")]
-            if not isinstance(ids, list):
-                raise BadRequest("ids")
-            for rec in [self._record(i) for i in ids]:
-                store.change(rec["id"], state="done" if action == "done" else "open")
         elif action == "next":
             store.change(self._record(body.get("id"))["id"], manual_next=self._text(body))
         elif action == "status":
@@ -266,6 +227,45 @@ class Server:
             raise BadRequest("action")
         self.wake.set()
         return {"ok": True, "message": ""}
+
+    def _close(self, body):
+        """Close sessions and notes. With `into`, that session gets the details the last review found."""
+        records, into = [self._record(i) for i in self._ids(body)], body.get("into")
+        if body.get("project") and any(projects.of(r) != self._project(body) for r in records):
+            raise BadRequest("another project")
+        if into is None:
+            return merge.close([r["id"] for r in records])
+        verdicts = (review.load(self._project(body))["review"] or {"verdicts": {}})["verdicts"]
+        rows = {r["id"]: verdicts.get(r["id"], {}) for r in records}
+        if any(row.get("verdict") != "merge" or row.get("target") != into for row in rows.values()):
+            raise BadRequest("the review found nothing to copy")
+        merge.close(list(rows), into, {i: row["carry"] for i, row in rows.items()})
+
+    def _with_facts(self, action, project, body):
+        found = self.pages.ready(project, lambda: self.states)
+        if not found:
+            return {"ok": False, "message": "The project could not be read."}
+        if action == "draft":
+            ident = self._text(body, "id", required=True)
+            item = next((i for i in found["items"] if i["id"] == ident and i["state"] == "draft"), None)
+            if not item:
+                raise BadRequest("no such draft")
+            return {"ok": True, "message": "", **{k: item[k] for k in ("text", "link", "subject", "people", "time")}}
+        if action == "apply":
+            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock())
+            result = {"ok": ok, "message": message}
+        else:
+            ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True), self._text(body, "target"))
+            result = {"ok": ok, "message": message, "command": command}
+        self.wake.set()
+        return result
+
+    @staticmethod
+    def _ids(body, records=True):
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+            raise BadRequest("ids")
+        return [Server._record(i)["id"] for i in ids] if records else ids
 
     def _open(self, rec):
         with self.open_lock:
@@ -285,7 +285,7 @@ class Server:
 
     @staticmethod
     def _project(body):
-        """Only a project that a record belongs to: the card runs a program from its folder."""
+        """Only a project that a record belongs to: its page runs a program from its folder."""
         value = body.get("project")
         if not isinstance(value, str) or value not in projects.known():
             raise BadRequest("unknown project")

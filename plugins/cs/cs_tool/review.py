@@ -13,6 +13,7 @@ AGAIN_SECONDS = 30 * 60
 APPLY_SECONDS = 24 * 3600
 DUE_DAYS = 7
 EMPTY = {"project": "", "review": None, "fingerprint": "", "at": 0, "tried": 0, "problem": "",
+         "rows": {},        # evidence id -> print of the fact at the review
          "seen": {},        # record -> its `updated` when the facts were collected
          "known": {},       # evidence id -> what the window says about it
          "digests": {},     # fix, or "verdict:<record>" -> {evidence id: its state}
@@ -88,7 +89,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
     def apply(e):
         _reworded(e, review)
         ids = {m["id"]: m for m in review["matters"]}
-        e.update(review=review, fingerprint=facts_of.fingerprint(facts), at=now, tried=now, problem="", carried=carried,
+        e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried,
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids and ids[m]["members"]}
