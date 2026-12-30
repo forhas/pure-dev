@@ -1,0 +1,148 @@
+"""Everything a review of one project may rest on: cs's own records and what the repository prints."""
+import hashlib
+import json
+import time
+
+from cs_tool import card, issues, projects, topics
+
+TIMEOUT = 90
+CLOSED_DAYS = 14
+PROMPT_CHARS = 200000
+FIELD_CHARS = 2000
+SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
+    "tickets": (("id", "key", "title", "status", "epic", "url", "blocked"), ("resolved", "claimed")),
+    "epics": (("id", "key", "title", "brief_date"), ("open",)),
+    "runs": (("id", "key", "state", "phase"), ("live", "pr_merged", "clearable")),
+    "prs": (("id", "title", "state", "branch", "url"), ("draft",)),
+    "items": (("id", "source", "state", "time", "people", "subject", "text", "link"), ()),
+}
+VOLATILE = ("age_days", "live", "running")
+UPDATE = "This project's notion-dev is too old to report tickets, mail and runs here. Update it, then start a session there."
+
+
+def collect(project, records, states, since) -> dict:
+    found, problem = _provided(project, since)
+    found["warnings"] = found["warnings"] + ([problem] if problem else [])
+    mine = [r for r in records if projects.of(r) == project]
+    now = time.time()
+    found.update(sessions=[], notes=[], closed=[], since=since)
+    for rec in sorted(mine, key=lambda r: r["updated"], reverse=True):
+        v = topics.view(rec, states)
+        if rec["state"] == "done":
+            if now - rec["closed_at"] < CLOSED_DAYS * 86400:
+                found["closed"].append(v["title"])
+        elif rec["kind"] == "note":
+            found["notes"].append({"id": "rec:" + rec["id"], "rec": rec["id"], "text": rec["first_prompt"],
+                                   "due": rec["due"], "updated": rec["updated"]})
+        else:
+            found["sessions"].append({
+                "id": "rec:" + rec["id"], "rec": rec["id"], "title": v["title"], "topic": rec["topic"],
+                "status": rec["manual_status"] or rec["status"], "person": v["person"],
+                "action": rec["action"] or rec["next_step"], "later": rec["later"], "context": v["context"],
+                "refs": rec["refs"], "typed_next": rec["manual_next"], "updated": rec["updated"],
+                "running": v["runtime"] == "running"})
+    return found
+
+
+def _provided(project, since):
+    """(Facts v1, what went wrong or "")"""
+    empty = {"version": 1, "project": projects.name(project), "generated": "", "tickets_synced": "", "done": [],
+             "warnings": [], "prompts": {}, "apply": {}, **{name: [] for name in SECTIONS}}
+    if not card.has_provider(project):
+        return empty, ""
+    argv, problem = card.command(project, "facts")
+    kind = "provider"
+    if argv:
+        result, kind, problem = card.execute(project, argv + ["--since", since, "--root", str(project)], TIMEOUT)
+        if not problem:
+            if _valid(result):
+                return {**empty, **result}, ""
+            kind, problem = "invalid-facts", "it printed something else than facts"
+    elif not problem:
+        return empty, UPDATE
+    # The problem may quote the command's output, which quotes the owner's work: the log gets the kind only.
+    issues.record("facts:" + kind, "failed", "facts command of the provider", "the project's facts", kind,
+                  "the review knows only cs's own records")
+    return empty, "Tickets, mail and runs could not be read: %s" % problem
+
+
+def _valid(result) -> bool:
+    if not isinstance(result, dict) or result.get("version") != 1:
+        return False
+    texts = lambda value: isinstance(value, list) and all(isinstance(v, str) for v in value)
+    return (all(isinstance(result.get(name), list) and all(
+                    isinstance(row, dict) and all(isinstance(row.get(k), str) for k in text)
+                    and all(isinstance(row.get(k), bool) for k in flags) for row in result[name])
+                for name, (text, flags) in SECTIONS.items())
+            and all(texts(e.get("next")) and texts(e.get("threads")) for e in result["epics"])
+            and all(texts(result.get(k)) for k in ("done", "warnings"))
+            and all(isinstance(result.get(k, {}), dict) for k in ("prompts", "apply"))
+            and all(isinstance(result.get(k, ""), str) for k in ("project", "generated", "tickets_synced")))
+
+
+def fingerprint(facts) -> str:
+    """The same while nothing that a review could judge differently has changed."""
+    rows = {name: sorted(({k: v for k, v in row.items() if k not in VOLATILE} for row in facts[name]),
+                         key=lambda row: row["id"]) for name in (*SECTIONS, "sessions", "notes")}
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def evidence(facts) -> dict:
+    """Every id a review may cite, with what the window says about it."""
+    def day(seconds):
+        return time.strftime("%Y-%m-%d", time.localtime(seconds))
+
+    out = {}
+    def put(row, kind, label, date="", state="", link=""):
+        out[row["id"]] = {"kind": kind, "date": date, "label": " ".join(label.split()), "state": state, "link": link}
+
+    for t in facts["tickets"]:
+        put(t, "ticket", "%s %s" % (t["key"], t["title"]), state=t["status"], link=t["url"])
+    for e in facts["epics"]:
+        put(e, "epic", "%s %s" % (e["key"], e["title"]), e["brief_date"], "open" if e["open"] else "closed")
+    for r in facts["runs"]:
+        put(r, "run", r["key"], state=r["state"])
+    for p in facts["prs"]:
+        put(p, "pull request", "#%s %s" % (p.get("number"), p["title"]), state="draft" if p["draft"] else p["state"].lower(),
+            link=p["url"])
+    for i in facts["items"]:
+        first = i["subject"] or next((s.strip() for s in i["text"].splitlines() if s.strip()), "")[:160]
+        put(i, i["source"], first + (" (%s)" % i["people"] if i["people"] else ""), i["time"], i["state"], i["link"])
+    for s in facts["sessions"]:
+        put(s, "session", s["title"], day(s["updated"]))
+    for n in facts["notes"]:
+        put(n, "note", n["text"][:160], day(n["updated"]))
+    return out
+
+
+def for_prompt(facts):
+    """(the facts as JSON text, ids of the records left out): the oldest messages go first, then the oldest
+    sessions, then resolved tickets."""
+    def lean(row):
+        return {k: v[:FIELD_CHARS] if isinstance(v, str) and k != "text" else v for k, v in row.items()
+                if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind")}
+
+    def size(row):
+        return len(json.dumps(row, ensure_ascii=False)) + 2
+
+    stamp = lambda s: time.strftime("%Y-%m-%d %H:%M", time.localtime(s["updated"]))
+    body = {k: facts[k] for k in ("project", "tickets_synced", "warnings")}
+    body.update({k: facts[k][:100] for k in ("done", "closed")})
+    body.update({k: [lean(row) for row in facts[k]] for k in ("epics", "runs", "prs", "tickets")})
+    body["notes"] = [dict(lean(n), last_change=stamp(n)) for n in facts["notes"]]
+    sessions = sorted(facts["sessions"], key=lambda s: s["updated"], reverse=True)
+    body["sessions"] = [dict(lean(s), last_active=stamp(s)) for s in sessions]
+    body["items"] = [lean(i) for i in sorted(facts["items"], key=lambda i: i["time"].replace("T", " "), reverse=True)]
+    over, left = size(body) - PROMPT_CHARS, []
+    for name in ("items", "sessions"):
+        while over > 0 and body[name]:
+            row = body[name].pop()
+            over -= size(row)
+            if name == "sessions":
+                left.append(row["id"][len("rec:"):])
+    for row in [t for t in body["tickets"] if t.get("resolved")]:
+        if over <= 0:
+            break
+        body["tickets"].remove(row)
+        over -= size(row)
+    return json.dumps(body, ensure_ascii=False), left
