@@ -1,6 +1,6 @@
 # The `cs` review window: matters, verdicts and fixes (design)
 
-Date: 2026-12-31. Status: draft for owner approval.
+Date: 2026-12-31. Status: approved by the owner 2026-12-31.
 Builds on `2026-12-27-project-card-design.md` and `plugins/cs/docs/superpowers/specs/2026-12-26-cs-ui-design.md`.
 Where they disagree, this document wins.
 Reference mockup (invented data): `assets/2026-12-31-cs-review-window-mockup.html`. Open it in a browser.
