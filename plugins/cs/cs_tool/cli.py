@@ -214,10 +214,6 @@ def open_window() -> int:
     return 0
 
 
-def config_dir() -> Path:
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-
-
 def main(argv) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -287,15 +283,15 @@ def _command(argv) -> int:
             return 0 if ok else 1
         return resume(rec)
     if cmd == "import" and len(args) <= 1 and all(a.isdigit() for a in args):
-        added, skipped = importer.import_sessions(config_dir() / "projects", *map(int, args))
+        added, skipped = importer.import_sessions(store.config_dir() / "projects", *map(int, args))
         print("Imported %d sessions, skipped %d." % (added, skipped))
         return 0
     if cmd == "install":
         print("cs is a plugin now: run /cs:setup inside Claude Code", file=sys.stderr)
         return 2
     if cmd == "uninstall" and not args:
-        return install.uninstall(config_dir(), install.bin_dir_default())
+        return install.uninstall(store.config_dir(), install.bin_dir_default())
     if cmd == "setup" and not args:
-        return setup.setup(config_dir(), install.bin_dir_default(), install.SCRIPT.parent)
+        return setup.setup(store.config_dir(), install.bin_dir_default(), install.SCRIPT.parent)
     print(USAGE)
     return 0 if cmd in ("help", "-h", "--help") else 2

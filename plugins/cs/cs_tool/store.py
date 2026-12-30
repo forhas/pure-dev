@@ -19,6 +19,11 @@ def home() -> Path:
     return Path(os.environ.get("CS_HOME") or Path.home() / ".claude" / "cs")
 
 
+def config_dir() -> Path:
+    """Claude Code's own folder."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
 def _sessions() -> Path:
     d = home() / "sessions"
     d.mkdir(parents=True, exist_ok=True)
@@ -35,7 +40,9 @@ def new_record(sid, kind="session"):
             "status": "", "person": "", "action": "", "later": [], "context": "", "refs": [],
             "manual_status": "", "manual_person": "",
             # A note's due date (YYYY-MM-DD) and project (main checkout). closed_at: when it was closed.
-            "due": "", "project": "", "closed_at": 0}
+            "due": "", "project": "", "closed_at": 0,
+            # Details of closed sessions that this one gets with its next prompt: {"from", "title", "facts"}.
+            "carry": []}
 
 
 def add_turn(rec, role, text):

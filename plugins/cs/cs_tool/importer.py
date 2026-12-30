@@ -28,10 +28,15 @@ def _command(text):
     return text
 
 
-def _read(path):
-    """Return the record for one transcript, or None if it is not an interactive session."""
+def turns(path) -> list:
+    """What the owner and Claude said in one transcript: (role, text), oldest first."""
+    return _parse(path)[1]
+
+
+def _parse(path):
+    """(record without turns, turns), or (None, []) if it is not an interactive session."""
     rec = store.new_record(path.stem)
-    turns = []
+    said = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -41,7 +46,7 @@ def _read(path):
             if not isinstance(entry, dict):
                 continue
             if entry.get("sessionKind") == "bg" or entry.get("entrypoint") not in (None, "cli"):
-                return None
+                return None, []
             rec["name"] = entry.get("customTitle") or rec["name"]
             rec["cwd"] = entry.get("cwd") or rec["cwd"]
             rec["branch"] = entry.get("gitBranch") or rec["branch"]
@@ -56,12 +61,18 @@ def _read(path):
                 if NOT_A_PROMPT.match(text) or store.SETUP_COMMAND.match(text):
                     continue
             if text.strip():
-                turns.append((role, text))
-    first = next((t for r, t in turns if r == "user"), None)
+                said.append((role, text))
+    return rec, said
+
+
+def _read(path):
+    """Return the record for one transcript, or None if it is not an interactive session."""
+    rec, said = _parse(path)
+    first = next((t for r, t in said if r == "user"), None)
     if first is None:
         return None
     rec["first_prompt"] = first[:500]
-    for role, text in turns[-20:]:
+    for role, text in said[-20:]:
         store.add_turn(rec, role, text)
     rec["created"] = rec["updated"] = path.stat().st_mtime
     return rec
