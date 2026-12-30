@@ -1282,6 +1282,38 @@ def lane_recheck(project, base, head, given=None, state=None):
     return result
 
 
+def dismiss_run(project, ticket, pr, reason):
+    """Take a finished run off the list of unfinished ones, on the owner's word that nothing is left.
+
+    It neither completes the run nor claims that its results were recorded: `complete` alone does
+    that. The PR's merge is read here, live. The worktree goes only when it holds nothing the merged
+    PR did not have; `remove_worktree` refuses uncommitted work."""
+    import card                                  # card imports this module lazily, never at load
+    root = primary(project)
+    require(re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", ticket), "invalid ticket key")
+    marker_path = local_dir(root) / "runs" / (ticket + ".json")
+    require(marker_path.is_file(), "no run of " + ticket)
+    found = gh_values(root, ["pr", "view", str(pr), "--json", "state,headRefOid,headRefName"], time.monotonic() + 30)[0]
+    require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
+    with state_lock(marker_path.with_suffix(".claim.lock"), 5):
+        marker = read_json(marker_path)
+        require(marker.get("state") in {"running", "stopped"}, "the run is already " + str(marker.get("state")))
+        require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
+        require(marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
+        marker.update(state="dismissed", cause=reason, dismissed_at=now())
+        atomic_json(marker_path, marker)
+    result = {"marker": str(marker_path), "state": "dismissed", "worktree_removed": False, "worktree_kept": ""}
+    worktree = marker.get("worktree")
+    if worktree and Path(worktree).is_dir():
+        try:
+            require(git(worktree, "rev-parse", "HEAD") == found.get("headRefOid"), "it holds commits the merged PR does not")
+            remove_worktree(root, worktree)
+            result["worktree_removed"] = True
+        except (Invalid, OSError, subprocess.SubprocessError) as error:
+            result["worktree_kept"] = str(error)
+    return result
+
+
 def complete(state, marker_path, session):
     """Validate recording/ownership once, then set phase AND terminal state together."""
     path = Path(state).resolve()
@@ -1746,6 +1778,9 @@ def main():
     p.add_argument("--epic-root", help="warn when this commit pushes a document out of the epic root's retrieve")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
+    p = commands.add_parser("dismiss-run", help="take a stopped run whose PR is merged off the unfinished list")
+    p.add_argument("--project", required=True); p.add_argument("--ticket", required=True)
+    p.add_argument("--pr", required=True, type=int); p.add_argument("--reason", required=True)
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
     p = commands.add_parser("resume-view"); p.add_argument("--state", required=True); p.add_argument("--worktree")
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)
@@ -1840,6 +1875,7 @@ def main():
     elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume)
     elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)
     elif args.command == "verify": result = verify_config(args.state, args.project, args.worktree, args.depends, args.output)
+    elif args.command == "dismiss-run": result = dismiss_run(args.project, args.ticket, args.pr, args.reason)
     elif args.command == "remove-worktree": result = remove_worktree(args.project, args.worktree)
     elif args.command == "resume-view": result = resume_view(args.state, args.worktree)
     elif args.command == "review-inputs":

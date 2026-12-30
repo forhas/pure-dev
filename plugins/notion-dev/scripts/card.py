@@ -171,7 +171,7 @@ def worktree_items(root, markers):
         if marker and marker.get("state") in ("running", "stopped"):
             continue                    # its ticket-run item already reports it
         item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") == "complete":
+        if marker and marker.get("state") in ("complete", "dismissed"):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
                         note="merged; worktree left behind")
         else:

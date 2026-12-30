@@ -146,6 +146,7 @@ Coming from notion-dev 3.x? See [Upgrading from 3.x](#upgrading-from-3x).
 | `/notion-dev:new-info "<fact>"` | Something changed — a deployment, a decision, a reply. Routes the fact to every epic brief it affects. Claude also offers facts itself at a stopping point; you answer `yes`. `--spec-drift` after you move a spec pin. |
 | `/notion-dev:knowledge capture\|migrate\|curate` | Repairing or tidying the knowledge bundle by hand; reading it is automatic. |
 | `/notion-dev:status [<date>]` | Talking a project through: what is in flight, blocked, due, waiting, done since, and the top three next steps. The card's **Talk it through** runs it. |
+| `/notion-dev:align <file>` | Never typed by hand: the `cs` window runs it to apply the ticket, epic, run and knowledge fixes you picked there. |
 
 Every build command takes `--non-interactive` to run to the end without asking (see
 [--non-interactive](#--non-interactive-and-the-stop-guard)). Ticket titles carry their ID prefix —
