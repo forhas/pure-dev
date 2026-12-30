@@ -1,0 +1,200 @@
+{
+ "version": 1,
+ "project": "Demo shop",
+ "generated": "2026-12-31T09:00:00Z",
+ "tickets_synced": "2026-12-30T09:00:00Z",
+ "tickets": [
+  {
+   "id": "ticket:SHOP-13",
+   "key": "SHOP-13",
+   "title": "Provider adapter",
+   "status": "Backlog",
+   "resolved": false,
+   "epic": "SHOP-12",
+   "url": "https://notion.so/SHOP-13",
+   "claimed": false,
+   "blocked": "blocked in the plan of SHOP-12"
+  },
+  {
+   "id": "ticket:SHOP-20",
+   "key": "SHOP-20",
+   "title": "Count retries separately — בדיקה",
+   "status": "Backlog",
+   "resolved": false,
+   "epic": "",
+   "url": "https://notion.so/SHOP-20",
+   "claimed": false,
+   "blocked": ""
+  },
+  {
+   "id": "ticket:SHOP-31",
+   "key": "SHOP-31",
+   "title": "Old import",
+   "status": "Done",
+   "resolved": true,
+   "epic": "",
+   "url": "https://notion.so/SHOP-31",
+   "claimed": false,
+   "blocked": ""
+  },
+  {
+   "id": "ticket:SHOP-44",
+   "key": "SHOP-44",
+   "title": "Watch for a recurrence of the timeout",
+   "status": "In Progress",
+   "resolved": false,
+   "epic": "SHOP-40",
+   "url": "https://notion.so/SHOP-44",
+   "claimed": true,
+   "blocked": ""
+  },
+  {
+   "id": "ticket:SHOP-45",
+   "key": "SHOP-45",
+   "title": "Cache serves stale prices",
+   "status": "Backlog",
+   "resolved": false,
+   "epic": "SHOP-40",
+   "url": "https://notion.so/SHOP-45",
+   "claimed": false,
+   "blocked": ""
+  },
+  {
+   "id": "ticket:SHOP-51",
+   "key": "SHOP-51",
+   "title": "Server upgrade",
+   "status": "In Progress",
+   "resolved": false,
+   "epic": "",
+   "url": "https://notion.so/SHOP-51",
+   "claimed": true,
+   "blocked": ""
+  }
+ ],
+ "epics": [
+  {
+   "id": "epic:SHOP-12",
+   "key": "SHOP-12",
+   "title": "Second payment provider",
+   "open": true,
+   "brief_date": "2026-12-15",
+   "next": [
+    "Blocked: SHOP-13 (see Open threads)."
+   ],
+   "threads": [
+    "- **Re-scope pending** the old plan is superseded."
+   ]
+  },
+  {
+   "id": "epic:SHOP-40",
+   "key": "SHOP-40",
+   "title": "Export timeouts",
+   "open": true,
+   "brief_date": "2026-12-26",
+   "next": [
+    "1. No child is selectable: both goal conditions are met.",
+    "2. [SHOP-45] Cache serves stale prices, parked until batching is turned on",
+    "In progress: [SHOP-44] Watch for a recurrence, verdict recorded 2026-12-26"
+   ],
+   "threads": []
+  }
+ ],
+ "runs": [
+  {
+   "id": "run:SHOP-31",
+   "key": "SHOP-31",
+   "kind": "ticket-run",
+   "state": "stopped",
+   "phase": "record",
+   "age_days": 97,
+   "live": false,
+   "pr": 113,
+   "pr_merged": true,
+   "clearable": true
+  },
+  {
+   "id": "run:SHOP-51",
+   "key": "SHOP-51",
+   "kind": "ticket-run",
+   "state": "stopped",
+   "phase": "record",
+   "age_days": 3,
+   "live": false,
+   "pr": 216,
+   "pr_merged": true,
+   "clearable": false
+  }
+ ],
+ "prs": [
+  {
+   "id": "pr:193",
+   "number": 193,
+   "title": "Lockfile integrity",
+   "state": "OPEN",
+   "draft": true,
+   "branch": "lockfile",
+   "url": "https://github.com/example/shop/pull/193"
+  }
+ ],
+ "items": [
+  {
+   "id": "src:0:d1",
+   "source": "Client mail",
+   "state": "draft",
+   "time": "2026-12-30 15:31Z",
+   "people": "me -> dana@example.com",
+   "subject": "Payment provider plan",
+   "text": "Hi Dana,\n\nBelow is the plan.",
+   "link": "https://mail.example.com/d1"
+  },
+  {
+   "id": "src:0:d2",
+   "source": "Client mail",
+   "state": "draft",
+   "time": "2026-12-28 08:00Z",
+   "people": "me -> dana@example.com",
+   "subject": "Re: Logs",
+   "text": "Hi Dana,\n\nI still need two answers.",
+   "link": ""
+  },
+  {
+   "id": "src:0:s1",
+   "source": "Client mail",
+   "state": "sent",
+   "time": "2026-12-18 14:14Z",
+   "people": "me -> dana@example.com",
+   "subject": "Re: Logs",
+   "text": "The logs look good.",
+   "link": ""
+  },
+  {
+   "id": "src:0:r1",
+   "source": "Client mail",
+   "state": "received",
+   "time": "2026-12-16 15:44Z",
+   "people": "dana@example.com -> me",
+   "subject": "RE: Logs",
+   "text": "Here are the logs.",
+   "link": ""
+  }
+ ],
+ "done": [
+  "2026-12-22 Upgrade the servers (#216)"
+ ],
+ "warnings": [],
+ "prompts": {
+  "start": "/notion-dev:ticket {key}",
+  "finish": "/notion-dev:finalize {pr}",
+  "talk": "/notion-dev:status"
+ },
+ "apply": {
+  "prompt": "/notion-dev:align {file}",
+  "dir": ".claude/notion-dev/align",
+  "kinds": [
+   "set_ticket_status",
+   "close_epic",
+   "clear_run",
+   "add_fact"
+  ]
+ }
+}

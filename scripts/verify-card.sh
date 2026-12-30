@@ -39,6 +39,17 @@ sys.exit("\n".join(errors) or 0)' "$FX"; then
 else
   bad "the shared fixture is a valid card"
 fi
+FFX=scripts/fixtures/card/facts.json; CSFFX=plugins/cs/tests/fixtures/facts-basic.json
+if cmp -s "$FFX" "$CSFFX"; then
+  ok "cs reviews the byte-identical copy of the facts fixture"
+else
+  bad "cs reviews the byte-identical copy of the facts fixture ($FFX, $CSFFX)"
+fi
+if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_facts_card; then
+  ok "facts_card.py: tickets, epics, runs, pull requests, sources and the facts v1 shape"
+else
+  bad "facts_card.py: tickets, epics, runs, pull requests, sources and the facts v1 shape"
+fi
 L=$(total_lines "$SCHEMA")
 assert_present "the schema pins \`version\` 1" "$SCHEMA" 1 "$L" '"version": [{] "const": 1 [}]'
 assert_present "the schema's line \`tag\` is one of fact, stale, warn" "$SCHEMA" 1 "$L" '"tag": [{] "enum": \["fact", "stale", "warn"\] [}]'
