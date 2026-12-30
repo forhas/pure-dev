@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cs layouts</title>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fff,#15171a);--wash:light-dark(#f3f5f7,#1d2024);--ink:light-dark(#14171a,#eceef0);
+ --mut:light-dark(#59626b,#9ba4ad);--line:light-dark(#dde1e5,#30353b);--red:light-dark(#d3122a,#ff5a66);
+ --redwash:light-dark(#fdeff0,#35191d);--ok:light-dark(#1d7044,#63c08d);--sel:light-dark(#e9edf1,#262a30)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.b{border:1px solid var(--line);border-radius:6px;padding:6px 14px;font-weight:600;font-size:15px;white-space:nowrap;background:var(--bg)}
+.b:hover{border-color:var(--mut)}
+.b.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mut{color:var(--mut)}.sm{font-size:14px}.red{color:var(--red)}.ok{color:var(--ok)}
+/* mockup switcher, not part of the design */
+.sw{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 24px;background:#14171a;color:#fff;font-size:14px}
+.sw button{padding:6px 14px;border-radius:6px;font-weight:600}.sw button[aria-pressed=true]{background:#fff;color:#14171a}
+.sw span{margin-left:auto;color:#b6bec6}
+/* top bar */
+.top{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:16px 28px;border-bottom:1px solid var(--line)}
+.top h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
+.top .r{margin-left:auto;display:flex;gap:14px;align-items:center}
+.view{display:none}.view.on{display:block}
+.sect{font-size:14px;font-weight:600;color:var(--mut)}
+.sect.you{color:var(--red)}
+/* A */
+.desk{display:grid;grid-template-columns:minmax(300px,380px) 1fr;min-height:calc(100vh - 118px)}
+.list{border-right:1px solid var(--line);padding:18px 12px 30px}
+.list .sect{padding:0 14px 6px}.list ul+.sect{margin-top:22px}
+.item{display:block;width:100%;padding:10px 14px;border-radius:8px}
+.item:hover{background:var(--wash)}.item[aria-current=true]{background:var(--sel)}
+.item b{display:block;font-weight:600}.item span{display:block;color:var(--mut);font-size:14.5px;line-height:1.4}
+.pane{padding:28px 40px 60px;max-width:900px}
+.pane h2{font-size:29px;line-height:1.2;letter-spacing:-.018em;font-weight:700;text-wrap:balance}
+.state{margin-top:8px;font-size:17px;max-width:62ch}
+.next{margin:24px 0 8px;padding:18px 20px;border-radius:10px;background:var(--wash);display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.next.you{background:var(--redwash)}
+.next>div:first-child{flex:1;min-width:260px}.next strong{font-size:18px;display:block}
+.next .acts{display:flex;gap:8px;flex-wrap:wrap}
+.block{margin-top:30px}.block>h3{font-size:16px;font-weight:700;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.r3{display:grid;grid-template-columns:90px 1fr auto;gap:4px 18px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+.r3 .v{font-weight:700}.r3 p{color:var(--mut);font-size:15px}
+.go{display:block;width:100%;padding:14px 0;border-bottom:1px solid var(--line)}.go b{display:block;font-size:18px;font-weight:650}.go span{color:var(--mut)}.go:hover b{text-decoration:underline;text-underline-offset:4px}
+h3.red{color:var(--red)}.list ul+ul{margin-top:0}button:disabled{opacity:.45}
+.r3.s{grid-template-columns:1fr auto}.r3 details{margin-top:6px;font-size:15px}.r3 details ul{list-style:disc;padding:4px 0 0 20px}summary{cursor:pointer}
+.ep{margin-bottom:26px}.ep>summary{padding:10px 0;border-bottom:1px solid var(--line)}.ep>summary b{font-size:18px;font-weight:650}.ep>summary span{display:block;color:var(--mut);padding-left:17px}.ep .t{padding-left:17px}
+.ask{padding:14px 16px;margin:10px 0 10px 17px;border-radius:8px;background:var(--wash);display:flex;flex-wrap:wrap;gap:10px}.ask p{flex:1 0 100%}
+/* B */
+.brief{max-width:860px;margin:0 auto;padding:44px 28px 80px}
+.lead{font-size:31px;line-height:1.28;letter-spacing:-.02em;font-weight:650;text-wrap:balance;margin-bottom:40px}
+.brief .sect{padding-bottom:8px;border-bottom:1px solid var(--line);margin-top:42px}
+.br{display:grid;grid-template-columns:1fr auto;gap:4px 24px;padding:18px 0;border-bottom:1px solid var(--line);align-items:center}
+.br b{font-size:18px;font-weight:650}.br p{color:var(--mut);max-width:62ch}
+.fix{display:grid;grid-template-columns:22px 1fr;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.fix input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--ink)}
+.fix p{color:var(--mut);font-size:15px}
+.apply{display:flex;gap:10px;margin-top:16px;align-items:center}
+/* C */
+.board{display:grid;grid-template-columns:repeat(3,1fr);min-height:calc(100vh - 118px)}
+.col{padding:20px 20px 50px;border-right:1px solid var(--line)}.col:last-child{border:0;background:var(--wash)}
+.col>h2{font-size:19px;font-weight:700}.col>p{color:var(--mut);font-size:14.5px;margin-bottom:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px;background:var(--bg)}
+.card b{display:block;font-weight:650;line-height:1.35}.card p{color:var(--mut);font-size:15px;margin:4px 0 12px}
+.card .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+@media(max-width:820px){.desk,.board{grid-template-columns:1fr}.list,.col{border-right:0;border-bottom:1px solid var(--line)}.pane{padding:24px}}
+</style>
+</head>
+<body>
+<nav class="sw" aria-label="Layouts">
+ <b>Reference mockup, invented data</b>
+ <span>New: Sessions, and Plan. Start, Show the 2 details and the epics open.</span>
+</nav>
+<header class="top">
+ <h1>Demo shop</h1><button class="mut">Switch project</button>
+ <div class="r"><span class="mut sm">Reviewed 4 min ago, with mail</span><button class="b">Refresh</button></div>
+</header>
+<main>
+ <div class="view" id="a"><div class="desk"><nav class="list" id="list" aria-label="Matters"></nav><article class="pane" id="pane"></article></div></div>
+</main>
+<script>
+// Static mockup content, written by hand from the owner's rows and mail; nothing here is user input.
+const M=[
+{id:"exp",g:"you",t:"Export timeouts",k:"SHOP-40",n:"Send the follow-up mail to Dana",nd:"The draft is ready, planned for Dec 28. It asks 2 open questions and for a second log run.",btn:["Read draft","Copy text"],
+ s:"The epic’s goals are both met. What is left are questions about two short outages. Your last mail about them was on Dec 18, and Dana has not answered.",
+ ses:[["Continue","logs-from-dana","It holds the log analysis. Its old next step, “send the draft”, was done on Dec 18.","Open"],
+  ["Close","SHOP-40 timeout follow-up","It waits for logs that arrived on Dec 16. Closing it first copies 2 details to logs-from-dana.","Copy and close",["The exact log filter Dana was asked to run","The two nights the outages were on"]],
+  ["Close","Server upgrade and SHOP-44 logs","The upgrade finished on Dec 21 and Dana confirmed.","Close"]],
+ fix:[["Ticket","SHOP-44 is still In progress","Its result was recorded on Dec 26.","Set to Implemented"],["Epic","SHOP-40 can be closed","Both goal conditions are met.","Close epic"]]},
+{id:"srv",g:"you",t:"Server upgrade",k:"SHOP-51",n:"Finish recording the ticket",nd:"PR #216 is merged, but the run stopped before it wrote down the results.",btn:["Finish it"],s:"Both servers run the new version since Dec 21.",ses:[],fix:[]},
+{id:"pay",g:"you",t:"Second payment provider",k:"SHOP-12",n:"Send the plan to Dana",nd:"The mail draft was last saved today at 17:31.",btn:["Open in mail","Read draft"],s:"You reviewed the plan and wrote it up. Dana has not received it.",ses:[["Continue","Payment provider re-plan","Its next step, “send the email”, is right.","Open"]],
+ fix:[["Note","A note says this mail was sent on Dec 15","The mailbox has only the draft.","Remove note"]]},
+{id:"lock",g:"park",t:"Lockfile integrity",k:"PR #193",n:"Nothing to do until the next full release",nd:"The draft PR is held on purpose.",btn:["Open PR"],s:"Parked.",ses:[],fix:[]}];
+const FIX=[["Copy 2 details from “SHOP-40 timeout follow-up” to “logs-from-dana”, then close it","The logs it waits for arrived on Dec 16."],
+["Close “Server upgrade and SHOP-44 logs”","The upgrade finished on Dec 21 and Dana confirmed."],
+["Set SHOP-44 to Implemented","Its result was recorded on Dec 26."],
+["Remove the note “Plan mail sent”","The mailbox has only the draft."],
+["Clear 2 old stopped runs: SHOP-31, SHOP-33","Their PRs are merged."]];
+const G={you:"Your move",park:"Parked"};
+const $=i=>document.getElementById(i),btns=(m)=>m.btn.map((x,i)=>`<button class="b ${i?'':'p'}">${x}</button>`).join("");
+const BACK=[["SHOP-20","Count retries separately from failures in metrics"],["SHOP-22","Detect an incomplete search index"],["SHOP-37","Batch the nightly import"]];
+let cur="home";
+const it=(id,t,n)=>`<li><button class="item" data-m="${id}" aria-current="${id===cur}"><b>${t}</b><span>${n}</span></button></li>`;
+const rows=a=>a.map(r=>`<div class="r3"><span class="v ${r[0]==="Continue"?"ok":""}">${r[0]}</span><div>${r[1]}<p>${r[2]}</p></div><button class="b">${r[3]}</button></div>`).join("");
+const sr=r=>`<div class="r3 s"><div>${r[1]}<p>${r[2]}</p>${r[4]?`<details><summary>Show the 2 details</summary><ul>${r[4].map(x=>`<li>${x}</li>`).join("")}</ul></details>`:""}</div><button class="b">${r[3]}</button></div>`;
+const ses=a=>["Continue","Close"].map(k=>[k,a.filter(r=>r[0]===k)]).filter(x=>x[1].length).map(([k,l])=>`<section class="block"><h3>${k==="Continue"?"Continue in this session":l.length>1?l.length+" sessions you can close":"A session you can close"}</h3>${l.map(sr).join("")}</section>`).join("");
+const fixes=()=>FIX.map(f=>`<label class="fix"><input type="checkbox" checked><span>${f[0]}<p>${f[1]}</p></span></label>`).join("");
+const PAGES={
+home:()=>`<h2>Two mails to Dana are written but not sent. The server upgrade is done.</h2><section class="block"><h3 class="red">Your move</h3>${M.filter(m=>m.g==="you").map(m=>`<button class="go" data-m="${m.id}"><b>${m.n}</b><span>${m.t}</span></button>`).join("")}</section>
+<section class="block"><h3>Also</h3><button class="go" data-m="fix"><b>Approve 5 fixes</b><span>Sessions, tickets and notes that are out of step</span></button></section>`,
+fix:()=>`<h2>5 fixes to approve</h2><p class="state">These records no longer match what happened. Untick what you disagree with.</p><section class="block">${fixes()}<div class="apply"><button class="b p" id="ap">Apply 5 fixes</button><span class="mut sm">You can undo closing and merging.</span></div></section>`,
+back:()=>`<h2>Plan</h2><p class="state">Every open ticket, under its epic. Finished tickets and closed epics are hidden.</p>
+<section class="block"><details class="ep" open><summary><b>Export timeouts</b><span>SHOP-40. Goals met, can be closed. 3 open tickets.</span></summary>
+${tk("SHOP-44","Watch for a recurrence of the timeout","In progress, but its result is recorded")}${tk("SHOP-45","Cache serves stale prices","Parked until batching is turned on")}${tk("SHOP-46","Turn on debug logs on one server","Parked until the upgrade decision, which is now made",1)}</details>
+<details class="ep"><summary><b>Second payment provider</b><span>SHOP-12. 2 tickets from the old plan. None can start before a new breakdown.</span></summary>
+${tk("SHOP-13","Provider adapter","Outdated plan")}${tk("SHOP-14","Refund flow","Outdated plan")}</details>
+<details class="ep" open><summary><b>No open epic</b><span>3 tickets, all in Backlog.</span></summary>${BACK.map(b=>tk(b[0],b[1],"",1)).join("")}</details></section>`};
+const tk=(k,t,n,go)=>`<div class="r3 t"><span class="mut">${k}</span><div>${t}${n?`<p>${n}</p>`:""}</div>${go?`<button class="b" data-go="${k}">Start</button>`:"<span></span>"}</div>`;
+function A(){
+ $("list").innerHTML=`<ul>${it("home","Overview","3 moves for you, 5 fixes")}</ul>`+Object.keys(G).map(g=>`<p class="sect ${g}">${G[g]}</p><ul>${M.filter(m=>m.g===g).map(m=>it(m.id,m.t,m.n)).join("")}</ul>`).join("")
+ +`<p class="sect">Housekeeping</p><ul>${it("fix","5 fixes to approve","Sessions, tickets and notes out of step")}${it("back","Plan","2 open epics, 3 other tickets")}</ul>`;
+ const m=M.find(x=>x.id===cur);
+ $("pane").innerHTML=!m?PAGES[cur]():`<p class="mut">${m.k}</p><h2>${m.t}</h2><p class="state">${m.s}</p>
+ <div class="next ${m.g}"><div><strong>${m.n}</strong><span>${m.nd}</span></div><div class="acts">${btns(m)}</div></div>`
+ +ses(m.ses)+(m.fix.length?`<section class="block"><h3>Out of step</h3>${rows(m.fix)}</section>`:"");
+}
+document.querySelector("main").onclick=e=>{const g=e.target.closest("[data-go]");if(g){const row=g.closest(".r3"),n=row.nextElementSibling;if(n&&n.className==="ask"){n.remove();return}
+ row.insertAdjacentHTML("afterend",`<div class="ask"><p>This opens a new Claude Code session in a terminal. It builds ${g.dataset.go} in its own worktree, opens a PR, has it reviewed and merges it.</p><button class="b p">Start ${g.dataset.go}</button><button class="b" data-x>Cancel</button></div>`);return}
+ if(e.target.closest("[data-x]")){e.target.closest(".ask").remove();return}
+ const b=e.target.closest("[data-m]");if(b){cur=b.dataset.m;A();document.querySelector(`#list [data-m=${cur}]`).focus({preventScroll:true})}};
+document.querySelector("main").onchange=()=>{const n=document.querySelectorAll(".fix input:checked").length;$("ap").textContent=`Apply ${n} fix${n===1?"":"es"}`;$("ap").disabled=!n};
+$("a").classList.add("on");if(location.hash)cur=location.hash.slice(1);A();
+</script>
+</body>
+</html>
