@@ -287,7 +287,8 @@
           "name": { "type": "string", "minLength": 1 },
           "rank": { "type": "integer", "minimum": 1 },
           "authoritativeFor": { "type": "string", "description": "What this source decides, in a phrase." },
-          "read": { "type": "string", "minLength": 1, "description": "A read-only command, run from the primary checkout. Contract: one line per item, newest first, no output when nothing is new, exit 0 (non-zero is a failure). `{since}` is replaced by a YYYY-MM-DD date, `{python}` by knowledge.python and `{plugin}` by the plugin's scripts folder." }
+          "read": { "type": "string", "minLength": 1, "description": "A read-only command, run from the primary checkout. Contract: one line per item, newest first, no output when nothing is new, exit 0 (non-zero is a failure). `{since}` is replaced by a YYYY-MM-DD date, `{python}` by knowledge.python and `{plugin}` by the plugin's scripts folder. It must not list unsent drafts: the card would count them as messages." },
+          "review": { "type": "string", "minLength": 1, "description": "A read-only command for the cs review, with the same placeholders ({since} is 30 days ago) and 60 s to finish. Contract: one block per message or thread, `== <id> · <sent|received|draft> · <time> · <people> · <subject>`, an optional `link: https://...` line, then the text with every line indented. The state comes from the mail system or the file, never from the wording." }
         }
       }
     },

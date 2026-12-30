@@ -9,7 +9,7 @@ source commands. Whatever cannot be read becomes one entry in `warnings`, never 
 schema/facts-card.v1.schema.json, checked by `validate`. Standard library only, UTF-8, LF.
 """
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import sys
@@ -20,6 +20,9 @@ from pathlib import Path
 import card
 
 GH_SECONDS = 20
+SOURCE_SECONDS = 60
+SOURCE_DAYS = 30           # how far back a review reads the sources, whatever the last look
+SOURCE_CHARS = 60000       # of all sources together, newest first
 PR_FIELDS = "number,title,state,isDraft,headRefName,url"
 STATES = ("sent", "received", "draft", "unknown")
 KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
@@ -142,7 +145,8 @@ def facts(root, since, now=None):
         return thread
 
     threads = [background("gh", lambda: pull_requests(root, items)),
-               background("done", lambda: card.done_since(root, since))]
+               background("done", lambda: card.done_since(root, since)),
+               background("sources", lambda: read_sources(root, now))]
     synced, listed = attempt(warnings, "The ticket list", None, lambda: card.ticket_list(root)) or ("", {})
     resolved = card.resolved_statuses(root)
     epics, blocked, claimed = read_epics(root, listed, resolved, warnings)
@@ -162,13 +166,124 @@ def facts(root, since, now=None):
     if isinstance(slow["done"], Exception):
         warnings.append("Finished work could not be read (%s)." % type(slow["done"]).__name__)
         slow["done"] = None
+    if isinstance(slow["sources"], Exception):
+        slow["sources"] = [], ["The sources could not be read (%s)." % type(slow["sources"]).__name__]
+    warnings += slow["sources"][1]
     prs, of_run = slow["gh"]
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     return {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tickets_synced": str(synced or ""), "tickets": tickets, "epics": epics,
-            "runs": run_rows(items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs, "items": [],
+            "runs": run_rows(items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
+            "items": slow["sources"][0],
             "done": [r["text"] for r in (slow["done"] or {"lines": []})["lines"] if r["tag"] == "fact"],
             "warnings": warnings, "prompts": dict(PROMPTS), "apply": dict(APPLY)}
+
+
+def parse_blocks(text, index, name):
+    """(items, warnings) from a source's `review` output:
+
+        == <id> \u00b7 <state> \u00b7 <time> \u00b7 <people> \u00b7 <subject>
+        link: https://...            (optional)
+          the text, every line indented
+
+    Only a header at column 0 starts an item, so nothing inside a message can pose as one."""
+    items, notes, seen = [], [], set()
+    body, stray, twice, fresh = None, 0, 0, False
+    for row in text.splitlines():
+        if row.startswith("== "):
+            parts = [p.strip() for p in row[3:].split(" \u00b7 ", 4)]
+            body, fresh = None, True
+            if len(parts) != 5 or not parts[0]:
+                stray += 1
+            elif parts[0] in seen:
+                twice += 1
+            else:
+                seen.add(parts[0])
+                body = []
+                items.append({"id": "src:%d:%s" % (index, parts[0]), "source": name,
+                              "state": parts[1] if parts[1] in STATES else "unknown", "time": parts[2],
+                              "people": parts[3], "subject": parts[4], "text": body, "link": ""})
+            continue
+        if fresh and row.startswith("link: "):
+            if body is not None and re.fullmatch(r"https://\S+", row[len("link: "):].strip()):
+                items[-1]["link"] = row[len("link: "):].strip()
+        elif row.startswith("-- "):
+            notes.append("%s: %s" % (name, card.clean(row[3:], 200)))
+        elif row[:1] in (" ", "\t") or not row:
+            if body is not None:
+                body.append(row)
+        else:
+            stray += 1
+        fresh = False
+    for item in items:
+        rows = item["text"]
+        indent = min((len(r) - len(r.lstrip()) for r in rows if r.strip()), default=0)
+        item["text"] = "\n".join(r[indent:].rstrip() for r in rows).strip("\n")
+    if stray:
+        notes.append("%s: some lines are not in the source format and were left out." % name)
+    if twice:
+        notes.append("%s: %d items repeat an id and were left out." % (name, twice))
+    return items, notes
+
+
+def read_source(root, index, source, values, bash):
+    name = card.clean(str(source.get("name") or "source"), 60)
+    command = source.get("review") or source.get("read")
+    if not isinstance(command, str) or not command.strip():
+        return [], ["%s: no `review` or `read` command." % name]
+    for placeholder, value in values.items():
+        command = command.replace(placeholder, value)
+    code, out, err = card.run_capped([bash, "-c", command], root, SOURCE_SECONDS)
+    if code != 0:
+        reason = next((r.strip() for r in err.splitlines()[::-1] if r.strip()), "")
+        return [], ["%s could not be read: %s" % (name, "timed out." if code is None else
+                                                  "exit %d%s" % (code, " (%s)" % card.clean(reason, 160) if reason else "."))]
+    if source.get("review"):
+        return parse_blocks(out, index, name)
+    rows = [r.strip() for r in out.splitlines() if r.strip()]
+    return [{"id": "src:%d:%d" % (index, n), "source": name, "state": "unknown", "time": "", "people": "",
+             "subject": "", "text": row, "link": ""} for n, row in enumerate(rows)], \
+        ["%s does not say what was sent and what is still a draft: it has no `review` command." % name]
+
+
+def read_sources(root, now):
+    settings = card.config(root)
+    sources = [s for s in settings.get("sources") or [] if isinstance(s, dict)]
+    if not sources:
+        return [], []
+    values = {"{since}": (now - timedelta(days=SOURCE_DAYS)).strftime("%Y-%m-%d"),
+              "{python}": card.shell_python(card.dictionary(settings.get("knowledge")).get("python") or "python3"),
+              "{plugin}": card.slashed(Path(__file__).resolve().parent)}
+    bash = card.source_bash(root)
+    results = [([], [])] * len(sources)
+
+    def read(index, source):
+        try:
+            results[index] = read_source(root, index, source, values, bash)
+        except Exception as error:
+            results[index] = [], ["%s could not be read (%s)." % (source.get("name") or "source", type(error).__name__)]
+
+    threads = [threading.Thread(target=read, args=pair) for pair in enumerate(sources)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    warnings = [w for _, notes in results for w in notes]
+    items = sorted((i for found, _ in results for i in found), key=lambda i: i["time"].replace("T", " "), reverse=True)
+    kept, used, left = [], 0, {}
+    for item in items:
+        size = sum(len(item[k]) for k in ("time", "people", "subject", "text", "link"))
+        if not left and not kept and size > SOURCE_CHARS:
+            item["text"] = item["text"][:SOURCE_CHARS - (size - len(item["text"])) - 10] + " [cut]"
+            warnings.append("%s: a very long message was cut." % item["source"])
+            size = SOURCE_CHARS
+        if left or used + size > SOURCE_CHARS:
+            left[item["source"]] = left.get(item["source"], 0) + 1
+            continue
+        kept.append(item)
+        used += size
+    warnings += ["%s: %d older messages were left out (size limit)." % pair for pair in left.items()]
+    return kept, warnings
 
 
 def attempt(warnings, what, fallback, read):

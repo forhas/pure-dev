@@ -138,6 +138,94 @@ class FactsTests(FactsRepo):
         card.publish(self.root)
         self.assertIn("facts", json.loads(pointer.read_text(encoding="utf-8")))
 
+    def test_the_schema_file_matches_the_validator(self):
+        schema = json.loads((SCRIPTS.parent / "schema/facts-card.v1.schema.json").read_text(encoding="utf-8"))
+        for name, shape in facts_card.SHAPE.items():
+            self.assertEqual(set(schema["properties"][name]["items"]["properties"]), set(shape))
+        self.assertEqual(schema["properties"]["items"]["items"]["properties"]["state"]["enum"], list(facts_card.STATES))
+
+
+BLOCK = "== m1 \u00b7 draft \u00b7 2026-12-30 15:31Z \u00b7 me -> dana@example.com \u00b7 Plan \u00b7 v2\nlink: https://mail.example.com/1\n  Hi,\n\n    indented\n"
+
+
+class BlockTests(unittest.TestCase):
+    def test_block_becomes_item(self):
+        self.assertEqual(facts_card.parse_blocks(BLOCK, 0, "Mail"), ([{
+            "id": "src:0:m1", "source": "Mail", "state": "draft", "time": "2026-12-30 15:31Z",
+            "people": "me -> dana@example.com", "subject": "Plan \u00b7 v2", "text": "Hi,\n\n  indented",
+            "link": "https://mail.example.com/1"}], []))
+
+    def test_indented_header_is_text(self):
+        items, warnings = facts_card.parse_blocks(BLOCK + "  == x \u00b7 sent \u00b7 t \u00b7 p \u00b7 s\n", 0, "Mail")
+        self.assertEqual((len(items), warnings), (1, []))
+        self.assertIn("== x", items[0]["text"])
+
+    def test_unknown_state_and_bad_header(self):
+        items, warnings = facts_card.parse_blocks("== a \u00b7 posted \u00b7 t \u00b7 p \u00b7 s\n  x\nstray\n== b\n  lost\n", 1, "Mail")
+        self.assertEqual([(i["id"], i["state"], i["text"]) for i in items], [("src:1:a", "unknown", "x")])
+        self.assertEqual(len(warnings), 1)
+
+    def test_notes_of_the_source_are_warnings(self):
+        self.assertEqual(facts_card.parse_blocks("-- incomplete: timed out\n", 0, "Chat"), ([], ["Chat: incomplete: timed out"]))
+
+    def test_link_only_https(self):
+        for link in ("http://x/1", "javascript:alert(1)"):
+            items, _ = facts_card.parse_blocks("== a \u00b7 sent \u00b7 t \u00b7 p \u00b7 s\nlink: %s\n  x\n" % link, 0, "M")
+            self.assertEqual((items[0]["link"], items[0]["text"]), ("", "x"))
+
+    def test_same_id_twice_keeps_the_first(self):
+        items, warnings = facts_card.parse_blocks(BLOCK + BLOCK, 0, "Mail")
+        self.assertEqual((len(items), len(warnings)), (1, 1))
+
+
+class SourceTests(FactsRepo):
+    def source(self, name, text, field="review", tail=""):
+        path = self.root / (name + ".txt")
+        write(path, text)
+        return {"name": name, "rank": 1, "read": "true", field: "cat '%s.txt'%s" % (name, tail)}
+
+    def block(self, ident, day, size):
+        return "== %s \u00b7 sent \u00b7 2026-12-%02d 10:00Z \u00b7 p \u00b7 s\n  %s\n" % (ident, day, "x" * size)
+
+    def test_cap_60000_newest_first(self):
+        self.config(sources=[self.source("Mail", self.block("old", 1, 29000) + self.block("new", 9, 29000)),
+                             self.source("Chat", self.block("mid", 5, 29000))])
+        body = self.facts()
+        self.assertEqual([i["id"] for i in body["items"]], ["src:0:new", "src:1:mid"])
+        self.assertEqual([w for w in body["warnings"] if "Mail" in w and "1 " in w], body["warnings"])
+        self.assertEqual(len(body["warnings"]), 1)
+
+    def test_one_huge_item_is_cut_not_lost(self):
+        self.config(sources=[self.source("Mail", self.block("big", 9, 90000))])
+        body = self.facts()
+        self.assertLessEqual(len(body["items"][0]["text"]), 60000)
+        self.assertEqual(len(body["warnings"]), 1)
+
+    def test_read_is_the_fallback(self):
+        self.config(sources=[self.source("Mail", "one\ntwo\n", field="read")])
+        body = self.facts()
+        self.assertEqual([(i["state"], i["text"]) for i in body["items"]], [("unknown", "one"), ("unknown", "two")])
+        self.assertTrue(any("draft" in w for w in body["warnings"]))
+
+    def test_failing_source_is_a_warning(self):
+        self.config(sources=[{"name": "Bad", "rank": 1, "read": "true", "review": "echo secret-word; exit 1"},
+                             self.source("Mail", self.block("a", 3, 5))])
+        body = self.facts()
+        self.assertEqual([i["id"] for i in body["items"]], ["src:1:a"])
+        self.assertEqual(len([w for w in body["warnings"] if w.startswith("Bad")]), 1)
+
+    def test_a_source_that_hangs_is_cut_off(self):
+        self.config(sources=[{"name": "Slow", "rank": 1, "read": "true", "review": "sleep 30"}])
+        old, facts_card.SOURCE_SECONDS = facts_card.SOURCE_SECONDS, 1
+        self.addCleanup(setattr, facts_card, "SOURCE_SECONDS", old)
+        self.assertTrue(any("timed out" in w for w in self.facts()["warnings"]))
+
+    def test_since_is_30_days_ago(self):
+        self.config(sources=[{"name": "M", "rank": 1, "read": "true",
+                              "review": "echo '== a \u00b7 sent \u00b7 t \u00b7 p \u00b7 {since}'"}])
+        want = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+        self.assertEqual(self.facts()["items"][0]["subject"], want)
+
 
 if __name__ == "__main__":
     unittest.main()
