@@ -3,6 +3,20 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 4.2.0
+
+The `cs` window (cs 2.0.0) sorts a project into matters, and needs more than the card had:
+
+- `scripts/facts_card.py` prints tickets, epics, unfinished runs, pull requests and what the sources say
+  (`schema/facts-card.v1.schema.json`). The `SessionStart` hook publishes it beside the card.
+- `sources[].review` is a new optional command: whole messages, each marked `sent`, `received` or `draft`. `slack_source.py
+  read --blocks` is that command for Slack; `/notion-dev:init` adds it and helps to write one for email.
+  Without it the window says that it cannot tell a draft from a sent message.
+- `/notion-dev:align <file>` applies the ticket, epic, run and knowledge fixes picked in the window, each one checked again first.
+- `workflow.py dismiss-run` clears the record of a run whose pull request is merged and whose ticket is done.
+
+The project card is no longer in the `cs` window; `cs card` prints it.
+
 ## 4.1.1
 
 A project card that could not read a source, or whose section raised, now writes it to the repo's

@@ -230,6 +230,13 @@ assert_present "init: writes \`knowledge.python\` from the probe whenever it is 
 
 assert_has "card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
+assert_has "facts_card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
+  "$ND/scripts/facts_card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
+if (cd scripts/tests && PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=cp1252 ${KNOWLEDGE_PY:-python3} -m unittest test_facts_card.FactsTests.test_path_with_space_and_hebrew) >/dev/null 2>&1; then
+  ok "facts_card.py: prints UTF-8 and LF when Python's own default is cp1252"
+else
+  bad "facts_card.py: prints UTF-8 and LF when Python's own default is cp1252"
+fi
 assert_has "card.py: on Windows a source's bash is Git for Windows', located from \`git --exec-path\`, never PATH's" \
   "$ND/scripts/card.py" 'ok, out, _ = git(["--exec-path"], root, timeout=GIT_FAST)'
 assert_has "card.py: a timed-out source's whole process tree is killed on Windows too" \

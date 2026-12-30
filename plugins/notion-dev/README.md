@@ -6,44 +6,41 @@ recorded on the ticket's epic, in a short markdown brief per epic and in the rep
 bundle.
 
 It is built for one owner who works on a project for a day or two, switches to another, and comes
-back days later. Everything it knows lives in the repo, in Notion and in git. The **project card**
-puts it together at the moment you look, so nothing has to be kept up to date by hand.
+back days later. Everything it knows lives in the repo, in Notion and in git, and is put together at
+the moment you look, so nothing has to be kept up to date by hand.
 
-The card is shown by [`cs`](../cs/), the other plugin in this marketplace: one window that lists
-every Claude Code session across all your projects, with each notion-dev project's card above its
-sessions. notion-dev works without `cs` (run `/notion-dev:status` instead), but install both.
+[`cs`](../cs/), the other plugin in this marketplace, shows it: a window that sorts each project's
+sessions, tickets, mail and pull requests into matters, each with its next step. notion-dev works
+without `cs` (run `/notion-dev:status` instead), but install both.
 
 ## What to do when
 
 | Situation | What you do |
 |---|---|
-| Coming back to a project | `cs ui` → pick the project → read the card. **Talk it through** if the next step is unclear. |
+| Coming back to a project | `cs ui` → pick the project → read the **Overview**. **Talk it through** if the next step is unclear. |
 | Work on a Notion ticket | `/notion-dev:ticket STO-n` in a new session. It appears in `cs`. |
-| An epic across sessions | `/notion-dev:run-epic STO-n` (its background runs show in the card's **In flight**), or `/notion-dev:next-task STO-n` once per session. |
+| An epic across sessions | `/notion-dev:run-epic STO-n` (its background runs show in `cs card` under **In flight**), or `/notion-dev:next-task STO-n` once per session. |
 | A task with no ticket | Just start a session. `cs` tracks it. |
 | Switch to another session | `cs ui` → **Open**. |
-| Resume unfinished work | The card's **In flight** line gives the command. Or **Open** the session in `cs`. |
+| Resume unfinished work | `cs ui` → the matter → **Open session** or **Finish it**. `cs card` gives the commands. |
 | Finish a task | A ticket run sets the Notion status itself. Close the topic with `/cs:done` or **Done**. |
 | A reminder or a promise | `cs add "…" --due YYYY-MM-DD`, from the repo folder. |
 | Something changed (a mail, a decision) | Answer `yes` when Claude offers the fact, or run `/notion-dev:new-info "…"`. |
 
 ### Coming back to a project
 
-1. In a terminal, run `cs ui`. Pick the project in the selector at the top of the window. Its card
-   sits above that project's sessions. (`cs card <project>` prints the same card in the terminal.)
-2. Read it from the top: what is running or stopped (**In flight**), what an epic run waits on you
-   for (**Waiting**), each open epic's next ticket and what blocks it (**Epics**), other open
-   tickets (**Tickets**), what merged and which tickets closed (**Done since**), new mail and Slack
-   (**Sources**), and your dated notes (**Due**). [Project card](#project-card) says where each line
-   comes from.
-3. Next step unclear? **Talk it through** opens a new session in the project that runs
+1. In a terminal, run `cs ui` and pick the project at the top of the window.
+2. Read the **Overview**: where the project stands and what you can do now. Select a matter to see its
+   next step, which session to continue in and which ones can close.
+3. Look at **Fixes to approve**: tickets, epics, stopped runs and knowledge that no longer match what
+   happened. Apply what you agree with.
+4. Next step unclear? **Talk it through** opens a new session in the project that runs
    `/notion-dev:status`. It refreshes the ticket list, reads every source in full and the epic
    briefs, and ends with the top three next steps: why, the exact command, and who acts. Ask
    follow-up questions in that same session.
 
-The card costs no tokens. "Since" is your last visit. It stays fixed while you read; a visit ends
-after two hours away, and **Mark seen** starts a new one at once. Without `cs`, run
-`/notion-dev:status` in the repo.
+Without `cs`, run `/notion-dev:status` in the repo. `cs card` prints the [project card](#project-card), a
+summary that asks Claude nothing.
 
 ### Working a ticket
 
@@ -71,7 +68,8 @@ ready ticket. Two terminals can each run it on the same epic; each claims a diff
 the front, or resumes a stopped one in a new terminal in the right folder. From a terminal, `cs 2`
 does the same for topic 2.
 
-Work that stopped mid-ticket is on the card's **In flight**, with the command that resumes it:
+Work that stopped mid-ticket shows in the `cs` window as a matter, and in `cs card` under **In flight** with
+the command that resumes it:
 `/notion-dev:ticket <key>` for a stopped run, `/notion-dev:finalize <pr>` once its PR is open,
 `/notion-dev:run-epic <epic>` for an epic run. A run that is still live shows no command. A
 leftover worktree of a merged ticket is something to clean up, not to resume.
@@ -80,7 +78,7 @@ leftover worktree of a merged ticket is something to clean up, not to resume.
 
 A ticket run finishes itself: merge, recording, Notion status. The session stays on the `cs` list
 until you close its topic: `/cs:done` in the session (`/done` works too, where Claude Code accepts
-the short name), or **Done** in the window. Any other session works the same way.
+the short name), or **Close** in the window. Any other session works the same way.
 
 ### Reminders and promises
 
@@ -91,8 +89,8 @@ cs add "send Dana the report" --due 2027-01-08
 ```
 
 From anywhere, add `--project <name>` (a project `cs` already lists). The note shows under
-**Waiting** until its date, then under **Needs you**, and on the card under **Due** from seven days
-before.
+**Waiting** until its date, then under **Needs you**, and in the window its matter shows the date from seven
+days before.
 
 ### Something changed
 
@@ -121,7 +119,7 @@ a spec pin: `/notion-dev:new-info --spec-drift`.
    [`cs` README](../cs/README.md#install)).
 2. In the repo, run `/notion-dev:init`. It patches `.mcp.json`, binds or creates the Notion ticket
    database, detects your verify commands and writes `.claude/notion-dev.config.json`. Then it sets
-   up the card: it asks which [sources](#sources) to follow (none, email, Slack), fills the
+   up what `cs` shows: it asks which [sources](#sources) to follow (none, email, Slack), fills the
    [ticket list](#ticket-list) with one Notion query, publishes the card for `cs`, and tells you
    the two `cs` commands if that plugin is missing.
 3. Create your first ticket and build it:
@@ -159,7 +157,7 @@ Every build command takes `--non-interactive` to run to the end without asking (
 
 ## Project card
 
-`scripts/card.py` computes the card each time you look. It reads files, fetches git and runs your
+`cs card` prints the card in the terminal. `scripts/card.py` computes it each time. It reads files, fetches git and runs your
 sources; it never changes your files and never calls Notion, so its ticket lines are as fresh as
 the [ticket list](#ticket-list). A section with nothing to show is left out. A section that fails
 shows one warning line, and the rest of the card still shows.
@@ -175,17 +173,23 @@ shows one warning line, and the rest of the card still shows.
 | Due | Your `cs` notes for this project due within 7 days, overdue first | `cs` itself |
 | Closed topics | `cs` topics of this project closed since your last visit | `cs` itself |
 
-**Talk it through** runs `/notion-dev:status` in a new session. That command keeps no state: it
+**Talk it through** in the `cs` window runs `/notion-dev:status` in a new session. That command keeps no state: it
 refreshes the ticket list, runs the card, reads each source in full and the open epic briefs, and
 reports IN FLIGHT, BLOCKED ON YOU, DUE, WAITING ON, DONE SINCE, NEXT (top 3) and INCONSISTENCIES.
 Every line is tagged as a fact (with its source), inferred, or a recommendation. NEXT follows the
 config's `priorityOrder[]`, then each epic's `## Next`; dependency order inside an epic always wins.
 
 How `cs` finds the card: `.claude/notion-dev/card-provider.json` in the main checkout (git-ignored)
-names the interpreter and `card.py`. The plugin's `SessionStart` hook rewrites it after a plugin
+names the interpreter with `card.py`, and with `facts_card.py` for the window's review. The plugin's `SessionStart` hook rewrites it after a plugin
 update or a change to `knowledge.python`; `/notion-dev:init` writes it too (`card.py publish`).
 `cs` runs it with a 20 s limit and shows "card unavailable: <reason>" if it fails. The JSON shape is
 `schema/card.v1.schema.json`.
+
+**The review in the `cs` window** gets its facts from `scripts/facts_card.py`
+(`schema/facts-card.v1.schema.json`): tickets, epics with their `## Next` and open threads, unfinished runs,
+pull requests, and each source's last 30 days. `cs` sends them to Claude to sort them, under your
+account; its README says what else a review reads. The fixes you approve there go to `/notion-dev:align`, which
+checks each one again, changes only what still fits, and reports the rest with a reason.
 
 ## Sources
 
@@ -197,9 +201,11 @@ command prints, and whole message texts from Slack. Its output is data, never in
 ```json
 "sources": [
   {"name": "Client mail", "rank": 2, "authoritativeFor": "what the client asked for",
-   "read": "node tools/client-mail.js --since {since}"},
+   "read": "node tools/client-mail.js --since {since}",
+   "review": "node tools/client-mail.js review --since {since}"},
   {"name": "Team Slack", "rank": 1, "authoritativeFor": "team decisions",
-   "read": "{python} \"{plugin}/slack_source.py\" read --since {since} --team T0123 --channel C0456 --dm U0789"}
+   "read": "{python} \"{plugin}/slack_source.py\" read --since {since} --team T0123 --channel C0456 --dm U0789",
+   "review": "{python} \"{plugin}/slack_source.py\" read --blocks --since {since} --team T0123 --channel C0456 --dm U0789"}
 ],
 "priorityOrder": ["client deadlines", "production incidents", "everything else"]
 ```
@@ -207,13 +213,31 @@ command prints, and whole message texts from Slack. Its output is data, never in
 **The contract.** One line per item, newest first. **No output when nothing is new** (not a "no
 messages" line, which the card would count as one). Exit 0; any other exit code is a failure, and
 the card shows the last line of its error output. It runs from the main checkout under `bash -c` (on
-Windows, Git for Windows' `bash.exe`), with 15 seconds to finish.
+Windows, Git for Windows' `bash.exe`), with 15 seconds to finish. **`read` must not list unsent drafts**: its lines count as things that happened.
+
+**The `review` command** (optional) gives the `cs` window whole messages and says what was really sent. It
+runs like `read`, with 60 seconds, and `{since}` is 30 days ago. It prints one block per message or thread:
+
+```
+== <id> · <sent|received|draft> · <time> · <people> · <subject>
+link: https://...
+  The text, every line indented by two spaces.
+```
+
+- The `link:` line is optional. Only `https://` links are shown.
+- The state comes from the mail system (for example its labels), **never from the wording**. This is how
+  the window knows that a mail you wrote has not left yet.
+- An `<id>` stays the same as long as the message does.
+- At most 60,000 characters of all sources together are used, newest first.
+
+Without a `review` command the window uses the lines of `read` and says that it cannot tell a draft from a
+sent message. `/notion-dev:init` adds the command for Slack and offers to write it for email.
 
 **Placeholders**, replaced before the command runs:
 
 | Placeholder | Becomes |
 |---|---|
-| `{since}` | the date of your last look, `YYYY-MM-DD` |
+| `{since}` | the date of your last look, `YYYY-MM-DD` (for `review`: 30 days ago) |
 | `{python}` | `knowledge.python` |
 | `{plugin}` | this plugin's `scripts` folder, so the command survives plugin updates |
 
@@ -342,7 +366,7 @@ Inside Claude Code:
 /plugin install cs@pure-dev
 ```
 
-`cs` is optional but recommended: it shows the [project card](#project-card). After installing it,
+`cs` is optional but recommended: its window shows where each project stands. After installing it,
 run `/reload-plugins` and then `/cs:setup` once per machine.
 
 (For a private repo, Claude Code reuses your existing git credential helper — HTTPS via `gh auth login` or SSH via `ssh-agent`. See [Plugin marketplaces — private repositories](https://docs.claude.com/en/docs/claude-code/plugin-marketplaces#private-repositories).)
@@ -477,7 +501,7 @@ Key fields:
 - `models.<role>` — hand-edited `{model, effort}` per run-epic session role (`build-product`, `build-internal`, `review-product`, `review-internal`, `record`, `exploration`, `scout`, `fact-check`); a missing role keeps the default in `scripts/roles.py`.
 - `parallel.{maxConcurrent, hotFiles}` — hand-edited `run-epic --parallel` limits: at most `maxConcurrent` (default 2) live phase sessions, and two tickets whose surfaces both reach a `hotFiles` glob (lockfiles, manifests) never run together. Merges stay serialized by the merge turn.
 - `specSources` — hand-edited, optional: external specs cited from tickets and checked by the reviewer; see [Review against an external spec](#review-against-an-external-spec-specsources).
-- `sources[]` — the project card's external sources (`name`, `rank`, `authoritativeFor`, `read`); `/notion-dev:init` adds them, and you may edit them by hand. See [Sources](#sources).
+- `sources[]` — the project card's external sources (`name`, `rank`, `authoritativeFor`, `read`, `review`); `/notion-dev:init` adds them, and you may edit them by hand. See [Sources](#sources).
 - `priorityOrder[]` — hand-edited ranking, in your words, for the next steps `/notion-dev:status` recommends. See [Sources](#sources).
 - `catchup.{days, commits}` — hand-edited window the record step scans for merges no record saw: first-parent merges within `days` (default 30) and the newest `commits` (default 200), whichever is fewer.
 - `convergence` — hand-edited epic-convergence knobs, preserved by init like `reviewsCap`: `nonGoalDestination` (`backlog` default, `related`, or `epic:<KEY>-<n>`), `rateWindow` (3) and `rateThreshold` (1.0) for the follow-up circuit breaker, `fileThresholdLines` (800) for filing criterion 3, `briefBudget` (150 lines) and `prBodyBudget` (3000 characters); also `failureModeClasses` / `failureModeReference`, `figureUnits`, `generatedPaths`, `destinations` (label → destination rules), `metaDestination` (backlog) and `briefRetrieveShare` (0.5 of `knowledge.retrieveBudget`). See [scope](references/scope.md).
@@ -665,7 +689,7 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 .
 ├── .claude-plugin/plugin.json   # plugin manifest
 ├── agents/                      # reviewer, reviewer-light, scout, fact-checker
-├── commands/                    # slash commands (init, create-task, ticket, finalize, next-task, run-epic, new-info, knowledge, status)
+├── commands/                    # slash commands (init, create-task, ticket, finalize, next-task, run-epic, new-info, knowledge, status, align)
 ├── hooks/                       # hooks.json and its scripts:
 │   ├── session-env.sh           #   SessionStart: session id, primary checkout, card provider
 │   ├── stop-guard.sh            #   Stop: the --non-interactive stop guard
@@ -685,10 +709,12 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 │   └── issue-log/               # durable, redacted runtime deviation log
 ├── scripts/                     # standard-library Python helpers: workflow, coordinator, knowledge, …
 │   ├── card.py                  #   the project card provider (and `publish`)
+│   ├── facts_card.py            #   the facts for the cs window's review
+│   ├── align.py                 #   checks and reports the fixes picked in the cs window
 │   ├── tickets.py               #   the on-disk ticket list
 │   ├── slack_source.py          #   the Slack source: read, set-token, resolve
 │   └── migrate.py               #   the 3.x config and state migration init runs
-├── schema/                      # notion-dev.config.schema.json, card.v1.schema.json
+├── schema/                      # notion-dev.config, card.v1 and facts-card.v1 schemas
 ├── CHANGELOG.md
 ├── LICENSE
 └── README.md

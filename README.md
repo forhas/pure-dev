@@ -6,14 +6,14 @@ A [Claude Code plugin marketplace](https://docs.claude.com/en/docs/claude-code/p
 
 | Plugin | What it does |
 |---|---|
-| [`cs`](plugins/cs/) | One list of the open topics across all your Claude Code sessions and projects: what each waits on, what you do next, and one click back into the session. |
-| [`notion-dev`](plugins/notion-dev/) | Development from Notion tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic. It gives `cs` a project card and `/notion-dev:status` for catching up. |
+| [`cs`](plugins/cs/) | A window that sorts your work in Claude Code, project by project: what is your move, what waits for whom, which session to continue in and which ones can close. |
+| [`notion-dev`](plugins/notion-dev/) | Development from Notion tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic. It gives `cs` the project's tickets, runs and mail, and `/notion-dev:status` for catching up. |
 
 How they fit: `cs` tracks every session, ticket work or not, in every project. notion-dev runs
-the ticket and epic work in its repos and publishes a **project card** for each one: what is in
-flight, each epic's next ticket, open tickets, what was done and what came in by mail or Slack
-since you last looked. Pick the project in the `cs` window to see it; **Talk it through** opens a
-session that runs `/notion-dev:status` from the same card. Neither plugin needs the other.
+the ticket and epic work in its repos and tells `cs` the facts: tickets, epics, unfinished runs, pull
+requests, and what came in by mail or Slack. The `cs` window sorts them together with your sessions,
+and starts notion-dev's commands when you ask: build a ticket, apply fixes, or **Talk it through**
+(`/notion-dev:status`). Neither plugin needs the other.
 
 Each plugin's README covers its prerequisites, configuration, and usage in detail.
 
@@ -71,8 +71,8 @@ Workflow gating follows GitHub's [job dependencies and permissions](https://docs
 .claude-plugin/marketplace.json   # marketplace manifest
 .claude/skills/                   # repo-local maintainer skills (not shipped)
 plugins/
-  cs/                             # plugin: session tracker, window, project selector and card
-  notion-dev/                     # plugin: commands + skills + config schema + card provider
+  cs/                             # plugin: session tracker, review and window
+  notion-dev/                     # plugin: commands + skills + config schema + facts for cs
 ```
 
 ## License
