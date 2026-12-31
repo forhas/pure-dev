@@ -1,5 +1,6 @@
 """`/notion-dev:work`: where a run goes on (`workflow.py route`), and what `resume-pr` checks before it binds a pull request."""
 import contextlib
+from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
@@ -493,6 +494,7 @@ class ResumeTests(unittest.TestCase, Pulls):
     def recorded_elsewhere(self, **fields):
         other = Store(self.repo)
         other.me = {"machine": "other-machine", "checkout": "/x"}
+        other.now = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
         other.claim("TEST-1", "r9")
         self.board.change(**fields)
         claim = lambda: Store(self.repo).show("TEST-1")["ticket"]["claim"]
