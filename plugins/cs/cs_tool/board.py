@@ -90,21 +90,24 @@ class Boards:
         found, last = reply and reply["board"], entry["board"]
         if not entry["known"]:
             entry["board"] = None
-        elif found and (reply["ok"] or not last or found["synced"] >= last["synced"]):
+        elif found and (reply["ok"] or not last or found["synced"] > last["synced"]):
             entry["board"] = found
 
     # ---- changes
 
     def change(self, project, op, args) -> dict:
-        """The provider's reply; waits for it. The same change as the last one under way is that one."""
+        """The provider's reply; waits for it. A change equal to one that waits or runs joins it, unless a change
+        clicked between the two touches a ticket of it."""
         name = json.dumps([op, args], sort_keys=True)
         with self.lock:
             entry = self._entry(project)
             queue = entry["queue"]
-            if queue and queue[-1]["name"] == name:
-                job = queue[-1]
-                self.lock.wait_for(lambda: job["reply"])
-                return job["reply"]
+            for job in reversed(queue):
+                if job["name"] == name:
+                    self.lock.wait_for(lambda: job["reply"])
+                    return job["reply"]
+                if _meet(op, args, job["op"], job["args"]):
+                    break
             job = {"name": name, "op": op, "args": args, "reply": None}
             queue.append(job)
         self.wake()
@@ -181,6 +184,14 @@ class Boards:
                 "offline": offline, "changing": changing,
                 "other": [{k: m[k] for k in ("id", "title", "state", "move", "person", "next")} for m in matters
                           if m["id"] != judge.UNSORTED and m["key"] not in names]}
+
+
+def _meet(op, args, other, more) -> bool:
+    """Whether two changes may touch the same ticket. Closing an epic can change every ticket in it."""
+    def names(given):
+        values = [given.get(k) for k in ("key", "keys", "by", "epic", "waits_for", "before", "after")]
+        return {str(v).strip().upper() for value in values for v in (value if isinstance(value, list) else [value]) if v}
+    return "close_epic" in (op, other) or bool(names(args) & names(more))
 
 
 def _refusal(message) -> dict:
@@ -267,7 +278,7 @@ def checked(op, args, board) -> dict:
     if op == "create" and not args.get("once"):
         raise ValueError("a new ticket needs `once`")
     row = next((t for t in board["tickets"] if name_of(t) == args.get("key")), None) if board else None
-    accepts = op == "accept" or op == "move" and args.get("to") == "ready" and row and row["accepted"] != "yes" and not row["is_epic"]
+    accepts = op == "accept" or op == "move" and args.get("to") == "ready" and not (row and (row["accepted"] == "yes" or row["is_epic"]))
     if (accepts or op == "edit" and {"title", "body"} & args.keys()) and not args.get("seen"):
         raise ValueError("this change needs `seen`")
     return args

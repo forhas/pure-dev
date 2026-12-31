@@ -90,6 +90,8 @@ class CollectTest(FactsCase):
         for name, body, kind in (("code", "sys.stderr.write('private words'); sys.exit(1)", "exit-code"),
                                  ("json", "print('private words')", "invalid-json"),
                                  ("shape", "print('{\"version\": 1, \"tickets\": [3]}')", "invalid-facts"),
+                                 ("unread", "d = json.load(open(%r, encoding='utf-8')); d['unread'] = 'prs'; print(json.dumps(d))" % str(BASIC),
+                                  "invalid-facts"),
                                  ("hang", "import time; time.sleep(30)", "timeout")):
             with self.subTest(name), mock.patch.object(facts, "TIMEOUT", 1 if name == "hang" else 60):
                 root = self.repo(name)
@@ -98,6 +100,7 @@ class CollectTest(FactsCase):
                 with mock.patch.object(issues, "record") as record:
                     found = self.collect(root)
                 self.assertEqual((len(found["warnings"]), len(found["sessions"]), found["tickets"]), (1, 1, []))
+                self.assertEqual(set(found["unread"]), set(facts.SECTIONS))
                 self.assertEqual(record.call_args.args[0], "facts:" + kind)
                 self.assertNotIn("private", json.dumps(record.call_args.args))
 
@@ -143,9 +146,24 @@ class ReadingTest(FactsCase):
         self.assertEqual(facts.changes(facts.row_prints(self.found), facts.row_prints(other)), 1)
 
     def test_a_review_without_the_shas_keeps_those_of_the_one_before(self):
-        rows = lambda sha, status="can-start": facts.row_prints(dict(self.found, tickets=[dict(self.found["tickets"][1], status=status, **sha)]))
-        kept = facts.keep_texts(rows({"text_sha": "a"}), rows({}, "in-progress"))
+        rows = lambda sha, status="can-start", old=None: facts.row_prints(
+            dict(self.found, tickets=[dict(self.found["tickets"][1], status=status, **sha)]), old)
+        kept = rows({}, "in-progress", rows({"text_sha": "a"}))
         self.assertEqual((facts.changes(kept, rows({"text_sha": "a"}, "in-progress")), facts.changes(kept, rows({"text_sha": "b"}, "in-progress"))), (0, 1))
+
+    def test_a_section_that_could_not_be_read_keeps_its_old_prints(self):
+        old = facts.row_prints(self.found)
+        away = dict(self.found, unread=["prs", "runs", "releases"], prs=[],
+                    runs=[dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]])
+        self.assertEqual(facts.row_prints(away, old), old)
+        away["epics"] = away["epics"][1:]           # what was read, is compared
+        self.assertEqual(facts.changes(old, facts.row_prints(away, old)), 1)
+
+    def test_claude_and_the_owner_hear_what_was_not_read(self):
+        text, cut = facts.for_prompt(dict(self.found, unread=["prs", "runs"]))
+        self.assertIn("pull requests, runs", cut["notes"][0])
+        self.assertIn(cut["notes"][0], json.loads(text)["warnings"])
+        self.assertEqual((cut["unread"], facts.for_prompt(self.found)[1]["notes"]), (["prs", "runs"], []))
 
     def test_the_prompt_has_the_text_but_not_its_sha(self):
         self.found["tickets"][1]["text_sha"] = "f00d"

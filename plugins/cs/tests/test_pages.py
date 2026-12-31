@@ -247,6 +247,49 @@ class BoardActionTest(PagesCase):
         self.wait(lambda p: p["fixes"] and not p["applied"])
         self.assertFalse(opener.new_terminal.called)
 
+    def test_a_ticket_fix_waits_for_no_collection(self):
+        self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
+        [one] = self.look()["fixes"]
+        self.now += 120
+        begun, go, real = threading.Event(), threading.Event(), facts.collect
+        self.addCleanup(go.set)
+        with mock.patch.object(facts, "collect", lambda *args: (begun.set(), go.wait(60), real(*args))[2]):
+            self.post("look")
+            self.assertTrue(begun.wait(10))
+            self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+            self.assertEqual(self.srv.payload()["pages"][self.root]["state"], "collecting")
+            go.set()
+            self.wait()
+
+    def test_a_ticket_fix_is_applied_at_once_after_a_failed_collection(self):
+        self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
+        [one] = self.look()["fixes"]
+        self.now += 120
+        with mock.patch.object(facts, "TIMEOUT", 0.01):
+            self.post("look")
+            page = self.wait(lambda p: p["warnings"])
+        self.assertEqual(page["changes"], 0)
+        self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+        self.assertFalse(opener.new_terminal.called)
+
+    def test_a_fix_that_ended_during_the_collection_is_not_proposed_again(self):
+        self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
+        [one] = self.look()["fixes"]
+        store.change("a", updated=self.now + 5)
+        real, seen = facts.collect, []
+
+        def slow(*args):
+            found = real(*args)
+            self.now += 5
+            seen.append(self.post("apply", ids=[one["id"]])[1]["ok"])
+            self.now += 5
+            return found
+        with mock.patch.object(facts, "collect", slow):
+            self.post("review")
+            self.wait(lambda p: self.asked == ["review", "review"])
+        page = self.wait()
+        self.assertEqual((seen, page["fixes"], len(page["applied"])), ([True], [], 1))
+
     def test_a_ticket_accepted_a_moment_ago_can_start(self):
         self.look()
         self.tickets.on["accept"] = lambda _: answer(tickets=[ticket("SHOP-52", stage="can-start", accepted="yes")])
@@ -279,7 +322,7 @@ class BoardActionTest(PagesCase):
         for action, body in (("ticket", {}), ("ticket", {"op": "rpc", "args": {}}), ("ticket", {"op": "list", "args": {}}), ("ticket", {"op": "move"}),
                              ("ticket", {"op": "accept", "args": {"key": "SHOP-52"}}), ("ticket", {"op": "create", "args": {"title": "x"}}),
                              ("ticket", {"op": "move", "args": {"key": "SHOP-52", "to": "dropped"}, "project": "/x"}), ("ticket_text", {}),
-                             ("write", {"text": 3}), ("undo_fix", {})):
+                             ("write", {"text": 3}), ("write", {"text": " \n"}), ("write", {}), ("undo_fix", {})):
             self.assertEqual(self.post(action, **body)[0], 400, (action, body))
         self.assertEqual(len(self.tickets.calls), before)
         self.assertFalse(self.post("undo_fix", id="ghost")[1]["ok"])
@@ -345,6 +388,29 @@ class ActionTest(PagesCase):
             self.assertEqual((code, store.load(sid)["state"]), (400, "open"))
             self.assertIn(sid.upper(), body["message"])
         self.assertEqual(self.post("close", ids=["a"])[0], 200)       # the owner's own Close always works
+
+    def test_a_proposed_close_sees_what_happens_while_it_asks_what_runs(self):
+        self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close")})
+        self.look()
+        me = threading.current_thread()
+
+        def runtime(*_):
+            if threading.current_thread() is me:
+                store.change("a", updated=time.time() + 60)
+            return {}
+        with mock.patch("cs_tool.topics.runtime", runtime), self.assertRaises(server.BadRequest):
+            self.srv.act({"action": "close", "project": self.root, "ids": ["a"], "reviewed": True})
+        self.assertEqual(store.load("a")["state"], "open")
+
+    def test_a_proposed_close_says_when_the_running_sessions_are_unknown(self):
+        note = store.add_note("Old", None, self.root)["id"]
+        self.reply = reply(matter(members=("a", "b", note)), verdicts={"rec:a": verdict("close"), "rec:" + note: verdict("close")})
+        self.look()
+        self.running = None
+        code, body = self.post("close", ids=["a"], reviewed=True)
+        self.assertEqual((code, store.load("a")["state"]), (400, "open"))
+        self.assertIn("which sessions are running", body["message"])
+        self.assertEqual(self.post("close", ids=[note], reviewed=True)[0], 200)
 
     def test_a_proposed_close_that_still_holds(self):
         self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close")})

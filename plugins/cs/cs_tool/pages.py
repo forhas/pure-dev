@@ -43,17 +43,20 @@ class Pages:
         try:
             if entry["judge"]:
                 self.summarize(project)
+            began, held = self.clock(), entry["facts"]
             found = facts.collect(project, store.all_records()[0], states(), entry["since"])
+            if found["unread"] and held:        # what the project offers does not end with its connection
+                found.update({k: found[k] or held[k] for k in ("prompts", "apply")})
             now = self.clock()
             fixes.results(project, now)
             with self.lock:
                 entry.update(facts=found, at=now)
                 self.lock.notify_all()
-                go = entry["judge"] and review.due(review.load(project), facts.row_prints(found), now, entry["asked"])
+                go = entry["judge"] and review.due(review.load(project), found, now, entry["asked"])
                 entry["state"] = "reviewing" if go else "collecting"
             self.wake()
             if go:
-                review.run(project, found, now)
+                review.run(project, found, began)     # a fix that ended since is not in these facts
         except Exception as e:
             issues.crash("window-review", e, "the project page keeps its last state")
         finally:
@@ -62,8 +65,13 @@ class Pages:
                 self.lock.notify_all()
             self.wake()
 
-    def ready(self, project, states):
-        """The newest facts. Waits for a collection that is under way. None if there are none."""
+    def ready(self, project, states, held=False):
+        """The newest facts. Waits for a collection that is under way. None if there are none.
+        `held`: those of the last collection will do, however old."""
+        with self.lock:
+            entry = self.entries.get(project)
+            if held and entry and entry["facts"]:
+                return entry["facts"]
         self.look(project, states)
         with self.lock:
             entry = self.entries[project]
@@ -107,7 +115,7 @@ def _changes(stored, found) -> int:
     """How many facts differ from those of the last review."""
     if not (stored["review"] and found):
         return 0
-    return facts.changes(stored["rows"], facts.row_prints(found))
+    return facts.changes(stored["rows"], facts.row_prints(found, stored["rows"]))
 
 
 def summary(known, records, states, now) -> list:

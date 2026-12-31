@@ -255,18 +255,24 @@ class Server:
     def _close(self, body):
         """Close sessions and notes. `reviewed`: because a review proposed it, so the proposal must still hold.
         With `into`, that session gets the details the review found."""
-        records, into = [self._record(i) for i in self._ids(body)], body.get("into")
+        into = body.get("into")
+        proposed = into is not None or bool(body.get("reviewed"))
+        # Asked now: what the watcher knows is up to 20 seconds old, and a session may have gone on since. It can
+        # take seconds, so the records are read after it.
+        states = topics.runtime() if proposed else None
+        records = [self._record(i) for i in self._ids(body)]
         if body.get("project") and any(projects.of(r) != self._project(body) for r in records):
             raise BadRequest("another project")
-        if into is None and not body.get("reviewed"):
+        if not proposed:
             return merge.close([r["id"] for r in records])
         entry = review.load(self._project(body))
         verdicts = (entry["review"] or {"verdicts": {}})["verdicts"]
         rows = {r["id"]: verdicts.get(r["id"], {}) for r in records}
         if any((row.get("verdict"), row.get("target") or None) != ("merge" if into else "close", into) for row in rows.values()):
             raise BadRequest("the review no longer proposes this")
-        # Asked now: what the watcher knows is up to 20 seconds old, and a session may have gone on since.
-        views = {v["id"]: v for v in topics.snapshot(topics.runtime())[0]}
+        if states is None and any(r["kind"] == "session" for r in records):
+            raise BadRequest("Not closed: cs could not read which sessions are running.")
+        views = {v["id"]: v for v in topics.snapshot(states)[0]}
         for r in records:
             if review.outdated(entry, r, views[r["id"]]["runtime"] if r["id"] in views else "unknown"):
                 raise BadRequest("Not closed: \u201c%s\u201d may have gone on since the review." % views.get(r["id"], {"title": r["id"]})["title"])
@@ -275,7 +281,10 @@ class Server:
         merge.close(list(rows), into, {i: row["carry"] for i, row in rows.items()})
 
     def _with_facts(self, action, project, body):
-        found = self.pages.ready(project, lambda: self.states)
+        text = body.get("text", "")
+        if action == "write" and not (isinstance(text, str) and text.strip()):
+            raise BadRequest("There is no text to make a ticket of.")
+        found = self.pages.ready(project, lambda: self.states, held=action == "apply")
         if not found:
             return {"ok": False, "message": "The project could not be read."}
         if action == "draft":
@@ -289,9 +298,6 @@ class Server:
             result = {"ok": ok, "message": message}
         else:
             if action == "write":
-                text = body.get("text", "")
-                if not isinstance(text, str):
-                    raise BadRequest("text")
                 ok, message, command = fixes.write(project, found, text)
             else:
                 ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True),

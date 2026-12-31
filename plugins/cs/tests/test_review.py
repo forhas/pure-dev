@@ -109,7 +109,7 @@ class DueTest(ReviewCase):
         self.assertTrue(review.due(entry, {}, NOW, False))
         self.run_with(reply(matter(members="abc")))
         entry = review.load(self.root)
-        same, other = facts.row_prints(self.found), dict(facts.row_prints(self.found), more="x")
+        same, other = self.found, dict(self.found, epics=[])
         for prints, minutes, asked, want in ((same, 60, False, False), (same, 60, True, False), (other, 29, False, False),
                                              (other, 29, True, True), (other, 31, False, True)):
             self.assertEqual(review.due(entry, prints, NOW + minutes * 60, asked), want, (prints, minutes, asked))
@@ -118,9 +118,41 @@ class DueTest(ReviewCase):
         sha = lambda with_it: [dict(t, **{"text_sha": "a" + t["key"]} if with_it else {}) for t in self.found["tickets"]]
         self.run_with(reply(matter(members="abc")), self.collect(tickets=sha(True)))
         for tickets in (sha(False), sha(True), [{k: v for k, v in t.items() if k != "text"} for t in sha(True)]):
-            self.assertFalse(review.due(review.load(self.root), facts.row_prints(self.collect(tickets=tickets)), NOW + 9999, True))
+            self.assertFalse(review.due(review.load(self.root), self.collect(tickets=tickets), NOW + 9999, True))
         self.run_with(reply(matter(members="abc")), self.collect(tickets=sha(False)))
-        self.assertFalse(review.due(review.load(self.root), facts.row_prints(self.collect(tickets=sha(True))), NOW + 9999, True))
+        self.assertFalse(review.due(review.load(self.root), self.collect(tickets=sha(True)), NOW + 9999, True))
+
+    def outages(self):
+        runs = [dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]]
+        yield self.collect(unread=["prs", "runs"], prs=[], runs=runs)
+        with mock.patch.object(facts.card, "has_provider", lambda *_: True), mock.patch.object(
+                facts.card, "command", lambda *_: (["x"], None)), mock.patch.object(
+                facts.card, "execute", lambda *_: (None, "exit-code", "broken")), mock.patch.object(issues, "record"):
+            yield facts.collect(self.root, store.all_records()[0], {}, "")
+
+    def test_an_outage_starts_no_review(self):
+        due = lambda found, asked=False: review.due(review.load(self.root), found, NOW + 9999, asked)
+        for away in self.outages():
+            self.assertFalse(due(away))                 # nor when there is no review yet
+            self.assertTrue(due(away, True))
+        self.run_with(reply(matter(members="abc")))
+        for away in self.outages():
+            self.assertEqual((due(away), due(away, True)), (False, False))
+        self.assertFalse(due(self.found, True))         # all back
+        store.change("a", updated=5000.0)               # something else changed meanwhile
+        for away in self.outages():
+            self.assertEqual((due(away), due(away, True)), (False, True))
+        self.assertTrue(due(self.collect()))
+
+    def test_a_change_during_an_outage_is_found_afterwards(self):
+        due = lambda found, asked=False: review.due(review.load(self.root), found, NOW + 9999, asked)
+        self.run_with(reply(matter(members="abc")))
+        for away in self.outages():
+            self.run_with(reply(matter(members="abc")), away)      # the owner asked for one in between
+            self.assertFalse(due(self.collect()))
+            self.assertTrue(due(self.collect(), True))             # this one can see what the last one could not
+            self.assertTrue(due(self.collect(prs=[])))
+            self.assertTrue(due(self.collect(runs=[dict(r, state="gone") for r in self.found["runs"]])))
 
     def test_a_failed_review_is_not_repeated_at_once(self):
         self.run_with(mock.Mock(side_effect=ValueError("x")))

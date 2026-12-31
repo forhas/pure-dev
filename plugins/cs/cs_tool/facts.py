@@ -16,6 +16,8 @@ SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
     "prs": (("id", "title", "state", "branch", "url"), ("draft",)),
     "items": (("id", "source", "state", "time", "people", "subject", "text", "link"), ()),
 }
+PREFIX = {"tickets": "ticket:", "epics": "epic:", "runs": "run:", "prs": "pr:", "items": "src:"}      # of the ids
+NAMES = {"prs": "pull requests", "items": "messages"}
 VOLATILE = ("age_days", "live", "running", "text_sha")
 UPDATE = "This project's notion-dev is too old to report tickets, mail and runs here. Update it, then start a session there."
 
@@ -48,7 +50,7 @@ def collect(project, records, states, since) -> dict:
 def _provided(project, since):
     """(Facts v1, what went wrong or "")"""
     empty = {"version": 1, "project": projects.name(project), "generated": "", "tickets_synced": "", "done": [],
-             "warnings": [], "prompts": {}, "apply": {}, **{name: [] for name in SECTIONS}}
+             "warnings": [], "unread": [], "prompts": {}, "apply": {}, **{name: [] for name in SECTIONS}}
     if not card.has_provider(project):
         return empty, ""
     argv, problem = card.command(project, "facts")
@@ -64,7 +66,7 @@ def _provided(project, since):
     # The problem may quote the command's output, which quotes the owner's work: the log gets the kind only.
     issues.record("facts:" + kind, "failed", "facts command of the provider", "the project's facts", kind,
                   "the review knows only cs's own records")
-    return empty, "Tickets, mail and runs could not be read: %s" % problem
+    return {**empty, "unread": [*SECTIONS]}, "Tickets, mail and runs could not be read: %s" % problem
 
 
 def _valid(result) -> bool:
@@ -77,6 +79,7 @@ def _valid(result) -> bool:
                 for name, (text, flags) in SECTIONS.items())
             and all(texts(e.get("next")) and texts(e.get("threads")) for e in result["epics"])
             and all(texts(result.get(k)) for k in ("done", "warnings"))
+            and texts(result.get("unread", []))
             and all(isinstance(result.get(k, {}), dict) for k in ("prompts", "apply"))
             and all(isinstance(result.get(k, ""), str) for k in ("project", "generated", "tickets_synced")))
 
@@ -85,12 +88,19 @@ def _print(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def row_prints(facts) -> dict:
+def row_prints(facts, old=None) -> dict:
     """Id -> what of the row a review could judge differently when it changes. A ticket's text is there only as
-    its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection."""
-    return {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
-            + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
-            for name in (*SECTIONS, "sessions", "notes") for row in facts[name]}
+    its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection.
+
+    What could not be read now, sections in `unread` and texts, is taken from `old`: a later look finds what
+    changed meanwhile, and an outage is no change."""
+    old, unread = old or {}, facts.get("unread") or []
+    new = {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
+           + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
+           for name in (*SECTIONS, "sessions", "notes") if name not in unread for row in facts[name]}
+    new = {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
+    gone = tuple(PREFIX[name] for name in unread if name in PREFIX)
+    return {**new, **{i: p for i, p in old.items() if i.startswith(gone)}}
 
 
 def _same(old, new) -> bool:
@@ -102,11 +112,6 @@ def _same(old, new) -> bool:
 def changes(old, new) -> int:
     """How many rows differ between two results of `row_prints`."""
     return sum(i not in old or i not in new or not _same(old[i], new[i]) for i in old.keys() | new.keys())
-
-
-def keep_texts(old, new) -> dict:
-    """The new prints; where they do not know a ticket's text, with what the old ones knew."""
-    return {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
 
 
 def evidence(facts, quote=False) -> dict:
@@ -139,7 +144,7 @@ def evidence(facts, quote=False) -> dict:
 
 
 def for_prompt(facts):
-    """(the facts as JSON text, what was left out: {"records": ids, "sources": those without any message, "notes"}).
+    """(the facts as JSON text, what was left out: {"records": ids, "sources": those without any message, "unread": sections, "notes"}).
     Resolved tickets go first, then the oldest sessions down to 50, then the oldest messages, then more sessions."""
     def lean(row):
         return {k: v[:FIELD_CHARS] if isinstance(v, str) and k != "text" else v for k, v in row.items()
@@ -185,7 +190,10 @@ def for_prompt(facts):
     notes += ["%d of %d messages or threads from %s%s" % (n, all_of[name], name, " (read back to %s)" % back_to[name] if back_to.get(name) else "")
               for name, n in sources.items()]
     notes = ["The project is too large for one review: %s were left out." % ", ".join(notes)] if notes else []
+    unread = facts.get("unread") or []
+    if unread:
+        notes.insert(0, "The review did not see everything. This could not be read: %s." % ", ".join(NAMES.get(n, n) for n in unread))
     body["warnings"] = body["warnings"] + notes
     return json.dumps(body, ensure_ascii=False), {
         "records": [row["id"][len("rec:"):] for row in left["sessions"]],
-        "sources": [name for name, n in sources.items() if n == all_of[name]], "notes": notes}
+        "sources": [name for name, n in sources.items() if n == all_of[name]], "unread": unread, "notes": notes}

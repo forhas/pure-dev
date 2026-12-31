@@ -135,6 +135,14 @@ class ListTest(BoardCase):
         self.provider_.on["list"] = lambda _: answer(False, "No network.", board=dict(BASIC, synced="2026-12-30T09:00:00Z", tickets=[]))
         self.assertEqual(len(self.look()["tickets"]), len(BASIC["tickets"]))
 
+    def test_a_saved_list_of_the_same_time_does_not_take_a_change_back(self):
+        self.look()
+        self.provider_.on["accept"] = lambda _: answer(tickets=[ticket("SHOP-52", stage="can-start", accepted="yes")])
+        self.provider_.on["list"] = lambda _: answer(False, "No network.", board=copy.deepcopy(BASIC))
+        self.boards.change(self.root, "accept", {"key": "SHOP-52", "seen": "x"})
+        self.settle()
+        self.assertEqual((self.row("SHOP-52")["group"], self.view()["offline"]), ("start-next", "No network."))
+
     def test_offline_without_any_list_says_why(self):
         self.provider_.on["list"] = lambda _: answer(False, "No network.")
         self.look()
@@ -158,13 +166,46 @@ class ChangeTest(BoardCase):
     def test_two_equal_changes_at_once_reach_the_provider_once(self):
         first, one = self.background(*self.drop)
         self.until(lambda: self.provider_.count("move"))
-        second, two = self.background("move", {"to": "dropped", "key": "SHOP-52"})
-        time.sleep(0.1)
+        waits, wait_for = threading.Event(), self.boards.lock.wait_for
+
+        def waiting(ready):
+            waits.set()         # under the lock: nothing ends before the wait has begun
+            return wait_for(ready)
+        with mock.patch.object(self.boards.lock, "wait_for", waiting):
+            second, two = self.background("move", {"to": "dropped", "key": "SHOP-52"})
+            self.assertTrue(waits.wait(20))
         self.go.set()
         first.join(20)
         second.join(20)
         self.assertEqual((one, self.provider_.count("move")), (two, 1))
         self.assertTrue(one[0]["ok"])
+
+    def queue(self, *changes):
+        """Click all of these while the first is still under way. Return what reached the provider."""
+        self.go.clear()
+        self.provider_.calls.clear()
+        self.provider_.on.update({op: self.provider_.on["move"] for op in ("hold", "close_epic", "block", "order")})
+        clicks, change, jobs = [], self.boards.change, []
+        lock_wait = self.boards.lock.wait_for
+        with mock.patch.object(self.boards.lock, "wait_for", lambda ready: (clicks.append(1), lock_wait(ready))[1]):
+            for n, (op, args) in enumerate(changes):
+                jobs.append(self.background(op, dict({"to": "x"}, **args))[0])
+                self.until(lambda: len(clicks) == n + 1)
+        self.go.set()
+        for job in jobs:
+            job.join(20)
+        self.settle()
+        return [(op, args["key"]) for op, args in self.provider_.calls if op != "list"]
+
+    def test_an_equal_change_is_joined_unless_something_between_touches_its_ticket(self):
+        a, b = ("move", {"key": "SHOP-52"}), ("hold", {"key": "SHOP-52", "reason": "x"})
+        other, both = ("hold", {"key": "SHOP-20", "reason": "x"}), ("block", {"key": "SHOP-20", "by": ["SHOP-52"]})
+        epic, order = ("close_epic", {"key": "SHOP-40", "open_tickets": "drop"}), ("order", {"key": "SHOP-20", "after": "shop-52"})
+        names = lambda *changes: [(op, args["key"]) for op, args in changes]
+        self.assertEqual(self.queue(a, other, a), names(a, other))
+        for between in (b, both, epic, order):
+            self.assertEqual(self.queue(a, between, a), names(a, between, a))
+        self.assertEqual(self.queue(a, b, other, a, a), names(a, b, other, a))
 
     def test_changes_run_one_after_another_in_order(self):
         self.look()
@@ -252,6 +293,10 @@ class ChangeTest(BoardCase):
                          ("move", {"key": "SHOP-52", "to": "ready"}), ("move", {"key": "#15", "to": "ready"})):
             with self.assertRaises(ValueError, msg=(op, args)):
                 board.checked(op, args, BASIC)
+        for known in (None, BASIC):
+            with self.assertRaises(ValueError):
+                board.checked("move", {"key": "SHOP-999", "to": "ready"}, known)
+            board.checked("move", {"key": "SHOP-999", "to": "ready", "seen": "x"}, known)
 
     def test_text(self):
         text = {"title": "x", "body": "Hi", "seen": "a", "sections": {}, "comments": []}

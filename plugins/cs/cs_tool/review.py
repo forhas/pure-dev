@@ -54,11 +54,15 @@ def change(project, fn) -> dict:
     return entry
 
 
-def due(entry, rows, now, asked) -> bool:
-    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago."""
-    if entry["review"] and not facts_of.changes(entry["rows"], rows):
-        return False
-    return bool(asked) or now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
+def due(entry, facts, now, asked) -> bool:
+    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago. While
+    something could not be read, only the owner asks; afterwards also for a review that sees it, without a change."""
+    unread = facts.get("unread") or []
+    if entry["review"] and not facts_of.changes(entry["rows"], facts_of.row_prints(facts, entry["rows"])):
+        missed = (entry["review"].get("cut") or {}).get("unread") or []
+        if not asked or set(missed) <= set(unread):
+            return False
+    return bool(asked) or not unread and now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
 
 
 def _carry_text(source, target, run=None) -> list:
@@ -112,7 +116,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
         cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
-        e.update(review=review, rows=facts_of.keep_texts(e["rows"], facts_of.row_prints(facts)), at=now, tried=now, problem="", carried=carried, cost=cost,
+        e.update(review=review, rows=facts_of.row_prints(facts, e["rows"]), at=now, tried=now, problem="", carried=carried, cost=cost,
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
