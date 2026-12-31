@@ -51,6 +51,13 @@ Then go through these, and preview again after a change:
   `- [KEY-1] resolved`, `- [KEY-1] verdict recorded` or `- external: <condition> — open` (or `— met`). Offer to write the corrected goal, with its whole list, to
   `<main>/.claude/notion-dev/import/<epic>.md`; it takes the place of the brief's. Or leave it: it can be corrected
   on GitHub later, and does not hold up the move.
+- **Please look at**: whatever could be lost or misread, each with its tickets. Read it through with the owner:
+  - a page without a project stays out. It belongs here → the owner sets the property in Notion.
+  - a line under "Blocked by" that says more than its ticket: the ticket waits, and the line stays in its text.
+  - a link property that sounds like "depends on" becomes text only. Does the ticket wait → the owner writes the other
+    ticket under "Blocked by" on its page in Notion, or sets it on GitHub later.
+  - a property that does not come along. It matters → the owner copies it into the page's text.
+  - two briefs for one epic: only the first is read. The goal is in the other → put it into the first.
 - **On hold**: the sentence of the brief that stops each ticket. A ticket that is not stopped any more →
   correct the brief.
 
@@ -74,6 +81,8 @@ About a hundred tickets take a few minutes. Where GitHub's import is not availab
 an hour, and it says so. What is there is never made twice, so after any stop the answer is to run it again:
 
 - exit 2 → GitHub or Notion did not answer. Wait a few minutes and run it again.
+- "The move is running on <machine>" → it runs there, or it stopped there. Ask the owner. Only when they say that it is
+  dead, add `--take-over`. A run that died in this folder needs nothing: it just goes on.
 - exit 1 with a list → those tickets are not complete, all others are. Run it once more. The same again →
   show the list and settle it with the owner.
 
@@ -83,8 +92,15 @@ an hour, and it says so. What is there is never made twice, so after any stop th
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/import_notion.py" verify --root <main>
 ```
 
-All equal → go on. Different → show the lines. New in Notion since the preview → preview and run again. The
-rest is corrected on GitHub, by the owner or on their yes, and then compared again.
+It compares everything the preview promised: numbers, titles, texts, comments, labels, stages, epics and their order,
+who waits for whom, acceptance; and whether anything changed in Notion since. All equal → go on. Different → show every
+line, then:
+
+- **Changed or new in Notion** → preview, run and compare again. That makes what is new. A ticket that is on GitHub
+  already keeps its text, labels and state there: the comparison goes on naming it until the owner has copied the change by hand.
+- **Lost or different on GitHub**: `run` does not repair it, because it cannot tell a loss from the owner's own change.
+  Show both sides. The owner corrects it on GitHub, or it is right as it is.
+- What is left is right as it is, in the owner's own words → `finish --anyway`. Never decide that for them.
 
 ## 6. The end
 
@@ -92,7 +108,8 @@ rest is corrected on GitHub, by the owner or on their yes, and then compared aga
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/import_notion.py" finish --root <main>
 ```
 
-It writes the new settings, takes the goal and the plan out of the epic briefs (they are on GitHub now),
+It writes the new settings, takes the goal and the plan out of the epic briefs (they are on GitHub now; a brief that
+changed since the preview, or whose epic has another text on GitHub, stays whole and is named: show those to the owner),
 publishes the card, deletes the token, and lists the project's files that still mention Notion. `--anyway` skips
 the comparison; use it only when the owner has seen the differences and accepts them.
 

@@ -6,6 +6,7 @@ links that end, sub-pages, blocks Notion does not hand over) is counted, never d
 """
 from collections import Counter
 import re
+import textwrap
 
 import ticket_model as model
 
@@ -19,6 +20,7 @@ IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)\)")
 FENCE_RE = re.compile(r"\s*(`{3,}|~{3,})")
 SPAN_RE = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.S)
 BLOCK_RE = re.compile(r"\s*(?:$|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|</?[a-z])")
+STARTS_RE = re.compile(r"\s*(?:$|#{1,6}\s|[>|]|[-*+]\s|\d+[.)]\s|```|~~~|\x00)")     # a block that needs a line of its own
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 CODE_RE = re.compile("\x00([0-9]+)\x00")
 MEDIA = ("image", "pdf", "file", "audio", "video")
@@ -140,7 +142,8 @@ class _Render:
                 return block("#" * int(given["heading"][1]) + " " + flat + "\n\n" + rest)
             return block("<details><summary>%s</summary>\n\n%s\n\n</details>" % (flat, rest))
         if name in ("quote", "callout"):
-            shown = " ".join(filter(None, (given.get("icon") if name == "callout" else "", inner.strip("\n"))))
+            icon, inner = given.get("icon") if name == "callout" else "", textwrap.dedent(inner).strip("\n")
+            shown = (icon + ("\n\n" if STARTS_RE.match(inner) else " ") if icon else "") + inner
             return block("\n".join(("> " + line).rstrip() for line in shown.split("\n")))
         if name in ("ul", "ol"):
             items = [self.item("- " if name == "ul" else "1. ", self.all(node[2])) for node in nodes

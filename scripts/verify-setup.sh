@@ -77,6 +77,8 @@ assert_order "setup-from-notion.md order: set-token, preview, one yes, run, veri
   "finish" 'scripts/import_notion[.]py" finish --root <main>$'
 assert_present "setup-from-notion.md: the token never goes into chat or a command line" "$FN" 1 "$L" 'token never goes into chat, a command line or a file'
 assert_present "setup-from-notion.md: \`--public-ok\` follows a clear yes only" "$FN" 1 "$L" 'Only a clear yes adds `--public-ok`'
+assert_present "setup-from-notion.md: \`--take-over\` needs the owner's word" "$FN" 1 "$L" 'dead, add `--take-over`'
+assert_present "setup-from-notion.md: \`finish --anyway\` is never the session's own choice" "$FN" 1 "$L" '`finish --anyway`[.] Never decide that for them'
 assert_present "setup-from-notion.md: \`--anyway\` needs the owner" "$FN" 1 "$L" '`--anyway` skips$'
 assert_present "setup-from-notion.md: the kept texts are never read (\`import-draft.json\`)" "$FN" 1 "$L" 'Never read the files the move keeps .`import-draft[.]json`'
 
