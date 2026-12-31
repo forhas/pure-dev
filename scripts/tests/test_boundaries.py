@@ -55,12 +55,11 @@ class TicketTests(unittest.TestCase):
         self.board.change(body='## Acceptance criteria\n\n- [ ] It adds')
         self.board.accept()
         before = self.read_ticket()
-        self.board.change(body='## Acceptance criteria\r\n\r\n- [x] It adds\r\n\r\n## On hold\r\n\r\nWaiting', labels=['on hold'])
+        self.board.change(body='## Acceptance criteria\r\n\r\n- [x] It adds')
         self.assertEqual(self.read_ticket()['source_sha256'], before['source_sha256'])
         self.assertIn('- [ ] It adds', Path(before['source']).read_text(encoding='utf-8'))
         Path(before['source']).write_text('damaged', encoding='utf-8')
         self.read_ticket()
-        self.assertNotIn('Waiting', Path(before['source']).read_text(encoding='utf-8'))
         self.assertIn('It adds', Path(before['source']).read_text(encoding='utf-8'))
 
     def test_changed_text_is_bound_only_after_the_owner_accepted_it(self):
@@ -94,11 +93,84 @@ class TicketTests(unittest.TestCase):
         self.assertNotIn('changes', asked)
         self.assertEqual(self.bound(), before)
 
-    def test_a_hold_typed_by_hand_is_shown_with_the_question(self):
-        self.edit('\n\n## On hold\n\nLegal\nlooks at it')
-        asked = self.read_ticket()
-        self.assertFalse(asked['passed'])
-        self.assertIn('"On hold" section: Legal looks at it', asked['reasons'][0])
+    CLOSED = (('dropped', 'not_planned', []), ('merged', 'completed', []), ('delivered', 'completed', ['delivered']))
+
+    def test_a_ticket_on_hold_or_closed_is_not_bound(self):
+        state, body = self.state.read_bytes(), self.board.issue()['body']
+        held = body + '\n\n## On hold\n\nLegal\nlooks at it'
+        cases = [(dict(labels=['on hold']), 'TEST-1 is on hold'), (dict(labels=['on hold'], body=held), 'TEST-1 is on hold: Legal looks at it'),
+                 (dict(body=held), 'TEST-1 is on hold: Legal looks at it')]     # typed by hand
+        cases += [(dict(state='closed', reason=reason, labels=labels), 'TEST-1 is closed (%s)' % stage)
+                  for stage, reason, labels in self.CLOSED]
+        for change, reason in cases:
+            for text in ('', '\n\nNew text.'):      # accepting would not help, so it is not suggested
+                with self.subTest(change=change, text=text):
+                    self.board.change(**{'state': 'open', 'reason': None, 'labels': [], **change, 'body': text + change.get('body', body)})
+                    found = self.read_ticket()
+                    self.assertEqual((found['passed'], found['reasons']), (False, [reason]))
+                    self.assertNotIn('seen', found)
+                    self.assertNotIn('tickets accept', json.dumps(found))
+                    self.assertEqual('tickets resume' in found['instruction'], 'on hold' in reason)
+                    self.assertEqual(self.state.read_bytes(), state)
+
+    def test_only_a_recording_session_binds_a_ticket_that_is_merged(self):
+        for stage, reason, labels in self.CLOSED:
+            for recording in (False, True):
+                with self.subTest(stage=stage, recording=recording):
+                    with self.rt.transaction() as state: state['record_recovery'] = recording
+                    self.board.change(state='closed', reason=reason, labels=labels)
+                    found = self.read_ticket()
+                    self.assertEqual(found.get('stage'), stage if recording and stage != 'dropped' else None)
+        self.edit('\n\nA note after the merge.')      # nobody can accept a closed ticket, and nothing is built from it
+        self.assertEqual(self.read_ticket()['stage'], 'delivered')
+        self.board.change(state='open', reason=None, labels=['on hold'])
+        self.assertIn('is on hold', self.read_ticket()['reasons'][0])
+
+    def overlapping(self, key, first, second):
+        """Two looks at once: `first` begins, `second` begins and ends, then `first` ends."""
+        looks, results = [first, second], []
+
+        def stops(binding):
+            reasons = looks.pop(0)
+            if looks:
+                self.clock.seconds += self.step
+                results.append(self.rt.refresh(key))
+            return reasons, False
+        with patch.object(runtime, 'ticket_stops', stops): results.append(self.rt.refresh(key))
+        return results[::-1]
+
+    def test_the_later_of_two_looks_at_once_counts(self):
+        key = self.reviewed(); self.resolve(key)
+        gate = lambda: self.rt.merge_gate(key, self.repo)['passed']
+        for step, first, second, passes in ((0.0001, [], ['held'], False), (0.0001, ['held'], [], True),
+                                            (0, [], ['held'], False), (0, ['held'], [], False)):
+            with self.subTest(step=step, first=first):
+                self.step = step
+                self.clock.seconds += 1
+                slow, _ = self.overlapping(key, first, second)
+                self.assertEqual((slow['passed'], gate()), (passes, passes))
+        # One look after the other: the last one counts, also after a restart set the monotonic clock back.
+        for reasons in (['held'], []):
+            self.clock.seconds -= 50
+            with patch.object(runtime, 'ticket_stops', lambda binding: (reasons, False)):
+                self.assertEqual(self.rt.refresh(key)['passed'], not reasons)
+            self.assertEqual(runtime.read_json(self.state)['ticket_refresh']['reasons'], reasons)
+
+    def test_refresh_says_what_to_do_about_the_reason(self):
+        key = self.reviewed()
+        self.board.change(labels=['on hold'])
+        self.assertNotIn('inventory', self.refresh(key)['action'])
+        self.edit('\n\nNew text.')
+        self.assertIn('inventory', self.refresh(key)['action'])
+
+    def test_review_inputs_refuse_an_older_run_before_anything_else(self):
+        import review_inputs
+        value = runtime.read_json(self.state); value['schema'] = 5
+        runtime.atomic_json(self.state, value)
+        with patch.object(review_inputs, 'github') as asked, self.assertRaisesRegex(ValueError, 'finish this run with notion-dev 4.x'):
+            review_inputs.prepare(self.state, self.repo, 'example/project#7')
+        asked.assert_not_called()
+        self.assertFalse((self.state.parent / 'review-inputs').exists())
 
     def test_a_ticket_nobody_accepted_shows_its_whole_text(self):
         with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []

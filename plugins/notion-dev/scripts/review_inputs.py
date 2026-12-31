@@ -10,7 +10,7 @@ import re
 import subprocess
 import tempfile
 
-from runtime import Runtime, atomic_json, digest, git, read_json, require, revision
+from runtime import Runtime, atomic_json, digest, git, read_json, require, revision, supported
 
 
 def github(pr):
@@ -56,7 +56,7 @@ def attribution_only(frozen, live):
 
 
 def prepare(state, worktree, pr, specs=None):
-    identity = read_json(state)
+    identity = supported(read_json(state))
     current = revision(worktree)
     require(current["clean"], "commit changes before preparing review inputs")
     observed = github(pr)
@@ -113,7 +113,7 @@ def prepare(state, worktree, pr, specs=None):
 
 
 def validate(state, worktree, path, live=False):
-    identity = read_json(state)
+    identity = supported(read_json(state))
     manifest = read_json(path)
     binding = identity.get("review_inputs")
     require(binding and binding["path"] == str(Path(path).resolve()) and binding["sha256"] == digest(path)
@@ -129,7 +129,7 @@ def validate(state, worktree, path, live=False):
 
 
 def check(state, worktree, worker):
-    identity = read_json(state)
+    identity = supported(read_json(state))
     reviewed = identity["workers"][worker]
     require(reviewed.get("accepted") and not reviewed["terminated"], "check requires accepted review")
     source = reviewed["files"].get("review_inputs")
