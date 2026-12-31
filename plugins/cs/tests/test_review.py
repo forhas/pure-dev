@@ -65,6 +65,18 @@ class UncertainTest(ReviewCase):
         self.assertEqual(cut["sources"], ["Client mail"])
         self.assertIn("left out", cut["notes"][0])
 
+    def test_a_review_sees_details_on_their_way(self):
+        store.update("a", lambda r: dict(r, carry=[{"from": "x", "title": "X", "facts": ["One."]}]))
+        self.assertEqual({s["rec"]: s["received"] for s in self.collect()["sessions"]}, {"a": ["One."], "b": [], "c": []})
+
+    def test_message_text_is_shown_but_not_stored(self):
+        items = [dict(self.found["items"][0], id="src:0:x", subject="", text="A very private line")]
+        found = self.collect(items=items)
+        self.run_with(reply(matter(members="abc", evidence=["src:0:x"])), found)
+        self.assertNotIn("private", "".join(p.read_text(encoding="utf-8") for p in store.home().rglob("*") if p.is_file()))
+        self.assertIn("A very private line", self.present(found=found)["evidence"]["src:0:x"]["label"])
+        self.assertIn("dana@example.com", self.present()["evidence"]["src:0:x"]["label"])
+
     def test_only_an_own_next_step_counts_as_typed(self):
         self.run_with(reply(matter(members="abc", next={"text": "Go", "kind": "open_session", "target": "rec:a"})))
         review.type_next(self.root, "m1", "", "parked", "")

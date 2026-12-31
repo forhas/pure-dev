@@ -95,8 +95,9 @@ def fingerprint(facts) -> str:
     return _print(row_prints(facts))
 
 
-def evidence(facts) -> dict:
-    """Every id a review may cite, with what the window says about it."""
+def evidence(facts, quote=False) -> dict:
+    """Every id a review may cite, with what the window says about it. `quote`: a message without a subject
+    shows its first line; never store that."""
     def day(seconds):
         return time.strftime("%Y-%m-%d", time.localtime(seconds))
 
@@ -114,8 +115,8 @@ def evidence(facts) -> dict:
         put(p, "pull request", "#%s %s" % (p.get("number"), p["title"]), state="draft" if p["draft"] else p["state"].lower(),
             link=p["url"])
     for i in facts["items"]:
-        first = i["subject"] or next((s.strip() for s in i["text"].splitlines() if s.strip()), "")[:160]
-        put(i, i["source"], first + (" (%s)" % i["people"] if i["people"] else ""), i["time"], i["state"], i["link"])
+        first = quote and next((s.strip() for s in i["text"].splitlines() if s.strip()), "")[:160]
+        put(i, i["source"], (i["subject"] or first or "message") + (" (%s)" % i["people"] if i["people"] else ""), i["time"], i["state"], i["link"])
     for s in facts["sessions"]:
         put(s, "session", s["title"], day(s["updated"]))
     for n in facts["notes"]:

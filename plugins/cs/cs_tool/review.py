@@ -230,7 +230,8 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
         return _plain(mine, views, today)
     checker = judge._Check(facts) if facts else None
     review, matters = entry["review"], []
-    known = dict(entry["known"])
+    quoted = facts_of.evidence(facts, quote=True) if facts else {}
+    known = {i: dict(k, label=quoted[i]["label"]) if i.startswith("src:") and i in quoted else k for i, k in entry["known"].items()}
     placed = set()
     for m in _matters(entry):
         if m["id"] == judge.UNSORTED:
