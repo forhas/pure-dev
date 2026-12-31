@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -130,7 +131,7 @@ def add_note(text, due=None, project=None):
 
 
 def write_json(path: Path, data):
-    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
+    tmp = path.with_name("%s.%d-%d.tmp" % (path.name, os.getpid(), threading.get_ident()))
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     _retry(lambda: os.replace(tmp, path))
 
