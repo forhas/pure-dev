@@ -76,8 +76,8 @@ Restart open Claude Code sessions afterwards. Then you may delete the old clone,
 ## The window
 
 The left side lists the project's matters; the right side shows the one you select. Each section has its
-own colour, and the same colour marks whose move it is on the right. Point at a button to read what it
-does. Light or dark follows your system.
+own colour, and the same colour marks whose move it is on the right. Point at a button to read more
+about it, where its text alone does not say enough. Light or dark follows your system.
 
 | Key | Does |
 |---|---|

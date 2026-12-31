@@ -4,10 +4,10 @@ Newest first.
 
 ## 2.1.0
 
-- **A clearer window.** Each section on the left is a box with its own colour, icon and count, entries are
-  divided by lines, and titles stand out from the text. Your next step is the strongest thing on a page,
+- **A clearer window.** Each section on the left is a box with its own colour and icon, matters are counted,
+  entries are divided by lines, and titles stand out from the text. Your next step is the strongest thing on a page,
   and sessions, notes and drafts have their own panels.
-- **Tooltips** say what each button does, on hover and on keyboard focus.
+- **Tooltips** say what a button does where its text is not enough, on hover and on keyboard focus.
 - **Keys**: `J`/`K`, `/`, `R`, `N` and `?` for the list of them. A bar shows while a review runs.
 - **A review keeps its time and tokens.** Point at "Reviewed ..." at the top to see them. The README said
   that a review takes half a minute; a measured one took 75 seconds.
