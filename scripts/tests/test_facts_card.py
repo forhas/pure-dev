@@ -55,6 +55,12 @@ class FactsTests(FactsRepo):
             spoil(bad)
             self.assertNotEqual(facts_card.validate(bad), [])
 
+    def test_every_ticket_in_progress_is_claimed(self):
+        write(self.root / "knowledge/epic/STO-60-x.md", "---\nstatus: open\n---\n# [STO-60] Wallet\n\n## Next\n1. **[STO-70] Next** \u2014 ready\n"
+              "In progress: [STO-72] Watch, with STO-74's logs \u2014 since 2026-09-10, [STO-73] Second \u2014 since\n  2026-09-11, [STO-75] Third \u2014 since 2026-09-12\n")
+        self.tickets_file(**{"STO_%d" % n: {"title": "t", "status": "Backlog", "epic": "STO-60"} for n in (70, 72, 73, 74, 75)})
+        self.assertEqual([t["key"] for t in self.facts()["tickets"] if t["claimed"]], ["STO-72", "STO-73", "STO-75"])
+
     def test_ticket_of_open_brief_marked_blocked_and_in_progress_is_claimed(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open" + "\n## Open threads\n- **Scope** pending\n  owner.\n")
         self.marker("STO-80", state="stopped", phase="implementation", heartbeat=iso(5))

@@ -26,7 +26,8 @@ SOURCE_CHARS = 60000       # of all sources together, newest first
 PR_FIELDS = "number,title,state,isDraft,headRefName,url"
 STATES = ("sent", "received", "draft", "unknown")
 KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
-IN_PROGRESS = re.compile(r"\[?([A-Z][A-Z0-9]{1,9}-\d+)\]?")
+# The entries of an "In progress:" line; a key inside a title is not one.
+IN_PROGRESS = re.compile(r"^\[?([A-Z][A-Z0-9]{1,9}-\d+)\]?|, \[([A-Z][A-Z0-9]{1,9}-\d+)\] ")
 PROMPTS = {"start": "/notion-dev:ticket {key}", "finish": "/notion-dev:finalize {pr}", "talk": "/notion-dev:status"}
 APPLY = {"prompt": "/notion-dev:align {file}", "dir": ".claude/notion-dev/align", "kinds": list(KINDS)}
 SHAPE = {
@@ -78,8 +79,7 @@ def read_epics(root, listed, resolved, warnings):
                 for ticket in card.KEY_IN_TEXT.findall(row.split("(")[0]):
                     blocked[ticket] = "blocked in the plan of " + key
             elif row.startswith("In progress: "):
-                found = IN_PROGRESS.match(row[len("In progress: "):])
-                claimed.update([found.group(1)] if found else [])
+                claimed.update(a or b for a, b in IN_PROGRESS.findall(row[len("In progress: "):]))
     known = {e["key"] for e in epics}
     for key, ticket in listed.items():
         if ticket.get("isEpic") and key not in known:
