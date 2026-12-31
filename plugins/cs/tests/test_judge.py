@@ -180,6 +180,15 @@ class CheckTest(unittest.TestCase):
         out = self.check(reply(), previous=[old], pinned={"m7": {"title": "Mine", "members": ["gone"]}})
         self.assertEqual([m["id"] for m in out["matters"]], ["m1"])
 
+    def test_an_emptied_pinned_matter_gets_its_members_back(self):
+        old = [dict(matter("m7", title="Mine"), members=["a"]), dict(matter("m8", title="Too"), members=["b"])]
+        pins = {"m7": {"title": "Mine", "members": ["a"]}, "m8": {"title": "Too", "members": ["b"]}}
+        for given in ([matter("m7", ()), matter("m1", "abcn")], [matter("m7", "b"), matter("m8", "a"), matter("m1", "cn")],
+                      [matter("m7", "b"), matter("m1", "acn")]):
+            out = {m["id"]: m["members"] for m in self.check(reply(*given), previous=old, pinned=pins)["matters"]}
+            self.assertEqual(sorted(out), ["m1", "m7", "m8"])
+            self.assertEqual((sorted(sum(out.values(), [])), all(out.values())), (["a", "b", "c", "n"], True))
+
     def test_matter_without_members(self):
         for cited, kept in (("ticket:SHOP-20", True), ("pr:193", True), ("run:SHOP-51", True), ("src:0:d1", True),
                             ("src:0:s1", False), ("src:9:x", False)):

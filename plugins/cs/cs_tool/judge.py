@@ -202,10 +202,11 @@ class _Check:
 
     def restore(self, matters, previous, pinned):
         """A matter with the owner's own words stays while one of its records is open."""
-        for ident, pin in pinned.items():
+        for ident, pin in [p for _ in pinned for p in pinned.items()]:      # restoring one can empty another
             members = [r for r in pin["members"] if r in self.records]
-            if not members or any(m["id"] == ident for m in matters):
+            if not members or any(m["id"] == ident and m["members"] for m in matters):
                 continue
+            matters[:] = [m for m in matters if m["id"] != ident]
             for m in matters:
                 m["members"] = [r for r in m["members"] if r not in members]
             old = next((m for m in previous if m["id"] == ident), unsorted([]))
