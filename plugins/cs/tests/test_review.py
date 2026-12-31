@@ -210,6 +210,16 @@ class PresentTest(ReviewCase):
         self.run_with(fact("The logs look fine."))
         self.assertEqual(self.present()["fixes"], [])
 
+    def test_a_new_reply_brings_a_dismissed_fact_back(self):
+        fact = lambda text: reply(matter(members="abc"), fixes=[fix("add_fact", fact=text, source="src:0:s1")])
+        self.run_with(fact("The logs are fine."))
+        review.dismiss(self.root, self.present()["fixes"][0]["id"])
+        found = self.collect()
+        item = next(i for i in found["items"] if i["id"] == "src:0:s1")
+        item.update(time="2026-12-19 09:00Z", text=item["text"] + "\nWe switch providers.")
+        self.run_with(fact("You switch providers."), found)
+        self.assertEqual(len(self.present()["fixes"]), 1)
+
     def test_due_note(self):
         note = store.add_note("Renew the certificate", "2027-01-16", self.root)["id"]
         for reviewed in (False, True):

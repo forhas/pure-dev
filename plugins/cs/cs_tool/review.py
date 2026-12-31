@@ -109,6 +109,9 @@ def _digest(ident, known, facts, turns):
     """What must change before a dismissed proposal returns. For a fix, more work in a session is no news."""
     if ident.startswith("rec:"):
         return next((str(r["updated"]) for r in facts["sessions"] + facts["notes"] if r["id"] == ident), "") if turns else ""
+    if ident.startswith("src:"):        # a thread keeps its id when a reply comes in
+        item = next(i for i in facts["items"] if i["id"] == ident)
+        return hashlib.sha256(json.dumps([item["state"], item["time"], item["text"]]).encode("utf-8")).hexdigest()[:12]
     return known[ident]["state"]
 
 
