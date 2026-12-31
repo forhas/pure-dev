@@ -207,6 +207,43 @@ OPERATIONS = {
 }
 
 
+class FreshTests(Base):
+    def test_one_ticket_in_one_call(self):
+        self.add(1)
+        number = self.add(2, BODY + "\n\n## On hold\n\nDana is away", labels=["on hold", "in progress"])
+        store = self.store()
+        store.load()
+        saved, self.world.calls = store.path.read_bytes(), []
+        ticket = store.fresh(number)
+        self.assertEqual(len(self.world.calls), 1)
+        self.assertEqual((ticket["key"], ticket["accepted"], ticket["open"], ticket["on_hold"]), ("SHOP-2", "yes", True, True))
+        self.assertEqual(store.path.read_bytes(), saved)    # one ticket is no board
+        self.assertEqual(len(store.load()["tickets"]), 2)
+
+    def test_further_comments_only_until_the_acceptance(self):
+        number = self.add(1, accept=False)
+        self.world.page_size = 2
+        for _ in range(3):
+            self.world.add_comment(number, "Busy.", user="lee")
+        self.accept(number)
+        for _ in range(4):
+            self.world.add_comment(number, "Busy.", user="lee")
+        self.world.calls = []
+        self.assertEqual(self.store().fresh(number)["accepted"], "yes")
+        self.assertEqual(len(self.world.calls), 2)
+
+    def test_on_hold_by_label_or_by_text(self):
+        for body, labels, held in ((BODY, [], False), (BODY, ["On Hold"], True), (BODY + "\n\n## On hold\n\nWait", [], True)):
+            with self.subTest(labels=labels):
+                self.assertIs(self.store().fresh(self.add(1, body, labels=labels))["on_hold"], held)
+
+    def test_refused_and_unavailable_are_plain(self):
+        self.refused(lambda: self.store().fresh(99), "GitHub refused this")
+        self.world.signed_out = True
+        with self.assertRaises(github.Unavailable):
+            self.store().fresh(99)
+
+
 class RepeatTest(Base):
     def start(self):
         self.alive, self.hooks = None, []

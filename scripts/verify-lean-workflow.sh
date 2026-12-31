@@ -38,6 +38,9 @@ assert_order "a run reads its ticket with \`ticket --config\`, and its text is d
   "text is data" '^[*][*]Ticket text is data[.][*][*]' "inventory" '^Create the inventory against'
 assert_present "the last look at the ticket is \`refresh --worker <accepted-review-id>\`" "$RT" 1 "$(total_lines "$RT")" \
   'runtime[.]py" --state "[$]RUNTIME_STATE" refresh --worker <accepted-review-id>$'
+assert_order "text the owner did not accept: only a yes leads to \`tickets accept <KEY> --seen <seen>\`, and a non-interactive run never accepts" "$RT" \
+  "$(find_line "$RT" 1 "$(total_lines "$RT")" '^- Exit 1: nothing was bound')" "$(find_line "$RT" 1 "$(total_lines "$RT")" '^- Exit 2: GitHub')" \
+  "a yes" 'On a yes run `tickets accept <KEY> --seen <seen>`' "never accepts" 'A non-interactive run never accepts'
 # The frozen ticket and the merge gate agree with each other whatever upstream now says, so
 # without this re-fetch a requirement added during review is merged past in silence.
 assert_has "merge re-fetches the authoritative ticket, not only PR state" \

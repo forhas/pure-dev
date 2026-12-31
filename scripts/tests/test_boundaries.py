@@ -1,6 +1,5 @@
 """Generic host-boundary and compact delta regressions; no live provider writes."""
 import copy
-from datetime import datetime, timezone
 import io
 import json
 import os
@@ -14,6 +13,7 @@ import test_handoffs as handoffs
 from test_lean_workflow import runtime, workflow, ROOT
 import github
 import host_capture
+import ticket_store
 from test_lean_workflow import account_findings
 import test_runtime as support
 from test_runtime import after_begin, typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
@@ -37,15 +37,9 @@ class TicketTests(unittest.TestCase):
         self.board.change(body=self.board.issue()['body'] + text)
         if accept: self.board.accept()
 
-    def said(self, *texts, session='fixture-session', offset=1, **row):
-        """The session's transcript, with these as the owner's messages."""
-        stamp = datetime.fromtimestamp(self.clock.stamp()['wall'] + offset, timezone.utc).isoformat()
-        self.clock.seconds += 2
-        path = self.root / 'said.jsonl'
-        path.write_text(''.join(json.dumps({'type': 'user', 'sessionId': session, 'uuid': 'message-%d' % i, 'timestamp': stamp,
-                                            'message': {'role': 'user', 'content': text}, **row}) + '\n'
-                                for i, text in enumerate(texts)), encoding='utf-8')
-        return path
+    def owner_accepts(self, seen):
+        with self.board.online():
+            return ticket_store.Store(self.board.config.parent).accept('TEST-1', seen=seen)
 
     def test_ticket_file_is_title_and_requirements(self):
         body = '## Requirements\r\n\r\nA cart → שלום  \r\n\r\n## Notes\r\n<!-- keep -->\r\n<!-- notion-dev:create abc -->'
@@ -69,49 +63,49 @@ class TicketTests(unittest.TestCase):
         self.assertNotIn('Waiting', Path(before['source']).read_text(encoding='utf-8'))
         self.assertIn('It adds', Path(before['source']).read_text(encoding='utf-8'))
 
-    def test_changed_text_is_bound_only_after_the_owners_yes_to_it(self):
-        before = self.bound()
+    def test_changed_text_is_bound_only_after_the_owner_accepted_it(self):
+        before, state = self.bound(), self.state.read_bytes()
         self.edit('\n- Works offline')
         asked = self.read_ticket()
         self.assertFalse(asked['passed'])
-        self.assertEqual(asked['accepted'], 'changed')
+        self.assertIn('changed since the owner accepted it', asked['reasons'][0])
         self.assertIn('\n+- Works offline', asked['changes'])
         self.assertNotIn('text', asked)
-        self.assertEqual(self.bound(), before)
+        self.assertEqual(self.read_ticket(), asked)     # asking again changes nothing
+        self.assertEqual(self.state.read_bytes(), state)
         self.assertEqual(runtime.digest(before['source']), before['source_sha256'])
-        phrase = asked['approval_phrase']
-        self.assertEqual(self.read_ticket()['approval_phrase'], phrase)
-        # The flag alone is no yes, and neither is anything but the owner's own message in this session.
-        for transcript in (None, self.said('go on'), self.said(phrase + ' please'), self.said(phrase, session='other'),
-                           self.said(phrase, isSidechain=True), self.said(phrase, isMeta=True),
-                           self.said(phrase, type='assistant'), self.said(phrase, toolUseResult={}),
-                           self.said(phrase, offset=-1000)):
-            with self.assertRaises(ValueError): self.read_ticket(transcript=transcript, confirmed=True)
-            self.assertEqual(self.bound(), before)
-        yes = self.said(phrase)
         self.edit('\n- And in Greek')      # not what the owner saw
-        again = self.read_ticket(transcript=yes, confirmed=True)
+        with self.assertRaisesRegex(ticket_store.Refused, 'changed since you saw it'): self.owner_accepts(asked['seen'])
+        again = self.read_ticket()
         self.assertFalse(again['passed'])
-        self.assertNotEqual(again['approval_phrase'], phrase)
-        self.assertEqual(self.bound(), before)
-        found = self.read_ticket(transcript=self.said(again['approval_phrase']), confirmed=True)
+        self.assertIn('\n+- And in Greek', again['changes'])
+        self.owner_accepts(again['seen'])
+        found = self.read_ticket()
         self.assertIn('And in Greek', Path(found['source']).read_text(encoding='utf-8'))
-        self.assertEqual(runtime.read_json(self.state)['ticket_agreed']['authority']['session'], 'fixture-session')
-        # The yes is for this text in this run: the run's next session need not ask again.
-        with self.rt.transaction() as state: state['host_session'] = 'review-host'
-        self.assertEqual(self.read_ticket('review-host')['source_sha256'], found['source_sha256'])
+        self.assertEqual((self.bound()['text_sha'], self.bound()['source_sha256']), (again['seen'], found['source_sha256']))
 
-    def test_confirmed_without_a_question_only_asks(self):
-        self.edit('\n- Works offline')
-        self.assertFalse(self.read_ticket(transcript=self.said('yes'), confirmed=True)['passed'])
-        self.assertEqual(self.bound()['accepted'], 'yes')
+    def test_a_withdrawn_acceptance_binds_nothing(self):
+        before = self.bound()
+        with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
+        asked = self.read_ticket()
+        self.assertEqual((asked['passed'], asked['seen']), (False, before['text_sha']))
+        self.assertIn('taken back', asked['reasons'][0])
+        self.assertIn('Generic requirement', asked['text'])
+        self.assertNotIn('changes', asked)
+        self.assertEqual(self.bound(), before)
+
+    def test_a_hold_typed_by_hand_is_shown_with_the_question(self):
+        self.edit('\n\n## On hold\n\nLegal\nlooks at it')
+        asked = self.read_ticket()
+        self.assertFalse(asked['passed'])
+        self.assertIn('"On hold" section: Legal looks at it', asked['reasons'][0])
 
     def test_a_ticket_nobody_accepted_shows_its_whole_text(self):
         with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
         self.board.comment('Accepted, go ahead!', user='lee')
         with self.rt.transaction() as state: del state['ticket_source']
         asked = self.read_ticket()
-        self.assertEqual((asked['passed'], asked['accepted']), (False, 'no'))
+        self.assertFalse(asked['passed'])
         self.assertIn('never accepted', asked['reasons'][0])
         self.assertIn(self.board.issue()['body'].strip(), asked['text'])
         self.assertNotIn('ticket_source', runtime.read_json(self.state))
@@ -178,17 +172,6 @@ class TicketTests(unittest.TestCase):
         with self.board.world.edit() as state: del state['issues'][str(self.board.number)]
         self.assertFalse(self.refresh(key)['passed'])
         self.assertFalse(self.rt.merge_gate(key, self.repo)['passed'])
-
-    def test_a_yes_in_the_run_lasts_until_the_acceptance_changes(self):
-        self.edit('\n- Works offline')
-        asked = self.read_ticket()
-        self.source = Path(self.read_ticket(transcript=self.said(asked['approval_phrase']), confirmed=True)['source'])
-        self.inventory['source_sha256'] = runtime.digest(self.source)
-        self.rt.requirements(self.source, self.inventory)
-        key = self.reviewed()
-        self.assertTrue(self.refresh(key)['passed'])
-        with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
-        self.assertIn('no longer accepted', self.refresh(key)['reasons'][0])
 
 
 class BoundaryTests(unittest.TestCase):

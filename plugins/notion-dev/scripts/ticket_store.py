@@ -156,6 +156,20 @@ class Store:
         self._save()
         return {"ticket": self._row(ticket["number"]), "text": self._text(ticket)}
 
+    def fresh(self, number):
+        """One ticket as GitHub has it now, with its `body` and `on_hold` (by label or by text). One call,
+        and one more per page of comments until its acceptance is found. Its epic and its claim are not
+        read, and nothing is saved."""
+        with self._plainly():
+            node = self._ask(model.TICKET_QUERY, number=number, cursor=None)["repository"]["issue"]
+            self.at, self.claims, self.all_nodes, self.nodes = self.now(), {}, [node], {number: node}
+            while model.incomplete([node], self.settings):
+                self._page(number)
+            self._parse()
+        ticket = self.tickets[0]
+        return dict(ticket, on_hold=bool(ticket["text_sha"]) and (
+            self._has(ticket, "on hold") or bool(model.sections(ticket["body"]).get("On hold"))))
+
     def _text(self, ticket):
         comments = []
         for comment in self.nodes[ticket["number"]]["comments"]["nodes"]:
