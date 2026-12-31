@@ -5,7 +5,7 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from cs_tool import facts, issues, judge, review, store
+from cs_tool import facts, issues, judge, review, store, summarize
 from tests.test_judge import BASIC, fix, matter, reply, verdict
 from tests.test_card import RepoCase
 
@@ -45,6 +45,25 @@ class ReviewCase(RepoCase):
 
     def rows(self, **options):
         return {r["id"]: r for m in self.present(**options)["matters"] for r in m["members"]}
+
+
+class CostTest(ReviewCase):
+    def test_time_and_tokens_of_every_call_are_kept(self):
+        self.run_with(reply(matter(members="abc")))
+        self.assertEqual({k: review.load(self.root)["cost"][k] for k in ("calls", "input", "output")}, {"calls": 0, "input": 0, "output": 0})
+        replies = {judge.SYSTEM: json.dumps(reply(matter(members="abc"), verdicts={"rec:a": verdict("merge", "b")})), judge.CARRY: '["One."]'}
+
+        def claude(prompt, system="", usage=None, **_):
+            usage.append({"input": 1000, "output": 10})
+            return replies[system]
+
+        with mock.patch.object(summarize, "run_claude", claude), mock.patch("cs_tool.merge.source_text", lambda _: "text"):
+            review.run(self.root, self.found, NOW)
+        cost = review.load(self.root)["cost"]
+        self.assertEqual((cost["calls"], cost["input"], cost["output"], type(cost["seconds"])), (2, 2000, 20, int))
+        with mock.patch.object(summarize, "run_claude", side_effect=RuntimeError("offline")):
+            review.run(self.root, self.found, NOW + 9999)
+        self.assertEqual(review.load(self.root)["cost"], cost)      # it belongs to the review that is shown
 
 
 class UncertainTest(ReviewCase):

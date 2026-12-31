@@ -559,6 +559,12 @@ function meta() {
   return "Reviewed " + ago(p.reviewed) + (p.with.length ? ", with " + p.with.join(" and ") : "") + (p.changes ? ". " + count(p.changes, "change") + " since" : "");
 }
 
+function costOf(p) {
+  if (!p || p.state !== "idle" || !p.reviewed || !p.cost.calls) return "";
+  const n = x => x.toLocaleString("en-US");
+  return "Claude took " + count(p.cost.seconds, "second") + " for this review" + (p.cost.input ? ": " + n(p.cost.input) + " tokens in, " + n(p.cost.output) + " out" : "");
+}
+
 function projectOptions() {
   const list = data.projects.slice();
   if (project && project !== ALL && !list.some(p => p.id === project)) list.push({id: project, name: project.split(/[\\/]/).pop()});
@@ -590,6 +596,8 @@ function draw(force, focusKey) {
   $("refresh").disabled = !all && p.state !== "idle";
   $("busy").hidden = all || p.state === "idle";
   $("meta").textContent = meta();
+  const cost = costOf(p);
+  if (cost) $("meta").dataset.tip = cost; else delete $("meta").dataset.tip;
   $("warnings").replaceChildren(...[!connected && "Not connected. Run \"cs ui\" again if this stays.", ...data.warnings, ...(p ? p.warnings : [])].filter(Boolean).map(w => h("p", {class: "warn"}, w)));
   const matter = p && p.matters.find(m => m.id === cur);
   if (p && !matter && !["home", "fixes", "plan", "closed"].includes(cur)) cur = "home";  // the matter ended
@@ -645,12 +653,15 @@ for (const type of ["pointerdown", "scroll", "focusout"]) document.addEventListe
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") hideTip();
   if (e.ctrlKey || e.altKey || e.metaKey || $("keys").open || e.target.closest?.("input,textarea,select")) return;
-  const step = {j: 1, k: -1}[e.key], entries = [...document.querySelectorAll("#items .item")];
+  // a Hebrew layout or Caps Lock sends another character for the same key
+  const key = /^[a-z?/]$/i.test(e.key) ? e.key.toLowerCase() : e.code === "Slash" ? "/" : (e.code || "").replace("Key", "").toLowerCase();
+  const step = {j: 1, k: -1}[key], entries = [...document.querySelectorAll("#items .item")];
+  if (step && form) return;         // moving on would drop what is typed
   if (step && entries.length) entries[Math.max(0, Math.min(entries.length - 1, entries.findIndex(x => x.dataset.k === "it" + cur) + step))].click();
-  else if (e.key === "/") $("q").focus();
-  else if (e.key === "r" && !$("refresh").hidden) $("refresh").click();
-  else if (e.key === "n") $("add").click();
-  else if (e.key === "?") $("keys").showModal();
+  else if (key === "/") $("q").focus();
+  else if (key === "r" && !$("refresh").hidden) $("refresh").click();
+  else if (key === "n") $("add").click();
+  else if (key === "?") $("keys").showModal();
   else return;
   e.preventDefault();
 });

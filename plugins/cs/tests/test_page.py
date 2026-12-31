@@ -73,6 +73,13 @@ class PageTest(HomeCase):
     def fix(self, kind):
         return next(f for f in self.page["fixes"] if f["kind"] == kind)
 
+    def test_the_top_line_tells_what_the_review_cost(self):
+        out = self.run_page("""
+const tip = cost => { DATA.pages[P].cost = cost; receive(DATA); return $("meta").dataset.tip || ""; };
+out.full = tip({calls: 2, seconds: 61, input: 41200, output: 3100}); out.time = tip({calls: 1, seconds: 1, input: 0, output: 0}); out.none = tip({});""")
+        self.assertEqual(out["full"], "Claude took 61 seconds for this review: 41,200 tokens in, 3,100 out")
+        self.assertEqual((out["time"], out["none"]), ("Claude took 1 second for this review", ""))
+
     def test_keys_move_through_the_list(self):
         out = self.run_page("""
 const key = (k, target) => listeners["doc-keydown"]({key: k, target: target || {}, preventDefault: () => { out.kept = k; }});
@@ -84,6 +91,16 @@ key("j", {closest: () => ({})}); out.typing = at(); key("?"); out.help = $("keys
 calm = true; animated = 0; go("j"); out.calm = animated;""")
         self.assertEqual((out["start"], out["next"], out["back"], out["typing"]), ("Overview", "Export timeouts", "Overview", "Overview"))
         self.assertEqual((out["help"], out["kept"], out["moved"], out["calm"]), (True, "j", True, 0))
+
+    def test_keys_work_in_any_layout_and_never_drop_a_text(self):
+        out = self.run_page("""
+const key = (k, code) => { for (const b of all($("items"), e => e.tag === "button")) b.click = () => b.on.click({}); listeners["doc-keydown"]({key: k, code, target: {}, preventDefault() {}}); };
+const at = () => all($("items"), e => e.attrs["aria-current"] === "true").map(e => e.children[0].textContent)[0];
+key("\u05d7", "KeyJ"); out.hebrew = at(); key("J", "KeyJ"); out.caps = at(); key("K", "KeyK");
+document.activeElement = null; key(".", "Slash"); out.search = document.activeElement === $("q"); document.activeElement = null;
+await press("Edit"); document.activeElement = null; key("j", "KeyJ"); out.editing = at();""")
+        self.assertEqual((out["hebrew"], out["caps"], out["search"], out["editing"]),
+                         ("Export timeouts", "Second payment provider", True, "Export timeouts"))
 
     def test_buttons_say_what_they_do(self):
         out = self.run_page("""
