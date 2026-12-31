@@ -927,19 +927,60 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
 
     def test_a_failed_worktree_gives_back_only_a_claim_of_this_call(self):
-        self.run_git("branch", "ticket/TEST-1-a-feature"); self.run_git("fetch", "-q", "origin"); before = self.snapshot()
-        with self.assertRaises(subprocess.CalledProcessError): self.claim()
+        self.run_git("branch", "ticket"); self.run_git("fetch", "-q", "origin"); before = self.snapshot()     # no ticket/... can be made
+        with self.assertRaisesRegex(ValueError, "worktree.*add.*cannot lock ref|worktree.*add.*exists"): self.claim()
         self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
         with self.board.online(): ticket_store.Store(self.repo).claim("TEST-1", "crashed")
-        with self.assertRaises(subprocess.CalledProcessError): self.claim()
+        with self.assertRaises(ValueError): self.claim()
         self.assertEqual((self.snapshot(), self.held()), (before, (self.here("crashed"), True)))
-        self.run_git("branch", "-D", "ticket/TEST-1-a-feature")
+        self.run_git("branch", "-D", "ticket")
         self.assertFalse(self.claim()["resumed"])
 
     def test_a_claim_that_cannot_be_given_back_is_named(self):
-        self.run_git("branch", "ticket/TEST-1-a-feature")
+        self.run_git("branch", "ticket")
         with patch.object(ticket_store.Store, "release", side_effect=github.Unavailable("no network")), \
-                self.assertRaisesRegex(ValueError, "already exists.*claim of TEST-1 may still be on GitHub.*no network"): self.claim()
+                self.assertRaisesRegex(ValueError, "(?s)exists.*claim of TEST-1 may still be on GitHub.*no network"): self.claim()
+
+    def test_a_branch_that_is_here_stops_before_the_claim(self):
+        self.run_git("branch", "ticket/TEST-1-a-feature")
+        with self.assertRaisesRegex(ValueError, "ticket/TEST-1-a-feature already exists"): self.claim()
+        self.assertEqual(self.held(), (None, False))
+        self.laptop(); before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "ticket/TEST-1-a-feature already exists"): self.claim(take_over=True)
+        self.assertEqual((self.snapshot(), self.held()), (before, (("laptop", "r9"), True)))
+        self.assertTrue(self.claim()["claimed_elsewhere"])
+
+    def test_a_failure_after_a_take_over_says_that_the_other_claim_is_gone(self):
+        self.laptop()
+        with patch.object(workflow, "init_submodules", side_effect=OSError("disk full")), \
+                self.assertRaisesRegex(ValueError, "disk full.*claim of laptop.*is gone"): self.claim(take_over=True)
+        self.assertEqual(self.held(), (None, False))
+
+    def test_a_take_over_that_github_breaks_off_names_the_other_claim(self):
+        self.laptop()
+        for error in (github.Unavailable("no network"), ticket_store.Refused("not today")):
+            with patch.object(ticket_store.Store, "_label", side_effect=error):
+                try: said = self.claim(take_over=True)["reason"]
+                except github.Unavailable as away: said = str(away)
+            self.assertRegex(said, "claim of laptop.*gone")
+            with self.board.online(): store = ticket_store.Store(self.repo); store.release("TEST-1")
+            self.laptop()
+
+    def test_a_claim_left_by_a_broken_take_over_goes_on_from_the_pushed_branch(self):
+        head = self.push("ticket/TEST-1-cart", "new"); self.laptop()
+        with self.board.online(): ticket_store.Store(self.repo).claim("TEST-1", "crashed", take_over=True)
+        got = self.claim()
+        self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), ("ticket/TEST-1-cart", head))
+        for part in ("already had the claim", "ticket/TEST-1-cart", head[:9]): self.assertIn(part, got["take_over"])
+
+    def test_a_first_read_that_github_refuses_is_a_refusal(self):
+        for status in (404, 403):
+            self.board.world.refuse(status, "Not Found", times=9); before = self.snapshot()
+            for more in ({}, {"take_over": True}):
+                got = self.claim(**more)
+                self.assertEqual((got["passed"], got["claimed_elsewhere"], self.snapshot()), (False, False, before))
+                self.assertIn("gh auth status", got["reason"])
+            with self.board.world.edit() as state: state["refusals"] = []
 
     def test_take_over_goes_on_from_the_last_pushed_commit(self):
         self.push("ticket/TEST-1-first-try", "old", "2026-12-29T10:00:00Z")
@@ -983,7 +1024,7 @@ class ClaimTests(unittest.TestCase):
         for local in (False, True):
             if local: self.run_git("branch", "--no-track", branch, "origin/" + branch)
             before = self.snapshot()
-            with patch.object(workflow, "init_submodules", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+            with patch.object(workflow, "init_submodules", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "^disk full$"):
                 self.claim(take_over=True)
             self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
 

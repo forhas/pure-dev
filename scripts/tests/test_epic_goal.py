@@ -104,6 +104,16 @@ class EpicGoalTests(Knowledge):
         self.change(number + 3, reason="not_planned")
         self.assertEqual((self.goal()["goal"], self.goal()["rehome"]), ("met", []))
 
+    def test_two_issues_with_one_number_never_close_the_epic(self):
+        for states in (("open", "resolved"), ("resolved", "open")):
+            self.fresh()
+            self.epic("Sell.\n\nDone when:\n- [SHOP-2] resolved",
+                      [{"key": "SHOP-2", "title": "T%d" % n, "status_class": s} for n, s in enumerate(states)])
+            got = self.goal()
+            self.assertEqual((got["goal"], got["recommendation"], got["errors"]),
+                             ("open", "continue", ["2 issues have the number SHOP-2."]), states)
+            self.assertFalse(self.store().load()["epics"][0]["done_when"][0]["met"])
+
     def test_every_finished_stage_meets_a_line(self):
         number = self.epic("Sell.\n\nDone when:\n- [SHOP-2] resolved", [{"key": "SHOP-2", "title": "T", "status_class": "resolved"}])
         self.assertEqual(self.goal()["goal"], "met")                    # merged, not delivered

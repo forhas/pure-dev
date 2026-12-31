@@ -116,9 +116,10 @@ possibly resumed runtime. Never reset a resumed branch.
 
 - Exit 1, `passed: false`: the ticket may not be taken and nothing was changed. Give `reason` as it is.
   `claimed_elsewhere: true` is `OUTCOME: claimed-elsewhere`; anything else is a stop for the owner.
-- Exit 2: GitHub or Git failed. Stop with the error; a claim this call made was given back.
+- Exit 2: GitHub or Git failed. Stop with the error; a claim this call made was given
+  back, or the error names it when it may still be on GitHub.
 - `--take-over`, only after the owner said yes to a `take-over`: also takes a ticket another machine has, and goes on from the
-  last pushed commit of its branch. Give the user the result's `take_over` line.
+  last pushed commit of its branch. Always give the user the result's `take_over` line when there is one.
 
 If Git succeeded but marker publication failed, preserve the worktree and inspect the partial
 claim; do not overwrite it or assume the multi-step operation was transactional.

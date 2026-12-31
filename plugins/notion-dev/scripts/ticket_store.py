@@ -129,6 +129,7 @@ class Store:
         self.github = github or transport.GitHub(tickets["repo"], self.root)
         self.now, self.path = now, self.root / ".claude/notion-dev/tickets.json"
         self.commits = {}       # claim commits never change
+        self.claims, self.first, self.own, self.claims_stale = {}, None, set(), False      # until the first read
 
     # ---- reading ----
 
@@ -166,9 +167,10 @@ class Store:
         if not ticket["is_epic"]:
             raise Refused("%s is not an epic." % self._name(ticket))
         inside = model.in_order(self.board, ticket["key"])
+        problems = list(dict.fromkeys(t["problem"] for t in [ticket] + inside if t["problem"]))
         return {"epic": {"key": ticket["key"], "status_class": "open" if ticket["open"] else "resolved"},
                 "children": [{"key": t["key"], "title": t["title"], "status_class": model.status_class(t)}
-                             for t in inside], "body": self.by_number[ticket["number"]]["body"],
+                             for t in inside], "problems": problems, "body": self.by_number[ticket["number"]]["body"],
                 "log": "\n\n".join(c["text"] for c in shown["text"]["comments"] if c["kind"] == "epic-log")}
 
     def fresh(self, number):

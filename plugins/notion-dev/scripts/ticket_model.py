@@ -327,7 +327,9 @@ def goal_state(lines, state):
     items, errors = done_when(lines)
     if items is None:
         return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}
-    by_key = {c["key"]: c["status_class"] for c in state["children"]}
+    # Of several issues with one number the least finished counts, in whatever order they come.
+    least = ("open", "in_progress", "dropped", "resolved")
+    by_key = {c["key"]: c["status_class"] for c in sorted(state["children"], key=lambda c: -least.index(c["status_class"]))}
     for item in items:
         if item["kind"] == "ticket":
             # Only a finished ticket of this epic: a dropped one is not done, whoever dropped it takes
@@ -358,8 +360,7 @@ def goal(body, tickets):
     """An epic's goal text and the state of its "Done when" list. `tickets` are the epic's own: no
     other ticket can satisfy a line."""
     lines = goal_lines(body)
-    children = [{"key": t["key"], "status_class": status_class(t)}
-                for t in sorted(tickets, key=lambda t: t["open"])]  # of two with one key, the open one counts
+    children = [{"key": t["key"], "status_class": status_class(t)} for t in tickets]
     found = goal_state(lines, {"children": children})
     text = []
     for line in lines[1:]:
@@ -545,7 +546,8 @@ def surface(body):
         quoted = re.findall(r"`([^`]+)`", item.group(1)) if item else []
         if quoted:
             globs += quoted
-        elif item and " " not in item.group(1):
+        elif item and " " not in item.group(1) and re.search(r"[/*]|\.\w", item.group(1)) \
+                and item.group(1).lower().rstrip(".") != "n/a":      # a bare word, "none" say, names no file
             globs.append(item.group(1))
         elif line.strip():
             return []

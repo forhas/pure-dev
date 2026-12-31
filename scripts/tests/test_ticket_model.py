@@ -365,6 +365,12 @@ class Text(unittest.TestCase):
         self.assertEqual(model.goal(more, tickets)["state"], "open")
         self.assertEqual(model.goal(text.replace("SHOP-1", "SHOP-9"), tickets)["state"], "open")
         self.assertEqual(model.goal(text, tickets + [{"key": "SHOP-1", "open": True}])["state"], "open")
+        for others, met in (((True, ""), False), ((False, "dropped"), False), ((False, "merged"), True)):
+            twins = [{"key": "SHOP-1", "open": False}, {"key": "SHOP-1", "open": others[0], "stage": others[1]}]
+            for order in (twins, twins[::-1]):
+                self.assertEqual(model.goal(text, order)["state"], "met" if met else "open", order)
+                state = {"children": [{"key": t["key"], "status_class": model.status_class(t)} for t in order]}
+                self.assertEqual(model.goal_state(model.goal_lines(text), state)["goal"], "met" if met else "open", order)
         broken = model.goal(text.replace("- external", "- SHOP-1 is done\n- external"), tickets)
         self.assertEqual((broken["state"], len(broken["errors"])), ("invalid", 1))
         self.assertEqual(model.goal("## Goal\n\nSell more.", tickets)["state"], "undefined")
@@ -586,7 +592,9 @@ class Lists(Base):
 
     def test_surface(self):
         for text, want in (("- web/**\r\n- api/cart.py", ["web/**", "api/cart.py"]), ("* `web/**` and `api/x y.py`, both", ["web/**", "api/x y.py"]),
-                           ("- web/**\n- the cart", []), ("The cart", []), ("- web/**\nand more", []), ("<!-- x -->\n- a", ["a"]), ("", [])):
+                           ("- web/**\n- the cart", []), ("The cart", []), ("- web/**\nand more", []), ("<!-- x -->\n- a.py", ["a.py"]), ("", []),
+                           ("- none", []), ("- web/**\n- TBD", []), ("- unknown.", []), ("- n/a", []), ("- N/A", []), ("- ...", []),
+                           ("- `Makefile`", ["Makefile"]), ("- *", ["*"]), ("- src/", ["src/"])):
             self.assertEqual(model.surface("## Surface\n\n" + text + "\n\n## Context\n\n- b"), want, text)
         self.assertEqual(model.surface("## Context"), [])
 

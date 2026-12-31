@@ -7,7 +7,7 @@ belong to notion-dev; use synthetic projects to exercise them.
 
 ```text
 work <epic>: select + artifact references
-  ticket: validate source → claim → start brief → synchronize fresh worktree
+  ticket: validate source → claim → fresh worktree
     scout/plan → scoped implementation workers → registered branch reviewer
       review loop → stabilize base/version + mutating closeout/checks
         freeze inputs → full completeness → resolve citations

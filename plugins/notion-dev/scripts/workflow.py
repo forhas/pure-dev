@@ -270,9 +270,23 @@ def release_claim(project, ticket):
                 "`tickets move %s ready`." % (ticket, str(error).rstrip(". ") + ".", ticket))
 
 
+def is_mine(store, claim):
+    return bool(claim) and (claim["machine"], claim["checkout"]) == (store.me["machine"], store.me["checkout"])
+
+
+def lost_claim(store, ticket):
+    """After a take-over that failed: a sentence on the claim it replaced, "" if there was none or it still stands."""
+    former, now_held = (store.first[2] if store.first else {}).get(ticket), store.claims.get(ticket)
+    if not former or is_mine(store, former) or not store.own: return ""
+    if now_held == former and not store.claims_stale: return ""
+    return (" The claim of " + former["machine"] + (" may be gone" if store.claims_stale else " is gone") +
+            ": this take-over replaced it. Claim the ticket again, here or there.")
+
+
 def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, take_over=False):
     """One claim on GitHub, then the worktree, under a process-death-safe lock. A ticket that may not be
     taken gives `passed: False`, before any Git change."""
+    from github import Unavailable
     from ticket_store import Refused, Store
     root = primary(project)
     directory = local_dir(root)
@@ -317,18 +331,25 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
-        if take_over:
-            pushed, commit = pushed_branch(root, ticket)
+        store = Store(root)
+        try:
+            if not old and not take_over: store.load()
+            held = store.claims.get(ticket)
+            again = is_mine(store, held)      # no run here, so an earlier claim or take-over broke off
+            if take_over or again: pushed, commit = pushed_branch(root, ticket)
             if pushed and not old:
                 keep_local(root, pushed, commit)
                 branch = pushed
-        store = Store(root)
-        try:
+            elif not old and (take_over or again or not held):
+                require(not exists(root, "refs/heads/" + branch), "the local branch " + branch + " already exists: rename it, "
+                        "or push it and take the ticket over (`--take-over`) to go on from it")
             claimed = store.claim(ticket, identity["run"], take_over).message
         except Refused as error:
             held = store.claims.get(ticket)
-            return {"passed": False, "reason": str(error),
-                    "claimed_elsewhere": bool(held) and (held["machine"], held["checkout"]) != (store.me["machine"], store.me["checkout"])}
+            return {"passed": False, "reason": str(error) + lost_claim(store, ticket),
+                    "claimed_elsewhere": bool(held) and not is_mine(store, held)}
+        except Unavailable as error:
+            raise Unavailable(str(error) + lost_claim(store, ticket), error.until) from error
         if not old:
             # The branch the PR will actually target, which is what the implementation
             # must be written and tested against. Every other consumer in this plugin
@@ -346,8 +367,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                     git(worktree, "merge", "--ff-only", commit)
                 elif pushed: git(root, "worktree", "add", "--no-track", str(worktree), commit, "-b", branch)
                 else: git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
-                if take_over:
-                    taken = ("Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." if pushed else
+                if take_over or pushed:
+                    taken = ("" if take_over else "This checkout already had the claim. ") + ("Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." if pushed else
                              "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + ".") + NOT_HERE
                 submodules = init_submodules(worktree)
                 specs = spec_config(worktree)
@@ -365,8 +386,11 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                 if (store.claims.get(ticket) or {}).get("sha") in store.own:
                     said = release_claim(root, ticket)
                     if "may still be on GitHub" in said: left.append(said)
-                if not left: raise
-                raise Invalid(" ".join([(getattr(error, "stderr", "") or str(error)).strip()] + left)) from error
+                gone = lost_claim(store, ticket).strip()
+                if gone: left.append(gone)
+                why = getattr(error, "stderr", "")
+                if not left and not why: raise
+                raise Invalid(" ".join([str(error) + (": " + why.strip() if why else "")] + left)) from error
         elif take_over: taken = catch_up_worktree(worktree, branch, pushed, commit)
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}

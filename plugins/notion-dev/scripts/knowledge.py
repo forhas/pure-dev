@@ -1365,7 +1365,7 @@ def epic_goal(text, plan, state, log_text, window=3, threshold=1.0, budget=BRIEF
     size = len(normalise_text(text).encode("utf-8"))
     tokens = -(-size // BYTES_PER_TOKEN)
     pending = rescope_pending(lines)
-    result = {**goal, "epic_status": state["epic"]["status_class"],
+    result = {**goal, "errors": goal["errors"] + state.get("problems", []), "epic_status": state["epic"]["status_class"],
               "rehome": [c for c in state["children"] if c["status_class"] in ("in_progress", "open") and c["key"] not in named]
                         if goal["goal"] == "met" and not pending else [],
               "brief": {"lines": len(lines) - (1 if lines and lines[-1] == "" else 0), "budget": budget,
