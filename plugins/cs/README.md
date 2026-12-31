@@ -155,8 +155,10 @@ on.
 - If a review fails, the last one stays and a line says why.
 - A very large project does not fit into one review. The oldest work is left out, and a line says what.
 - On a project with 13 open sessions and notes it took 75 seconds: 15 to collect the facts and 60 for
-  Claude. Point at "Reviewed ..." at the top to see Claude's time and tokens for the last one. For each session whose details should move to another one, the review
-  makes one more call that reads that session. Clicking **Copy and close** makes none.
+  Claude. That was with less mail than a review reads now (notion-dev 4.2.1). Point at "Reviewed ..." at
+  the top to see Claude's time and tokens for the last one.
+- For each session whose details should move to another one, the review makes one more call that reads
+  that session. Clicking **Copy and close** makes none.
 
 A project is the main checkout of a session's folder, so a ticket worktree counts as its repo. The
 selector at the top also has **All projects** and **No project**. "Since your last look" stays fixed
@@ -181,7 +183,10 @@ cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
   `--project` takes the name of a project `cs` already lists.
 - In the terminal list it sits under **Waiting** until its date, then under **Needs you**, marked due,
   and later overdue.
-- In the window it belongs to a matter. From 7 days before its date the matter shows the date, and on
+- **Add note** on a matter's page puts the note in that matter, and reviews leave it there. A note from
+  **Add note** at the top, or from `cs add`, goes where the next review thinks it fits. **Move to...** beside a note
+  puts it in another matter, for good.
+- From 7 days before its date the matter shows the date, and on
   the day the matter becomes your move.
 - Close it with **Done** in the window or `cs done <n>`.
 

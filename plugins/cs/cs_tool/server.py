@@ -191,7 +191,11 @@ class Server:
         elif action == "add":
             due = self._text(body, "due")
             project = self._project(body) if body.get("project") else ""
-            store.add_note(self._text(body, required=True), due=due, project=project)
+            matter = self._text(body, "matter")
+            if matter:
+                review.add_note(self._project(body), matter, self._text(body, required=True), due)
+            else:
+                store.add_note(self._text(body, required=True), due=due, project=project)
         elif action in ("look", "review"):
             self.pages.look(self._project(body), lambda: self.states, asked=action == "review")
         elif action in ("apply", "start", "draft"):

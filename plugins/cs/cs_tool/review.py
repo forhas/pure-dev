@@ -110,7 +110,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
-        e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and r in e["seen"]}
+        e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and (r in e["seen"] or entry["moved"].get(r) != m)}    # or moved while the review ran
         fixes = {f["id"] for f in review["fixes"]}
         e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
 
@@ -190,6 +190,19 @@ def _real(entry, matter):
     if not found:
         raise ValueError("no such matter")
     return found
+
+
+def add_note(project, matter, text, due) -> dict:
+    """A note that the owner put in a matter: reviews leave it there, like a moved session."""
+    note = {}
+
+    def apply(entry):
+        _real(entry, matter)
+        note.update(store.add_note(text, due=due, project=project))
+        entry["moved"][note["id"]] = matter
+
+    change(project, apply)
+    return note
 
 
 def move(project, rec, matter):
