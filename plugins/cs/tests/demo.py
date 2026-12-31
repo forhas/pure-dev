@@ -1,6 +1,8 @@
 """A project with invented data, reviewed by a canned reply: for the page tests, and to look at the window.
 
-    python3 -m tests.demo        serves the window with it (nothing of the real cs is read or written)
+    python3 -m tests.demo [scene]    serves the window with it (nothing of the real cs is read or written)
+
+The scenes are other Boards: shop (the default), small (the one of the tests), empty, big, offline, unread.
 """
 import json
 import os
@@ -59,7 +61,7 @@ def reply(note):
              "evidence": ["run:SHOP-31", "ticket:SHOP-31"]}]}
 
 
-def build(folder):
+def build(folder, tickets=None):
     """The project and its review under CS_HOME. Return (project, a server that is not running)."""
     root = Path(folder) / "Demo shop"
     root.mkdir()
@@ -88,42 +90,135 @@ def build(folder):
     srv.asked, srv.states = True, {"pay": {"state": "open"}}
     srv.pages.entries[project] = {"state": "idle", "facts": found, "at": now + 10 ** 6, "asked": False, "judge": False,
                                   "since": projects.visit(project)}
-    srv.pages.boards._take(srv.pages.boards._entry(project), Tickets().list(), None)
+    srv.pages.boards._take(srv.pages.boards._entry(project), (tickets or Tickets()).list(), None)
     srv.pages.boards.entries[project]["at"] = now + 10 ** 6
     return project, srv
 
 
-class Tickets:
-    """The provider's `tickets` command for the demo: takes 3 seconds for a change, and knows only moves."""
+def _days_ago(days):
+    return projects._iso(time.time() - days * DAY)
 
-    def __init__(self):
-        self.board = json.loads(BOARD.read_text(encoding="utf-8"))
-        self.board["synced"] = projects._iso(time.time())
+
+def _ticket(number, title, stage, epic="", days=5, **more):
+    row = json.loads(BOARD.read_text(encoding="utf-8"))["tickets"][2]
+    row.update(key="SHOP-%d" % number, number=number, title=title, type="feature", epic=epic, stage=stage, url="https://github.com/example/shop/issues/%d" % number,
+               open=stage not in ("merged", "delivered", "done", "dropped"), accepted="no" if stage == "to-decide" else "yes",
+               created=_days_ago(days + 9), updated=_days_ago(days), text_sha="sha-%d" % number)
+    row["closed"] = "" if row["open"] else row["updated"]
+    row["waits_for"] = [{"key": "SHOP-%d" % n, "title": "", "open": n > 0, "dropped": False} for n in more.pop("waits", ())]
+    return dict(row, **more)
+
+
+def shop():
+    """A Board with something in every group."""
+    here = {"machine": "laptop", "at": _days_ago(1), "mine": True}
+    pull = ["https://github.com/example/shop/pull/188"]
+    rows = [
+        _ticket(46, "Retry a failed export once before reporting it", "can-start", "SHOP-40"),
+        _ticket(14, "Send refunds to the provider that took the payment", "can-start", "SHOP-12"),
+        _ticket(59, "להציג את מחיר המשלוח לפני התשלום (checkout)", "can-start", "SHOP-65"),
+        _ticket(52, "Remove the old image resizer", "can-start"),
+        _ticket(13, "Charge cards through the second provider", "in-progress", "SHOP-12", 0, claim=here, prs=pull),
+        _ticket(51, "Upgrade both servers", "in-progress", days=3, prs=["https://github.com/example/shop/pull/216"]),
+        _ticket(17, "Check the currency before charging", "can-start", "SHOP-12", 1, claim=dict(here, machine="office-pc", mine=False), under_way=True),
+        _ticket(47, "Show export progress to the customer", "blocked", "SHOP-40", waits=[46]),
+        _ticket(45, "Turn on export batching", "on-hold", "SHOP-40", hold="Dana confirms the time window first"),
+        _ticket(15, "Pick the provider by country", "blocked", "SHOP-12", waits=[13, 14]),
+        _ticket(62, "Remember the delivery address", "needs-detail", "SHOP-60", questions=["For guests too?", "For how long?"]),
+        _ticket(61, "One-page checkout form", "to-decide", "SHOP-60", accepted="changed"),
+        _ticket(57, "Warn when the disk is almost full", "to-decide", days=2),
+        _ticket(58, "Ask before deleting old exports", "to-decide", days=1),
+        _ticket(31, "Export button does nothing on a phone", "to-decide", key="", type=""),
+        _ticket(66, "Orders without a customer", "to-decide", problem="This issue could not be read (KeyError)."),
+        _ticket(43, "Show the customer when an export will be ready", "merged", "SHOP-40", 3),
+        _ticket(44, "Log the reason when an export times out", "merged", "SHOP-40", 5),
+        _ticket(41, "Measure how long exports take", "delivered", "SHOP-40", 19, release="3.4.8"),
+        _ticket(16, "Store which provider took a payment", "delivered", "SHOP-12", 24, release="3.4.7"),
+        _ticket(18, "Print invoices in colour", "dropped", days=30)]
+    dana = {"kind": "external", "key": "", "text": "Dana signs the contract", "met": False}
+
+    def epic(number, title, goal, active, **more):
+        inside = [t for t in rows if t["epic"] == "SHOP-%d" % number]
+        rows.append(_ticket(number, title, "open", is_epic=True))
+        return dict({"key": "SHOP-%d" % number, "title": title, "goal": goal, "done_when": [], "order": [t["key"] for t in inside], "goal_state": "open", "goal_errors": [],
+                     "done": sum(not t["open"] for t in inside), "total": len(inside), "active": active, "url": rows[-1]["url"], "stage": "open"}, **more)
+    epics = [epic(40, "Export timeouts", "No customer waits for an export without knowing why.", True),
+             epic(12, "Second payment provider", "Payments keep working when one provider is down.", True, done_when=[dana]),
+             epic(60, "Checkout redesign", "Checkout fits on one page.", False),
+             epic(65, "Delivery prices", "", False, goal_state="invalid", goal_errors=["\u201cSHOP-59 looks good\u201d names no state"])]
+    return {"version": 2, "repo": "example/shop", "synced": _days_ago(0), "owner": "example", "delivers": True, "tickets": rows, "epics": epics,
+            "start_next": [{"key": "SHOP-46", "reason": "1 ticket waits for it"}, {"key": "SHOP-14", "reason": "1 ticket waits for it"},
+                           {"key": "SHOP-59", "reason": "Next in SHOP-65, which has 1 ticket left"}, {"key": "SHOP-52", "reason": "No epic, nothing waits for it"}],
+            "nudges": [{"kind": "stale", "key": "SHOP-51", "text": "SHOP-51 is in progress, but nothing has happened for 3 days.", "since": _days_ago(3)}]}
+
+
+def big():
+    board, stages = shop(), ("can-start", "can-start", "blocked", "to-decide", "merged", "delivered", "needs-detail", "delivered", "delivered", "dropped")
+    rows = [_ticket(n, "Invented ticket number %d, with a title of the usual length" % n, stages[n % 10], ("", "SHOP-40", "SHOP-12")[n % 3], n % 90, waits=[100] if n % 10 == 2 else [])
+            for n in range(100, 380)]
+    board["tickets"] += rows
+    board["start_next"] += [{"key": t["key"], "reason": "No epic, nothing waits for it"} for t in rows if t["stage"] == "can-start"]
+    return board
+
+
+def small():
+    return dict(json.loads(BOARD.read_text(encoding="utf-8")), synced=_days_ago(0))
+
+
+def empty():
+    return dict(small(), tickets=[], epics=[], start_next=[], nudges=[])
+
+
+SCENES = {"shop": shop, "small": small, "empty": empty, "big": big, "offline": lambda: dict(shop(), synced=_days_ago(.13)), "unread": lambda: None}
+
+
+class Tickets:
+    """The provider's `tickets` command for the demo: takes 3 seconds for a change, knows the changes of the Board, and
+    refuses SHOP-58, whose text \u201csomebody\u201d changed."""
+
+    def __init__(self, scene="small", seconds=3):
+        self.board, self.seconds = SCENES[scene](), seconds
+        self.offline = "GitHub cannot be reached. Check the connection." if scene in ("offline", "unread") else ""
 
     def list(self):
-        return self.reply(True, board=json.loads(json.dumps(self.board)))
+        if self.board and not self.offline:
+            self.board["synced"] = _days_ago(0)
+        return self.reply(not self.offline, self.offline, board=json.loads(json.dumps(self.board)))
 
     @staticmethod
     def reply(ok, message="", tickets=(), board=None, text=None, undo=None):
         return {"version": 1, "ok": ok, "message": message, "tickets": list(tickets), "board": board, "text": text, "undo": undo}
 
+    def find(self, key):
+        return next((t for t in self.board["tickets"] if (t["key"] or "#%d" % t["number"]) == key), None)
+
     def __call__(self, root, body, timeout):
         op, args = body["op"], body["args"]
         if op == "list":
             return self.list(), None
-        row = next((t for t in self.board["tickets"] if (t["key"] or "#%d" % t["number"]) == args.get("key")), None)
-        if op == "show" and row:
-            text = "## Requirements\n\n%s.\n\n## Acceptance criteria\n\n- [ ] It works.\n" % row["title"]
-            return self.reply(True, tickets=[row], text={"title": row["title"], "body": text, "seen": "demo", "sections": {}, "comments": [
-                {"by": "dana", "at": row["updated"], "kind": "", "text": "Thank you."}]}), None
-        time.sleep(3)
-        if op != "move" or not row:
+        rows = [self.find(key) for key in args.get("keys") or [args.get("key")]]
+        if op == "show" and rows[0]:
+            text = "## Requirements\n\n%s.\n\n## Acceptance criteria\n\n- [ ] It works.\n" % rows[0]["title"]
+            return self.reply(True, tickets=rows, text={"title": rows[0]["title"], "body": text, "seen": "demo", "sections": {}, "comments": [
+                {"by": "dana", "at": rows[0]["updated"], "kind": "", "text": "Thank you."}]}), None
+        time.sleep(self.seconds)
+        if op not in ("move", "accept", "deliver") or not all(rows):
             return self.reply(False, "The demo cannot do this."), None
-        stages = {"ready": "can-start", "to-decide": "to-decide", "in-progress": "in-progress", "merged": "merged", "dropped": "dropped"}
-        was = {"can-start": "ready"}.get(row["stage"], row["stage"])
-        row.update(stage=stages[args["to"]], open=args["to"] not in ("merged", "dropped"))
-        return self.reply(True, "%s is %s." % (args["key"], row["stage"]), [dict(row)],
-                          undo={"op": "move", "args": {"key": args["key"], "to": was}} if was in stages else None), None
+        if args.get("key") == "SHOP-58":
+            return self.reply(False, "The text of SHOP-58 changed since you saw it: read the newer text and accept that."), None
+        stages, row = {"ready": "can-start", "to-decide": "to-decide", "in-progress": "in-progress", "merged": "merged", "dropped": "dropped"}, rows[0]
+        undo = {"can-start": "ready"}.get(row["stage"], row["stage"])
+        for t in rows:
+            t["stage"] = "delivered" if op == "deliver" else "can-start" if op == "accept" else stages[args["to"]]
+            t.update(open=t["stage"] not in ("merged", "dropped", "delivered"), release=args.get("release", ""), closed=_days_ago(0),
+                     accepted="no" if t["stage"] == "to-decide" else "yes", key=t["key"] or "SHOP-67", epic=args.get("epic") or t["epic"])
+        ready = [t["key"] for t in self.board["tickets"] if t["stage"] == "can-start"]
+        self.board["start_next"] = [e for e in self.board["start_next"] if e["key"] in ready]
+        self.board["start_next"] += [{"key": k, "reason": "No epic, nothing waits for it"} for k in ready if k not in [e["key"] for e in self.board["start_next"]]]
+        said = "Delivered in %s: %s." % (args["release"], ", ".join(args["keys"])) if op == "deliver" else "%s %s." % (
+            row["key"], {"can-start": "can start", "to-decide": "is in To decide"}.get(row["stage"], "is " + row["stage"]))
+        back = {"op": "move", "args": {"key": row["key"], "to": undo, **({"seen": row["text_sha"]} if undo == "ready" else {})}}
+        return self.reply(True, said, json.loads(json.dumps(rows)), undo=back if op != "deliver" and undo in stages else None), None
 
 
 def payload(folder):
@@ -134,15 +229,15 @@ def payload(folder):
     return project, srv.payload()
 
 
-def main():
-    folder = tempfile.mkdtemp()
+def main(scene="shop"):
+    folder, tickets = tempfile.mkdtemp(), Tickets(scene)
     os.environ["CS_HOME"] = os.path.join(folder, "cs")
-    _, srv = build(folder)
-    with mock.patch("cs_tool.card.request", Tickets()), mock.patch("cs_tool.topics.runtime", lambda *_: {"pay": {"state": "open", "pid": 0, "name": ""}}), \
+    _, srv = build(folder, tickets)
+    with mock.patch("cs_tool.card.request", tickets), mock.patch("cs_tool.topics.runtime", lambda *_: {"pay": {"state": "open", "pid": 0, "name": ""}}), \
             mock.patch("cs_tool.opener.new_terminal", lambda rec: print("would open:", rec.get("prompt") or rec["id"])):
         print(srv.url, flush=True)
         srv.run()
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])

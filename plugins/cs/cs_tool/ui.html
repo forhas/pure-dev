@@ -37,7 +37,7 @@ h1,h2,h3,p,ul{margin:0;padding:0} ul{list-style:none}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;text-align:left} button:disabled{opacity:.5;cursor:default}
 a{color:inherit;text-underline-offset:3px}
-h2,p,li,strong,.item b,.item span,.go b,.go span,.t,.tk div{unicode-bidi:plaintext}  /* Hebrew text reads right to left */
+h2,p,li,strong,.item b,.item span,.go b,.go span,.t,.when-list li{unicode-bidi:plaintext}  /* Hebrew text reads right to left */
 :focus-visible{outline:2px solid var(--act);outline-offset:2px} header :focus-visible,#list :focus-visible{outline-color:var(--you)}
 input,textarea,select{padding:8px 11px;border:1px solid var(--strong);border-radius:8px;background:var(--bg);max-width:100%}
 ::placeholder{color:var(--mut);opacity:1}
@@ -102,7 +102,7 @@ kbd{font:600 12px/1 "Segoe UI",system-ui,sans-serif;padding:4px 7px;border-radiu
 .hd .link:hover{background:var(--line)}
 .row,.fix,.go{padding:15px 18px} .row+.row,.row+.form,.form+.row,.fix+.fix,.go+.go{border-top:1px solid var(--line)} .block>.form{padding:16px 18px;margin:0}
 .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;align-items:start}
-.line p,.fix p,.tk p{color:var(--mut);font-size:14.5px;max-width:68ch;margin-top:2px} .line p.red,.fix p.red{color:var(--red)}
+.line p,.fix p{color:var(--mut);font-size:14.5px;max-width:68ch;margin-top:2px} .line p.red,.fix p.red{color:var(--red)}
 .line .acts{justify-content:flex-end}
 .t{font-weight:700;font-size:16.5px;line-height:1.35;letter-spacing:-.008em;padding:0;overflow-wrap:anywhere} .t:hover{text-decoration:underline;text-underline-offset:4px}
 .when{color:var(--mut);font-size:13.5px;margin-left:10px;white-space:nowrap}
@@ -125,9 +125,30 @@ code{font:13.5px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;backg
 .fix input{width:19px;height:19px;margin:2px 0 0;accent-color:var(--act)}
 .fix .acts,.row.line .acts{align-self:start;margin-top:-4px}
 .apply{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:14px 18px;border-top:1px solid var(--line);background:var(--wash);position:sticky;bottom:0}
-.ep{margin-top:16px;border:1px solid var(--line);border-radius:var(--r);overflow:hidden} .ep>summary{padding:14px 18px;width:auto;background:var(--wash);display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline} .ep>summary>*{grid-column:2} .ep>summary::before{grid-row:1;align-self:center} .ep>summary b{font-size:18px;font-weight:700;letter-spacing:-.012em} .ep>summary span{color:var(--mut);font-size:14.5px} .ep>summary:hover b{text-decoration:underline;text-underline-offset:4px}
-.tk{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px 14px;padding:13px 18px;border-top:1px solid var(--line);align-items:start} .tk>.mut{font-size:14px;font-weight:600;padding-top:1px} .tk>div>b{font-weight:650} .tk p{display:flex;flex-wrap:wrap;gap:4px 9px;margin-top:5px}
-.ask{padding:16px 18px;margin:0 18px 16px;border-radius:10px;background:var(--youwash);display:flex;flex-wrap:wrap;gap:10px} .next+.ask{margin:10px 0} .ask p{flex:1 0 100%;max-width:70ch} .ask .cmd{flex:1 0 100%}
+.top{display:flex;gap:4px 18px;align-items:baseline} .top h2{flex:1}
+.glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;margin-top:18px;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.cell{padding:12px 16px 13px;min-width:0;display:grid;gap:3px;align-content:start} .cell+.cell{border-left:1px solid var(--line)} button.cell:hover{background:var(--wash)} .cell:focus-visible{outline-offset:-3px;border-radius:var(--r)}
+.what{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14.5px;white-space:nowrap} .what b{margin-left:auto;font-size:19px;line-height:1.2} .cell.you{background:var(--youwash)} .cell.you:hover{background:color-mix(in oklch,var(--youwash) 88%,var(--ink))} .cell.you .i{color:var(--youtext)} .top{unicode-bidi:isolate}
+.cell>.top{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:14px} .cell.you>.top{color:inherit}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px} .tools input{flex:1 1 200px} .tools select{min-width:0;flex:0 1 190px;text-overflow:ellipsis}
+.nudge{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:14px;padding:9px 10px 9px 16px;min-height:52px;border-radius:var(--r);background:var(--youwash)} .nudge p{flex:1 1 240px;max-width:76ch} .nudge .i{color:var(--youtext)}
+.nudge>:last-child:not(p){margin-left:auto} .nudge.off{background:var(--parkedwash);border:1px solid var(--line)} .nudge.off .i{color:var(--mut)} .nudge .b{background:transparent;border-color:currentColor} .nudge .b:hover:not([aria-disabled]){background:color-mix(in oklch,var(--youwash) 85%,var(--ink))}
+.hd.now{background:var(--you);color:var(--youink)} .hd.now h3[data-n]::after{background:oklch(.25 .05 50/.14)} .hd .b{margin-block:-4px}
+.hd.sub{min-height:0;padding-block:10px;border-top:1px solid var(--line)} .hd.sub h3{font-size:16px} .hd+.hd.sub{border-top:0}
+.tr{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:4px 14px;padding:13px 18px;align-items:center;border-top:1px solid var(--line)} .hd+.tr,.hd+.st,.big>.tr:first-of-type{border-top:0} .rest{border-top:1px solid var(--line)} .hd+.rest{border-top:0} .rest>summary{background:none;font-size:15px;font-weight:600;color:var(--mut)} .rest>summary:hover{color:var(--ink)} .big[open]>summary{border-bottom:1px solid var(--line)}
+.tr p,.st p{color:var(--mut);font-size:14.5px;max-width:76ch;margin-top:2px;unicode-bidi:isolate} .tr p b,.st p b{color:var(--ink);font-weight:650} .tr .red,.st .red{color:var(--red)} .k{display:flex;align-items:center;gap:9px;color:var(--mut);font-weight:600;font-size:14px}
+label.k{cursor:pointer;margin:-13px -14px -13px -18px;padding:13px 14px 13px 18px;align-self:stretch} .k input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--act)} .block:has(label.k) .tr{grid-template-columns:112px minmax(0,1fr) auto}
+.tr .acts{justify-content:flex-end} .tr.first{padding-block:17px} .tr.first .t{font-size:20px;letter-spacing:-.014em} .tr .dot{width:9px;height:9px;margin-right:7px} .tr.busy .t,.tr.busy .k{color:var(--mut)} .t{max-width:100%}
+.doing{display:inline-flex;align-items:center;font-weight:600;font-size:14.5px;padding:7px 0}
+.ref{padding:0;font-weight:600;color:inherit;text-decoration:underline;text-decoration-color:var(--strong);text-underline-offset:3px} .ref:hover{color:var(--ink);text-decoration-color:currentColor}
+.b[aria-disabled],.link[aria-disabled]{opacity:.55;cursor:default}
+.tr+.ask{margin-top:4px} .hd+.ask{margin-top:16px} .say{padding:12px 18px 0} .more{padding:8px 9px;border-top:1px solid var(--line)}
+.st{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:4px 24px;padding:15px 18px;border-top:1px solid var(--line)} .big>.st:first-of-type{border-top:0} .st .t{font-size:18px} .st .now{grid-column:1/-1;max-width:none;color:var(--ink);display:flex;flex-wrap:wrap;gap:2px 22px;margin-top:3px} .st .now .mut{color:var(--mut)} .st .now.red{color:var(--red)}
+.st .two{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pr{font-size:14px;font-weight:600;padding-top:3px} .bar{height:7px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:6px} .bar i{display:block;height:100%;background:var(--run)} .move{display:flex;gap:7px;align-items:flex-start} .move .i{margin-top:2px} .move.you .i{color:var(--youtext)} .move.parked{color:var(--mut)}
+.back{margin:-12px 0 14px -9px}
+.when-list li{padding:10px 18px} .when-list li+li{border-top:1px solid var(--line)}
+.ask{padding:16px 18px;margin:0 18px 16px;border-radius:10px;background:var(--youwash);display:flex;flex-wrap:wrap;gap:10px} .next+.ask{margin:10px 0} .ask p{flex:1 0 100%} .ask .cmd{flex:1 0 100%}
 .talk{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:28px} .talk .cmd{flex:1 0 100%}
 .wait i{display:block;height:15px;border-radius:7px;background:var(--line);margin:12px 0} .wait i:nth-child(2){width:78%} .wait i:nth-child(3){width:52%}
 #tip{position:fixed;inset:auto;margin:0;border:0;padding:8px 12px;max-width:290px;border-radius:8px;background:oklch(.17 .015 172);color:oklch(.98 .005 172);font-size:13.5px;line-height:1.45;pointer-events:none;box-shadow:0 2px 8px oklch(.1 .02 172/.35)} #tip kbd{margin-left:8px;border-color:oklch(.5 .02 172);background:none;color:inherit}
@@ -143,7 +164,8 @@ code{font:13.5px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;backg
 @media (max-width:820px){
   body{height:auto;display:block} .desk{grid-template-columns:minmax(0,1fr)} #list{overflow:visible} #pane{padding:24px 20px 60px;border-radius:16px 16px 0 0;overflow:visible} header .r{margin-left:0}
 }
-@media (max-width:560px){.tk{grid-template-columns:minmax(0,1fr) auto} .tk>.mut{grid-column:1/-1} .line{grid-template-columns:minmax(0,1fr)} .line .acts{justify-content:flex-start}}
+@media (max-width:1060px){.glance{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row} .cell:nth-child(odd){border-left:0} .cell:nth-child(n+3){border-top:1px solid var(--line)} .tr.many{align-items:start} .tr.many .k{padding-top:2px} .tr.many .acts{margin:4px 0 0;grid-column:2/-1;justify-content:flex-start}}
+@media (max-width:560px){.tr,.block:has(label.k) .tr{grid-template-columns:minmax(0,1fr) auto} .k,.tr.many .acts{grid-column:1/-1} label.k{margin-block:-13px 0;padding-bottom:0} .st{grid-template-columns:minmax(0,1fr)} .line{grid-template-columns:minmax(0,1fr)} .line .acts{justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -253,6 +275,9 @@ const TIPS = {
   "Read draft": "Show the unsent mail here", "Edit": "Write it in your own words. A review keeps them", "Apply": "A Claude session opens, checks this one fix again and applies it",
   "Start": "See what starting does, then confirm", "Finish it": "See what finishing does, then confirm", "Reopen": "Put it back into the list",
   "Talk it through": "Open a Claude session that goes through the project with you", "Edit next action": "Write what comes next in this session yourself",
+  "Accept": "You agree to the text as it is now. Work on it may start. You can undo this", "Into an epic\u2026": "Accept it as part of an epic", "Drop": "It will not be done. You can undo this",
+  "Mark delivered\u2026": "Say in which release the customer got the ticked tickets", "Close epic": "Mark the epic as done. You can undo this", "Look at it": "Show what is known about it",
+  "Add detail": "See what this does, then confirm", "Hide": "Hide the command", "Back to the Board": "Return to the list",
   "Change status": "Say whose move this session is", "Let the review decide": "Drop your own words and use the review's"};
 const button = (label, key, onclick, cls = "b", props = {}) => h("button", {class: cls, "data-k": key, "data-tip": TIPS[label], "aria-description": TIPS[label], type: "button", onclick, ...props}, label);
 const outside = (label, url, cls = "b") => /^https:\/\//.test(url || "") && h("a", {class: cls, href: url, target: "_blank", rel: "noopener noreferrer"}, label);
@@ -288,7 +313,7 @@ function plain() {
       next: {text: t.action, kind: t.kind === "note" ? "none" : "open_session", target: "rec:" + t.id}, members: [{id: t.id, verdict: "keep", reason: "", evidence: [], carry: []}]});
     if (rows.length) groups.push({title, move, matters: rows.map(t => "rec:" + t.id)});
   }
-  return {state: "idle", reviewed: "", overview: "", with: [], changes: 0, warnings: [], matters, groups, fixes: [], dismissed: [], evidence: {}, plan: [], done: [], talk: false, tickets_synced: ""};
+  return {state: "idle", reviewed: "", overview: "", with: [], changes: 0, warnings: [], matters, groups, fixes: [], dismissed: [], evidence: {}, board: null, done: [], talk: false, tickets_synced: ""};
 }
 const page = () => data.pages[project] || plain();
 const real = m => m.id !== "unsorted" && !m.id.startsWith("rec:");
@@ -341,8 +366,12 @@ async function openSession(id) {
 }
 const isLive = t => t.runtime === "running" || t.runtime === "open";
 async function begin(kind, target, key) {
+  const name = mark(kind + target);
+  if (underway.has(name)) return;
+  underway.set(name, true);
   const out = await send("start", {kind, target});
-  if (out.ok) { ask = null; toast(out.message); }
+  underway.delete(name);
+  if (out.ok) { ask = null; if (kind === "start") opened.add(mark(target)); toast(out.message); }
   else if (out.command) commands.set(key, out.command);
   draw(true);
 }
@@ -361,7 +390,7 @@ function askBox(key, explain, label, kind, target) {
     button("Cancel", "no" + key, () => { ask = null; draw(true); }), commands.has(key) && commandBox(key, commands.get(key)));
 }
 const startAsk = key => askBox("start" + key, "This opens a new Claude Code session in a terminal. It builds " + key + " in its own worktree, opens a pull request, has it reviewed and merges it.", "Start " + key, "start", key);
-const askFor = key => button("Start", "ask" + key, () => { ask = ask === key ? null : key; draw(true, "do" + key); });
+const finishAsk = key => askBox("finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key);
 
 function nextStep(m) {
   const {text, kind, target} = m.next, known = page().evidence[target] || {}, draft = drafts.get(target), key = target.split(":").pop();
@@ -379,7 +408,7 @@ function nextStep(m) {
     h("div", {}, h("span", {class: "mut"}, icon(m.move), [text && line, m.due, m.typed_next && "You wrote this"].filter(Boolean).join(" \u00b7 ")), h("strong", {}, text || line)),
     h("div", {class: "acts"}, acts, real(m) && button("Edit", "editm", () => { form = {kind: "matter", id: m.id, text: text, was: m.typed_next ? null : text, move: m.move, person: m.person}; draw(true, "mtext"); }, "link"))),
     kind === "start_ticket" && startAsk(key),
-    kind === "finish_run" && askBox("finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key),
+    kind === "finish_run" && finishAsk(key),
     draft && h("section", {class: "letter"}, h("div", {class: "hd"}, icon("mail"), h("p", {}, "Draft, not sent. " + [draft.people, draft.subject].filter(Boolean).join(" \u00b7 ")), button("Copy text", "copydraft", () => copy(draft.text))),
       h("div", {class: "text", dir: "auto"}, draft.text))];
 }
@@ -481,7 +510,7 @@ function matterPage(m) {
     fixes.length > 0 && block("Out of step", "house", "", fixes.length, fixes.map(f => fixRow(f, false)))];
 }
 
-// ---- overview, fixes, plan, closed, all projects
+// ---- overview, fixes, closed, all projects
 
 function fixRow(f, box) {
   const busy = f.state === "applying";
@@ -500,14 +529,6 @@ function fixesPage() {
       h("span", {class: "mut sm"}, "Closing, which can be undone, and changes of tickets happen at once. The rest is done by a Claude session that opens."))),
     away.length > 0 && fold("away", count(away.length, "proposal") + " you turned down", "block big", false, away.map(f => h("div", {class: "row line"},
       h("div", {}, f.text, h("p", {}, f.reason)), h("div", {class: "acts"}, button("Bring back", "bb" + f.id, () => send("dismiss", {id: f.id, back: true}), "link")))))];
-}
-
-function planPage() {
-  const p = page(), synced = p.tickets_synced ? new Date(p.tickets_synced) : null;
-  return [h("h2", {}, "Plan"), h("p", {class: "state"}, "Every open ticket, under its epic. Finished tickets and closed epics are hidden." + (synced && !isNaN(synced) ? " The ticket list is from " + day(synced) + "." : "")),
-    p.plan.length ? h("section", {}, p.plan.map(e => fold("ep" + e.key, [h("b", {}, e.title), h("span", {}, [e.key, e.note].filter(Boolean).join(". ") + ".")], "ep", e.tickets.some(t => t.start), e.tickets.map(t => [
-      h("div", {class: "tk"}, h("span", {class: "mut"}, outside(t.key, t.url, "") || t.key), h("div", {}, h("b", {}, t.title), h("p", {}, t.status && h("span", {class: "pill"}, t.status), t.why)),
-        t.start ? askFor("start" + t.key) : h("span", {})), startAsk(t.key)])))) : h("p", {class: "state mut"}, p.state === "idle" ? "No open tickets are known here." : "Reading the tickets...")];
 }
 
 const go = (id, title, sub, first) => h("button", {class: first ? "go first" : "go", type: "button", "data-k": "go" + id, onclick: () => show(id)}, h("b", {}, title), h("span", {}, sub), icon("next"));
@@ -535,32 +556,266 @@ function allPage() {
     !data.summary.length && h("p", {class: "state"}, "No projects yet. A project appears here after your first prompt in a Claude Code session in its folder.")];
 }
 
+// ---- the board
+
+/* Its groups, in their order. The server says which one a ticket is in, so none is missing or shown twice. */
+const LANES = [["start-next", "Start next", "next", "now"], ["in-progress", "In progress", "session", ""], ["to-decide", "To decide", "you", "you"],
+  ["merged", "Merged, not delivered", "done", ""], ["blocked", "Blocked and on hold", "parked", ""], ["needs-detail", "Needs detail", "note", ""]];
+const STAGES = {"to-decide": "To decide", "needs-detail": "Needs detail", "can-start": "Can start", blocked: "Blocked", "on-hold": "On hold", "in-progress": "In progress",
+  merged: "Merged, not delivered", delivered: "Delivered", done: "Done", dropped: "Dropped", open: "Open epic"};
+const DOING = {accept: "Accepting\u2026", deliver: "Marking as delivered\u2026", close_epic: "Closing\u2026"};
+const ROWS = 8;     // a longer group shows these first
+const wide = new Set(), leftOut = new Set(), opened = new Set(), underway = new Map(), refused = new Map(), turns = [];
+let flying = 0, release = "";
+
+const board = () => page().board;
+const nameOf = t => t.key || "#" + t.number;
+const ticketOf = key => board() && board().tickets.find(t => nameOf(t) === key);
+const epicOf = t => board().epics.find(e => e.key === t.epic);
+const openEpics = () => board().epics.filter(e => e.stage === "open");
+const mark = key => project + "\n" + key;
+const auto = text => h("span", {dir: "auto"}, text);
+const isoDay = iso => iso && !isNaN(new Date(iso)) ? day(new Date(iso)) : "";
+const dotted = parts => parts.flat().filter(Boolean).flatMap((x, i) => i ? [" \u00b7 ", x] : [x]);
+const minutesAgo = n => n < 1 ? "just now" : n < 60 ? n + " min ago" : n < 2880 ? Math.floor(n / 60) + " h ago" : Math.floor(n / 1440) + " days ago";
+const groupOf = args => ((!args.keys && ticketOf(args.key)) || {}).group;
+/* Why the last change of a ticket was refused, until the ticket moves on or is changed again. */
+const refusal = (key, args = {key}) => { const no = refused.get(mark(key)); return no && no.group === groupOf(args) ? no.text : ""; };
+function busyWith(key) {
+  const other = board().changing.find(c => c.keys.includes(key));
+  return underway.get(mark(key)) || other && (DOING[other.op] || "Changing\u2026");
+}
+
+/* A browser has six connections, and a change takes seconds: some wait here, so that the rest of the window goes on. */
+async function inTurn(work) {
+  if (flying >= 3) await new Promise(go => turns.push(go));
+  flying++;
+  try { return await work(); } finally { flying--; turns.shift()?.(); }
+}
+addEventListener("beforeunload", e => { if (turns.length) e.preventDefault(); });
+
+/* Marks the tickets at once with `say`, and sends one change. Refused, they are as before, with the reason. */
+async function sendTicket(op, args, say, at = project) {
+  const names = (args.keys || [args.key]).map(k => at + "\n" + k), reason = args.keys ? at + "\ndeliver" : names[0], group = groupOf(args);
+  if (names.some(n => underway.has(n))) return;
+  for (const n of names) underway.set(n, say);
+  refused.delete(reason);
+  // The keyboard goes on with the same button of the next row.
+  const kind = {accept: "ac", move: "dr"}[op], same = spots().map(e => e.dataset.k).filter(k => kind && k.startsWith(kind)), i = same.indexOf(kind + args.key);
+  draw(true, i < 0 ? "tt" + (args.key || args.keys[0]) : same[i + 1] || same[i - 1] || "tt" + args.key);
+  const out = await inTurn(() => api({action: "ticket", project: at, op, args}));
+  for (const n of names) underway.delete(n);
+  if (out.ok) toast(out.message, out.undo && (() => sendTicket(out.undo.op, out.undo.args, "Undoing\u2026", at)));
+  else refused.set(reason, {group, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
+  draw();
+  return out;
+}
+
+/* Why nothing can be changed now, or "". */
+const off = () => !connected ? "The window has lost its server. Run \"cs ui\" again." : board().offline ? "The tickets cannot be reached, so nothing can be changed now." : "";
+function change(label, key, onclick, cls = "b", no = off()) {
+  return button(label, key, no ? () => toast(no) : onclick, cls, no ? {"aria-disabled": "true", "data-tip": no, "aria-description": no} : {});
+}
+const showTicket = key => button(key, "to" + key, () => show("ticket:" + key), "ref", {"data-tip": (ticketOf(key) || {}).title});
+const titleOf = (key, title) => h("button", {class: "t", type: "button", dir: "auto", "data-k": "tt" + key, onclick: () => show("ticket:" + key)}, title);
+const pulls = t => t.prs.map(url => outside("Pull request " + url.split("/").pop(), url, ""));
+const sessionOf = t => { const all = t.sessions.map(topic).filter(Boolean); return all.find(isLive) || all.find(s => !s.closed); };
+
+/* What there is to know about a ticket in its group, most important first. */
+function about(t) {
+  const wait = t.open ? t.waits_for : [], session = sessionOf(t), next = board().start_next.find(e => e.key === t.key), refs = wait.filter(w => w.open).map(w => w.key ? showTicket(w.key) : auto(w.title));
+  return [
+    t.open && t.accepted === "changed" && h("b", {}, "Its text changed since you accepted it"),
+    t.finish && h("b", {}, "Merged, but the run stopped before it recorded the result"),
+    t.group === "start-next" && (opened.has(mark(t.key)) ? "You opened a session for it" : next && next.reason),
+    t.group === "to-decide" && !t.problem && (!t.key ? "Has no number yet: accepting gives it one" : isoDay(t.created) && "Written on " + isoDay(t.created)),
+    t.group === "in-progress" && [
+      session && isLive(session) && h("span", {}, h("span", {class: "dot " + session.runtime, "aria-hidden": "true"}), RUNTIME[session.runtime]),
+      t.claim && "On " + (t.claim.mine ? "this computer" : t.claim.machine) + (isoDay(t.claim.at) && " since " + isoDay(t.claim.at))],
+    t.hold && ["On hold: ", auto(t.hold)],
+    refs.length > 0 && h("span", {}, "Waits for ", refs.flatMap((r, i) => i ? [i === refs.length - 1 ? " and " : ", ", r] : [r])),
+    wait.filter(w => w.dropped).map(w => (w.key || w.title) + " was dropped, so it no longer waits for it"),
+    t.open && t.questions.length > 0 && h("span", {}, count(t.questions.length, "open question") + ": ", auto(t.questions[0])),
+    !t.open && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
+    pulls(t)].map(x => Array.isArray(x) && typeof x[0] === "string" ? h("span", {}, x) : x);
+}
+
+const toggle = (key, focus) => () => { ask = ask === key ? null : key; draw(true, focus); };
+const accept = (t, epic) => sendTicket("accept", {key: nameOf(t), seen: t.text_sha, ...(epic ? {epic} : {})}, DOING.accept);
+function actsOf(t) {
+  const key = nameOf(t), session = sessionOf(t);
+  if (t.problem) return outside("Open on GitHub", t.url);
+  if (t.finish) return change("Finish it", "fi" + key, toggle("finish" + key, "dofinish" + key), "b p");
+  if (t.open && t.accepted !== "yes" && (t.group === "to-decide" || t.group === "in-progress")) return [change("Accept", "ac" + key, () => accept(t), "b p"),
+    t.group === "to-decide" && [!t.epic && openEpics().length > 0 && change("Into an epic\u2026", "in" + key, () => { ask = null; form = {kind: "into", id: key, epic: openEpics()[0].key}; draw(true, "into"); }, "link"),
+      change("Drop", "dr" + key, () => sendTicket("move", {key, to: "dropped"}, "Dropping\u2026"), "link")]];
+  if (t.group === "start-next") return change("Start", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : "b p");
+  if (t.group === "needs-detail") return change("Add detail", "ad" + key, toggle("improve" + key, "doimprove" + key));
+  return t.group === "in-progress" && session && button("Open session", "os" + key, () => openSession(session.id));
+}
+function asksOf(t) {
+  const key = nameOf(t), session = t.sessions.includes(expanded) && topic(expanded);
+  if (form && form.kind === "into" && form.id === key) {
+    const select = h("select", {"aria-label": "Epic", "data-k": "into", onchange: () => { form.epic = select.value; }}, openEpics().map(e => h("option", {value: e.key, selected: e.key === form.epic}, e.title)));
+    return h("form", {class: "ask", onsubmit: e => { e.preventDefault(); const epic = form.epic; form = null; accept(t, epic); }},
+      h("p", {}, "Accept " + key + " as part of this epic:"), select, h("button", {class: "b p", "data-tip": "Work on it may start, in the order of the epic"}, "Accept into it"), cancel());
+  }
+  return [startAsk(key), finishAsk(key),
+    askBox("improve" + key, "This opens a new Claude Code session in a terminal. It goes through the open questions of " + key + " with you and writes your answers into the ticket.", "Add detail to " + key, "improve", key),
+    session && session.command && h("div", {class: "ask"}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox(session.id, session.command), button("Hide", "hide", () => { expanded = null; draw(true); }))];
+}
+
+function ticketRow(t, buttons, more = {}) {
+  const key = nameOf(t), busy = busyWith(key), no = refusal(key), epic = epicOf(t);
+  return [h("div", {class: "tr" + (more.first ? " first" : "") + (busy ? " busy" : "") + (t.group === "to-decide" ? " many" : "")},
+    more.tick && !busy ? h("label", {class: "k"}, more.tick, key) : h("span", {class: "k"}, key),
+    h("div", {}, titleOf(key, t.title || "Without a title"), h("p", {}, dotted([epic && !more.inside && auto(epic.title), ...about(t)])),
+      t.problem && h("p", {class: "red"}, t.problem), no && h("p", {class: "red"}, "Not done. " + no)),
+    h("div", {class: "acts"}, busy ? h("span", {class: "doing"}, h("span", {class: "dot running", "aria-hidden": "true"}), busy) : buttons)), !busy && asksOf(t)];
+}
+
+const recent = field => (a, b) => (b[field] || "").localeCompare(a[field] || "");
+function inLane(id, tickets) {
+  const rows = tickets.filter(t => t.group === id), order = board().start_next.map(e => e.key), needsYou = t => t.finish || t.accepted !== "yes";
+  if (id === "start-next") rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  if (id === "in-progress") rows.sort((a, b) => needsYou(b) - needsYou(a) || recent("last_activity")(a, b));
+  if (id === "to-decide") rows.sort(recent("created"));
+  if (id === "merged" || id === "done") rows.sort(recent("closed"));
+  return rows;
+}
+/* The first rows of a long list, and a button for the rest. */
+function some(id, rows, draws, limit = ROWS) {
+  const all = wide.has(id) || rows.length <= limit + 1;
+  return [(all ? rows : rows.slice(0, limit)).map(draws), !all && h("div", {class: "more"}, button("Show " + (rows.length - limit) + " more", "more" + id, () => { wide.add(id); draw(true); }, "link", {"data-tip": "Show all " + rows.length}))];
+}
+
+function lane([id, title, sign, cls], rows) {
+  if (!rows.length) return "";
+  const free = id === "merged" ? rows.filter(t => !t.problem && !busyWith(t.key)) : [], on = free.filter(t => !leftOut.has(mark(t.key)));
+  const asking = id === "merged" && form && form.kind === "deliver", no = refusal("deliver", {});
+  const tick = t => { const box = h("input", {type: "checkbox", "data-k": "tick" + t.key, "aria-label": "Delivered: " + t.key + " " + t.title, checked: !leftOut.has(mark(t.key)),
+    onchange: () => { leftOut[box.checked ? "delete" : "add"](mark(t.key)); draw(true); }}); return box; };
+  return h("section", {class: "block", id: "lane-" + id}, head(title, sign, cls, rows.length, id === "merged" && !asking && free.length > 0 &&
+      change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", release}; wide.add("merged"); draw(true, "release"); }, "b", off() || (on.length ? "" : "Tick the tickets that were delivered."))),
+    asking && deliverForm(on), id === "merged" && no && h("p", {class: "red say"}, "Not done. " + no),
+    some(id, rows, (t, i) => ticketRow(t, actsOf(t), {first: id === "start-next" && !i, tick: free.includes(t) && tick(t)})));
+}
+function deliverForm(on) {
+  const known = [...new Set(board().tickets.filter(t => t.release).sort(recent("closed")).map(t => t.release))];
+  const text = h("input", {"aria-label": "Release", "data-k": "release", list: "releases", autocomplete: "off", required: true, maxlength: 100, placeholder: "Release", value: form.release, oninput: () => { form.release = text.value; }});
+  return h("form", {class: "ask", onsubmit: async e => {
+    e.preventDefault();
+    release = form.release.trim();
+    if (!release || !on.length) return;
+    form = null;
+    if ((await sendTicket("deliver", {keys: on.map(t => t.key), release}, DOING.deliver))?.ok) release = "";
+  }}, h("p", {}, "In which release did the customer get " + (on.length === 1 ? on[0].key : "these " + on.length + " tickets") + "?" + (known.length ? " The last one was " + known[0] + "." : "")), text,
+    h("datalist", {id: "releases"}, known.map(r => h("option", {value: r}))), h("button", {class: "b p", disabled: !on.length, "data-tip": "Writes the release on each ticked ticket"}, "Mark " + count(on.length, "ticket") + " delivered"), cancel());
+}
+
+/* An epic in "Where we stand": how far it is, what is running, what comes next, and what is in the way. */
+function epicRow(e, alone) {
+  const inside = board().tickets.filter(t => t.epic === e.key && t.group), row = ticketOf(e.key) || {}, of = id => inLane(id, inside), running = of("in-progress"), next = of("start-next"), blocked = of("blocked");
+  const first = (label, list) => list.length > 0 && h("span", {}, label + " ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": label + list[0].key, "data-tip": nameOf(list[0]), onclick: () => show("ticket:" + nameOf(list[0]))}, list[0].title), list.length > 1 && " and " + (list.length - 1) + " more");
+  const held = blocked.filter(t => t.hold), waiting = blocked.filter(t => !t.hold && t.waits_for.some(w => w.open)), on = [...new Set(waiting.flatMap(t => t.waits_for.filter(w => w.open).map(w => w.key || w.title)))];
+  const way = [waiting.length > 0 && count(waiting.length, "ticket waits", "tickets wait") + " for " + on.slice(0, 2).join(" and ") + (on.length > 2 ? " and " + (on.length - 2) + " more" : ""), held.length > 0 && held.length + " on hold",
+    of("needs-detail").length > 0 && count(of("needs-detail").length, "needs detail", "need detail"), of("to-decide").length > 0 && of("to-decide").length + " to decide",
+    ...e.done_when.filter(d => d.kind === "external" && !d.met).map(d => auto(d.text))];
+  const now = [first("Running:", running), first("Next:", next), way.some(Boolean) && h("span", {class: "mut"}, "In the way: ", dotted(way))];
+  return h("div", {class: "st"}, h("div", {}, !alone && titleOf(e.key, e.title), e.goal && h("p", {dir: "auto"}, e.goal)),
+    h("div", {class: "pr"}, e.total ? [e.done + " of " + e.total + " done", h("div", {class: "bar", "aria-hidden": "true"}, h("i", {style: "width:" + e.done / e.total * 100 + "%"}))] : h("span", {class: "mut"}, "No tickets yet")),
+    now.some(Boolean) && h("p", {class: "now"}, now), e.total > 0 && e.done === e.total && !now.some(Boolean) && h("p", {class: "now"}, "All its tickets are done."), row.problem && h("p", {class: "now red"}, row.problem),
+    e.goal_state === "invalid" && h("p", {class: "now red"}, "Its \u201cDone when\u201d list cannot be read, so nobody can say whether it is finished: " + ((e.goal_errors || []).join("; ") || "look at its text") + "."));
+}
+const otherRow = m => h("div", {class: "st"}, h("div", {}, h("button", {class: "t", type: "button", dir: "auto", "data-k": "ot" + m.id, onclick: () => show(m.id)}, m.title), m.state && h("p", {class: "two", dir: "auto"}, m.state)),
+  h("div", {class: "pr move " + m.move}, icon(m.move), m.move === "you" ? "Your move" : m.move === "person" ? h("span", {}, "Waiting for ", auto(m.person)) : "Parked"), m.next.text && h("p", {class: "now"}, h("span", {}, "Next: ", auto(m.next.text))));
+
+const look = {q: "", epic: ""};
+const findTicket = h("input", {type: "search", id: "findticket", "data-k": "findticket", placeholder: "Find a ticket", "aria-label": "Find a ticket", oninput: () => { look.q = findTicket.value.trim().toLowerCase(); draw(true); }});
+const pickEpic = h("select", {id: "pickepic", "data-k": "pickepic", "aria-label": "Epic", onchange: () => { look.epic = pickEpic.value; draw(true); }});
+const tools = h("div", {class: "tools"}, findTicket, pickEpic);
+function resetLook() { look.q = look.epic = findTicket.value = pickEpic.value = ""; }
+const says = (...words) => !look.q || words.join(" ").toLowerCase().includes(look.q);
+const hit = t => (!look.epic || (look.epic === "-" ? !t.epic : t.epic === look.epic)) && says(nameOf(t), t.title, t.hold, t.release, (epicOf(t) || {}).title);
+
+function nudgeRow(n) {
+  const inside = board().tickets.some(t => t.epic === n.key && t.open), epic = board().epics.find(e => e.key === n.key), busy = n.key && busyWith(n.key), no = n.kind === "epic-complete" && refusal(n.key);
+  return h("div", {class: "nudge"}, icon("you"), h("p", {}, n.text, inside && n.kind === "epic-complete" && " It still has open tickets.", no && h("span", {class: "red"}, " Not done. " + no)),
+    busy ? h("span", {class: "doing"}, busy) : n.kind === "epic-complete" && epic && epic.closable && !inside ? change("Close epic", "ce" + n.key, () => sendTicket("close_epic", {key: n.key}, DOING.close_epic))
+      : n.key && ticketOf(n.key) && button("Look at it", "nu" + n.key, () => show("ticket:" + n.key)));
+}
+
+function boardPage() {
+  const b = board(), tickets = b.tickets.filter(t => t.group && hit(t)), filtered = look.q || look.epic, lanes = LANES.map(l => [l, inLane(l[0], tickets)]), done = inLane("done", tickets);
+  const epics = openEpics().filter(e => look.epic ? e.key === look.epic : says(e.key, e.title, e.goal)), active = epics.filter(e => e.active), rest = epics.filter(e => !e.active);
+  const other = look.epic && look.epic !== "-" ? [] : b.other.filter(m => says(m.title, m.state, m.person, m.next.text));
+  const options = [["", "All epics"], ...openEpics().map(e => [e.key, e.title]), ["-", "No epic"]], same = JSON.stringify(options);
+  if (pickEpic.dataset.options !== same) {
+    if (!options.some(([k]) => k === look.epic)) look.epic = "";
+    pickEpic.dataset.options = same; pickEpic.replaceChildren(...options.map(([k, name]) => h("option", {value: k}, name))); pickEpic.value = look.epic;
+  }
+  const reach = id => { const at = $("lane-" + id), title = all$(at, ".t"); at.scrollIntoView({block: "start"}); title?.focus({preventScroll: true}); };
+  const cell = ([[id, title, sign], rows]) => rows.length > 0 ? h("button", {class: "cell " + (id === "to-decide" ? "you" : ""), type: "button", "data-k": "cell" + id, "data-tip": "Go to \u201c" + title + "\u201d", onclick: () => reach(id)},
+    h("span", {class: "what"}, icon(sign), title.replace("Merged, not", "Not"), h("b", {}, String(rows.length))), h("span", {class: "top", dir: "auto"}, rows[0].title)) : (id !== "merged" || b.delivers) && h("div", {class: "cell"}, h("span", {class: "what"}, icon(sign), title), h("span", {class: "top"}, "Nothing"));
+  const age = b.synced && minutesAgo(b.age);
+  return [h("div", {class: "top"}, h("h2", {}, "Board"), !b.offline && h("span", {class: "mut sm", "data-tip": b.synced && new Date(b.synced).toLocaleString()}, "Tickets read " + age)),
+    b.offline && h("div", {class: "nudge off", role: "status"}, icon("parked"), h("p", {}, h("b", {}, b.synced ? "This list is from " + age + ". " : "The tickets have not been read yet. "), b.offline + (b.synced ? " Until it works again, nothing can be changed here." : ""))),
+    b.nudges.slice(0, 2).map(nudgeRow),
+    b.tickets.length > 0 && [h("div", {class: "glance"}, lanes.slice(0, 4).map(cell)), tools],
+    !b.tickets.length && b.synced && h("p", {class: "state"}, "No tickets yet. The first one appears here as soon as it is written."),
+    epics.length + other.length > 0 && h("section", {class: "block"}, head("Where we stand", "house", "", 0), epics.length > 0 && [active.map(e => epicRow(e)),
+        rest.length > 0 && fold(filtered ? "restq" : "rest", count(rest.length, "epic") + (rest.some(e => e.done) ? " not active now" : " not started"), "big rest", !active.length, rest.map(e => epicRow(e)))],
+      other.length > 0 && [h("div", {class: "hd sub"}, h("h3", {"data-n": other.length > 1 && other.length}, "Other work"), h("span", {class: "mut sm"}, "Without a ticket")), some("other", other, otherRow, 5)]),
+    lanes.map(([l, rows]) => lane(l, rows)),
+    done.length > 0 && fold(look.q ? "doneq" : "donelane", "Done (" + done.length + ")", "block big", !!look.q, some("done", done, t => ticketRow(t, actsOf(t)))),
+    filtered && !tickets.length && !epics.length && !other.length && h("p", {class: "state"}, "Nothing matches. ", button("Show everything", "reset", () => { resetLook(); draw(true, "findticket"); }, "b", {"data-tip": "Empty the search and the epic"}))];
+}
+const all$ = (el, what) => el.querySelector?.(what);
+
+/* What the list knows about one ticket or epic. */
+function ticketPage(t) {
+  const key = nameOf(t), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), busy = busyWith(key), no = refusal(key), known = dotted(about(t));
+  const inside = e ? board().tickets.filter(x => x.epic === key && x.group).sort((a, b) => e.order.indexOf(a.key) - e.order.indexOf(b.key)) : [], sessions = t.sessions.map(topic).filter(s => s && !s.closed);
+  return [h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})),
+    h("p", {class: "key"}, outside(key, t.url, "") || key), h("h2", {dir: "auto"}, t.title || "Without a title"),
+    h("p", {class: "state"}, h("b", {}, STAGES[t.stage] || t.stage), t.open && known.length > 0 && [" \u00b7 ", known], !t.open && isoDay(t.closed) && " on " + isoDay(t.closed)),
+    epic && h("p", {class: "state"}, "Part of ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": "ep" + epic.key, "data-tip": epic.key, onclick: () => show("ticket:" + epic.key)}, epic.title)),
+    t.problem && h("p", {class: "state red"}, t.problem), no && h("p", {class: "state red"}, "Not done. " + no),
+    h("div", {class: "talk"}, busy ? h("span", {class: "doing"}, busy) : [actsOf(t), !t.problem && outside("Open on GitHub", t.url)]), !busy && asksOf(t),
+    e && h("section", {class: "block"}, head("Where it stands", "house", "", 0), epicRow(e, true)),
+    e && e.done_when.length > 0 && block("Done when", "done", "", 0, h("ul", {class: "when-list"}, e.done_when.map(d => h("li", {}, h("b", {}, d.met ? "Done: " : "Open: "), auto([d.key, d.text].filter(Boolean).join(" ")))))),
+    inside.length > 0 && h("section", {class: "block"}, head("Its tickets", "next", "", inside.length), some("in" + key, inside, x => ticketRow(x, actsOf(x), {inside: true}), 20)),
+    sessions.length > 0 && block("Sessions", "session", "", sessions.length, sessions.map(s => h("div", {class: "row line"}, h("div", {}, dot(s.runtime), h("b", {dir: "auto"}, s.title), h("span", {class: "when"}, when(s.updated))), h("div", {class: "acts"}, button("Open", "op" + s.id, () => openSession(s.id))))))];
+}
+
 // ---- the frame
 
 const query = () => $("q").value.trim().toLowerCase();
 const matches = t => !query() || [t.title, t.action, t.person, t.context, t.worktree, ...t.later, ...t.refs].join(" ").toLowerCase().includes(query());
 const found = m => !query() || [m.title, m.key, m.state, m.person, m.next.text].join(" ").toLowerCase().includes(query()) || m.members.some(r => topic(r.id) && matches(topic(r.id)));
 
-function show(id) {
+function show(id, at) {
   cur = id; expanded = null; form = null; ask = null;
-  draw(true, "it" + id);
+  draw(true, at || (id.startsWith("ticket:") ? "back" : "it" + id));
+  if (at && document.activeElement?.dataset?.k === at) return;      // back at the row the owner came from
   if (innerWidth <= 820) $("pane").scrollIntoView(); else $("pane").scrollTop = 0;
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     for (const part of $("pane").children) part.animate([{opacity: .2, transform: "translateY(6px)"}, {}], {duration: 200, easing: "cubic-bezier(.22,1,.36,1)"});
 }
-const item = (id, title, sub, due) => h("li", {}, h("button", {class: "item", type: "button", "data-k": "it" + id, "aria-current": String(id === cur), onclick: () => show(id)}, h("b", {}, title), sub && h("span", {}, sub), due && h("span", {class: "due"}, due)));
+const entry = () => cur.startsWith("ticket:") ? "board" : cur;
+const item = (id, title, sub, due) => h("li", {}, h("button", {class: "item", type: "button", "data-k": "it" + id, "aria-current": String(id === entry()), onclick: () => show(id)}, h("b", {}, title), sub && h("span", {}, sub), due && h("span", {class: "due"}, due)));
 
 const group = (title, sign, cls, n, rows) => h("section", {class: "group"}, h("p", {class: "sect " + cls, "data-n": n > 0 && n}, icon(sign), title), h("ul", {}, rows));
 
 function drawList() {
-  const p = page(), fixes = proposals().length, tickets = p.plan.reduce((n, e) => n + e.tickets.length, 0), moves = p.matters.filter(m => m.move === "you").length;
+  const p = page(), fixes = proposals().length, b = p.board, some = (id, what) => { const n = b.tickets.filter(t => t.group === id).length; return n && n + " " + what; }, moves = p.matters.filter(m => m.move === "you").length;
   const groups = p.groups.map(g => ({...g, list: g.matters.map(id => p.matters.find(m => m.id === id)).filter(m => m && found(m))})).filter(g => g.list.length);
   $("items").replaceChildren(...[
-    h("ul", {class: "group"}, item("home", "Overview", [moves ? count(moves, "move") + " for you" : "Nothing for you", fixes && count(fixes, "fix", "fixes")].filter(Boolean).join(", "))),
+    h("ul", {class: "group"}, item("home", "Overview", [moves ? count(moves, "move") + " for you" : "Nothing for you", fixes && count(fixes, "fix", "fixes")].filter(Boolean).join(", ")),
+      b ? item("board", "Board", [some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || "Nothing to start") : ""),
     ...groups.map(g => group(g.title, g.move, g.move, g.list.length, g.list.map(m => item(m.id, m.title, m.next.text, m.due)))),
     query() && !groups.length && h("p", {class: "sect none"}, "Nothing matches your search."),
     group("Housekeeping", "house", "house", 0, [fixes > 0 || p.dismissed.length || cur === "fixes" ? item("fixes", fixes ? count(fixes, "fix", "fixes") + " to approve" : "Fixes", fixes ? "Sessions, tickets and notes out of step" : "Nothing to approve") : "",
-      project !== NONE && (tickets > 0 || p.plan.length > 0 || cur === "plan") ? item("plan", "Plan", count(tickets, "open ticket")) : "",
       topics().some(t => t.closed) || cur === "closed" ? item("closed", "Closed", "Reopen a session or note") : ""]),
   ].filter(Boolean));
 }
@@ -595,13 +850,23 @@ function projectOptions() {
   fill($("addproj"), [["", "No project"]], $("addproj").value || "");
 }
 
+const spots = () => [...document.querySelectorAll("#pane [data-k]")];
+/* The Board's search stays where it is: taken out and put back, it would lose an open list and half-typed text. */
+function fillPane(parts) {
+  const at = parts.indexOf(tools), pane = $("pane");
+  if (at < 0 || tools.parentNode !== pane) return pane.replaceChildren(...parts);
+  for (const old of [...pane.children]) if (old !== tools) old.remove();
+  tools.before(...parts.slice(0, at)); tools.after(...parts.slice(at + 1));
+}
+
 function draw(force, focusKey) {
   if (!data) return;
   // Do not replace a form, an open list or selected text while the owner works with it.
   const active = document.activeElement;
-  if (!force && (form || String(getSelection()) || active?.tagName === "SELECT" && active.id !== "proj")) { pending = true; return; }
+  if (!force && (form || String(getSelection()) || active?.tagName === "SELECT" && !["proj", "pickepic"].includes(active.id))) { pending = true; return; }
   pending = false; hideTip();
-  const key = focusKey || active?.dataset?.k;
+  const key = focusKey || active?.dataset?.k, place = spots().indexOf(active);
+  if (place >= 0 && focusKey && focusKey !== active.dataset.k) draw.from = active.dataset.k;
   projectOptions();
   const all = project === ALL, p = all ? null : page();
   $("desk").className = all ? "desk one" : "desk";
@@ -614,15 +879,17 @@ function draw(force, focusKey) {
   if (cost) $("meta").dataset.tip = cost; else delete $("meta").dataset.tip;
   $("warnings").replaceChildren(...[!connected && "Not connected. Run \"cs ui\" again if this stays.", ...data.warnings, ...(p ? p.warnings : [])].filter(Boolean).map(w => h("p", {class: "warn"}, w)));
   const matter = p && p.matters.find(m => m.id === cur);
-  if (p && !matter && !["home", "fixes", "plan", "closed"].includes(cur)) cur = "home";  // the matter ended
+  if (p && cur.startsWith("ticket:") && !ticketOf(cur.slice(7))) cur = "board";
+  if (p && !matter && !["home", "fixes", "closed", p.board && "board"].includes(cur) && !cur.startsWith("ticket:")) cur = "home";  // the matter ended
   if (!all) drawList();
-  const content = all ? allPage() : matter ? matterPage(matter) : {home: homePage, fixes: fixesPage, plan: planPage, closed: closedPage}[cur]();
-  $("pane").replaceChildren(...content.flat(9).filter(Boolean));
+  const content = all ? allPage() : matter ? matterPage(matter) : cur.startsWith("ticket:") ? ticketPage(ticketOf(cur.slice(7))) : {home: homePage, board: boardPage, fixes: fixesPage, closed: closedPage}[cur]();
+  fillPane(content.flat(9).filter(Boolean));
   if (key) [...document.querySelectorAll("[data-k]")].find(e => e.dataset.k === key)?.focus({preventScroll: !focusKey});
+  if (place >= 0 && document.activeElement?.dataset?.k !== key) { const left = spots(); (left.find(e => e.dataset.k === draw.from) || left[Math.min(place, left.length - 1)])?.focus({preventScroll: true}); }  // what had the focus is gone: back to where it came from, or near
 }
 
 function pick(id) {
-  project = id; cur = "home"; expanded = null; form = null; ask = null; drafts.clear(); commands.clear(); folds.clear(); unticked.clear(); ticked.clear();
+  project = id; cur = "home"; expanded = null; form = null; ask = null; drafts.clear(); commands.clear(); folds.clear(); unticked.clear(); ticked.clear(); wide.clear(); leftOut.clear(); release = ""; resetLook();
   try { localStorage.setItem("cs-project", id); } catch { /* private window */ }
   draw(true);
   if (project && project !== ALL) send("look");
@@ -633,22 +900,8 @@ function firstProject() {
   if (last === ALL || last === NONE || data.projects.some(p => p.id === last)) return last;
   return data.projects.length === 1 ? data.projects[0].id : ALL;
 }
-/* The Board's open tickets as the Plan page lists them. */
-function planOf(b) {
-  if (!b) return [];
-  const groups = b.epics.filter(e => e.stage === "open").map(e => ({key: e.key, title: e.title, tickets: []})), rest = {key: "", title: "No open epic", tickets: []};
-  for (const t of b.tickets.filter(t => t.open && !t.is_epic)) {
-    const waits = t.stage === "blocked" ? t.waits_for.filter(w => w.open).map(w => w.key || w.title) : [];
-    const why = [t.problem, t.accepted === "changed" && "Its text changed since you accepted it", t.group === "in-progress" && "Already started", t.hold && "On hold: " + t.hold,
-      waits.length > 0 && "Waits for " + waits.join(", "), t.stage === "needs-detail" && count(t.questions.length, "open question")].filter(Boolean).join(". ");
-    (groups.find(g => g.key === t.epic) || rest).tickets.push({key: t.key || "#" + t.number, title: t.title, status: t.stage.replace("-", " "), why, url: t.url, start: t.group === "start-next"});
-  }
-  return [...groups, ...rest.tickets.length ? [rest] : []].map(g => ({...g, note: g.tickets.length ? count(g.tickets.length, "open ticket") + ", " + (g.tickets.filter(t => t.start).length || "none") + " can start" : "No open ticket"}));
-}
-
 function receive(fresh) {
   data = fresh; connected = true;
-  for (const p of Object.values(data.pages)) p.plan = planOf(p.board);
   if (project === null) pick(firstProject()); else draw();
 }
 
@@ -685,7 +938,7 @@ document.addEventListener("keydown", e => {
   const key = /^[a-z?/]$/i.test(e.key) ? e.key.toLowerCase() : e.code === "Slash" ? "/" : (e.code || "").replace("Key", "").toLowerCase();
   const step = {j: 1, k: -1}[key], entries = [...document.querySelectorAll("#items .item")];
   if (step && form) return;         // moving on would drop what is typed
-  if (step && entries.length) entries[Math.max(0, Math.min(entries.length - 1, entries.findIndex(x => x.dataset.k === "it" + cur) + step))].click();
+  if (step && entries.length) entries[Math.max(0, Math.min(entries.length - 1, entries.findIndex(x => x.dataset.k === "it" + entry()) + step))].click();
   else if (key === "/") $("q").focus();
   else if (key === "r" && !$("refresh").hidden) $("refresh").click();
   else if (key === "n") $("add").click();
@@ -703,7 +956,7 @@ $("add").addEventListener("click", () => { $("addform").hidden = false; $("addpr
 $("addcancel").addEventListener("click", () => { $("addform").hidden = true; });
 $("addform").addEventListener("submit", async e => { e.preventDefault(); if ($("addtext").value.trim() && (await api({action: "add", text: $("addtext").value, due: $("adddue").value, project: $("addproj").value})).ok) { $("addtext").value = ""; $("adddue").value = ""; $("addform").hidden = true; } });
 $("toast").lastElementChild.addEventListener("click", () => { $("toast").hidden = true; if (undo) undo(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("keys").open) { if (!$("addform").hidden) $("addform").hidden = true; else if (form) form = null; else if (ask) ask = null; else if (expanded) expanded = null; else return; draw(true); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("keys").open) { if (!$("addform").hidden) $("addform").hidden = true; else if (form) form = null; else if (ask) ask = null; else if (expanded) expanded = null; else if (cur.startsWith("ticket:")) return show("board", "tt" + cur.slice(7)); else return; draw(true); } });
 document.addEventListener("selectionchange", () => { if (pending && !form && !String(getSelection())) draw(); });
 document.addEventListener("visibilitychange", () => api({action: "visible", value: !document.hidden}));
 addEventListener("focus", refresh);

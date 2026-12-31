@@ -95,7 +95,7 @@ about it, where its text alone does not say enough. Light or dark follows your s
 | **Waiting for** a name | Matters that wait for that person |
 | **Parked** | Matters put off on purpose |
 | **Fixes to approve** | Sessions and notes to close, and tickets, epics, runs and knowledge that no longer match what happened |
-| **Plan** | Every open ticket under its epic, and those without one |
+| **Board** | Where each epic and the other work stand, then the tickets by what they need: start, decide, deliver. Accept, drop and mark them as delivered here |
 | **Closed** | Sessions and notes you closed, with **Reopen** |
 
 In a matter:

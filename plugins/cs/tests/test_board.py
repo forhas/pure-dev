@@ -300,6 +300,28 @@ class ViewTest(BoardCase):
             "SHOP-44": "in-progress", "SHOP-45": "blocked", "SHOP-51": "in-progress", "SHOP-52": "to-decide", "#15": "to-decide",
             "SHOP-53": "needs-detail", "SHOP-54": "done", "SHOP-60": "in-progress", "SHOP-61": "blocked"})
 
+    def test_work_that_has_begun_is_in_progress_whatever_its_stage(self):
+        claim = {"machine": "laptop", "at": "x", "mine": True}
+        rows = [ticket("SHOP-52", key="SHOP-60", number=60, claim=claim), ticket("SHOP-45", key="SHOP-61", number=61, claim=claim),
+                ticket("SHOP-20", key="SHOP-62", number=62, under_way=True), ticket("SHOP-20", key="SHOP-63", number=63, under_way=False),
+                ticket("SHOP-31", key="SHOP-64", number=64, claim=claim)]
+        self.provider_.board["tickets"] += rows
+        self.provider_.board["start_next"] += [{"key": key, "reason": ""} for key in ("SHOP-62", "SHOP-63")]
+        shown = self.look()
+        self.assertEqual([t["group"] for t in shown["tickets"][-5:]], ["in-progress"] * 3 + ["start-next", "merged"])
+        self.assertEqual([e["key"] for e in shown["start_next"]], ["SHOP-20", "SHOP-63"])
+
+    def test_an_epic_with_begun_work_is_active(self):
+        self.assertEqual([e["active"] for e in self.look()["epics"]], [False, True, False])
+        self.provider_.board["tickets"].append(ticket("SHOP-20", key="SHOP-60", number=60, epic="SHOP-55", under_way=True))
+        self.now += 60
+        self.assertEqual([e["active"] for e in self.look()["epics"]], [False, True, True])
+
+    def test_a_run_that_stopped_before_it_recorded_can_be_finished(self):
+        self.look()
+        shown = self.boards.view(self.root, [], (), {"SHOP-51"})
+        self.assertEqual([t["key"] for t in shown["tickets"] if t["finish"]], ["SHOP-51"])
+
     def test_an_epic_whose_goal_cannot_be_read_is_not_closable(self):
         self.provider_.board["epics"][0]["goal_state"] = "invalid"
         self.provider_.board["epics"][1]["goal_state"] = "unmet"

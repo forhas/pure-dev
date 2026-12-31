@@ -149,12 +149,13 @@ class Boards:
         with self.lock:
             return self.entries[project]["warning"] if project in self.entries else ""
 
-    def view(self, project, records, matters=()):
+    def view(self, project, records, matters=(), unfinished=()):
         """The Board as the window shows it, or None: this project has none, or its first list is still being read.
 
         `synced` is empty if no list was ever read. `age` is in minutes, so that it does not redraw the window all
         the time. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
-        in-progress, to-decide, merged, blocked, needs-detail or done."""
+        in-progress, to-decide, merged, blocked, needs-detail or done. `finish`: its key is in `unfinished`, the
+        runs that stopped after the merge, before they recorded it."""
         with self.lock:
             entry = self.entries.get(project)
             if not entry or not entry["known"]:
@@ -166,11 +167,14 @@ class Boards:
         names = {name_of(row) for row in shown["tickets"]}
         starts = {e["key"] for e in shown["start_next"]}
         ready = {row["key"] for row in shown["tickets"] if _group(row, starts) == "start-next"}
+        begun = {row["epic"] for row in shown["tickets"] if _begun(row)}
         synced = _seconds(shown["synced"])
         return {**shown,
-                "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts))
+                "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts),
+                                 finish=row["key"] in unfinished)
                             for row in shown["tickets"]],
-                "epics": [dict(e, closable=e["stage"] == "open" and e.get("goal_state") != "invalid") for e in shown["epics"]],
+                "epics": [dict(e, closable=e["stage"] == "open" and e.get("goal_state") != "invalid", active=e["active"] or e["key"] in begun)
+                          for e in shown["epics"]],
                 "start_next": [e for e in shown["start_next"] if e["key"] in ready],
                 "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],
                 "age": max(0, int((self.clock() - synced) // 60)) if synced else 0,
@@ -214,7 +218,7 @@ def _with(board, rows) -> dict:
     if not rows:
         return board
     new = {row.get("number"): row for row in rows}
-    ready = {row["key"] for row in rows if row["stage"] == "can-start" and not row["problem"] and not row.get("claim")}
+    ready = {row["key"] for row in rows if row["stage"] == "can-start" and not row["problem"] and not _begun(row)}
     start = [e for e in board["start_next"] if e["key"] in ready or e["key"] not in {r["key"] for r in rows}]
     start += [{"key": key, "reason": ""} for key in sorted(ready - {e["key"] for e in start})]
     return dict(board, start_next=start, tickets=[new.pop(t.get("number"), t) for t in board["tickets"]] + list(new.values()))
@@ -235,12 +239,16 @@ def _group(row, starts) -> str:
     """The one group of the Board that shows this ticket, so that none is shown twice or nowhere."""
     if not row["open"]:
         return "merged" if row["stage"] == "merged" else "done"
-    if row["stage"] in ("in-progress", "to-decide", "needs-detail"):
+    if _begun(row):
+        return "in-progress"
+    if row["stage"] in ("to-decide", "needs-detail"):
         return row["stage"]
-    if row["stage"] == "can-start" and not row["problem"]:
-        # A claim is work that has begun, also when the label is missing.
-        return "in-progress" if row.get("claim") else "start-next" if row["key"] in starts else "blocked"
-    return "blocked"
+    return "start-next" if row["stage"] == "can-start" and not row["problem"] and row["key"] in starts else "blocked"
+
+
+def _begun(row) -> bool:
+    """The provider says it in `under_way`. One that does not yet: a claim counts, also when the label is missing."""
+    return row["open"] and not row["is_epic"] and bool(row.get("under_way", row["stage"] == "in-progress" or row.get("claim")))
 
 
 def _seconds(stamp) -> float:

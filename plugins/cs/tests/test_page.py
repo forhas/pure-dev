@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import unittest
 
+from cs_tool.board import Boards
 from tests import demo
 from tests.base import ROOT, HomeCase
 
@@ -55,8 +56,7 @@ def script():
     return re.search(r"<script>(.*)</script>", (ROOT / "cs_tool" / "ui.html").read_text(encoding="utf-8"), re.S).group(1)
 
 
-@unittest.skipUnless(NODE, "needs node")
-class PageTest(HomeCase):
+class PageCase(HomeCase):
     def setUp(self):
         super().setUp()
         self.project, self.data = demo.payload(self.tmp)
@@ -70,6 +70,9 @@ class PageTest(HomeCase):
         self.assertEqual(p.returncode, 0, p.stderr.decode("utf-8", "replace")[-1500:])
         return json.loads(p.stdout.decode("utf-8"))
 
+
+@unittest.skipUnless(NODE, "needs node")
+class PageTest(PageCase):
     def fix(self, kind):
         return next(f for f in self.page["fixes"] if f["kind"] == kind)
 
@@ -89,14 +92,14 @@ const go = k => { for (const b of all($("items"), e => e.tag === "button")) b.cl
 out.start = at(); go("j"); out.next = at(); go("k"); go("k"); out.back = at();
 key("j", {closest: () => ({})}); out.typing = at(); key("?"); out.help = $("keys").open; key("x"); out.moved = animated > 0; $("keys").open = false;
 calm = true; animated = 0; go("j"); out.calm = animated;""")
-        self.assertEqual((out["start"], out["next"], out["back"], out["typing"]), ("Overview", "Export timeouts", "Overview", "Overview"))
+        self.assertEqual((out["start"], out["next"], out["back"], out["typing"]), ("Overview", "Board", "Overview", "Overview"))
         self.assertEqual((out["help"], out["kept"], out["moved"], out["calm"]), (True, "j", True, 0))
 
     def test_keys_work_in_any_layout_and_never_drop_a_text(self):
         out = self.run_page("""
 const key = (k, code) => { for (const b of all($("items"), e => e.tag === "button")) b.click = () => b.on.click({}); listeners["doc-keydown"]({key: k, code, target: {}, preventDefault() {}}); };
 const at = () => all($("items"), e => e.attrs["aria-current"] === "true").map(e => e.children[0].textContent)[0];
-key("\u05d7", "KeyJ"); out.hebrew = at(); key("J", "KeyJ"); out.caps = at(); key("K", "KeyK");
+key("\u05d7", "KeyJ"); key("\u05d7", "KeyJ"); out.hebrew = at(); key("J", "KeyJ"); out.caps = at(); key("K", "KeyK");
 document.activeElement = null; key(".", "Slash"); out.search = document.activeElement === $("q"); document.activeElement = null;
 await press("Edit"); document.activeElement = null; key("j", "KeyJ"); out.editing = at();""")
         self.assertEqual((out["hebrew"], out["caps"], out["search"], out["editing"]),
@@ -114,7 +117,7 @@ $("keys").open = false; esc(); out.done = !buttons().includes("Cancel");""")
     def test_buttons_say_what_they_do(self):
         out = self.run_page("""
 const tips = {}; const read = () => { for (const b of all(pane(), e => e.tag === "button" && /^(b|b p|link)$/.test(e.attrs.class))) tips[b.textContent] = b.attrs["data-tip"] || ""; };
-read(); for (const t of ["Export timeouts", "Second payment provider", "5 fixes to approve", "Plan"]) { await nav(t); read(); }
+read(); for (const t of ["Export timeouts", "Second payment provider", "5 fixes to approve", "Board"]) { await nav(t); read(); }
 out.tips = tips;""")
         plain = {"Close all 2", "Apply 5 fixes"}       # the text says it, or stands beside it
         self.assertEqual({k for k, v in out["tips"].items() if not v}, plain)
@@ -142,9 +145,9 @@ out.meta = $("meta").textContent;""", data)
 out.shown = {};
 for (const name of all($("items"), e => e.tag === "button").map(e => e.children[0].textContent)) { await nav(name); out.shown[name] = all(pane(), e => e.tag === "h2")[0].textContent; }""")
         self.assertEqual(out["shown"], {
-            "Overview": self.page["overview"], "Export timeouts": "Export timeouts", "Second payment provider": "Second payment provider",
+            "Overview": self.page["overview"], "Board": "Board", "Export timeouts": "Export timeouts", "Second payment provider": "Second payment provider",
             "Server upgrade": "Server upgrade", "New shipping rates": "New shipping rates", "Lockfile integrity": "Lockfile integrity",
-            "5 fixes to approve": "5 fixes to approve", "Plan": "Plan", "Closed": "Closed"})
+            "5 fixes to approve": "5 fixes to approve", "Closed": "Closed"})
 
     def test_a_matter_says_what_continues_and_what_can_close(self):
         out = self.run_page("""
@@ -206,20 +209,6 @@ out.text = text(); out.apply = buttons().find(b => b.startsWith("Apply")); await
         self.assertIn("Not applied: The run is live.", out["text"])
         self.assertEqual(out["apply"], "Apply 3 fixes")
         self.assertEqual((out["back"]["id"], out["back"]["back"]), ("x1", True))
-
-    def test_start_first_explains(self):
-        out = self.run_page("""
-await nav("Plan"); out.text = text(); out.starts = buttons().filter(b => b === "Start").length;
-await press("Start"); out.before = last("start") || null; out.asked = text();
-await press("Start SHOP-20"); out.after = last("start");
-answers.start = {ok: false, message: "No terminal.", command: "claude x"};
-await press("Start"); await press("Start SHOP-20"); out.manual = text();""")
-        self.assertEqual((out["starts"], out["before"]), (1, None))
-        self.assertIn("opens a pull request, has it reviewed and merges it", out["asked"])
-        self.assertEqual(out["after"], {"action": "start", "project": self.project, "kind": "start", "target": "SHOP-20"})
-        self.assertIn("claude x", out["manual"])
-        for part in ("On hold: until batching is turned on", "Waits for SHOP-20", "1 open question", "Already started", "No open epic", "The ticket list is from"):
-            self.assertIn(part, out["text"])
 
     def test_finish_a_run(self):
         out = self.run_page("""await nav("Server upgrade"); await press("Finish it"); await press("Finish SHOP-51"); out.sent = last("start");""")
@@ -320,9 +309,9 @@ for (const q of ["retries", "dec 15", "lee", "nothing like this"]) { $("q").valu
 $("q").value = ""; $("q").on.input();
 $("add").on.click(); $("addtext").value = "Remember"; await $("addform").on.submit({preventDefault: () => {}}); out.add = last("add");
 await nav("Closed"); out.closed = text(); await press("Reopen"); out.reopen = last("reopen");""")
-        house = ["Overview", "5 fixes to approve", "Plan", "Closed"]
+        house = ["Overview", "Board", "5 fixes to approve", "Closed"]
         for query, matter in (("retries", ["Export timeouts"]), ("dec 15", ["Second payment provider"]), ("lee", ["New shipping rates"]), ("nothing like this", [])):
-            self.assertEqual(out[query], house[:1] + matter + house[1:], query)
+            self.assertEqual(out[query], house[:2] + matter + house[2:], query)
         self.assertEqual((out["add"]["text"], out["add"]["project"]), ("Remember", self.project))
         self.assertIn("Fix the search index", out["closed"])
         self.assertEqual(out["reopen"], {"action": "reopen", "ids": ["old"]})
@@ -376,6 +365,270 @@ delete DATA.pages[P]; connected = true; out.plain = [show(), $("items").textCont
 await nav("Export timeouts"); selection = "some text"; const before = pane().children[0]; receive(DATA); out.kept = pane().children[0] === before;
 selection = ""; listeners["doc-selectionchange"](); out.redrawn = pane().children[0] !== before;""")
         self.assertEqual((out["kept"], out["redrawn"]), (True, True))
+
+
+@unittest.skipUnless(NODE, "needs node")
+class BoardPageTest(PageCase):
+    """The Board of `demo.shop`, which has something in every group."""
+
+    def setUp(self):
+        super().setUp()
+        self.boards = Boards(lambda: None)
+        self.show(demo.shop())
+
+    def show(self, board, offline=""):
+        entry = self.boards._entry(self.project)
+        entry.update(known=True, board=board, offline=offline)
+        self.page["board"] = self.boards.view(self.project, [], self.page["matters"], {"SHOP-51"})
+
+    def on_board(self, check):
+        return self.run_page("""
+const row = key => all(pane(), e => (e.attrs.class || "").split(" ")[0] === "tr" && all(e, x => (x.attrs.class || "") === "k" && x.textContent === key).length)[0];
+const lane = id => all(pane(), e => e.attrs.id === "lane-" + id)[0];
+const asked = () => all(pane(), e => (e.attrs.class || "") === "ask")[0];
+const submit = async () => { await asked().on.submit({preventDefault() {}}); await tick(); };
+const tick = () => new Promise(r => setImmediate(r));
+const tickets = () => sent.filter(b => b.action === "ticket").map(b => [b.op, b.args]);
+const said = () => $("toast").firstElementChild.textContent;
+/* The next changes answer only when release(reply) is called. */
+const gates = [], hold = () => { const real = fetch; fetch = (u, o) => JSON.parse(o.body).action === "ticket" ? (real(u, o), new Promise(go => gates.push(go))) : real(u, o); };
+const tap = (label, where) => { press(label, where); return tick(); };
+const answer = async reply => { gates.shift()({json: async () => reply}); await tick(); await tick(); };
+await nav("Board");
+""" + check)
+
+    def test_the_groups_are_in_order_and_hold_every_ticket(self):
+        board = demo.shop()
+        board["tickets"].reverse()      # the order of Start next is the provider's, not the list's
+        self.show(board)
+        out = self.on_board("""
+out.heads = all(pane(), e => e.tag === "h3").map(e => e.textContent); out.done = all(pane(), e => e.tag === "summary").map(e => e.textContent);
+out.keys = all(pane(), e => (e.attrs.class || "") === "k").map(e => e.textContent); out.start = all(lane("start-next"), e => (e.attrs.class || "") === "k").map(e => e.textContent);
+out.old = /planPage|planOf/.test(SCRIPT);""".replace("SCRIPT", json.dumps(script())))
+        self.assertEqual(out["heads"], ["Where we stand", "Other work", "Start next", "In progress", "To decide", "Merged, not delivered", "Blocked and on hold", "Needs detail"])
+        self.assertEqual(out["done"], ["2 epics not started", "Done (3)"])
+        self.assertEqual(sorted(out["keys"]), sorted(t["key"] or "#31" for t in self.page["board"]["tickets"] if t["group"]))
+        self.assertEqual(out["start"], ["SHOP-46", "SHOP-14", "SHOP-59", "SHOP-52"])
+        self.assertFalse(out["old"])
+
+    def test_the_first_lines_say_what_runs_what_is_next_and_what_is_in_the_way(self):
+        out = self.on_board("""out.cells = all(pane(), e => (e.attrs.class || "").startsWith("cell")).map(e => e.textContent);
+out.epics = all(section("Where we stand"), e => e.attrs.class === "st").map(e => e.textContent); out.nudge = all(pane(), e => e.attrs.class === "nudge")[0].textContent;""")
+        self.assertEqual(out["cells"], ["Start next4Retry a failed export once before reporting it", "In progress3Upgrade both servers",
+                                        "To decide5Ask before deleting old exports", "Not delivered2Show the customer when an export will be ready"])
+        for part in ("Second payment provider", "1 of 5 done", "Running: Charge cards through the second provider and 1 more", "Next: Send refunds", "1 ticket waits for SHOP-13 and SHOP-14", "Dana signs the contract"):
+            self.assertIn(part, out["epics"][1])
+        self.assertIn("“Done when” list cannot be read", out["epics"][3])
+        self.assertIn("names no state", out["epics"][3])
+        self.assertIn("nothing has happened for 3 days", out["nudge"])
+
+    def test_other_work_opens_its_matter(self):
+        out = self.on_board("""out.stand = section("Where we stand").textContent; await press("New shipping rates"); out.at = cur;""")
+        for part in ("New shipping rates", "Waiting for Lee", "Next: Lee sends the rate table"):
+            self.assertIn(part, out["stand"])
+        self.assertEqual(out["at"], "m4")
+
+    def test_rows_say_why(self):
+        out = self.on_board("""out.t = Object.fromEntries(["SHOP-46", "SHOP-13", "SHOP-17", "SHOP-51", "SHOP-61", "#31", "SHOP-66", "SHOP-47", "SHOP-45", "SHOP-62", "SHOP-41"].map(k => [k, row(k).textContent]));
+out.b = Object.fromEntries(Object.keys(out.t).map(k => [k, buttons(row(k)).slice(1)])); out.links = links(row("SHOP-66")).map(a => a.attrs.href);""")
+        for key, part in {"SHOP-46": "1 ticket waits for it", "SHOP-13": "On this computer since", "SHOP-17": "On office-pc since", "SHOP-51": "stopped before it recorded", "SHOP-61": "Its text changed since you accepted it",
+                          "#31": "Has no number yet", "SHOP-66": "could not be read", "SHOP-47": "Waits for SHOP-46", "SHOP-45": "On hold: Dana confirms", "SHOP-62": "2 open questions: For guests too?", "SHOP-41": "Delivered in 3.4.8"}.items():
+            self.assertIn(part, out["t"][key])
+        self.assertEqual(out["b"], {"SHOP-46": ["Start"], "SHOP-13": [], "SHOP-17": [], "SHOP-51": ["Finish it"], "SHOP-61": ["Accept", "Drop"], "#31": ["Accept", "Into an epic…", "Drop"], "SHOP-66": [],
+                                    "SHOP-47": ["SHOP-46"], "SHOP-45": [], "SHOP-62": ["Add detail"], "SHOP-41": []})
+        self.assertEqual(out["links"], ["https://github.com/example/shop/issues/66"])
+
+    def test_a_dropped_ticket_no_longer_holds_up_another(self):
+        board = demo.shop()
+        next(t for t in board["tickets"] if t["key"] == "SHOP-46")["waits_for"] = [{"key": "SHOP-18", "title": "", "open": False, "dropped": True}]
+        self.show(board)
+        self.assertIn("SHOP-18 was dropped, so it no longer waits for it", self.on_board("""out.t = row("SHOP-46").textContent;""")["t"])
+
+    def test_begun_work_whose_text_changed_can_be_accepted_again(self):
+        board = demo.shop()
+        next(t for t in board["tickets"] if t["key"] == "SHOP-13").update(accepted="changed")
+        self.show(board)
+        out = self.on_board("""out.lane = lane("in-progress").textContent; out.b = buttons(row("SHOP-13")).slice(1);""")
+        self.assertIn("Its text changed", out["lane"])
+        self.assertEqual(out["b"], ["Accept"])
+
+    def test_start_explains_first_and_sends_once(self):
+        out = self.on_board("""
+await press("Start", row("SHOP-46")); out.before = last("start") || null; out.asked = asked().textContent;
+const go = all(asked(), e => e.textContent === "Start SHOP-46")[0]; go.on.click(); go.on.click(); await tick(); out.sent = sent.filter(b => b.action === "start"); out.row = row("SHOP-46").textContent;
+answers.start = {ok: false, message: "No terminal.", command: "claude x"}; await press("Start", row("SHOP-14")); await press("Start SHOP-14"); out.manual = text();
+answers.start = {ok: true, message: ""}; await press("Finish it"); await press("Finish SHOP-51"); out.finish = last("start"); await press("Add detail"); await press("Add detail to SHOP-62"); out.improve = last("start");""")
+        self.assertIsNone(out["before"])
+        self.assertIn("opens a pull request, has it reviewed and merges it", out["asked"])
+        self.assertEqual(out["sent"], [{"action": "start", "project": self.project, "kind": "start", "target": "SHOP-46"}])
+        self.assertIn("You opened a session for it", out["row"])
+        self.assertIn("claude x", out["manual"])
+        self.assertEqual([(out[k]["kind"], out[k]["target"]) for k in ("finish", "improve")], [("finish", "SHOP-51"), ("improve", "SHOP-62")])
+
+    def test_accept_marks_the_row_at_once_and_sends_once(self):
+        out = self.on_board("""hold();
+const b = all(row("SHOP-57"), e => e.textContent === "Accept" && e.tag === "button")[0]; b.on.click(); b.on.click(); await tick();
+out.sent = tickets(); out.row = row("SHOP-57").textContent; out.b = buttons(row("SHOP-57")).slice(1); out.other = buttons(row("SHOP-58")).slice(1);
+await answer({ok: true, message: "SHOP-57 can start.", undo: {op: "move", args: {key: "SHOP-57", to: "to-decide"}}}); out.said = said();
+$("toast").lastElementChild.on.click(); await tick(); out.undo = tickets()[1]; out.undoing = row("SHOP-57").textContent;""")
+        self.assertEqual(out["sent"], [["accept", {"key": "SHOP-57", "seen": "sha-57"}]])
+        self.assertIn("Accepting…", out["row"])
+        self.assertEqual((out["b"], out["other"]), ([], ["Accept", "Into an epic…", "Drop"]))
+        self.assertEqual((out["said"], out["undo"]), ("SHOP-57 can start.", ["move", {"key": "SHOP-57", "to": "to-decide"}]))
+        self.assertIn("Undoing…", out["undoing"])
+
+    def test_a_refusal_puts_the_row_back_with_the_reason(self):
+        out = self.on_board("""hold(); await tap("Drop", row("SHOP-58")); out.sent = tickets(); out.during = row("SHOP-58").textContent;
+await answer({ok: false, message: "Somebody closed it."}); out.after = row("SHOP-58").textContent; out.b = buttons(row("SHOP-58")).slice(1);
+await tap("Drop", row("SHOP-58")); out.again = row("SHOP-58").textContent; fetch = async () => { throw new Error("x"); };
+await tap("Accept", row("SHOP-57")); await tick(); out.lost = row("SHOP-57").textContent;""")
+        self.assertEqual(out["sent"], [["move", {"key": "SHOP-58", "to": "dropped"}]])
+        self.assertIn("Dropping…", out["during"])
+        self.assertIn("Not done. Somebody closed it.", out["after"])
+        self.assertEqual(out["b"], ["Accept", "Into an epic…", "Drop"])
+        self.assertNotIn("Somebody", out["again"])
+        self.assertIn("not known whether this was done", out["lost"])
+
+    def test_the_reason_goes_when_the_ticket_moves_on(self):
+        out = self.on_board("""answers.ticket = {ok: false, message: "No."}; await press("Accept", row("SHOP-57")); out.before = row("SHOP-57").textContent;
+DATA.pages[P].board.tickets.find(t => t.key === "SHOP-57").group = "blocked"; receive(DATA); out.after = row("SHOP-57").textContent;""")
+        self.assertIn("Not done. No.", out["before"])
+        self.assertNotIn("Not done", out["after"])
+
+    def test_the_answer_of_another_project_does_no_harm(self):
+        out = self.on_board("""hold(); await tap("Accept", row("SHOP-57")); pick("*"); await answer({ok: false, message: "No.", undo: null}); out.all = all(pane(), e => e.tag === "h2")[0].textContent;
+pick(P); await nav("Board"); out.row = row("SHOP-57").textContent;""")
+        self.assertEqual(out["all"], "All projects")
+        self.assertIn("Not done. No.", out["row"])
+
+    def test_accept_into_an_epic(self):
+        out = self.on_board("""await press("Into an epic…", row("#31")); const s = all(asked(), e => e.tag === "select")[0]; out.epics = s.children.map(o => o.textContent);
+s.value = "SHOP-60"; s.on.change(); receive(DATA); out.kept = !!asked(); await submit(); out.sent = tickets();""")
+        self.assertEqual(out["epics"], ["Export timeouts", "Second payment provider", "Checkout redesign", "Delivery prices"])
+        self.assertTrue(out["kept"])
+        self.assertEqual(out["sent"], [["accept", {"key": "#31", "seen": "sha-31", "epic": "SHOP-60"}]])
+
+    def test_mark_delivered_asks_for_the_release(self):
+        out = self.on_board("""const box = k => all(row(k), e => e.tag === "input")[0];
+box("SHOP-44").checked = false; box("SHOP-44").on.change(); await press("Mark delivered…"); out.text = asked().textContent;
+out.known = all(asked(), e => e.tag === "datalist")[0].children.map(o => o.attrs.value);
+await submit(); out.none = tickets(); const r = all(asked(), e => e.tag === "input")[0]; r.value = " 3.4.9 "; r.on.input(); hold(); asked().on.submit({preventDefault() {}}); await tick();
+out.sent = tickets(); out.row = row("SHOP-43").textContent; await answer({ok: false, message: "Only merged tickets."}); out.lane = lane("merged").textContent;
+await press("Mark delivered…"); out.typed = all(asked(), e => e.tag === "input")[0].value;""")
+        self.assertIn("get SHOP-43?", out["text"])
+        self.assertIn("The last one was 3.4.8.", out["text"])
+        self.assertEqual((out["known"], out["none"]), (["3.4.8", "3.4.7"], []))
+        self.assertEqual(out["sent"], [["deliver", {"keys": ["SHOP-43"], "release": "3.4.9"}]])
+        self.assertIn("Marking as delivered…", out["row"])
+        self.assertIn("Not done. Only merged tickets.", out["lane"])
+        self.assertEqual(out["typed"], "3.4.9")
+
+    def test_only_what_the_filter_shows_is_delivered(self):
+        out = self.on_board("""findTicket.value = "log the"; findTicket.on.input(); await press("Mark delivered…"); const r = all(asked(), e => e.tag === "input")[0]; r.value = "4"; r.on.input(); await submit(); out.sent = tickets();""")
+        self.assertEqual(out["sent"], [["deliver", {"keys": ["SHOP-44"], "release": "4"}]])
+
+    def test_a_change_of_another_window_is_marked(self):
+        self.page["board"]["changing"] = [{"op": "accept", "keys": ["SHOP-57"]}]
+        out = self.on_board("""out.b = buttons(row("SHOP-57")).slice(1); out.row = row("SHOP-57").textContent;""")
+        self.assertEqual(out["b"], [])
+        self.assertIn("Accepting…", out["row"])
+
+    def test_many_changes_leave_the_browser_connections_free(self):
+        out = self.on_board("""hold(); for (const k of ["SHOP-57", "SHOP-58", "SHOP-61", "#31"]) await tap("Accept", row(k)); out.sent = tickets().length;
+let kept = false; listeners.beforeunload({preventDefault: () => { kept = true; }}); out.kept = kept; out.marked = row("#31").textContent;
+await answer({ok: true, message: ""}); out.then = tickets().length;""")
+        self.assertEqual((out["sent"], out["kept"], out["then"]), (3, True, 4))
+        self.assertIn("Accepting…", out["marked"])
+
+    def test_offline_shows_the_age_and_turns_changes_off(self):
+        self.show(dict(demo.shop(), synced=demo._days_ago(.13)), "GitHub cannot be reached.")
+        out = self.on_board("""out.text = text(); const b = all(pane(), e => e.tag === "button" && /^(Accept|Drop|Start|Finish it|Add detail|Into an epic…|Mark delivered…)$/.test(e.textContent));
+out.off = b.map(e => [e.attrs["aria-disabled"], e.attrs["data-tip"]]); for (const e of b) await e.on.click({}); out.sent = sent.filter(x => ["ticket", "start"].includes(x.action)); out.asked = !!asked(); out.said = said();""")
+        self.assertIn("This list is from 3 h ago. GitHub cannot be reached.", out["text"])
+        self.assertEqual({tuple(x) for x in out["off"]}, {("true", "The tickets cannot be reached, so nothing can be changed now.")})
+        self.assertEqual((out["sent"], out["asked"], out["said"]), ([], False, "The tickets cannot be reached, so nothing can be changed now."))
+
+    def test_a_list_that_was_never_read_and_an_empty_one(self):
+        self.show(None, "No network.")
+        self.assertIn("The tickets have not been read yet. No network.", self.on_board("out.text = text();")["text"])
+        self.show(demo.empty())
+        out = self.on_board("out.text = text(); out.inputs = all(pane(), e => e.tag === 'input').length;")
+        self.assertIn("No tickets yet.", out["text"])
+        self.assertEqual(out["inputs"], 0)
+
+    def test_an_epic_is_closed_only_when_it_can_be(self):
+        board = demo.shop()
+        board["nudges"] = [{"kind": "epic-complete", "key": k, "text": k + " is complete. Close it?", "since": ""} for k in ("SHOP-65", "SHOP-60")]
+        for t in board["tickets"]:
+            t["epic"] = "" if t["epic"] == "SHOP-65" else t["epic"]
+        self.show(board)
+        out = self.on_board("""out.b = buttons().filter(b => b === "Close epic").length; out.text = text();""")
+        self.assertEqual(out["b"], 0)       # one list cannot be read, the other epic has open tickets
+        self.assertIn("It still has open tickets.", out["text"])
+        board["epics"][3]["goal_state"] = "met"
+        self.show(board)
+        out = self.on_board("""answers.ticket = {ok: false, message: "No."}; await press("Close epic"); out.sent = tickets(); out.text = text();""")
+        self.assertEqual(out["sent"], [["close_epic", {"key": "SHOP-65"}]])
+        self.assertIn("Not done. No.", out["text"])
+
+    def test_search_and_epic_filter_reach_every_group(self):
+        out = self.on_board("""const keys = () => all(pane(), e => (e.attrs.class || "") === "k").map(e => e.textContent);
+const find = v => { findTicket.value = v; findTicket.on.input(); }, epic = v => { pickEpic.value = v; pickEpic.on.change(); };
+find("SHOP-4"); out.key = keys(); find("nothing like it"); out.none = text(); await press("Show everything"); out.all = keys().length;
+epic("SHOP-60"); out.epic = keys(); out.stand = section("Where we stand").textContent; epic("-"); out.no = keys(); pick(P); await nav("Board"); out.reset = keys().length;""")
+        self.assertEqual(out["key"], ["SHOP-46", "SHOP-43", "SHOP-44", "SHOP-47", "SHOP-45", "SHOP-41"])
+        self.assertIn("Nothing matches.", out["none"])
+        self.assertEqual((out["all"], out["reset"]), (21, 21))
+        self.assertEqual(out["epic"], ["SHOP-61", "SHOP-62"])
+        self.assertNotIn("Export timeouts", out["stand"])
+        self.assertEqual(out["no"], ["SHOP-52", "SHOP-51", "SHOP-58", "SHOP-57", "#31", "SHOP-66", "SHOP-18"])
+
+    def test_a_long_group_shows_its_first_rows(self):
+        self.show(demo.big())
+        out = self.on_board("""const n = () => all(lane("start-next"), e => (e.attrs.class || "") === "k").length; out.first = n(); await press("Show 52 more"); out.all = n();
+out.ticks = all(lane("merged"), e => e.tag === "input").length; await press("Mark delivered…"); out.seen = all(lane("merged"), e => e.tag === "input" && e.attrs.type === "checkbox").length;""")
+        self.assertEqual((out["first"], out["all"], out["ticks"], out["seen"]), (8, 60, 8, 30))
+
+    def test_titles_stay_text_and_hebrew_reads_its_own_way(self):
+        board = demo.shop()
+        board["tickets"][0].update(title="<img src=x onerror=alert(1)>")
+        board["epics"][0].update(title="<b>x</b>", goal="<img>")
+        next(t for t in board["tickets"] if t["key"] == "SHOP-45").update(hold="<img>")
+        self.show(board)
+        out = self.on_board("""out.img = all(pane(), e => ["img", "script"].includes(e.tag)).length; out.title = row("SHOP-46").textContent; out.dir = all(row("SHOP-59"), e => e.attrs.class === "t")[0].attrs.dir;
+await press("<img src=x onerror=alert(1)>"); out.page = all(pane(), e => e.tag === "h2")[0].textContent;""")
+        self.assertEqual((out["img"], out["dir"], out["page"]), (0, "auto", "<img src=x onerror=alert(1)>"))
+        self.assertIn("<img src=x onerror=alert(1)>", out["title"])
+
+    def test_every_button_says_what_it_does(self):
+        out = self.on_board("""out.bare = []; const read = () => out.bare.push(...all(pane(), e => e.tag === "button" && e.attrs.class !== "t" && !e.attrs["data-tip"]).map(e => e.textContent));
+read(); await press("Start", row("SHOP-46")); read(); await press("Into an epic…", row("#31")); read(); await press("Mark delivered…"); read(); await nav("Board"); await press("Export timeouts"); read();""")
+        self.assertEqual(set(out["bare"]) - {"Cancel", "Start SHOP-46"}, set())
+
+    def test_a_ticket_and_an_epic_open_and_escape_goes_back(self):
+        out = self.on_board("""await press("Second payment provider"); out.epic = text(); out.at = all($("items"), e => e.attrs["aria-current"] === "true").map(e => e.children[0].textContent);
+await press("Send refunds to the provider that took the payment"); out.ticket = [cur, text(), buttons()];
+$("addform").hidden = true; listeners["doc-keydown"]({key: "Escape", target: {}, preventDefault() {}}); out.back = cur; show("ticket:SHOP-14"); DATA.pages[P].board.tickets = DATA.pages[P].board.tickets.filter(t => t.key !== "SHOP-14"); receive(DATA); out.gone = cur;""")
+        for part in ("Payments keep working", "1 of 5 done", "Dana signs the contract", "SHOP-15"):
+            self.assertIn(part, out["epic"])
+        self.assertEqual(out["at"], ["Board"])
+        self.assertEqual(out["ticket"][0], "ticket:SHOP-14")
+        self.assertIn("Can start", out["ticket"][1])
+        self.assertIn("Start", out["ticket"][2])
+        self.assertEqual((out["back"], out["gone"]), ("board", "board"))
+
+    def test_an_open_session_is_shown_and_opened(self):
+        next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-13")["sessions"] = ["gone", "logs", "pay"]
+        out = self.on_board("""out.row = row("SHOP-13").textContent; answers.open = {ok: false, message: "No terminal."}; await press("Open session", row("SHOP-13")); out.sent = last("open"); out.ask = asked().textContent;""")
+        self.assertIn("Open in a terminal", out["row"])
+        self.assertEqual(out["sent"], {"action": "open", "id": "pay"})
+        self.assertIn("claude --resume pay", out["ask"])
+
+    def test_a_project_without_tickets_has_no_board(self):
+        self.page["board"] = None
+        out = self.run_page("""out.nav = all($("items"), e => e.tag === "button").map(e => e.children[0].textContent); show("board"); out.at = cur;""")
+        self.assertNotIn("Board", out["nav"])
+        self.assertEqual(out["at"], "home")
 
 
 if __name__ == "__main__":
