@@ -365,12 +365,14 @@ class Text(unittest.TestCase):
         self.assertEqual(model.goal(more, tickets)["state"], "open")
         self.assertEqual(model.goal(text.replace("SHOP-1", "SHOP-9"), tickets)["state"], "open")
         self.assertEqual(model.goal(text, tickets + [{"key": "SHOP-1", "open": True}])["state"], "open")
-        for others, met in (((True, ""), False), ((False, "dropped"), False), ((False, "merged"), True)):
+        for others in ((True, ""), (False, "dropped"), (False, "merged")):
             twins = [{"key": "SHOP-1", "open": False}, {"key": "SHOP-1", "open": others[0], "stage": others[1]}]
             for order in (twins, twins[::-1]):
-                self.assertEqual(model.goal(text, order)["state"], "met" if met else "open", order)
+                self.assertEqual(model.goal(text, order)["state"], "open", order)
                 state = {"children": [{"key": t["key"], "status_class": model.status_class(t)} for t in order]}
-                self.assertEqual(model.goal_state(model.goal_lines(text), state)["goal"], "met" if met else "open", order)
+                self.assertEqual(model.goal_state(model.goal_lines(text), state)["goal"], "open", order)
+        self.assertEqual(model.goal(text, tickets, {"SHOP-1"})["state"], "open")     # the other one is outside the epic
+        self.assertEqual(model.goal(text, tickets, {"SHOP-2"})["state"], "met")
         broken = model.goal(text.replace("- external", "- SHOP-1 is done\n- external"), tickets)
         self.assertEqual((broken["state"], len(broken["errors"])), ("invalid", 1))
         self.assertEqual(model.goal("## Goal\n\nSell more.", tickets)["state"], "undefined")

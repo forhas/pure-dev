@@ -225,15 +225,18 @@ def holds(root, commit, other):
     return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", other, commit], capture_output=True).returncode == 0
 
 
-def pushed_branch(root, ticket):
-    """(branch, commit) of the ticket's newest branch on the remote, or ("", ""). Moves no ref."""
+def pushed_branches(root, ticket, base):
+    """[(branch, commit, whether the base has it)] of the ticket on the remote, newest first. Moves no ref."""
     found = {}
-    for line in git(root, "ls-remote", "--heads", "origin", "refs/heads/ticket/" + ticket, "refs/heads/ticket/" + ticket + "-*").splitlines():
+    for line in git(root, "ls-remote", "--heads", "origin", *("refs/heads/" + name for name in (
+            base, "ticket/" + ticket, "ticket/" + ticket + "-*"))).splitlines():
         commit, ref = line.split("\t", 1)
         found[ref[len("refs/heads/"):]] = commit
-    if not found: return "", ""
+    names = [name for name in found if name != base]
+    if not names: return []
     git(root, "fetch", "--no-tags", "--refmap=", "origin", *("refs/heads/" + name for name in found))
-    return max(found.items(), key=lambda item: (int(git(root, "show", "-s", "--format=%ct", item[1])), item[0]))
+    names.sort(key=lambda name: (int(git(root, "show", "-s", "--format=%ct", found[name])), name), reverse=True)
+    return [(name, found[name], base in found and holds(root, found[base], found[name])) for name in names]
 
 
 def keep_local(root, branch, commit):
@@ -275,11 +278,10 @@ def is_mine(store, claim):
 
 
 def lost_claim(store, ticket):
-    """After a take-over that failed: a sentence on the claim it replaced, "" if there was none or it still stands."""
-    former, now_held = (store.first[2] if store.first else {}).get(ticket), store.claims.get(ticket)
-    if not former or is_mine(store, former) or not store.own: return ""
-    if now_held == former and not store.claims_stale: return ""
-    return (" The claim of " + former["machine"] + (" may be gone" if store.claims_stale else " is gone") +
+    """After a take-over that failed: a sentence on the claim it replaced, "" if this call replaced none."""
+    former = (store.first[2] if store.first else {}).get(ticket)
+    if not former or is_mine(store, former) or not (store.landed or store.landed is None and store.claims_stale): return ""
+    return (" The claim of " + former["machine"] + (" is gone" if store.landed else " may be gone") +
             ": this take-over replaced it. Claim the ticket again, here or there.")
 
 
@@ -325,24 +327,43 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                 "a takeover needs the actual host session in preflight --session")
         # A resume is a takeover: the ticket may have been read by an earlier owner (read again after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
-        submodules, citations, taken, pushed, commit = "", None, "", "", ""
+        submodules, citations, start, pushed, commit = "", None, "", "", ""
         if old:
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
+        # The branch the PR will actually target, which is what the implementation
+        # must be written and tested against. Every other consumer in this plugin
+        # already reads it this way -- `run-ticket.md`, `epic-doc`, `knowledge`,
+        # `create-task` -- and the legacy flow states the reason outright: with the
+        # two differing, `baseBranch` alone "would misstate the PR's contents". The
+        # lean flow has no unconditional pre-implementation sync to catch it later.
+        base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
         store = Store(root)
         try:
-            if not old and not take_over: store.load()
-            held = store.claims.get(ticket)
-            again = is_mine(store, held)      # no run here, so an earlier claim or take-over broke off
-            if take_over or again: pushed, commit = pushed_branch(root, ticket)
-            if pushed and not old:
-                keep_local(root, pushed, commit)
-                branch = pushed
-            elif not old and (take_over or again or not held):
-                require(not exists(root, "refs/heads/" + branch), "the local branch " + branch + " already exists: rename it, "
-                        "or push it and take the ticket over (`--take-over`) to go on from it")
+            if not old: store.may_claim(ticket, take_over)
+            found = pushed_branches(root, ticket, base) if take_over or not old else []
+            if old: pushed, commit = found[0][:2] if found else ("", "")
+            else:
+                # In the base, or squash-merged: then its commits are not there, but its pull request ended at or after them.
+                merged = {}
+                for name, last, in_base in found:
+                    if in_base or any(head == last or holds(root, head, last) for head in store.merged_heads(name, base)): merged[name] = last
+                    else:
+                        pushed, commit = name, last
+                        break
+                if pushed:
+                    keep_local(root, pushed, commit)
+                    branch = pushed
+                else:
+                    require(not exists(root, "refs/heads/" + branch) or branch in merged and holds(root, merged[branch], "refs/heads/" + branch),
+                            "the local branch " + branch + " already exists: rename it, or push it to go on from it")
+                    # Beside a merged branch of that name: commits pushed onto it would mix with the merged ones.
+                    plain, count = branch, 1
+                    while branch in merged or count > 1 and exists(root, "refs/heads/" + branch):
+                        count += 1
+                        branch = plain + "-" + str(count)
             claimed = store.claim(ticket, identity["run"], take_over).message
         except Refused as error:
             held = store.claims.get(ticket)
@@ -351,13 +372,6 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
         except Unavailable as error:
             raise Unavailable(str(error) + lost_claim(store, ticket), error.until) from error
         if not old:
-            # The branch the PR will actually target, which is what the implementation
-            # must be written and tested against. Every other consumer in this plugin
-            # already reads it this way -- `run-ticket.md`, `epic-doc`, `knowledge`,
-            # `create-task` -- and the legacy flow states the reason outright: with the
-            # two differing, `baseBranch` alone "would misstate the PR's contents". The
-            # lean flow has no unconditional pre-implementation sync to catch it later.
-            base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
             here = exists(root, "refs/heads/" + branch)
             before = git(root, "rev-parse", "refs/heads/" + branch) if here else ""
             try:
@@ -367,9 +381,9 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                     git(worktree, "merge", "--ff-only", commit)
                 elif pushed: git(root, "worktree", "add", "--no-track", str(worktree), commit, "-b", branch)
                 else: git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
-                if take_over or pushed:
-                    taken = ("" if take_over else "This checkout already had the claim. ") + ("Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." if pushed else
-                             "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + ".") + NOT_HERE
+                if pushed: start = "Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." + NOT_HERE
+                elif merged: start = "What was pushed to " + ", ".join(merged) + " is already merged, so it starts from origin/" + base + "." + (NOT_HERE if take_over else "")
+                elif take_over: start = "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + "." + NOT_HERE
                 submodules = init_submodules(worktree)
                 specs = spec_config(worktree)
                 if specs:    # opt-in only: a bad citation stops here, before anything is built
@@ -391,7 +405,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                 why = getattr(error, "stderr", "")
                 if not left and not why: raise
                 raise Invalid(" ".join([str(error) + (": " + why.strip() if why else "")] + left)) from error
-        elif take_over: taken = catch_up_worktree(worktree, branch, pushed, commit)
+        elif take_over: start = catch_up_worktree(worktree, branch, pushed, commit)
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}
         with Runtime(runtime_path).transaction() as state:
@@ -403,7 +417,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
         preflight_marker.unlink()
     result = {"marker": str(marker), "worktree": str(worktree), "branch": branch,
               "runtime": str(runtime_path), "resumed": bool(old), "claim": claimed}
-    if taken: result["take_over"] = taken
+    if start: result["start"] = start
     if submodules: result["submodules"] = submodules
     return result
 

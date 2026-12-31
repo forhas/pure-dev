@@ -971,7 +971,89 @@ class ClaimTests(unittest.TestCase):
         with self.board.online(): ticket_store.Store(self.repo).claim("TEST-1", "crashed", take_over=True)
         got = self.claim()
         self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), ("ticket/TEST-1-cart", head))
-        for part in ("already had the claim", "ticket/TEST-1-cart", head[:9]): self.assertIn(part, got["take_over"])
+        for part in ("ticket/TEST-1-cart", head[:9]): self.assertIn(part, got["start"])
+
+    def test_a_plain_claim_goes_on_from_the_pushed_branch(self):
+        head = self.push("ticket/TEST-1-cart", "new"); self.laptop()
+        with patch.object(workflow, "init_submodules", side_effect=OSError("disk full")), self.assertRaisesRegex(ValueError, "Claim the ticket again"):
+            self.claim(take_over=True)
+        self.assertEqual(self.held(), (None, False))
+        got = self.claim()
+        self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), ("ticket/TEST-1-cart", head))
+        for part in ("ticket/TEST-1-cart", head[:9], "not pushed"): self.assertIn(part, got["start"])
+
+    def test_a_first_claim_says_nothing_about_its_start(self):
+        self.assertNotIn("start", self.claim())
+
+    def test_a_merged_branch_is_not_gone_on_from(self):
+        """Its commits are in the base, or (a squash merge) its pull request was merged at that commit."""
+        name = "ticket/TEST-1-a-feature"
+        def merged(): self.push("main", "merged", start=name)
+        def squashed(): self.board.world.add_pull("A feature", head=name, merged=head)
+        for how in (merged, squashed):
+            with self.subTest(how.__name__):
+                head = self.push(name, "one"); how()
+                got = self.claim()
+                self.assertEqual(self.git("-C", got["worktree"], "rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
+                self.assertEqual(got["branch"], name + "-2")      # a push to the old name would be refused, or mixed up with it
+                for part in (name, "already merged", "origin/main"): self.assertIn(part, got["start"])
+            self.doCleanups(); self.setUp()
+
+    def test_work_that_is_not_in_the_base_is_gone_on_from(self):
+        name = "ticket/TEST-1-cart"
+        old = self.push(name, "one")
+        self.board.world.add_pull("Closed", head=name, state="closed")
+        self.board.world.add_pull("Into another branch", head=name, merged=old, base="next")
+        self.board.world.add_pull("Merged before the last push", head=name, merged=old)
+        head = self.push(name, "two", start=name)
+        merged = self.push("ticket/TEST-1-newer", "three", "2026-12-31T10:00:00Z")
+        self.board.world.add_pull("Newer", head="ticket/TEST-1-newer", merged=merged)
+        got = self.claim()
+        self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), (name, head))
+
+    def test_a_merged_branch_that_is_here_with_more_work_stops_before_the_claim(self):
+        name = "ticket/TEST-1-a-feature"
+        head = self.push(name, "one"); self.board.world.add_pull("A feature", head=name, merged=head)
+        self.run_git("fetch", "-q", "origin"); self.run_git("branch", "--no-track", name, "origin/main")
+        self.git("checkout", "-q", name); self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "mine")
+        self.git("checkout", "-q", "main"); before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, name + " already exists"): self.claim()
+        self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
+        self.run_git("branch", "-f", name, "origin/" + name)
+        self.assertEqual(self.claim()["branch"], name + "-2")
+        self.assertEqual(self.git("rev-parse", name), head)
+
+    def test_the_refusal_comes_before_what_is_here(self):
+        self.run_git("branch", "ticket/TEST-1-a-feature")
+        issue = self.board.issue()
+        for change, part in (({"body": "Something else"}, "changed since it was accepted"), ({"state": "closed"}, "move it to ready first")):
+            for more in ({}, {"take_over": True}):
+                self.board.change(**change)
+                got = self.claim(**more)
+                self.assertEqual((got["passed"], got["claimed_elsewhere"]), (False, False))
+                self.assertIn(part, got["reason"])
+            self.board.change(body=issue["body"], state="open")
+        self.assertEqual(self.held(), (None, False))
+
+    def test_a_race_lost_to_a_third_machine_does_not_blame_this_take_over(self):
+        self.laptop(); write = ticket_store.Store._write
+        def beaten(store, method, path, *more):
+            if method == "PATCH" and "git/refs/" in path and store.me["machine"] != "tower":
+                tower = ticket_store.Store(self.repo); tower.me = {"machine": "tower", "checkout": "/home/dana/shop"}
+                tower.claim("TEST-1", "r7", take_over=True)
+            return write(store, method, path, *more)
+        with patch.object(ticket_store.Store, "_write", beaten): got = self.claim(take_over=True)
+        self.assertEqual((got["passed"], got["claimed_elsewhere"]), (False, True))
+        self.assertIn("tower", got["reason"]); self.assertNotIn("laptop", got["reason"])
+
+    def test_a_take_over_with_an_unknown_end_says_may(self):
+        self.laptop(); write = ticket_store.Store._write
+        def lost(store, method, path, *more):
+            if method == "PATCH" and "git/refs/" in path: raise github.Unavailable("no network")
+            return write(store, method, path, *more)
+        with patch.object(ticket_store.Store, "_write", lost), self.assertRaisesRegex(github.Unavailable, "claim of laptop may be gone"):
+            self.claim(take_over=True)
+        self.assertEqual(self.held(), (("laptop", "r9"), True))
 
     def test_a_first_read_that_github_refuses_is_a_refusal(self):
         for status in (404, 403):
@@ -990,14 +1072,14 @@ class ClaimTests(unittest.TestCase):
         got = self.claim(take_over=True)
         self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), ("ticket/TEST-1-cart", head))
         self.assertEqual(runtime.read_json(got["marker"])["branch"], "ticket/TEST-1-cart")
-        for part in ("ticket/TEST-1-cart", head[:9], "not pushed"): self.assertIn(part, got["take_over"])
+        for part in ("ticket/TEST-1-cart", head[:9], "not pushed"): self.assertIn(part, got["start"])
         self.assertEqual(self.held(), (self.here(), True))
 
     def test_take_over_without_a_pushed_branch_starts_from_the_base(self):
         self.laptop()
         got = self.claim(take_over=True)
         self.assertEqual(self.git("-C", got["worktree"], "rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
-        for part in ("no pushed branch", "origin/main", "not pushed"): self.assertIn(part, got["take_over"])
+        for part in ("no pushed branch", "origin/main", "not pushed"): self.assertIn(part, got["start"])
 
     def test_take_over_keeps_what_is_here(self):
         branch = "ticket/TEST-1-cart"
@@ -1040,7 +1122,7 @@ class ClaimTests(unittest.TestCase):
         (tree / "more").write_text("mine\n", encoding="utf-8")     # in the way of the pushed commit
         got = self.claim(resume=True, take_over=True)
         self.assertEqual((tree / "more").read_text(encoding="utf-8"), "mine\n")
-        self.assertRegex(got["take_over"], "commits that are not in this worktree")
+        self.assertRegex(got["start"], "commits that are not in this worktree")
         (tree / "more").unlink()
         workflow.marker_update(mine["marker"], "second", "implementation", "stopped", "handoff")
         self.pending = workflow.preflight(self.repo, "third", True)["marker"]

@@ -602,8 +602,8 @@ lock older than 60 minutes is broken and reported. Run reports list any wait.
 **Running two sessions on one epic.** Open a second terminal in the same checkout and run
 `/notion-dev:next-task <epic>` in each. Each session claims its ticket by creating
 one claim on GitHub, then the worktree and a run marker under `.claude/notion-dev/runs/`; other
-sessions, on this machine or another one, pass it over and name who has it. `claim --take-over`
-goes on from the last pushed commit of its branch; a worktree whose marker says
+sessions, on this machine or another one, pass it over and name who has it (`claim --take-over`
+replaces that claim). A claim goes on from the ticket's pushed branch when that is not merged yet; a worktree whose marker says
 `running` with a heartbeat under two hours is held by a live session; `stopped` or stale
 markers resume. Two sessions merging into the same base take the merge turn one at a time: the
 second is rebased onto the latest base inside its turn, re-verified and rechecked before it merges

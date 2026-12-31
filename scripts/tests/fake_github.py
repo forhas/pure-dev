@@ -166,10 +166,12 @@ class World:
                 world["issues"][str(parent)]["sub_issues"].append(issue["number"])
             return issue["number"]
 
-    def add_pull(self, title, head="", state="open", updated=None, fork=False):
+    def add_pull(self, title, head="", state="open", updated=None, fork=False, merged="", base="main"):
+        """`merged`: the commit of the branch that was merged into `base`."""
         with self.edit() as world:
             issue = make_issue(world, title, "", None)
-            issue.update(pull=True, head=head, state=state, fork=fork)
+            issue.update(pull=True, head=head, state="closed" if merged else state, fork=fork, base=base,
+                         head_sha=merged, merged_at=issue["updated_at"] if merged else None)
             issue["updated_at"] = updated or issue["updated_at"]
             return issue["number"]
 
@@ -608,7 +610,8 @@ def git_route(world, method, parts, query, body, headers):
 def pulls_route(world, method, parts, query, body, headers):
     owner = world["repo"].split("/")[0]
     shape = lambda i: {"number": i["number"], "title": i["title"], "state": i["state"],
-                       "head": {"ref": i["head"], "label": owner + ":" + i["head"]},
+                       "head": {"ref": i["head"], "label": owner + ":" + i["head"], "sha": i.get("head_sha", "")},
+                       "base": {"ref": i.get("base", "main")},
                        "html_url": "https://github.com/%s/pull/%d" % (world["repo"], i["number"]),
                        "updated_at": i["updated_at"], "merged_at": i.get("merged_at")}
     pulls = [i for i in world["issues"].values() if i["pull"]]

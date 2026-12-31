@@ -105,7 +105,7 @@ class EpicGoalTests(Knowledge):
         self.assertEqual((self.goal()["goal"], self.goal()["rehome"]), ("met", []))
 
     def test_two_issues_with_one_number_never_close_the_epic(self):
-        for states in (("open", "resolved"), ("resolved", "open")):
+        for states in (("open", "resolved"), ("resolved", "open"), ("resolved", "resolved")):
             self.fresh()
             self.epic("Sell.\n\nDone when:\n- [SHOP-2] resolved",
                       [{"key": "SHOP-2", "title": "T%d" % n, "status_class": s} for n, s in enumerate(states)])
@@ -113,6 +113,18 @@ class EpicGoalTests(Knowledge):
             self.assertEqual((got["goal"], got["recommendation"], got["errors"]),
                              ("open", "continue", ["2 issues have the number SHOP-2."]), states)
             self.assertFalse(self.store().load()["epics"][0]["done_when"][0]["met"])
+
+    def test_a_second_issue_outside_the_epic_with_a_listed_number(self):
+        for key, state, want in (("SHOP-2", "open", "open"), ("SHOP-2", "closed", "open"), ("SHOP-3", "open", "met")):
+            self.fresh()
+            self.epic("Sell.\n\nDone when:\n- [SHOP-2] resolved",
+                      [{"key": "SHOP-2", "title": "T", "status_class": "resolved"}, {"key": "SHOP-3", "title": "U", "status_class": "resolved"}])
+            self.world.add_issue("[%s] Another one" % key, state=state)
+            got, board = self.goal(), self.store().load()
+            self.assertEqual((got["goal"], got["recommendation"] == "close"), (want, want == "met"), (key, state))
+            self.assertIn("2 issues have the number %s." % key, got["errors"])
+            self.assertEqual(board["epics"][0]["done_when"][0]["met"], want == "met")
+            self.assertEqual(any(n["kind"] == "epic-complete" for n in board["nudges"]), want == "met", board["nudges"])
 
     def test_every_finished_stage_meets_a_line(self):
         number = self.epic("Sell.\n\nDone when:\n- [SHOP-2] resolved", [{"key": "SHOP-2", "title": "T", "status_class": "resolved"}])

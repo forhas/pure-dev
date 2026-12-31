@@ -13,6 +13,7 @@ The store adds "repo", "owner" and "delivers" to the Board.
 An issue without `[KEY]` in its title is no ticket yet: it is to-decide while open, whatever else it
 says, and never "merged" once closed, so old issues do not wait for a delivery.
 """
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
 import re
@@ -318,8 +319,14 @@ def done_when(lines):
     return items, errors
 
 
+def twice(tickets):
+    """The numbers that more than one issue has."""
+    return {key for key, count in Counter(t["key"] for t in tickets).items() if key and count > 1}
+
+
 def goal_state(lines, state):
-    """met | open | undefined (no ticket item) | invalid. Unknown is never met.
+    """met | open | undefined (no ticket item) | invalid. Unknown is never met, and neither is a number
+    that two issues have: `state["twice"]` names those with an issue outside the epic.
 
     Only ticket items gate: a merge is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
     outside) is reported in `external_open` and never holds the epic open. A list naming no
@@ -327,9 +334,8 @@ def goal_state(lines, state):
     items, errors = done_when(lines)
     if items is None:
         return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}
-    # Of several issues with one number the least finished counts, in whatever order they come.
-    least = ("open", "in_progress", "dropped", "resolved")
-    by_key = {c["key"]: c["status_class"] for c in sorted(state["children"], key=lambda c: -least.index(c["status_class"]))}
+    by_key = {c["key"]: c["status_class"] for c in state["children"]}
+    by_key.update(dict.fromkeys(twice(state["children"]).union(state.get("twice", ())), "unknown"))
     for item in items:
         if item["kind"] == "ticket":
             # Only a finished ticket of this epic: a dropped one is not done, whoever dropped it takes
@@ -356,12 +362,12 @@ def status_class(ticket):
     return "dropped" if ticket.get("stage") == "dropped" else "resolved"
 
 
-def goal(body, tickets):
+def goal(body, tickets, twice=()):
     """An epic's goal text and the state of its "Done when" list. `tickets` are the epic's own: no
-    other ticket can satisfy a line."""
+    other ticket can satisfy a line. `twice`: the numbers that more than one issue of the Board has."""
     lines = goal_lines(body)
     children = [{"key": t["key"], "status_class": status_class(t)} for t in tickets]
-    found = goal_state(lines, {"children": children})
+    found = goal_state(lines, {"children": children, "twice": twice})
     text = []
     for line in lines[1:]:
         if line.strip() == "Done when:":
@@ -583,10 +589,10 @@ def board(tickets, activity, now):
     rows = [dict({name: ticket[name] for name in FIELDS},
                  last_activity=_newest([ticket["last_activity"], activity.get(ticket["key"], "")]))
             for ticket in sorted(tickets, key=order)]
-    epics, complete = [], []
+    epics, complete, same = [], [], twice(rows)
     for ticket in sorted((t for t in tickets if t["is_epic"]), key=order):
         inside = [row for row in rows if row["epic"] == ticket["key"]]
-        plan, work = goal(ticket["body"], inside), [row for row in inside if not row["is_epic"]]
+        plan, work = goal(ticket["body"], inside, same), [row for row in inside if not row["is_epic"]]
         epics.append({
             "key": ticket["key"], "title": ticket["title"], "goal": plan["goal"], "done_when": plan["done_when"],
             "order": ticket["order"], "done": sum(row["stage"] in DONE for row in work),

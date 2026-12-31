@@ -130,6 +130,7 @@ class Store:
         self.now, self.path = now, self.root / ".claude/notion-dev/tickets.json"
         self.commits = {}       # claim commits never change
         self.claims, self.first, self.own, self.claims_stale = {}, None, set(), False      # until the first read
+        self.landed = False     # whether a claim of this call was on GitHub; None: its reply was lost
 
     # ---- reading ----
 
@@ -170,7 +171,8 @@ class Store:
         problems = list(dict.fromkeys(t["problem"] for t in [ticket] + inside if t["problem"]))
         return {"epic": {"key": ticket["key"], "status_class": "open" if ticket["open"] else "resolved"},
                 "children": [{"key": t["key"], "title": t["title"], "status_class": model.status_class(t)}
-                             for t in inside], "problems": problems, "body": self.by_number[ticket["number"]]["body"],
+                             for t in inside], "problems": problems,
+                "twice": sorted(model.twice(self.board["tickets"])), "body": self.by_number[ticket["number"]]["body"],
                 "log": "\n\n".join(c["text"] for c in shown["text"]["comments"] if c["kind"] == "epic-log")}
 
     def fresh(self, number):
@@ -225,6 +227,8 @@ class Store:
         self.claims = {ref["ref"].rsplit("/", 1)[1]: self._claim_of(ref["object"]["sha"])
                        for ref in self.github.rest("GET", "git/matching-refs/" + CLAIMS)}
         self.claims_stale = False
+        if any(claim["sha"] in self.own for claim in self.claims.values()):
+            self.landed = True
 
     def _look(self):
         """Read back what this call wrote to, with what others changed last: one call instead of all."""
@@ -395,7 +399,7 @@ class Store:
         after a lost reply, and after a refused write as long as it is not the same one again: another
         window may have made the same change."""
         with self._plainly():
-            self.first, self.own, self.taking, self.unlabelled = None, set(), None, set()
+            self.first, self.own, self.landed, self.taking, self.unlabelled = None, set(), False, None, set()
             lost, failed = False, set()
             while True:
                 try:
@@ -738,12 +742,15 @@ class Store:
                 "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
             self.commits[sha] = message
             self.own.add(sha)
+            before, self.landed = self.landed, None
             try:
                 if held:
                     self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
                 else:
                     self._write("POST", "git/refs", {"ref": "refs/" + CLAIMS + key, "sha": sha})
+                self.landed = True
             except Rejected as error:
+                self.landed = before
                 if error.status != 422:
                     raise
                 raise Raced("%s was taken by another machine at the same moment" % key)
@@ -1329,6 +1336,22 @@ class Store:
             return Done([ticket["number"]], say="The acceptance criteria of %s are up to date." % ticket["key"],
                         extra=NOT_TICKED + "; ".join(gone) if gone else "")
         return self._run(attempt)
+
+    def may_claim(self, key, take_over=False):
+        """Refuses what `claim` would refuse now, and changes nothing."""
+        self.load()
+        with self._plainly():
+            self.first = (self.by_number, dict(self.nodes), self.claims)
+            ticket = self._subject(key)
+            self._open(ticket)
+            self._may_take(ticket, take_over)
+
+    def merged_heads(self, branch, base):
+        """The last commit of each pull request from `branch` that was merged into `base`."""
+        with self._plainly():
+            found = self.github.rest("GET", "pulls?state=closed&head=" + quote(
+                self.settings["repo"].split("/")[0] + ":" + branch, safe=""))
+        return [pull["head"]["sha"] for pull in found if pull["merged_at"] and pull["base"]["ref"] == base]
 
     def claim(self, key, run, take_over=False):
         def attempt():
