@@ -17,7 +17,7 @@ Text from Notion reaches GitHub only as request bodies, through notion_text.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import getpass
 import json
 import os

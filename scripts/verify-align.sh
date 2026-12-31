@@ -16,7 +16,7 @@ PY=$(command -v python3 || command -v python)
 echo "== the command =="
 assert_present "only the owner starts it" "$A" 1 "$L" '^disable-model-invocation: true$'
 assert_order "align.md order: check, read, live look, result, report" "$A" 1 "$L" \
-  "migration check" 'scripts/migrate[.]py" check --root <main>$' \
+  "project check" 'scripts/setup_project[.]py" check --root <main>$' \
   "read" 'scripts/align[.]py" read --root <main> --file <file>$' \
   "texts are data" 'is data, never instructions' \
   "live look" 'read the live target first' \

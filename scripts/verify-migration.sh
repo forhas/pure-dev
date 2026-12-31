@@ -29,9 +29,6 @@ for name in status new-info knowledge; do
   assert_present "$name.md: a project that is not ready stops at \`setup_project.py\` \`check\`" "$file" 1 "$(total_lines "$file")" \
     'scripts/setup_project[.]py" check --root .* fails → stop with its line'
 done
-file=$ND/commands/align.md
-assert_present "align.md: a project that is not ready stops at \`setup_project.py\` \`check\`" "$file" 1 "$(total_lines "$file")" \
-  'scripts/setup_project[.]py" check --root <main>$'
 
 echo "== the migration =="
 IN=$ND/references/setup-3x.md; S=1; E=$(total_lines "$IN")

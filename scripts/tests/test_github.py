@@ -56,7 +56,8 @@ class TransportTest(Base):
         self.world.fail_next = 2
         self.assertEqual("dana", self.gh.viewer())
         self.assertEqual(3, len(self.world.calls))
-        self.assertEqual([mock.call(1), mock.call(3)], self.sleep.call_args_list)
+        # `subprocess` waits for a slow child with the same `time.sleep`, in thousandths of a second.
+        self.assertEqual([1, 3], [call.args[0] for call in self.sleep.call_args_list if call.args[0] >= 1])
 
     def test_reads_give_up(self):
         self.world.fail_next = 3

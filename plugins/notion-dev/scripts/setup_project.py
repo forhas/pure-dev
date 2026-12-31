@@ -85,7 +85,7 @@ def audience(github):
     """(visibility, the logins that can see the repository; [] when GitHub does not say)."""
     visibility = github.visibility()
     try:
-        return visibility, [one["login"] for one in github.rest("GET", "collaborators")]
+        return visibility, [one["login"] for one in github.rest("GET", "collaborators?per_page=100")]
     except Rejected:
         return visibility, []
 
