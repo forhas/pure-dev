@@ -11,18 +11,18 @@
     {"title": "Waiting", "lines": [
       {"text": "STO-67 epic run — approval needed: merge STO-70 (protected branch)", "tag": "warn", "ref": "STO-67"}
     ]},
-    {"title": "Epics", "lines": [
-      {"text": "STO-60 Wallet Indexing (brief 2026-12-18)", "tag": "fact", "ref": "knowledge/epic/STO-60-wallet-indexing.md"},
-      {"text": "  next: [STO-70] Backfill historic wallets — unblocked", "tag": "fact"},
-      {"text": "  In progress: [STO-72] Backfill v2 — since 2026-12-15", "tag": "fact"},
-      {"text": "  Blocked: STO-22, STO-23 (see Open threads).", "tag": "fact"}
+    {"title": "Epics", "note": "tickets as of 2026-12-10 (stale)", "lines": [
+      {"text": "[STO-60] Wallet Indexing — 2 of 5 done; Every wallet is searchable", "tag": "stale", "ref": "https://github.com/example/demo/issues/6"}
     ]},
-    {"title": "Tickets", "note": "tickets as of 2026-12-10 (stale)", "lines": [
-      {"text": "Backlog · [STO-80] Cache metrics — בדיקה", "tag": "stale", "ref": "https://notion.so/STO-80"}
+    {"title": "In progress", "lines": [
+      {"text": "[STO-72] Backfill v2 — on laptop since 2026-12-15", "tag": "stale", "ref": "https://github.com/example/demo/issues/12"}
+    ]},
+    {"title": "Start next", "lines": [
+      {"text": "[STO-80] Cache metrics — בדיקה", "tag": "stale", "ref": "https://github.com/example/demo/issues/20"}
     ]},
     {"title": "Done since", "note": "local refs", "lines": [
       {"text": "2026-12-22 Merge pull request #12 (tag v1.4.2)", "tag": "fact", "ref": "a1b2c3d"},
-      {"text": "[STO-41] Fix retry — Done", "tag": "fact", "ref": "https://notion.so/STO-41"}
+      {"text": "[STO-41] Fix retry — merged", "tag": "fact", "ref": "https://github.com/example/demo/issues/4"}
     ]},
     {"title": "Sources", "lines": [
       {"text": "mail: 4 new", "tag": "fact"},

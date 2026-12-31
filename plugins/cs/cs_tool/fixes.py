@@ -1,4 +1,8 @@
-"""Hand the fixes the owner approved to a Claude session, read what became of them, and start work."""
+"""Apply the fixes the owner approved, and start work.
+
+A change of a ticket goes to the provider at once and can be undone; the other fixes go to a Claude session in
+a file, and what became of them is read from it."""
+import hashlib
 import json
 import os
 import threading
@@ -7,10 +11,16 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cs_tool import board as board_of
 from cs_tool import card, issues, judge, opener, review, store
 
 SAME_SECONDS = 120
 WRITING_SECONDS = 120       # a file that is not there yet may still be being written
+AT_ONCE_SECONDS = 900        # a change that is under way for so long ended with its server
+KEEP_SECONDS = 7 * 86400    # a session reads its text at its start; then the file is of no use
+# The kinds that need no session, as the provider's changes.
+AT_ONCE = {"set_ticket_status": lambda args: ("move", {"key": args["key"], "to": args["status"]}),
+           "close_epic": lambda args: ("close_epic", {"key": args["key"]})}
 _started, _starting = {}, threading.Lock()  # (project, kind, target) -> when its terminal opened
 
 
@@ -34,7 +44,70 @@ def _prompt(template, **values):
     return template if card.PROMPT.fullmatch(template) else ""
 
 
-def apply(project, ids, facts, now):
+def apply(project, ids, facts, now, change=None):
+    """Apply the fixes. `change(op, args)` asks the provider for a change of a ticket. Return (ok, message)."""
+    direct = facts["apply"].get("direct") if change else None
+    direct = [k for k in direct if k in AT_ONCE] if isinstance(direct, list) else []
+    at_once = [f["id"] for f in (review.load(project)["review"] or {"fixes": []})["fixes"] if f["id"] in ids and f["kind"] in direct]
+    rest = [i for i in ids if i not in at_once]
+    outcomes = [_by_session(project, rest, facts, now)] if rest or not at_once else []
+    outcomes += _by_provider(project, at_once, now, change) if at_once else []
+    return all(ok for ok, _ in outcomes), " ".join(message for _, message in outcomes)
+
+
+def _claim(project, ids, file, now):
+    """(the fixes among ids that are still open, what the window knows). Of two clicks, one gets them."""
+    chosen, known = [], {}
+
+    def claim(entry):       # under the lock
+        fixes = {f["id"]: f for f in (entry["review"] or {"fixes": []})["fixes"]}
+        for ident in dict.fromkeys(ids):
+            busy, done = entry["applying"].get(ident), entry["done"].get(ident)
+            if (ident in fixes and not review._dismissed(entry, ident) and not (done and done["at"] >= entry["at"])
+                    and not (busy and now - busy["at"] < review.APPLY_SECONDS)):
+                chosen.append(fixes[ident])
+                entry["applying"][ident] = {"file": file, "at": now}
+                entry["failed"].pop(ident, None)
+        known.update(entry["known"])
+
+    review.change(project, claim)
+    return chosen, known
+
+
+TAKEN = "These fixes are already being applied, or are no longer proposed."
+
+
+def _by_provider(project, ids, now, change) -> list:
+    chosen, known = _claim(project, ids, "", now)
+    outcomes, began = [] if chosen else [(False, TAKEN)], time.monotonic()
+    for fix in chosen:
+        reply = change(*AT_ONCE[fix["kind"]](fix["args"]))
+
+        def end(entry):
+            entry["applying"].pop(fix["id"], None)
+            if reply["ok"]:
+                entry["done"][fix["id"]] = {"text": review._fix_text(fix, known), "undo": reply["undo"],
+                                            "at": now + time.monotonic() - began}
+            else:
+                entry["failed"][fix["id"]] = reply["message"]
+
+        review.change(project, end)
+        outcomes.append((reply["ok"], reply["message"] if reply["ok"] else "Not applied: " + reply["message"]))
+    return outcomes
+
+
+def undo(project, ident, change):
+    """Take back a fix that was applied at once. It is proposed again until the next review."""
+    row = review.load(project)["done"].get(ident)
+    if not row or not row["undo"]:
+        return False, "This cannot be undone here."
+    reply = change(row["undo"]["op"], row["undo"]["args"])
+    if reply["ok"]:
+        review.change(project, lambda e: e["done"].pop(ident, None))
+    return reply["ok"], reply["message"]
+
+
+def _by_session(project, ids, facts, now):
     """Write the fixes to a file and open one session that applies them. Return (ok, message)."""
     name = "cs-%s.json" % uuid.uuid4().hex[:16]
     prompt = _prompt(facts["apply"].get("prompt"), file=name)
@@ -44,21 +117,9 @@ def apply(project, ids, facts, now):
         return False, "Nothing was applied: %s." % error
     if not prompt:
         return False, "Nothing was applied: this project offers no command for it."
-    chosen, known = [], {}
-
-    def claim(entry):       # under the lock: of two clicks, one gets the fixes
-        fixes = {f["id"]: f for f in (entry["review"] or {"fixes": []})["fixes"]}
-        for ident in dict.fromkeys(ids):
-            busy = entry["applying"].get(ident)
-            if ident in fixes and not review._dismissed(entry, ident) and not (busy and now - busy["at"] < review.APPLY_SECONDS):
-                chosen.append(fixes[ident])
-                entry["applying"][ident] = {"file": "%s/%s" % (facts["apply"]["dir"], name), "at": now}
-                entry["failed"].pop(ident, None)
-        known.update(entry["known"])
-
-    review.change(project, claim)
+    chosen, known = _claim(project, ids, "%s/%s" % (facts["apply"]["dir"], name), now)
     if not chosen:
-        return False, "These fixes are already being applied, or are no longer proposed."
+        return False, TAKEN
     file = folder / name
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -89,6 +150,10 @@ def results(project, now):
     for name in {row["file"] for row in applying.values()}:
         mine = [i for i, row in applying.items() if row["file"] == name]
         age = now - max(applying[i]["at"] for i in mine)
+        if not name:
+            if age > AT_ONCE_SECONDS:
+                review.change(project, lambda e: _release(e, mine, name))
+            continue
         folder, _, leaf = name.rpartition("/")
         found, file = {}, None
         try:
@@ -127,22 +192,52 @@ def _release(entry, ids, name):
             del entry["applying"][ident]
 
 
-def start(project, facts, kind, target):
-    """Open a session that starts a ticket, finishes a run or talks the project through.
+def start(project, facts, kind, target, board=None):
+    """Open a session that starts a ticket, finishes a run, improves a ticket's text or talks the project through.
+    `board` is the last ticket list, which is newer than the facts.
 
     Return (ok, message, the command to paste instead)."""
-    checker, values, why = judge._Check(facts), {}, ""
+    checker, values, why = judge._Check(facts), {"key": target}, ""
     if kind == "start":
-        values, why = {"key": target}, "" if checker.fits("start_ticket", "ticket:" + target) else "This ticket cannot start now."
+        row = checker.by_id.get("ticket:" + target, {})
+        ready = target in [e["key"] for e in board["start_next"]] if board else checker.fits("start_ticket", "ticket:" + target)
+        why = "" if ready else "This ticket cannot start now%s." % (": " + row["blocked"].rstrip(".") if row.get("blocked") else "")
     elif kind == "finish":
         ok = checker.fits("finish_run", "run:" + target)
-        values, why = {"pr": checker.by_id["run:" + target].get("pr") if ok else ""}, "" if ok else "There is no run to finish."
+        values["pr"], why = checker.by_id["run:" + target].get("pr") if ok else "", "" if ok else "There is no run to finish."
+    elif kind == "improve":
+        known = [board_of.name_of(t) for t in board["tickets"]] if board else [r["key"] for r in facts["tickets"] + facts["epics"]]
+        why = "" if target in known else "There is no such ticket."
     elif kind != "talk":
         why = "There is no such action."
     prompt = "" if why else _prompt(facts["prompts"].get(kind), **values)
+    return _open(project, (kind, target), prompt) if prompt else (False, why or NO_COMMAND, "")
+
+
+NO_COMMAND = "This project offers no command for it."
+
+
+def write(project, facts, text):
+    """Open a session that makes a ticket of the text. Return as `start` does; the text waits in a file for the
+    command as well."""
+    try:
+        folder = _folder(project, facts["apply"].get("dir"))
+    except ValueError as error:
+        return False, "Nothing was started: %s." % error, ""
+    name = "new-%s.md" % hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    prompt = _prompt(facts["prompts"].get("write"), file="%s/%s" % (facts["apply"]["dir"], name))
     if not prompt:
-        return False, why or "This project offers no command for it.", ""
-    command, key = opener.prompt_command(project, prompt), (project, kind, target)
+        return False, NO_COMMAND, ""
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("new-*.md"):
+        if time.time() - old.stat().st_mtime > KEEP_SECONDS:
+            old.unlink(missing_ok=True)
+    (folder / name).write_text(text, encoding="utf-8", newline="\n")
+    return _open(project, ("write", name), prompt)
+
+
+def _open(project, what, prompt):
+    command, key = opener.prompt_command(project, prompt), (project, *what)
     with _starting:
         since = _started.get(key)
         if since is not None and time.monotonic() - since < SAME_SECONDS:

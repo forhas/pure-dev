@@ -11,16 +11,19 @@ from cs_tool import facts as facts_of
 from cs_tool import issues, judge, projects, store, summarize, topics
 
 AGAIN_SECONDS = 30 * 60
-APPLY_SECONDS = 24 * 3600
+APPLY_SECONDS = DONE_SECONDS = 24 * 3600
 DUE_DAYS = 7
-EMPTY = {"project": "", "review": None, "fingerprint": "", "at": 0, "tried": 0, "problem": "",
+EMPTY = {"project": "", "review": None, "at": 0, "tried": 0, "problem": "",
          "cost": {},        # Claude calls, seconds and tokens of the review
          "rows": {},        # evidence id -> print of the fact at the review
          "seen": {},        # record -> its `updated` when the facts were collected
          "known": {},       # evidence id -> what the window says about it
          "digests": {},     # fix, or "verdict:<record>" -> {evidence id: its state}
          "carried": {},     # "<from>><to>" -> {"stamps", "facts"}
-         "moved": {}, "typed": {}, "dismissed": {}, "applying": {}, "failed": {}}
+         "moved": {}, "typed": {}, "dismissed": {},
+         "applying": {},    # fix -> {"file", "at"}; no file: the change is under way in this process
+         "done": {},        # fix that was applied at once -> {"text", "undo", "at"}
+         "failed": {}}
 
 
 def path(project):
@@ -51,9 +54,9 @@ def change(project, fn) -> dict:
     return entry
 
 
-def due(entry, fingerprint, now, asked) -> bool:
+def due(entry, rows, now, asked) -> bool:
     """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago."""
-    if entry["review"] and entry["fingerprint"] == fingerprint:
+    if entry["review"] and not facts_of.changes(entry["rows"], rows):
         return False
     return bool(asked) or now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
 
@@ -109,11 +112,12 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
         cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
-        e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried, cost=cost,
+        e.update(review=review, rows=facts_of.keep_texts(e["rows"], facts_of.row_prints(facts)), at=now, tried=now, problem="", carried=carried, cost=cost,
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
         e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and _open(r)}
+        e["done"] = {i: d for i, d in e["done"].items() if now - d["at"] < DONE_SECONDS}
         fixes = {f["id"] for f in review["fixes"]}
         e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
 
@@ -305,11 +309,15 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
         move = "you" if now_due else move
         out.append(dict(m, next=step, move=move, person=person if move == "person" else "", due=mark, typed=bool(typed), typed_next=bool(typed and typed["next"]),
                         members=[_row(r, entry, mine, views, home) for r in m["members"]]))
-    fixes, away = [], []
+    direct = facts["apply"].get("direct") if facts else None
+    fixes, away, direct = [], [], direct if isinstance(direct, list) else []
     for fix in review["fixes"]:
+        # Applied after the facts of this review were collected: it still rests on the old ones.
+        if fix["id"] in entry["done"] and entry["done"][fix["id"]]["at"] >= entry["at"]:
+            continue
         if checker and not checker.possible(fix["kind"], fix["args"]):
             continue
-        row = dict(fix, text=_fix_text(fix, known), state="", note="")
+        row = dict(fix, text=_fix_text(fix, known), state="", note="", direct=fix["kind"] in direct)
         applying = entry["applying"].get(fix["id"])
         if _dismissed(entry, fix["id"]):
             away.append({"id": fix["id"], "text": row["text"], "reason": fix["reason"]})
@@ -324,7 +332,9 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
              for r, v in review["verdicts"].items()
              if r in mine and v["verdict"] in ("close", "merge") and _dismissed(entry, "verdict:" + r)]
     return {"reviewed": True, "overview": review["overview"], "matters": out, "groups": _groups(out), "fixes": fixes,
-            "dismissed": away, "evidence": known, "parked": review["parked"]}
+            "dismissed": away, "evidence": known,
+            "applied": [{"id": i, "text": d["text"], "undo": bool(d["undo"])} for i, d in entry["done"].items()
+                        if now - d["at"] < DONE_SECONDS]}
 
 
 def outdated(entry, rec, runtime) -> bool:
@@ -380,7 +390,7 @@ def _plain(mine, views, today) -> dict:
         if rows:
             groups.append({"title": title, "move": move, "matters": ["rec:" + v["id"] for v in rows]})
     return {"reviewed": False, "overview": "", "matters": matters, "groups": groups, "fixes": [], "dismissed": [],
-            "evidence": {}, "parked": {}}
+            "applied": [], "evidence": {}}
 
 
 def _fix_text(fix, known) -> str:

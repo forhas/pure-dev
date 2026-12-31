@@ -14,10 +14,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from cs_tool import fixes, issues, merge, opener, pages, projects, review, store, summarize, topics
+from cs_tool import board, fixes, issues, merge, opener, pages, projects, review, store, summarize, topics
 
 PAGE = Path(__file__).with_name("ui.html")
-MAX_BODY = 64 * 1024
+MAX_BODY = 512 * 1024   # a full issue body: 65,536 characters, each up to 4 bytes
 MAX_CLOSED = 50
 OPENING_SECONDS = 120  # where the new terminal cannot be watched (WSL)
 RETRY_SECONDS = 60
@@ -60,6 +60,7 @@ class Server:
         self.changed = threading.Condition()
         self.version, self.data = 0, None
         self.clients, self.hidden = 0, False
+        self.acting = 0     # clicks under way: closing the window does not cut them off
         self.last_client = None
         self.wake, self.stopping = threading.Event(), threading.Event()
         self.refreshing, self.retry_at, self.errors = threading.Lock(), 0, []
@@ -84,7 +85,7 @@ class Server:
             while not self.stopping.is_set():
                 self.update()
                 quiet_since, limit = (self.last_client, self.idle) if self.last_client else (started, self.first_idle)
-                if not self.clients and time.monotonic() - quiet_since > limit and not self.pages.busy():
+                if not self.clients and time.monotonic() - quiet_since > limit and not self.pages.busy() and not self.acting:
                     break
                 self.wake.wait(self.poll)
                 self.wake.clear()
@@ -176,6 +177,15 @@ class Server:
     # -- actions --
 
     def act(self, body):
+        with self.changed:
+            self.acting += 1
+        try:
+            return self._act(body)
+        finally:
+            with self.changed:
+                self.acting -= 1
+
+    def _act(self, body):
         if not isinstance(body, dict):
             raise BadRequest("not an object")
         action = body.get("action")
@@ -198,7 +208,17 @@ class Server:
                 store.add_note(self._text(body, required=True), due=due, project=project)
         elif action in ("look", "review"):
             self.pages.look(self._project(body), lambda: self.states, asked=action == "review")
-        elif action in ("apply", "start", "draft"):
+        elif action == "ticket":
+            project, op = self._project(body), self._text(body, "op", required=True)
+            return self.pages.boards.change(project, op, board.checked(op, body.get("args"), self.pages.boards.last(project)))
+        elif action == "ticket_text":
+            return self.pages.boards.text(self._project(body), self._text(body, "key", required=True))
+        elif action == "undo_fix":
+            project = self._project(body)
+            ok, message = fixes.undo(project, self._text(body, "id", required=True), self._change(project))
+            self.wake.set()
+            return {"ok": ok, "message": message}
+        elif action in ("apply", "start", "write", "draft"):
             return self._with_facts(action, self._project(body), body)
         elif action == "close":
             self._close(body)
@@ -245,7 +265,8 @@ class Server:
         rows = {r["id"]: verdicts.get(r["id"], {}) for r in records}
         if any((row.get("verdict"), row.get("target") or None) != ("merge" if into else "close", into) for row in rows.values()):
             raise BadRequest("the review no longer proposes this")
-        views = {v["id"]: v for v in topics.snapshot(self.states)[0]}
+        # Asked now: what the watcher knows is up to 20 seconds old, and a session may have gone on since.
+        views = {v["id"]: v for v in topics.snapshot(topics.runtime())[0]}
         for r in records:
             if review.outdated(entry, r, views[r["id"]]["runtime"] if r["id"] in views else "unknown"):
                 raise BadRequest("Not closed: \u201c%s\u201d may have gone on since the review." % views.get(r["id"], {"title": r["id"]})["title"])
@@ -264,13 +285,23 @@ class Server:
                 raise BadRequest("no such draft")
             return {"ok": True, "message": "", **{k: item[k] for k in ("text", "link", "subject", "people", "time")}}
         if action == "apply":
-            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock())
+            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock(), self._change(project))
             result = {"ok": ok, "message": message}
         else:
-            ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True), self._text(body, "target"))
+            if action == "write":
+                text = body.get("text", "")
+                if not isinstance(text, str):
+                    raise BadRequest("text")
+                ok, message, command = fixes.write(project, found, text)
+            else:
+                ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True),
+                                                   self._text(body, "target"), self.pages.boards.last(project))
             result = {"ok": ok, "message": message, "command": command}
         self.wake.set()
         return result
+
+    def _change(self, project):
+        return lambda op, args: self.pages.boards.change(project, op, args)
 
     @staticmethod
     def _ids(body, records=True):

@@ -6,7 +6,8 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import facts, judge, opener, pages, review, server, store
+from cs_tool import card, facts, fixes, judge, opener, server, store
+from tests.test_board import Provider, answer, ticket
 from tests.test_facts import BASIC, FactsCase
 from tests.test_judge import fix, matter, reply, verdict
 
@@ -19,9 +20,10 @@ class PagesCase(FactsCase):
         super().setUp()
         self.now = time.time()
         self.asked, self.reply = [], reply(matter(members="ab"))
+        self.running = {}       # what `claude agents` says
         self.hold = threading.Event()
         self.hold.set()
-        for target, value in (("cs_tool.topics.runtime", lambda *a: {}),
+        for target, value in (("cs_tool.topics.runtime", lambda *a: self.running),
                               ("cs_tool.opener.new_terminal", mock.Mock(return_value=None)),
                               ("cs_tool.opener.platform", lambda: "windows"),
                               ("cs_tool.summarize.run_claude", self.claude)):
@@ -147,17 +149,6 @@ class ReviewingTest(PagesCase):
         page = self.wait(lambda p: p["warnings"])
         self.assertIn("review failed", page["warnings"][0])
         self.assertEqual((page["reviewed"], [g["title"] for g in page["groups"]]), ("", ["Needs you"]))
-        self.assertTrue(page["plan"])
-
-    def test_plan(self):
-        found = json.loads(json.dumps(DEMO))
-        found["epics"][0]["open"] = False      # SHOP-12
-        plan = pages.plan(found, {"SHOP-45": "until batching is turned on"})
-        rows = {g["key"]: {t["key"]: (t["start"], t["why"]) for t in g["tickets"]} for g in plan}
-        self.assertEqual(rows, {
-            "SHOP-40": {"SHOP-44": (False, "Already started"), "SHOP-45": (False, "until batching is turned on")},
-            "": {"SHOP-13": (False, "blocked in the plan of SHOP-12"), "SHOP-20": (True, ""), "SHOP-51": (False, "Already started")}})
-        self.assertEqual((plan[-1]["title"], plan[-1]["note"]), ("No open epic", "3 open tickets, 1 can start"))
 
     def test_a_click_gets_the_facts_that_are_being_collected(self):
         self.look()
@@ -195,6 +186,123 @@ class ReviewingTest(PagesCase):
         self.assertTrue(any("· B" in line for line in self.wait(lambda p: len(p["done"]) > len(DEMO["done"]))["done"]))
 
 
+class BoardActionTest(PagesCase):
+    def setUp(self):
+        super().setUp()
+        self.tickets, self.go = Provider(), threading.Event()
+        self.go.set()
+        patch = mock.patch.object(card, "request", self.tickets)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.go.set)
+        fixes._started.clear()
+        self.tickets.on["move"] = self.move
+
+    def move(self, args):
+        self.go.wait(15)
+        stage = {"dropped": "dropped", "to-decide": "to-decide"}[args["to"]]
+        row = ticket(args["key"], stage=stage, open=stage != "dropped")
+        self.tickets.board["tickets"] = [row if t["key"] == args["key"] else t for t in self.tickets.board["tickets"]]
+        return answer(True, "%s is %s." % (args["key"], stage), [row], undo={"op": "move", "args": {"key": args["key"], "to": "to-decide"}})
+
+    def board(self, ready=lambda b: True):
+        return self.wait(lambda p: p["board"] and ready(p["board"]))["board"]
+
+    def test_the_page_has_the_board_and_other_work(self):
+        self.reply = reply(matter("m1", "a", key="SHOP-40"), matter("m2", "b", key=""))
+        self.look()
+        shown = self.board(lambda b: b["other"])
+        self.assertEqual(([m["id"] for m in shown["other"]], shown["start_next"][0]["key"]), (["m2"], "SHOP-20"))
+        self.post("close", ids=["b"])
+        self.board(lambda b: not b["other"])
+
+    def test_a_list_that_cannot_be_read_is_a_warning_of_the_page(self):
+        self.tickets.on["list"] = lambda _: (None, "it is broken")
+        self.look()
+        self.assertIn("it is broken", self.wait(lambda p: p["warnings"])["warnings"][0])
+
+    def test_a_change_blocks_nothing_and_is_seen_at_once(self):
+        self.look()
+        self.go.clear()
+        out = []
+        job = threading.Thread(target=lambda: out.append(self.post("ticket", op="move", args={"key": "SHOP-52", "to": "dropped"})))
+        job.start()
+        shown = self.board(lambda b: b["changing"])
+        self.assertEqual(shown["changing"], [{"op": "move", "keys": ["SHOP-52"]}])
+        self.assertEqual(self.post("add", text="Meanwhile")[0], 200)
+        self.assertFalse(out)
+        self.go.set()
+        job.join(15)
+        [(code, body)] = out
+        self.assertEqual((code, body["ok"], body["undo"]["args"]["to"]), (200, True, "to-decide"))
+        self.board(lambda b: next(t for t in b["tickets"] if t["key"] == "SHOP-52")["group"] == "done" and not b["changing"])
+
+    def test_a_ticket_fix_is_applied_and_undone(self):
+        self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
+        [one] = self.look()["fixes"]
+        self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+        page = self.wait(lambda p: p["applied"])
+        self.assertEqual((page["fixes"], page["applied"][0]["undo"]), ([], True))
+        self.assertTrue(self.post("undo_fix", id=one["id"])[1]["ok"])
+        self.wait(lambda p: p["fixes"] and not p["applied"])
+        self.assertFalse(opener.new_terminal.called)
+
+    def test_a_ticket_accepted_a_moment_ago_can_start(self):
+        self.look()
+        self.tickets.on["accept"] = lambda _: answer(tickets=[ticket("SHOP-52", stage="can-start", accepted="yes")])
+        self.go.clear()
+        self.tickets.on["list"] = lambda _: self.go.wait(15) and answer(False, "x")
+        self.assertFalse(self.post("start", kind="start", target="SHOP-52")[1]["ok"])
+        self.post("ticket", op="accept", args={"key": "SHOP-52", "seen": "x"})
+        self.assertTrue(self.post("start", kind="start", target="SHOP-52")[1]["ok"])
+
+    def test_a_full_issue_body_fits(self):
+        self.look()
+        self.tickets.on["edit"] = lambda args: answer(True, str(len(args["body"])))
+        args = {"key": "SHOP-20", "body": "ש" * 65536, "seen": "x"}
+        req = urllib.request.Request("http://127.0.0.1:%d/api" % self.srv.port, headers={"X-Cs-Key": self.srv.key}, data=json.dumps(
+            {"action": "ticket", "project": self.root, "op": "edit", "args": args}, ensure_ascii=False).encode("utf-8"))
+        with urllib.request.urlopen(req, timeout=15) as r:
+            self.assertEqual(json.loads(r.read())["message"], "65536")
+
+    def test_text_and_write(self):
+        text = {"title": "x", "body": "Hi", "seen": "a", "sections": {}, "comments": []}
+        self.tickets.on["show"] = lambda args: answer(tickets=[ticket(args["key"])], text=text)
+        self.assertEqual(self.post("ticket_text", key="SHOP-20")[1]["text"], text)
+        self.assertTrue(self.post("write", text="One\ntwo")[1]["ok"])
+        prompt = opener.new_terminal.call_args[0][0]["prompt"]
+        self.assertEqual((Path(self.root) / prompt.split()[-1]).read_text(encoding="utf-8"), "One\ntwo")
+
+    def test_bad_changes_reach_nobody(self):
+        self.look()
+        before = len(self.tickets.calls)
+        for action, body in (("ticket", {}), ("ticket", {"op": "rpc", "args": {}}), ("ticket", {"op": "list", "args": {}}), ("ticket", {"op": "move"}),
+                             ("ticket", {"op": "accept", "args": {"key": "SHOP-52"}}), ("ticket", {"op": "create", "args": {"title": "x"}}),
+                             ("ticket", {"op": "move", "args": {"key": "SHOP-52", "to": "dropped"}, "project": "/x"}), ("ticket_text", {}),
+                             ("write", {"text": 3}), ("undo_fix", {})):
+            self.assertEqual(self.post(action, **body)[0], 400, (action, body))
+        self.assertEqual(len(self.tickets.calls), before)
+        self.assertFalse(self.post("undo_fix", id="ghost")[1]["ok"])
+
+    def test_the_server_stays_until_a_change_ends(self):
+        self.go.clear()
+        srv = server.Server(idle=0, first_idle=0, poll=0.05)
+        with mock.patch.object(srv.pages, "views", lambda *_: {}):
+            args = {"key": "SHOP-52", "to": "dropped"}
+            job = threading.Thread(target=srv.act, args=({"action": "ticket", "project": self.root, "op": "move", "args": args},), daemon=True)
+            job.start()
+            while not self.tickets.count("move"):
+                time.sleep(0.01)
+            run = threading.Thread(target=srv.run, daemon=True)
+            run.start()
+            run.join(0.5)
+            self.assertTrue(run.is_alive())
+            self.go.set()
+            job.join(15)
+            run.join(15)
+            self.assertFalse(run.is_alive())
+
+
 class ActionTest(PagesCase):
     def test_draft_returns_text_only_for_a_known_draft(self):
         self.look()
@@ -226,7 +334,11 @@ class ActionTest(PagesCase):
     def test_a_proposed_close_refuses_a_session_that_went_on(self):
         self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close"), "rec:b": verdict("close")})
         self.look()
-        self.srv.states = {"b": {"state": "running"}}
+        # The watcher still knows of no running session, as in the seconds after b went on.
+        old = mock.patch.object(server.Server, "states", property(lambda _: {}, lambda *_: None), create=True)
+        old.start()
+        self.addCleanup(old.stop)
+        self.running = {"b": {"state": "running"}}
         store.change("a", updated=time.time() + 60)
         for sid in "ab":
             code, body = self.post("close", ids=[sid], reviewed=True)
@@ -237,7 +349,6 @@ class ActionTest(PagesCase):
     def test_a_proposed_close_that_still_holds(self):
         self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close")})
         self.look()
-        self.srv.states = {}
         self.assertEqual(self.post("close", ids=["b"], reviewed=True)[0], 400)
         self.assertEqual((self.post("close", ids=["a"], reviewed=True)[0], store.load("a")["state"]), (200, "done"))
 

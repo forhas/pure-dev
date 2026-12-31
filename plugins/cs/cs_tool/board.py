@@ -1,0 +1,265 @@
+"""The Board of each project: the ticket list its provider prints, kept fresh, and the changes sent to it.
+
+cs knows the requests and replies of the provider's `tickets` command, not where the tickets live. The
+order, the reasons and the nudges are the provider's; what cs adds are its own sessions and matters.
+"""
+import json
+import re
+import threading
+import time
+from datetime import datetime
+
+from cs_tool import card, issues, judge, projects
+
+LOOK_SECONDS = 60       # looks of the owner ask for the list at most this often
+LIST_SECONDS, TEXT_SECONDS = 90, 60
+CHANGE_SECONDS = 300    # a delivery of many tickets is one change
+CHANGES = ("create", "edit", "accept", "move", "close_epic", "hold", "resume", "block", "unblock", "order", "note", "deliver")
+KEY = re.compile(r"(?<![A-Z0-9])[A-Z][A-Z0-9]{1,9}-[0-9]+")
+EMPTY = {"version": 2, "repo": "", "synced": "", "owner": "", "delivers": False, "tickets": [], "epics": [],
+         "start_next": [], "nudges": []}
+# What cs and its page read of each row; everything else may come and go.
+TICKET = {"key": str, "title": str, "type": str, "epic": str, "is_epic": bool, "stage": str, "open": bool, "accepted": str,
+          "pinned": bool, "waits_for": list, "hold": str, "questions": list, "release": str, "prs": list,
+          "last_activity": str, "url": str, "created": str, "updated": str, "closed": str, "text_sha": str, "problem": str}
+EPIC = {"key": str, "title": str, "goal": str, "done_when": list, "order": list, "done": int, "total": int, "active": bool,
+        "url": str, "stage": str}
+ROWS = {"tickets": TICKET, "epics": EPIC, "start_next": {"key": str, "reason": str},
+        "nudges": {"kind": str, "key": str, "text": str, "since": str}}
+
+
+def name_of(row) -> str:
+    """A ticket's key, or "#31" while it has none."""
+    return row["key"] or "#%s" % row.get("number")
+
+
+class Boards:
+    """One entry per project the owner looked at. Of the provider's answers, only those are kept that began after
+    the last change ended: an older list would take the change back."""
+
+    def __init__(self, wake, clock=time.time):
+        self.wake, self.clock = wake, clock
+        self.lock, self.entries = threading.Condition(), {}
+
+    def _entry(self, project):
+        return self.entries.setdefault(project, {
+            "known": False,         # the project has a `tickets` command
+            "board": None, "offline": "", "warning": "", "at": None, "looking": False, "again": False,
+            "ended": 0,             # changes that ended
+            "queue": []})           # changes under way: one at a time, in the order of the clicks
+
+    # ---- the list
+
+    def look(self, project):
+        with self.lock:
+            entry = self._entry(project)
+            if entry["at"] is None or self.clock() - entry["at"] >= LOOK_SECONDS:
+                self._refresh(project, entry)
+
+    def _refresh(self, project, entry):
+        """Under the lock."""
+        if entry["looking"]:
+            entry["again"] = True
+            return
+        entry.update(looking=True, at=self.clock())
+        threading.Thread(target=self._read, args=(project, entry), daemon=True).start()
+
+    def _read(self, project, entry):
+        try:
+            again = True
+            while again:
+                with self.lock:
+                    entry["again"], ended = False, entry["ended"]
+                reply, problem = _ask(project, "list", {}, LIST_SECONDS)
+                with self.lock:
+                    if entry["ended"] == ended:
+                        self._take(entry, reply, problem)
+                    again = entry["again"]
+                    entry["looking"] = again
+                self.wake()
+        except Exception as error:
+            issues.crash("window-board", error, "the ticket list was not refreshed")
+            with self.lock:
+                entry["looking"] = False
+
+    @staticmethod
+    def _take(entry, reply, problem):
+        entry["known"] = bool(reply or problem)
+        entry["warning"] = "The tickets could not be read: %s" % problem if problem else ""
+        entry["offline"] = entry["warning"] if problem else reply["message"] if reply and not reply["ok"] else ""
+        found, last = reply and reply["board"], entry["board"]
+        if not entry["known"]:
+            entry["board"] = None
+        elif found and (reply["ok"] or not last or found["synced"] >= last["synced"]):
+            entry["board"] = found
+
+    # ---- changes
+
+    def change(self, project, op, args) -> dict:
+        """The provider's reply; waits for it. The same change as the last one under way is that one."""
+        name = json.dumps([op, args], sort_keys=True)
+        with self.lock:
+            entry = self._entry(project)
+            queue = entry["queue"]
+            if queue and queue[-1]["name"] == name:
+                job = queue[-1]
+                self.lock.wait_for(lambda: job["reply"])
+                return job["reply"]
+            job = {"name": name, "op": op, "args": args, "reply": None}
+            queue.append(job)
+        self.wake()
+        reply = None
+        try:
+            with self.lock:
+                self.lock.wait_for(lambda: queue[0] is job)
+            reply, problem = _ask(project, op, args, CHANGE_SECONDS)
+            if not reply:
+                reply = _refusal("This project has no command that changes tickets." if not problem else
+                                 "It is not known whether the change was made: %s. Look at the ticket; doing it again "
+                                 "is safe." % problem.rstrip("."))
+        except Exception as error:
+            issues.crash("window-board", error, "a change of a ticket was not made, or its result is not known")
+        finally:
+            with self.lock:
+                job["reply"] = reply = reply or _refusal("The change failed in cs. Look at the ticket before you do it again.")
+                queue.pop(0)
+                entry["ended"] += 1
+                if entry["board"]:
+                    entry["board"] = _with(entry["board"], reply["tickets"])
+                if not queue:       # epics, order and nudges follow from the list
+                    self._refresh(project, entry)
+                self.lock.notify_all()
+            self.wake()
+        return reply
+
+    def text(self, project, key) -> dict:
+        """The reply to `show`: the ticket with its text and comments."""
+        reply, problem = _ask(project, "show", {"key": key}, TEXT_SECONDS)
+        return reply or _refusal("The ticket could not be read: %s" % (problem or "this project has no tickets command."))
+
+    # ---- showing
+
+    def last(self, project):
+        """The last list, or None."""
+        with self.lock:
+            entry = self.entries.get(project)
+            return entry and entry["board"]
+
+    def warning(self, project) -> str:
+        with self.lock:
+            return self.entries[project]["warning"] if project in self.entries else ""
+
+    def view(self, project, records, matters=()):
+        """The Board as the window shows it, or None: this project has none, or its first list is still being read.
+
+        `synced` is empty if no list was ever read. `age` is in minutes, so that it does not redraw the window all
+        the time. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
+        in-progress, to-decide, merged, blocked, needs-detail or done."""
+        with self.lock:
+            entry = self.entries.get(project)
+            if not entry or not entry["known"]:
+                return None
+            board, offline = entry["board"], entry["offline"]
+            changing = [{"op": job["op"], "keys": job["args"].get("keys") or [job["args"].get("key", "")]} for job in entry["queue"]]
+        sessions, newest = _sessions(project, records)
+        shown = board or EMPTY
+        names = {name_of(row) for row in shown["tickets"]}
+        starts = {e["key"] for e in shown["start_next"]}
+        ready = {row["key"] for row in shown["tickets"] if _group(row, starts) == "start-next"}
+        synced = _seconds(shown["synced"])
+        return {**shown,
+                "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts))
+                            for row in shown["tickets"]],
+                "epics": [dict(e, closable=e["stage"] == "open" and e.get("goal_state") != "invalid") for e in shown["epics"]],
+                "start_next": [e for e in shown["start_next"] if e["key"] in ready],
+                "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],
+                "age": max(0, int((self.clock() - synced) // 60)) if synced else 0,
+                "offline": offline, "changing": changing,
+                "other": [{k: m[k] for k in ("id", "title", "state", "move", "person", "next")} for m in matters
+                          if m["id"] != judge.UNSORTED and m["key"] not in names]}
+
+
+def _refusal(message) -> dict:
+    return {"version": 1, "ok": False, "message": message, "tickets": [], "board": None, "text": None, "undo": None}
+
+
+def _ask(project, op, args, timeout):
+    """(a reply of the right shape, problem); (None, None): there is no command to ask."""
+    reply, problem = card.request(project, {"version": 1, "op": op, "args": args}, timeout)
+    if reply is None or _fits(op, reply):
+        return reply, problem
+    issues.record("tickets:invalid-reply", "failed", "tickets command of the provider", "a reply", "another shape",
+                  "the ticket list or a change of it is not known")
+    return None, "it printed something else than a reply"
+
+
+def _fits(op, reply) -> bool:
+    if not (isinstance(reply, dict) and reply.get("version") == 1 and isinstance(reply.get("ok"), bool)
+            and isinstance(reply.get("message"), str) and _rows(reply.get("tickets"), TICKET)):
+        return False
+    board, text, undo = (reply.get(k) for k in ("board", "text", "undo"))
+    return ((board is None and not (op == "list" and reply["ok"]) or isinstance(board, dict) and board.get("version") == 2
+             and isinstance(board.get("synced"), str) and all(_rows(board.get(k), shape) for k, shape in ROWS.items()))
+            and (text is None and not (op == "show" and reply["ok"]) or isinstance(text, dict))
+            and (undo is None or isinstance(undo, dict) and undo.get("op") in CHANGES and isinstance(undo.get("args"), dict)))
+
+
+def _rows(value, shape) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(row, dict) and all(isinstance(row.get(k), kind) for k, kind in shape.items()) for row in value)
+
+
+def _with(board, rows) -> dict:
+    """The list with the tickets a change printed, until the next list knows the rest as well."""
+    if not rows:
+        return board
+    new = {row.get("number"): row for row in rows}
+    ready = {row["key"] for row in rows if row["stage"] == "can-start" and not row["problem"] and not row.get("claim")}
+    start = [e for e in board["start_next"] if e["key"] in ready or e["key"] not in {r["key"] for r in rows}]
+    start += [{"key": key, "reason": ""} for key in sorted(ready - {e["key"] for e in start})]
+    return dict(board, start_next=start, tickets=[new.pop(t.get("number"), t) for t in board["tickets"]] + list(new.values()))
+
+
+def _sessions(project, records):
+    """(ticket key -> ids of the project's sessions that name it, newest first; key -> when the newest went on)"""
+    ids, newest = {}, {}
+    for rec in sorted(records, key=lambda r: r["updated"], reverse=True):
+        if rec["kind"] == "session" and projects.of(rec) == project:
+            for key in dict.fromkeys(KEY.findall(" ".join([*map(str, rec["refs"]), rec["branch"]]).upper())):
+                ids.setdefault(key, []).append(rec["id"])
+                newest.setdefault(key, rec["updated"])
+    return ids, newest
+
+
+def _group(row, starts) -> str:
+    """The one group of the Board that shows this ticket, so that none is shown twice or nowhere."""
+    if not row["open"]:
+        return "merged" if row["stage"] == "merged" else "done"
+    if row["stage"] in ("in-progress", "to-decide", "needs-detail"):
+        return row["stage"]
+    if row["stage"] == "can-start" and not row["problem"]:
+        # A claim is work that has begun, also when the label is missing.
+        return "in-progress" if row.get("claim") else "start-next" if row["key"] in starts else "blocked"
+    return "blocked"
+
+
+def _seconds(stamp) -> float:
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
+def checked(op, args, board) -> dict:
+    """The arguments of a change the window asks for, without those it left empty. ValueError if it could not be
+    repeated safely, or would accept text the owner did not see."""
+    if op not in CHANGES or not isinstance(args, dict):
+        raise ValueError("no such change")
+    args = {k: v for k, v in args.items() if v is not None}
+    if op == "create" and not args.get("once"):
+        raise ValueError("a new ticket needs `once`")
+    row = next((t for t in board["tickets"] if name_of(t) == args.get("key")), None) if board else None
+    accepts = op == "accept" or op == "move" and args.get("to") == "ready" and row and row["accepted"] != "yes" and not row["is_epic"]
+    if (accepts or op == "edit" and {"title", "body"} & args.keys()) and not args.get("seen"):
+        raise ValueError("this change needs `seen`")
+    return args

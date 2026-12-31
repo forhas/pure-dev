@@ -488,7 +488,7 @@ function fixRow(f, box) {
   const tick = h("input", {type: "checkbox", "data-k": "fx" + f.id, "aria-label": f.text, checked: chosen(f), disabled: busy, onchange: () => {
     tick.checked ? (unticked.delete(f.id), ticked.add(f.id)) : (unticked.add(f.id), ticked.delete(f.id)); draw(true); }});
   return h("div", {class: box ? "fix" : "row line"}, box && tick,
-    h("div", {}, h("strong", {}, f.text), h("p", {}, f.reason), f.note && h("p", {class: "red"}, "Not applied: " + f.note), busy && h("p", {}, "A session is applying this."), why(f.id, f.evidence)),
+    h("div", {}, h("strong", {}, f.text), h("p", {}, f.reason), f.note && h("p", {class: "red"}, "Not applied: " + f.note), busy && h("p", {}, f.direct ? "This is being applied." : "A session is applying this."), why(f.id, f.evidence)),
     h("div", {class: "acts"}, !busy && button("Not this", "no" + f.id, () => send("dismiss", {id: f.id}), "link"), !box && !busy && button("Apply", "ap" + f.id, () => applyFixes([f]))));
 }
 function fixesPage() {
@@ -497,7 +497,7 @@ function fixesPage() {
     h("p", {class: "state"}, list.length ? "These records no longer match what happened. Untick what you disagree with." : "Sessions, tickets and notes match what happened."),
     list.length > 0 && h("section", {class: "block"}, list.map(f => fixRow(f, true)), h("div", {class: "apply"},
       button("Apply " + count(on.length, "fix", "fixes"), "apply", () => applyFixes(on), "b p", {disabled: !on.length}),
-      h("span", {class: "mut sm"}, "Closing happens at once and can be undone. The rest is done by a Claude session that opens."))),
+      h("span", {class: "mut sm"}, "Closing, which can be undone, and changes of tickets happen at once. The rest is done by a Claude session that opens."))),
     away.length > 0 && fold("away", count(away.length, "proposal") + " you turned down", "block big", false, away.map(f => h("div", {class: "row line"},
       h("div", {}, f.text, h("p", {}, f.reason)), h("div", {class: "acts"}, button("Bring back", "bb" + f.id, () => send("dismiss", {id: f.id, back: true}), "link")))))];
 }
@@ -633,8 +633,22 @@ function firstProject() {
   if (last === ALL || last === NONE || data.projects.some(p => p.id === last)) return last;
   return data.projects.length === 1 ? data.projects[0].id : ALL;
 }
+/* The Board's open tickets as the Plan page lists them. */
+function planOf(b) {
+  if (!b) return [];
+  const groups = b.epics.filter(e => e.stage === "open").map(e => ({key: e.key, title: e.title, tickets: []})), rest = {key: "", title: "No open epic", tickets: []};
+  for (const t of b.tickets.filter(t => t.open && !t.is_epic)) {
+    const waits = t.stage === "blocked" ? t.waits_for.filter(w => w.open).map(w => w.key || w.title) : [];
+    const why = [t.problem, t.accepted === "changed" && "Its text changed since you accepted it", t.group === "in-progress" && "Already started", t.hold && "On hold: " + t.hold,
+      waits.length > 0 && "Waits for " + waits.join(", "), t.stage === "needs-detail" && count(t.questions.length, "open question")].filter(Boolean).join(". ");
+    (groups.find(g => g.key === t.epic) || rest).tickets.push({key: t.key || "#" + t.number, title: t.title, status: t.stage.replace("-", " "), why, url: t.url, start: t.group === "start-next"});
+  }
+  return [...groups, ...rest.tickets.length ? [rest] : []].map(g => ({...g, note: g.tickets.length ? count(g.tickets.length, "open ticket") + ", " + (g.tickets.filter(t => t.start).length || "none") + " can start" : "No open ticket"}));
+}
+
 function receive(fresh) {
   data = fresh; connected = true;
+  for (const p of Object.values(data.pages)) p.plan = planOf(p.board);
   if (project === null) pick(firstProject()); else draw();
 }
 

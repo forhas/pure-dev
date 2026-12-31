@@ -124,7 +124,34 @@ class ReadingTest(FactsCase):
     def changed(self, fn):
         other = copy.deepcopy(self.found)
         fn(other)
-        return facts.fingerprint(other) != facts.fingerprint(self.found)
+        return facts.changes(facts.row_prints(self.found), facts.row_prints(other)) > 0
+
+    def test_a_tickets_text_counts_only_by_its_sha(self):
+        def shas(f, sha):
+            for t in f["tickets"]:
+                t.update(text_sha=sha + t["key"])
+        self.assertFalse(self.changed(lambda f: [t.pop("text", None) for t in f["tickets"]]))       # offline
+        self.assertFalse(self.changed(lambda f: [t.update(text="Cut shorter") for t in f["tickets"]]))
+        self.assertFalse(self.changed(lambda f: shas(f, "a")))      # no text_sha before: no news
+        bare = copy.deepcopy(self.found)
+        shas(self.found, "a")
+        self.assertFalse(self.changed(lambda f: f.update(tickets=bare["tickets"])))
+        self.assertTrue(self.changed(lambda f: shas(f, "b")))
+        more = lambda f: f["tickets"].append(dict(f["tickets"][0], id="ticket:SHOP-99", key="SHOP-99"))
+        other = copy.deepcopy(self.found)
+        more(other)
+        self.assertEqual(facts.changes(facts.row_prints(self.found), facts.row_prints(other)), 1)
+
+    def test_a_review_without_the_shas_keeps_those_of_the_one_before(self):
+        rows = lambda sha, status="can-start": facts.row_prints(dict(self.found, tickets=[dict(self.found["tickets"][1], status=status, **sha)]))
+        kept = facts.keep_texts(rows({"text_sha": "a"}), rows({}, "in-progress"))
+        self.assertEqual((facts.changes(kept, rows({"text_sha": "a"}, "in-progress")), facts.changes(kept, rows({"text_sha": "b"}, "in-progress"))), (0, 1))
+
+    def test_the_prompt_has_the_text_but_not_its_sha(self):
+        self.found["tickets"][1]["text_sha"] = "f00d"
+        text = facts.for_prompt(self.found)[0]
+        self.assertIn("every retry apart", text)
+        self.assertNotIn("f00d", text)
 
     def test_fingerprint_ignores_volatile(self):
         def volatile(f):

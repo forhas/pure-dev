@@ -1,20 +1,30 @@
-"""A repository, notion-dev's real facts program, a recorded reply: the page the window gets."""
+"""A repository, notion-dev's real programs, a recorded reply: the page the window gets.
+
+GitHub is a file here: every process below gets the fake `gh` of notion-dev's tests."""
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
-from cs_tool import facts, pages, projects, review, store
+from cs_tool import board, facts, fixes, pages, projects, review, store
 from tests.base import ROOT, HomeCase
 
 PROVIDER = ROOT.parent / "notion-dev" / "scripts" / "facts_card.py"
+FAKES = ROOT.parent.parent / "scripts" / "tests"
+# `gh api` is answered by fake_github.py, the rest by fake_gh.py.
+GH = """import runpy, sys
+sys.argv[0] = %r if sys.argv[1] == "api" else %r
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 BRIEF = """---
 type: Epic
 ---
 # [SHOP-40] Export timeouts
-Epic: https://notion.so/SHOP-40 · Status: open · Updated: 2026-12-26
+Epic: https://github.com/dana/shop/issues/1 · Status: open · Updated: 2026-12-26
 
 ## Next
 In progress: [SHOP-44] Watch the timeouts, verdict recorded 2026-12-26
@@ -29,20 +39,30 @@ link: https://mail.example.com/d1
 """
 
 
-@unittest.skipUnless(PROVIDER.is_file(), "needs the notion-dev plugin beside this one")
+@unittest.skipUnless(PROVIDER.is_file() and FAKES.is_dir(), "needs the notion-dev plugin beside this one")
 class EndToEndTest(HomeCase):
     def setUp(self):
         super().setUp()
         root = self.tmp / "my חנות shop"
         self.write(root / ".claude/notion-dev.config.json", json.dumps({
-            "project": {"name": "Shop", "key": "SHOP"},
+            "project": {"name": "Shop", "key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": False},
             "sources": [{"name": "Client mail", "rank": 1, "read": "true", "review": "cat mail.txt"}]}))
-        ticket = lambda key, title, **more: dict({"key": key, "title": title, "stage": "in-progress"}, **more)
-        self.write(root / ".claude/notion-dev/tickets.json", json.dumps({"version": 2, "synced": "2026-12-30T09:00:00Z", "tickets": [
-            ticket("SHOP-40", "Export timeouts", is_epic=True),
-            ticket("SHOP-44", "Watch the timeouts", epic="SHOP-40")]}))
+        spec = importlib.util.spec_from_file_location("fake_github", FAKES / "fake_github.py")
+        fake = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fake)
+        self.github = fake.World(self.tmp / "github.json", repo="dana/shop")
+        self.write(self.tmp / "gh.py", GH % (str(FAKES / "fake_github.py"), str(FAKES / "fake_gh.py")))
+        self.write(self.tmp / "gh.json", "{}")
+        env = mock.patch.dict(os.environ, dict(self.github.env(), NOTION_DEV_GH_FAKE=str(self.tmp / "gh.py"),
+                                               NOTION_DEV_FAKE_GH_WORLD=str(self.tmp / "gh.json")))
+        env.start()
+        self.addCleanup(env.stop)
+        epic = self.github.add_issue("[SHOP-40] Export timeouts", "## Goal\nNo timeouts.\n\nDone when:\n- [SHOP-44] resolved\n", labels=["epic"])
+        self.watch = self.github.add_issue("[SHOP-44] Watch the timeouts", "Look at the logs.", labels=["in progress"], parent=epic)
+        self.retry = self.github.add_issue("[SHOP-45] Retry the export", "Try three times.", parent=epic)
         self.write(root / ".claude/notion-dev/card-provider.json", json.dumps({
-            "version": 1, "argv": [sys.executable, str(PROVIDER.with_name("card.py"))], "facts": [sys.executable, str(PROVIDER)]}))
+            "version": 1, "argv": [sys.executable, str(PROVIDER.with_name("card.py"))], "facts": [sys.executable, str(PROVIDER)],
+            "tickets": [sys.executable, str(PROVIDER.with_name("tickets.py")), "rpc"]}))
         self.write(root / "knowledge/epic/SHOP-40-export.md", BRIEF)
         self.write(root / "mail.txt", MAIL)
         subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
@@ -62,15 +82,60 @@ class EndToEndTest(HomeCase):
         verdict = lambda kind, evidence, target="": {"verdict": kind, "target": target, "reason": "Because.", "evidence": [evidence]}
         matter = lambda ident, title, move, nxt, members, evidence: {
             "id": ident, "title": title, "key": "", "state": "x", "move": move, "person": "", "next": nxt, "members": members, "evidence": [evidence]}
-        return {"overview": "One mail to Dana is not sent.", "parked": {}, "matters": [
+        return {"overview": "One mail to Dana is not sent.", "matters": [
             matter("new1", "Second provider", "you", step("Send the plan", "read_draft", "src:0:d1"), ["rec:plan", "rec:" + self.note], "src:0:d1"),
             matter("new2", "Export timeouts", "you", step("Ask for more logs", "open_session", "rec:logs"), ["rec:logs", "rec:follow"], "src:0:s1"),
             matter("new3", "Server upgrade", "parked", step(), ["rec:upgrade"], "rec:upgrade")],
             "verdicts": {"rec:plan": verdict("continue", "src:0:d1"), "rec:" + self.note: verdict("close", "src:0:d1"),
                          "rec:logs": verdict("continue", "src:0:s1"), "rec:follow": verdict("merge", "src:0:s1", "rec:logs"),
                          "rec:upgrade": verdict("close", "ticket:SHOP-44")},
-            "fixes": [{"kind": "set_ticket_status", "args": {"key": "SHOP-44", "status": "implemented"}, "matter": "new2",
+            "fixes": [{"kind": "set_ticket_status", "args": {"key": "SHOP-44", "status": "merged"}, "matter": "new2",
                        "reason": "Its verdict is recorded.", "evidence": ["epic:SHOP-40"]}]}
+
+    def look(self, boards):
+        boards.look(self.project)
+        end = time.monotonic() + 60
+        while any(e["looking"] or e["queue"] for e in boards.entries.values()):
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.02)
+        return boards.view(self.project, store.all_records()[0])
+
+    def test_changes_of_tickets(self):
+        boards = board.Boards(lambda: None, time.time)
+        stage = lambda key: next(t for t in self.look(boards)["tickets"] if t["key"] == key)["stage"]
+        change = lambda op, **args: boards.change(self.project, op, board.checked(op, args, boards.last(self.project)))
+        self.assertEqual(stage("SHOP-45"), "to-decide")
+        text = boards.text(self.project, "SHOP-45")
+        self.assertIn("Try three times.", text["text"]["body"])
+        done = change("accept", key="SHOP-45", seen=text["tickets"][0]["text_sha"])
+        self.assertTrue(done["ok"], done["message"])
+        self.assertEqual(stage("SHOP-45"), "can-start")
+        done = change("hold", key="SHOP-45", reason="Dana is away — עד יום א'")
+        self.assertTrue(done["ok"], done["message"])
+        self.assertEqual(stage("SHOP-45"), "on-hold")
+        refused = change("close_epic", key="SHOP-40")
+        self.assertFalse(refused["ok"])
+        self.assertTrue(refused["message"])
+        made = change("create", title="Print the report", type="feature", body="Print it.", once="click-1")
+        self.assertTrue(made["ok"], made["message"])
+
+    def test_a_fix_of_a_ticket_reaches_github_and_comes_back(self):
+        found = facts.collect(self.project, store.all_records()[0], {}, "2026-12-01T00:00:00Z")
+        now = time.time()
+        review.run(self.project, found, now, ask=self.reply, carry_text=lambda *_: [])
+        boards = board.Boards(lambda: None, time.time)
+        change = lambda op, args: boards.change(self.project, op, args)
+        seen = boards.text(self.project, "SHOP-44")["tickets"][0]["text_sha"]
+        self.assertTrue(change("accept", {"key": "SHOP-44", "seen": seen})["ok"])     # only an accepted one can be taken again
+        [fix] = review.load(self.project)["review"]["fixes"]
+        state = lambda: self.github.load()["issues"][str(self.watch)]["state"]
+        self.assertEqual(state(), "open")
+        ok, message = fixes.apply(self.project, [fix["id"]], found, now + 1, change)
+        self.assertTrue(ok, message)
+        self.assertEqual(state(), "closed")
+        ok, message = fixes.undo(self.project, fix["id"], change)
+        self.assertTrue(ok, message)
+        self.assertEqual(state(), "open")
 
     def test_the_window_of_a_project(self):
         found = facts.collect(self.project, store.all_records()[0], {}, "2026-12-01T00:00:00Z")
@@ -79,6 +144,7 @@ class EndToEndTest(HomeCase):
         now = time.time()
         review.run(self.project, found, now, ask=self.reply, carry_text=lambda *_: ["The filter is level=warn."])
         view = pages.Pages(lambda _: None, lambda: None)
+        self.look(view.boards)
         page = view.view(self.project, {"facts": found, "state": "idle", "since": "2026-12-01T00:00:00Z"}, store.all_records()[0], {})
 
         matters = {m["title"]: m for m in page["matters"]}
@@ -88,10 +154,12 @@ class EndToEndTest(HomeCase):
         self.assertEqual({i: r["verdict"] for i, r in rows.items()},
                          {"plan": "continue", self.note: "close", "logs": "continue", "follow": "merge", "upgrade": "close"})
         self.assertEqual((rows["follow"]["target"], rows["follow"]["carry"]), ("logs", ["The filter is level=warn."]))
-        self.assertEqual([(f["kind"], f["args"]) for f in page["fixes"]], [("set_ticket_status", {"key": "SHOP-44", "status": "implemented"})])
+        self.assertEqual([(f["kind"], f["args"]) for f in page["fixes"]], [("set_ticket_status", {"key": "SHOP-44", "status": "merged"})])
         mine = [i for g in page["groups"] if g["move"] == "you" for i in g["matters"]]
         self.assertEqual({m["title"] for m in page["matters"] if m["id"] in mine}, {"Second provider", "Export timeouts"})
-        self.assertEqual([(g["key"], [t["key"] for t in g["tickets"]]) for g in page["plan"]], [("SHOP-40", ["SHOP-44"])])
+        self.assertEqual({t["key"]: t["group"] for t in page["board"]["tickets"]},
+                         {"SHOP-40": "", "SHOP-44": "in-progress", "SHOP-45": "to-decide"})
+        self.assertEqual((page["board"]["offline"], page["warnings"]), ("", []))
         self.assertEqual((page["with"], page["talk"]), (["Client mail"], True))
         self.assertNotIn("Below is the plan", "".join(
             f.read_text(encoding="utf-8") for f in (self.tmp / "cs").rglob("*") if f.is_file()))      # mail stays out of cs's files

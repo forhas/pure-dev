@@ -106,21 +106,28 @@ class UncertainTest(ReviewCase):
 class DueTest(ReviewCase):
     def test_due(self):
         entry = review.load(self.root)
-        self.assertTrue(review.due(entry, "f1", NOW, False))
+        self.assertTrue(review.due(entry, {}, NOW, False))
         self.run_with(reply(matter(members="abc")))
         entry = review.load(self.root)
-        same = entry["fingerprint"]
-        self.assertEqual(same, facts.fingerprint(self.found))
-        for prints, minutes, asked, want in ((same, 60, False, False), (same, 60, True, False), ("f2", 29, False, False),
-                                             ("f2", 29, True, True), ("f2", 31, False, True)):
+        same, other = facts.row_prints(self.found), dict(facts.row_prints(self.found), more="x")
+        for prints, minutes, asked, want in ((same, 60, False, False), (same, 60, True, False), (other, 29, False, False),
+                                             (other, 29, True, True), (other, 31, False, True)):
             self.assertEqual(review.due(entry, prints, NOW + minutes * 60, asked), want, (prints, minutes, asked))
+
+    def test_going_offline_and_back_is_no_reason_for_a_review(self):
+        sha = lambda with_it: [dict(t, **{"text_sha": "a" + t["key"]} if with_it else {}) for t in self.found["tickets"]]
+        self.run_with(reply(matter(members="abc")), self.collect(tickets=sha(True)))
+        for tickets in (sha(False), sha(True), [{k: v for k, v in t.items() if k != "text"} for t in sha(True)]):
+            self.assertFalse(review.due(review.load(self.root), facts.row_prints(self.collect(tickets=tickets)), NOW + 9999, True))
+        self.run_with(reply(matter(members="abc")), self.collect(tickets=sha(False)))
+        self.assertFalse(review.due(review.load(self.root), facts.row_prints(self.collect(tickets=sha(True))), NOW + 9999, True))
 
     def test_a_failed_review_is_not_repeated_at_once(self):
         self.run_with(mock.Mock(side_effect=ValueError("x")))
         entry = review.load(self.root)
-        self.assertFalse(review.due(entry, "f1", NOW + 60, False))
-        self.assertTrue(review.due(entry, "f1", NOW + 60, True))
-        self.assertTrue(review.due(entry, "f1", NOW + 31 * 60, False))
+        self.assertFalse(review.due(entry, {}, NOW + 60, False))
+        self.assertTrue(review.due(entry, {}, NOW + 60, True))
+        self.assertTrue(review.due(entry, {}, NOW + 31 * 60, False))
 
     def test_failed_review_keeps_the_last_one(self):
         self.run_with(reply(matter(members="abc")))
@@ -194,7 +201,7 @@ class PresentTest(ReviewCase):
                 review.type_next(self.root, *bad)
 
     def test_dismissed_returns_only_with_new_evidence(self):
-        one = fix("set_ticket_status", evidence=("ticket:SHOP-20", "rec:a", "src:0:s1"), key="SHOP-20", status="done")
+        one = fix("set_ticket_status", evidence=("ticket:SHOP-20", "rec:a", "src:0:s1"), key="SHOP-20", status="merged")
         raw = reply(matter(members="abc"), fixes=[one], verdicts={"rec:b": verdict("close", evidence=("rec:b", "src:0:s1"))})
         self.run_with(raw)
         ident = self.present()["fixes"][0]["id"]
@@ -211,7 +218,7 @@ class PresentTest(ReviewCase):
         self.run_with(raw, self.collect())
         self.assertEqual(shown(), away)
         found = self.collect()
-        next(t for t in found["tickets"] if t["key"] == "SHOP-20")["status"] = "In review"
+        next(t for t in found["tickets"] if t["key"] == "SHOP-20")["status"] = "in-progress"
         store.change("b", updated=7000.0)
         found["sessions"] = self.collect()["sessions"]
         self.run_with(raw, found)
@@ -333,7 +340,7 @@ class PresentTest(ReviewCase):
         self.assertEqual((self.present()["fixes"][0]["state"], self.present()["fixes"][0]["note"]), ("failed", "It is live."))
 
     def test_a_fix_that_newer_facts_rule_out_is_hidden(self):
-        self.run_with(reply(matter(members="abc"), fixes=[fix("set_ticket_status", key="SHOP-20", status="done")]))
+        self.run_with(reply(matter(members="abc"), fixes=[fix("set_ticket_status", key="SHOP-20", status="merged")]))
         found = self.collect()
         next(t for t in found["tickets"] if t["key"] == "SHOP-20")["resolved"] = True
         self.assertEqual((len(self.present()["fixes"]), len(self.present(found=found)["fixes"])), (1, 0))
@@ -355,11 +362,11 @@ class PresentTest(ReviewCase):
 
     def test_the_window_can_name_and_link_what_a_step_or_fix_points_to(self):
         self.run_with(reply(matter(members="abc", next={"text": "Send", "kind": "read_draft", "target": "src:0:d1"}),
-                            fixes=[fix("set_ticket_status", key="SHOP-20", status="done")]))
+                            fixes=[fix("set_ticket_status", key="SHOP-20", status="merged")]))
         page = self.present()
         self.assertEqual(page["evidence"]["src:0:d1"]["link"], "https://mail.example.com/d1")
         title = next(t["title"] for t in BASIC["tickets"] if t["key"] == "SHOP-20")
-        self.assertEqual(page["fixes"][0]["text"], "Mark SHOP-20 %s as done" % title)
+        self.assertEqual(page["fixes"][0]["text"], "Mark SHOP-20 %s as merged" % title)
 
     def test_groups(self):
         self.run_with(reply(matter("m1", "a", move="person", person="Dana"), matter("m2", "b", move="parked"),

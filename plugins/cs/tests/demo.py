@@ -16,6 +16,7 @@ from cs_tool import facts, judge, projects, review, server, store
 from tests.base import ROOT
 
 FACTS = ROOT / "tests" / "fixtures" / "facts-basic.json"
+BOARD = ROOT / "tests" / "fixtures" / "board-basic.json"
 DAY = 86400
 
 
@@ -52,11 +53,10 @@ def reply(note):
             "rec:pay": _verdict("continue", "The plan was written here.", ["src:0:d1"]),
             "rec:" + note: _verdict("close", "The mailbox has only a draft of this mail, so the note is wrong.", ["src:0:d1"])},
         "fixes": [
-            {"kind": "set_ticket_status", "args": {"key": "SHOP-44", "status": "implemented"}, "matter": "m1",
+            {"kind": "set_ticket_status", "args": {"key": "SHOP-44", "status": "merged"}, "matter": "m1",
              "reason": "Its result was recorded on Dec 26.", "evidence": ["ticket:SHOP-44", "epic:SHOP-40"]},
             {"kind": "clear_run", "args": {"key": "SHOP-31"}, "matter": "", "reason": "Its pull request is merged, and the ticket is done.",
-             "evidence": ["run:SHOP-31", "ticket:SHOP-31"]}],
-        "parked": {"SHOP-45": "Parked until batching is turned on"}}
+             "evidence": ["run:SHOP-31", "ticket:SHOP-31"]}]}
 
 
 def build(folder):
@@ -88,7 +88,42 @@ def build(folder):
     srv.asked, srv.states = True, {"pay": {"state": "open"}}
     srv.pages.entries[project] = {"state": "idle", "facts": found, "at": now + 10 ** 6, "asked": False, "judge": False,
                                   "since": projects.visit(project)}
+    srv.pages.boards._take(srv.pages.boards._entry(project), Tickets().list(), None)
+    srv.pages.boards.entries[project]["at"] = now + 10 ** 6
     return project, srv
+
+
+class Tickets:
+    """The provider's `tickets` command for the demo: takes 3 seconds for a change, and knows only moves."""
+
+    def __init__(self):
+        self.board = json.loads(BOARD.read_text(encoding="utf-8"))
+        self.board["synced"] = projects._iso(time.time())
+
+    def list(self):
+        return self.reply(True, board=json.loads(json.dumps(self.board)))
+
+    @staticmethod
+    def reply(ok, message="", tickets=(), board=None, text=None, undo=None):
+        return {"version": 1, "ok": ok, "message": message, "tickets": list(tickets), "board": board, "text": text, "undo": undo}
+
+    def __call__(self, root, body, timeout):
+        op, args = body["op"], body["args"]
+        if op == "list":
+            return self.list(), None
+        row = next((t for t in self.board["tickets"] if (t["key"] or "#%d" % t["number"]) == args.get("key")), None)
+        if op == "show" and row:
+            text = "## Requirements\n\n%s.\n\n## Acceptance criteria\n\n- [ ] It works.\n" % row["title"]
+            return self.reply(True, tickets=[row], text={"title": row["title"], "body": text, "seen": "demo", "sections": {}, "comments": [
+                {"by": "dana", "at": row["updated"], "kind": "", "text": "Thank you."}]}), None
+        time.sleep(3)
+        if op != "move" or not row:
+            return self.reply(False, "The demo cannot do this."), None
+        stages = {"ready": "can-start", "to-decide": "to-decide", "in-progress": "in-progress", "merged": "merged", "dropped": "dropped"}
+        was = {"can-start": "ready"}.get(row["stage"], row["stage"])
+        row.update(stage=stages[args["to"]], open=args["to"] not in ("merged", "dropped"))
+        return self.reply(True, "%s is %s." % (args["key"], row["stage"]), [dict(row)],
+                          undo={"op": "move", "args": {"key": args["key"], "to": was}} if was in stages else None), None
 
 
 def payload(folder):
@@ -103,7 +138,7 @@ def main():
     folder = tempfile.mkdtemp()
     os.environ["CS_HOME"] = os.path.join(folder, "cs")
     _, srv = build(folder)
-    with mock.patch("cs_tool.topics.runtime", lambda *_: {"pay": {"state": "open", "pid": 0, "name": ""}}), \
+    with mock.patch("cs_tool.card.request", Tickets()), mock.patch("cs_tool.topics.runtime", lambda *_: {"pay": {"state": "open", "pid": 0, "name": ""}}), \
             mock.patch("cs_tool.opener.new_terminal", lambda rec: print("would open:", rec.get("prompt") or rec["id"])):
         print(srv.url, flush=True)
         srv.run()

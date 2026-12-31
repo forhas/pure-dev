@@ -2,7 +2,7 @@
 import threading
 import time
 
-from cs_tool import card, facts, fixes, issues, projects, review, store
+from cs_tool import board, card, facts, fixes, issues, projects, review, store
 
 COLLECT_SECONDS = 60    # window focus and repeated looks collect at most this often per project
 WAIT_SECONDS = 100      # for a collect that a click needs
@@ -14,6 +14,7 @@ class Pages:
     def __init__(self, summarize, wake, clock=time.time):
         self.summarize, self.wake, self.clock = summarize, wake, clock
         self.lock, self.entries = threading.Condition(), {}
+        self.boards = board.Boards(wake, clock)
 
     # ---- collecting and reviewing
 
@@ -27,6 +28,7 @@ class Pages:
                     return
                 entry = self.entries[project] = {"state": "idle", "facts": None, "at": None, "asked": False, "judge": False,
                                                  "since": since}
+            self.boards.look(project)
             entry["since"] = since or entry["since"]
             entry["asked"] = entry["asked"] or asked
             entry["judge"] = entry["judge"] or judge
@@ -47,7 +49,7 @@ class Pages:
             with self.lock:
                 entry.update(facts=found, at=now)
                 self.lock.notify_all()
-                go = entry["judge"] and review.due(review.load(project), facts.fingerprint(found), now, entry["asked"])
+                go = entry["judge"] and review.due(review.load(project), facts.row_prints(found), now, entry["asked"])
                 entry["state"] = "reviewing" if go else "collecting"
             self.wake()
             if go:
@@ -90,8 +92,8 @@ class Pages:
                   for line in s["lines"]]
         page.update(
             state=entry["state"], reviewed=projects._iso(stored["at"]) if stored["review"] else "", cost=stored["cost"],
-            changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [stored["problem"]])),
-            plan=plan(found, page["parked"]) if found else [], tickets_synced=found["tickets_synced"] if found else "",
+            changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [self.boards.warning(project), stored["problem"]])),
+            board=self.boards.view(project, records, page["matters"]), tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
             talk=bool(found and found["prompts"].get("talk")))
         cut = (stored["review"] or {}).get("cut") or {"notes": [], "sources": []}
@@ -104,8 +106,7 @@ def _changes(stored, found) -> int:
     """How many facts differ from those of the last review."""
     if not (stored["review"] and found):
         return 0
-    new, old = facts.row_prints(found), stored["rows"]
-    return sum(new.get(i) != old.get(i) for i in new.keys() | old.keys())
+    return facts.changes(stored["rows"], facts.row_prints(found))
 
 
 def summary(known, records, states, now) -> list:
@@ -117,24 +118,4 @@ def summary(known, records, states, now) -> list:
         out.append({"project": project, "moves": sum(len(g["matters"]) for g in groups if g["move"] == "you"),
                     "waiting": [g["title"].replace("Waiting for ", "") for g in groups if g["move"] == "person"] if stored["review"] else [],
                     "reviewed": projects._iso(stored["at"]) if stored["review"] else ""})
-    return out
-
-
-def plan(found, parked) -> list:
-    """Every open ticket under its open epic, then those without one."""
-    epics = {e["key"]: e for e in found["epics"]}
-    groups = {k: {"key": k, "title": e["title"], "note": "", "tickets": []} for k, e in epics.items() if e["open"]}
-    rest = {"key": "", "title": "No open epic", "note": "", "tickets": []}
-    for t in found["tickets"]:
-        if t["resolved"] or t["key"] in epics:
-            continue
-        why = "Already started" if t["claimed"] else t["blocked"] or parked.get(t["key"], "")
-        groups.get(t["epic"], rest)["tickets"].append(
-            {"key": t["key"], "title": t["title"], "status": t["status"], "why": why, "url": t["url"],
-             "start": not why and bool(found["prompts"].get("start"))})
-    out = list(groups.values()) + ([rest] if rest["tickets"] else [])
-    for g in out:
-        count, ready = len(g["tickets"]), sum(t["start"] for t in g["tickets"])
-        g["note"] = "No open ticket" if not count else "%d open ticket%s, %s can start" % (
-            count, "" if count == 1 else "s", ready or "none")
     return out

@@ -202,7 +202,7 @@ await press("Not this", row); out.dismiss = last("dismiss");""" % json.dumps(tic
         out = self.run_page("""await nav("5 fixes to approve"); out.boxes = all(pane(), e => e.tag === "input").map(b => [b.checked, b.disabled]);
 out.text = text(); out.apply = buttons().find(b => b.startsWith("Apply")); await press("Bring back"); out.back = last("dismiss");""")
         self.assertEqual(out["boxes"][-2:], [[False, True], [False, False]])
-        self.assertIn("A session is applying this.", out["text"])
+        self.assertIn("This is being applied.", out["text"])
         self.assertIn("Not applied: The run is live.", out["text"])
         self.assertEqual(out["apply"], "Apply 3 fixes")
         self.assertEqual((out["back"]["id"], out["back"]["back"]), ("x1", True))
@@ -218,7 +218,7 @@ await press("Start"); await press("Start SHOP-20"); out.manual = text();""")
         self.assertIn("opens a pull request, has it reviewed and merges it", out["asked"])
         self.assertEqual(out["after"], {"action": "start", "project": self.project, "kind": "start", "target": "SHOP-20"})
         self.assertIn("claude x", out["manual"])
-        for part in ("Parked until batching is turned on", "Already started", "No open epic", "The ticket list is from"):
+        for part in ("On hold: until batching is turned on", "Waits for SHOP-20", "1 open question", "Already started", "No open epic", "The ticket list is from"):
             self.assertIn(part, out["text"])
 
     def test_finish_a_run(self):

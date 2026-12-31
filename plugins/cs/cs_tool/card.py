@@ -81,13 +81,13 @@ def command(root, key):
     return argv, None
 
 
-def execute(root, argv, timeout):
-    """(parsed JSON, kind of problem, problem). The problem may quote the command's last error line; the kind
-    never does."""
+def execute(root, argv, timeout, given=subprocess.DEVNULL):
+    """(parsed JSON, kind of problem, problem). `given` is the command's stdin. The problem may quote the
+    command's last error line; the kind never does."""
     # Files, not pipes: a grandchild that holds a pipe open must not outlast the timeout.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            code = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=str(root),
+            code = subprocess.run(argv, stdin=given, stdout=out, stderr=err, cwd=str(root),
                                   env=opener.clean_env(), timeout=timeout,
                                   creationflags=opener.NO_WINDOW).returncode
         except subprocess.TimeoutExpired:
@@ -103,6 +103,22 @@ def execute(root, argv, timeout):
             return json.loads(out.read().decode("utf-8")), None, None
         except ValueError:
             return None, "invalid-json", "invalid JSON"
+
+
+def request(root, body, timeout):
+    """(reply, problem) of the provider's `tickets` command, which gets `body` as JSON on stdin: text by others
+    never reaches a command line. (None, None): this project has no such command."""
+    argv, problem = command(root, "tickets") if has_provider(root) else (None, None)
+    if not argv:
+        return None, problem
+    with tempfile.TemporaryFile() as given:
+        given.write(json.dumps(body).encode("ascii"))
+        given.seek(0)
+        reply, kind, problem = execute(root, argv, timeout, given)
+    if problem:         # it may quote ticket text: the log gets the kind only
+        issues.record("tickets:" + kind, "failed", "tickets command of the provider", "a reply", kind,
+                      "the ticket list or a change of it is not known")
+    return reply, problem
 
 
 def _renderable(result) -> bool:

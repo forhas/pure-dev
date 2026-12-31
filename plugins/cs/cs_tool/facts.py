@@ -16,7 +16,7 @@ SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
     "prs": (("id", "title", "state", "branch", "url"), ("draft",)),
     "items": (("id", "source", "state", "time", "people", "subject", "text", "link"), ()),
 }
-VOLATILE = ("age_days", "live", "running")
+VOLATILE = ("age_days", "live", "running", "text_sha")
 UPDATE = "This project's notion-dev is too old to report tickets, mail and runs here. Update it, then start a session there."
 
 
@@ -86,13 +86,27 @@ def _print(value) -> str:
 
 
 def row_prints(facts) -> dict:
-    """Id -> what of the row a review could judge differently when it changes."""
-    return {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE})[:12]
+    """Id -> what of the row a review could judge differently when it changes. A ticket's text is there only as
+    its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection."""
+    return {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
+            + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
             for name in (*SECTIONS, "sessions", "notes") for row in facts[name]}
 
 
-def fingerprint(facts) -> str:
-    return _print(row_prints(facts))
+def _same(old, new) -> bool:
+    """A print without the text's part says nothing about the text."""
+    (row, _, text), (other, _, now) = (p.partition(":") for p in (old, new))
+    return row == other and (text == now or not text or not now)
+
+
+def changes(old, new) -> int:
+    """How many rows differ between two results of `row_prints`."""
+    return sum(i not in old or i not in new or not _same(old[i], new[i]) for i in old.keys() | new.keys())
+
+
+def keep_texts(old, new) -> dict:
+    """The new prints; where they do not know a ticket's text, with what the old ones knew."""
+    return {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
 
 
 def evidence(facts, quote=False) -> dict:
@@ -129,7 +143,7 @@ def for_prompt(facts):
     Resolved tickets go first, then the oldest sessions down to 50, then the oldest messages, then more sessions."""
     def lean(row):
         return {k: v[:FIELD_CHARS] if isinstance(v, str) and k != "text" else v for k, v in row.items()
-                if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind")}
+                if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind", "text_sha")}
 
     def size(row):
         return len(json.dumps(row, ensure_ascii=False)) + 2
