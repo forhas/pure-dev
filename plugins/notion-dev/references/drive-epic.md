@@ -126,9 +126,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" compatible --project . --
 
 It reads the epic from GitHub and prints `batches` (tickets where none waits for another and whose
 `## Surface` lists are disjoint, `parallel.hotFiles` included, at most `max_concurrent` each; a ticket
-without a list runs alone) and `skipped` (`key`, `why`) — never second-guess them. Show the skipped
+without a list runs alone; one that was begun here goes first) and `skipped` (`key`, `why`; also what may
+touch the files of a ticket that is live elsewhere) — never second-guess them. Show the skipped
 lines and go on: never accept a ticket, that is the owner's decision. No batches → §7, with
 `reason` when there is one.
+`needs_owner` is not empty → launch nothing: a ticket that was begun waits for the owner. End the run (§7)
+as `stopped`, with each `key` and `why` as a question `to: owner` in the result. `/notion-dev:work <key>`
+asks it and goes on; then `/notion-dev:work <epic> --all --parallel` continues the epic.
 
 Launch every ticket of the first batch as step 3.1 does with `--ticket <key>`; `launch` refuses past `parallel.maxConcurrent`
 live phase sessions (launched, neither judged nor retired). Wait on all of them in one call:
@@ -307,7 +311,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" finish --state "$STATE" -
 
 It removes every retired session except a build session still held for §6c, and releases the
 coordinator's marker. Report: each ticket
-with its PR and verdict; every open item and what was done with it; facts asked and the
+with its PR and verdict; each skipped ticket with its `why`; every open item and what was done with it; facts asked and the
 answers; every session id (`claude --resume <session>` reopens one); the stop cause, if any, and
 `/notion-dev:work <epic-id> --all`, which resumes a stopped run from its state. Then run the
 workspace pass of `notion-dev:session-closeout` over that report before sending it. Last, write

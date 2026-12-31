@@ -1,6 +1,6 @@
 """`/notion-dev:work`: where a run goes on (`workflow.py route`), and what `resume-pr` checks before it binds a pull request."""
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -459,6 +459,92 @@ class RouteTests(Repo, Pulls):
         self.change(3, state="closed", reason="completed")
         found = self.go("SHOP-5")
         self.assertEqual((found["key"], found["outcome"], found["why"]), ("", "none-selected", "no ticket of SHOP-5 can start"))
+
+    def test_a_session_counts_as_live_only_for_a_while(self):
+        self.begun()
+        old = [(datetime.now(timezone.utc) - timedelta(minutes=age)).isoformat() for age in (1, 119, 121, 525600)]
+        for beat, live in ((old[0], True), (old[1], True), (old[2], False), (old[3], False), ("yesterday", False), (None, False)):
+            with self.subTest(beat=beat):
+                self.run_marker(state="running", heartbeat=beat)
+                found, alone = (self.go("SHOP-5", session="new", unattended=alone) for alone in (False, True))
+                batches = coordinator.compatible(self.root, "SHOP-5")
+                if live:
+                    self.assertEqual((found["key"], alone["key"], batches["needs_owner"]), ("SHOP-2", "SHOP-2", []))
+                    continue
+                self.assertEqual((found["action"], found["key"], found["then"]), ("ask", "SHOP-1", "continue"))
+                self.assertIn("--session old-session", found["on_yes"][0])
+                self.assertEqual((alone["key"], alone["outcome"]), ("SHOP-1", "stopped"))
+                self.assertIn("another session", alone["why"])
+                self.assertEqual((batches["batches"], [t["key"] for t in batches["needs_owner"]]), ([], ["SHOP-1"]))
+
+    # ---- `--all --parallel`
+
+    def surfaces(self, **named):
+        """An epic whose tickets SHOP-1, SHOP-2, … have these files as their Surface."""
+        parent, numbers = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"]), {}
+        for key, files in named.items():
+            body = "## Requirements\n\nSell.\n" + ("\n## Surface\n\n- %s\n" % files if files else "")
+            numbers[key] = self.add("SHOP-" + key[1:], body, parent=parent)
+        return numbers
+
+    def parallel(self):
+        found = coordinator.compatible(self.root, "SHOP-5")
+        return found["batches"], {row["key"]: row["why"] for row in found["skipped"]}, found["needs_owner"]
+
+    def test_parallel_stops_at_a_ticket_that_is_begun_and_needs_the_owner(self):
+        numbers = self.surfaces(t1="web/**", t2="api/**")
+        Store(self.root).claim("SHOP-1", "r1")
+        self.run_marker()
+        self.change(numbers["t1"], body="## Requirements\n\nSell more.\n")
+        batches, skipped, asked = self.parallel()
+        self.assertEqual((batches, [row["key"] for row in asked]), ([], ["SHOP-1"]))
+        self.assertIn("changed", asked[0]["why"])
+        self.assertIn("tickets accept SHOP-1", asked[0]["on_yes"][0])
+        self.assertNotIn("SHOP-1", skipped)
+
+    def test_parallel_first_goes_on_with_what_is_begun(self):
+        numbers = self.surfaces(t1="web/**", t2="web/cart.ts", t3="api/**", t4="docs/**")
+        with self.world.edit() as state:
+            state["issues"][str(numbers["t4"])]["blocked_by"] = [numbers["t2"]]
+        Store(self.root).claim("SHOP-2", "r1")
+        self.run_marker("SHOP-2")
+        batches, skipped, asked = self.parallel()
+        self.assertEqual((batches, skipped, asked), ([["SHOP-2", "SHOP-3"], ["SHOP-1", "SHOP-4"]], {}, []))
+        self.change(numbers["t2"], state="closed", reason="completed")      # merged, and not recorded yet
+        self.pr(7, "SHOP-2", MERGED)
+        self.assertEqual(self.parallel()[0][0][0], "SHOP-2")
+
+    def test_parallel_runs_nothing_beside_a_live_ticket_that_may_touch_the_same_files(self):
+        numbers = self.surfaces(t1="web/**", t2="web/cart.ts", t3="api/**", t4="", t6="docs/**")
+        self.add("SHOP-7", accepted=False, parent=1)
+        with self.world.edit() as state:
+            state["issues"][str(numbers["t6"])]["blocked_by"] = [numbers["t2"]]
+        Store(self.root).claim("SHOP-1", "r1")
+
+        def check():
+            batches, skipped, asked = self.parallel()
+            self.assertEqual((batches, asked, list(skipped)), ([["SHOP-3"]], [], ["SHOP-1", "SHOP-2", "SHOP-4", "SHOP-6", "SHOP-7"]))
+            self.assertEqual(skipped["SHOP-7"], "not accepted yet")
+            for key in ("SHOP-2", "SHOP-4", "SHOP-6"):
+                self.assertIn({"SHOP-6": "SHOP-2"}.get(key, "SHOP-1"), skipped[key])
+            self.assertIn("Surface", skipped["SHOP-4"])
+            return skipped["SHOP-1"]
+        self.run_marker(state="running")
+        self.assertIn("another session", check())
+        store = Store(self.root)
+        store.me = {"machine": "other-machine", "checkout": "/x"}
+        store.claim("SHOP-1", "r9", take_over=True)
+        for path in (self.root / ".claude/notion-dev/runs").glob("*.json"):
+            path.unlink()
+        self.assertIn("other-machine", check())
+
+    def test_parallel_runs_nothing_beside_a_live_ticket_that_names_no_files(self):
+        self.surfaces(t1="", t2="web/cart.ts", t3="api/**")
+        Store(self.root).claim("SHOP-1", "r1")
+        self.run_marker(state="running")
+        batches, skipped, asked = self.parallel()
+        self.assertEqual((batches, asked, list(skipped)), ([], [], ["SHOP-1", "SHOP-2", "SHOP-3"]))
+        self.assertIn("SHOP-1", skipped["SHOP-3"])
 
     def test_an_epic_first_records_what_is_merged_and_goes_on_past_what_was_dropped(self):
         number = self.begun()

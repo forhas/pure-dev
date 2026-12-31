@@ -138,6 +138,8 @@ assert_present "drive-epic --parallel batches through \`compatible --project . -
 assert_present "drive-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
   'coordinator\.py" wait --state "\$STATE" --session <session> --session <session> --seconds 540$'
 assert_present "drive-epic: a ticket that was passed over is shown and never accepted" "$RE" 1 "$LE" '^lines and go on: never accept a ticket'
+assert_present "drive-epic --parallel: a begun ticket in \`needs_owner\` stops the run before any launch" "$RE" 1 "$LE" '^`needs_owner` is not empty → launch nothing'
+assert_present "drive-epic: the end report lists each skipped ticket with its \`why\`" "$RE" 1 "$LE" 'each skipped ticket with its `why`'
 assert_present "drive-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
 assert_present "drive-epic: a ticket of a batch (§3a) that has nothing to do ends alone" "$RE" 1 "$LE" '^   [|] `end` [|].*[(]§3a[)] only that ticket ends'
 assert_present "drive-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \

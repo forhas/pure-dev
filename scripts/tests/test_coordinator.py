@@ -1196,7 +1196,7 @@ class CliTests(ProjectBase):
         # `docs/**` can hold a package.json, so SHOP-3 and SHOP-2 both reach the hot file and split.
         self.assertEqual(json.loads(done.stdout), {"batches": [["SHOP-1"], ["SHOP-2"], ["SHOP-3"], ["SHOP-4"]],
                                                    "max_concurrent": 2, "skipped": [{"key": "SHOP-5", "why": "not accepted yet"}],
-                                                   "reason": ""})
+                                                   "needs_owner": [], "reason": ""})
         refused = run("SHOP-1")
         self.assertEqual((refused.returncode, json.loads(refused.stderr)["error"]), (2, "SHOP-1 is not an epic."))
         with world.edit() as state:

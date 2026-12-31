@@ -583,12 +583,16 @@ class Lists(Base):
         self.add("[SHOP-11] Done", parent=epic, state="closed")
         self.claims["SHOP-8"] = HERE
         found, skipped = model.together(self.board(), "SHOP-40")
-        self.assertEqual([row["key"] for row in found], ["SHOP-9", "SHOP-1", "SHOP-2"])
+        self.assertEqual([row["key"] for row in found], ["SHOP-9", "SHOP-1", "SHOP-2", "SHOP-8", "SHOP-10"])
         why = {row["key"]: row["why"] for row in skipped}
-        self.assertEqual(list(why), ["SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6", "SHOP-8", "SHOP-10"])
-        for key, part in (("SHOP-3", "SHOP-7"), ("SHOP-4", "SHOP-1"), ("SHOP-5", "accepted"), ("SHOP-6", "changed"),
-                          ("SHOP-8", "in progress"), ("SHOP-10", "SHOP-8")):
+        self.assertEqual(list(why), ["SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6"])
+        for key, part in (("SHOP-3", "SHOP-7"), ("SHOP-4", "SHOP-1"), ("SHOP-5", "accepted"), ("SHOP-6", "changed")):
             self.assertIn(part, why[key])
+        # What was begun comes first and is not judged again; what is passed over holds up what waits for it.
+        found, skipped = model.together(self.board(), "SHOP-40", ["SHOP-6", "SHOP-11"], {"SHOP-1": "live elsewhere"})
+        self.assertEqual([row["key"] for row in found], ["SHOP-6", "SHOP-11", "SHOP-8", "SHOP-10"])
+        why = {row["key"]: row["why"] for row in skipped}
+        self.assertEqual((why["SHOP-1"], "SHOP-1" in why["SHOP-2"], "SHOP-2" in why["SHOP-9"]), ("live elsewhere", True, True))
         self.change(epic, state="closed", reason="completed")
         self.assertEqual(model.together(self.board(), "SHOP-40"), ([], []))
 

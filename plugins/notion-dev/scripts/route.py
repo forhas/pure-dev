@@ -96,22 +96,23 @@ def others_reason(key, marker, request, others):
 
 
 def busy(key, marker, session):
-    """(why, the command that ends it) when another session has the run; ("", "")."""
-    from card import age_minutes         # card imports this package lazily, never at load
+    """(why, the command that ends it, whether it still shows signs of life) when another session has the run."""
+    from card import age_minutes, is_live       # card imports this package lazily, never at load
     owner = str(marker.get("claude_session") or "")
     if marker.get("state") != "running" or owner and owner == session:
-        return "", ""
-    age = age_minutes(marker.get("heartbeat"), datetime.now(timezone.utc))
+        return "", "", False
+    now = datetime.now(timezone.utc)
+    age = age_minutes(marker.get("heartbeat"), now)
     said = "an unknown time" if age is None else "%d minutes" % age if age < 120 else "%d hours" % (age // 60)
     command = ["workflow.py", "marker", "--path", marker["path"], "--session", owner, "--phase", str(marker.get("phase")),
                "--status", "stopped", "--cause", "the owner said that this session is gone"]
     return ("another session on this machine (%s) works on %s; its last sign of life is %s old. Go on here only if that "
-            "session is gone" % (owner[:8] or "unknown", key, said), " ".join(map(shlex.quote, command)))
+            "session is gone" % (owner[:8] or "unknown", key, said), " ".join(map(shlex.quote, command)), is_live(marker, now))
 
 
 def on_ticket(store, row, phase="all", unattended=False, session="", named=None):
     """The answer for one ticket. `row` is its row on the Board just read; `named` a pull request the caller named.
-    `work`, for `on_epic`: "here" when it was begun and has to go on or be decided, "elsewhere" when a live session or
+    `work`, for `begun_in`: "here" when it was begun and has to go on or be decided, "elsewhere" when a live session or
     another machine works on it, else ""."""
     key, root = row["key"], store.root
 
@@ -119,11 +120,11 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
 
     def answer(action, why="", **more):
         return dict({"action": action, "key": key, "why": why + (settled if action != "refuse" else ""),
-                     "work": "elsewhere" if gone or elsewhere else "here" if begun() else "",
+                     "work": "elsewhere" if live or elsewhere else "here" if begun() else "",
                      "pr": request["number"] if request else None,
                      "state": marker.get("runtime_state", ""), "phase": phase, "stage": row["stage"]}, **more)
 
-    marker, request, claim, finished, gone, elsewhere, settled = {}, None, row["claim"] or {}, False, "", "", ""
+    marker, request, claim, finished, live, elsewhere, settled = {}, None, row["claim"] or {}, False, False, "", ""
     try:
         marker, state, finished = run_here(root, key)
     except Invalid as error:
@@ -148,7 +149,7 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
         others = []         # refused below, for what the named one is
     strange = others_reason(key, marker, request, others)
     merged = bool(request) and request["state"] == "MERGED"
-    gone, stop = busy(key, marker, session)
+    gone, stop, live = busy(key, marker, session)
     reasons, on_yes = [r for r in (gone, strange) if r], [stop] if gone else []
 
     def undecided(why, then, **more):
@@ -219,6 +220,17 @@ def bound_text(state):
     return path if path and path.is_file() and digest(path) == source["source_sha256"] else None
 
 
+def begun_in(store, key, phase, unattended, session=""):
+    """(row, answer) for each ticket of the epic that was begun, in its order; `work` in the answer says whether it
+    is here or elsewhere. Also those that the Board keeps from starting: changed text, on hold, merged and closed."""
+    for row in model.in_order(store.board, key):
+        ours = bool(row["claim"] and row["claim"]["mine"]) or has_run(store.root, row["key"])
+        if ours or row["open"] and (row["claim"] or row["prs"]):
+            found = on_ticket(store, row, phase, unattended, session)
+            if found["work"]:
+                yield row, found
+
+
 def on_epic(store, row, phase, everything, unattended, session):
     key, board = row["key"], store.board
     answer = lambda action, why, **more: dict({"action": action, "key": "", "epic": key, "why": why, "pr": None, "state": "",
@@ -232,20 +244,14 @@ def on_epic(store, row, phase, everything, unattended, session):
         epic = next(e for e in board["epics"] if e["key"] == key)
         return answer("drive", "%d of %d done" % (epic["done"], epic["total"]))
     passed, seen = [], set()
-    # Work that was begun comes first, also what the Board keeps from starting: changed text, on hold, closed.
-    for ticket in model.in_order(board, key):
-        ours = bool(ticket["claim"] and ticket["claim"]["mine"]) or has_run(store.root, ticket["key"])
-        if not ours and not (ticket["open"] and ticket["prs"]):
-            continue
-        inside = on_ticket(store, ticket, phase, unattended, session)
+    for ticket, inside in begun_in(store, key, phase, unattended, session):     # what was begun comes first
         if inside["work"] == "here":
             more = {"epic": key, "skipped": passed}
             if inside["action"] in ("ask", "take-over", "skip", "refuse"):
                 return dict(inside, **more)
             return dict(inside, action="pick", then=inside["action"], **more)
-        if inside["work"] == "elsewhere":
-            passed.append({"key": ticket["key"], "why": inside["why"]})
-            seen.add(ticket["key"])
+        passed.append({"key": ticket["key"], "why": inside["why"]})
+        seen.add(ticket["key"])
     board = dict(board, tickets=[t for t in board["tickets"] if t["key"] not in seen])
     while True:
         found = model.next_in(board, key)

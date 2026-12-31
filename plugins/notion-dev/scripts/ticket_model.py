@@ -703,22 +703,25 @@ def closed_to_work(board, epic):
     return next((t["problem"] for t in board["tickets"] if t["key"] == epic and t["problem"]), "")
 
 
-def together(board, epic):
+def together(board, epic, begun=(), passed={}):
     """(the tickets of `epic` that may be started, or could once others of them are done, in order;
-    why each other open one may not)."""
+    why each other open one may not). `begun` names those that go on, which come first, and `passed` gives
+    the reason for each one that is passed over whatever the Board says."""
     if closed_to_work(board, epic):
         return [], []
-    inside, taken, found = [t for t in in_order(board, epic) if t["open"]], set(), None
+    rows = in_order(board, epic)
+    first, taken, found = [t for t in rows if t["key"] in begun], set(begun), None
+    inside = [t for t in rows if t["open"] and t["key"] not in taken]
 
     def why_not(row):
         waits = [b["key"] for b in row["waits_for"] if b["open"]]
         if row["stage"] == "blocked" and not row["questions"] and taken.issuperset(waits):
             row = dict(row, stage="can-start")
-        return _why_not(row) or ("in progress on this machine" if row["stage"] == "in-progress" else "")
+        return passed.get(row["key"]) or _why_not(row)
     while found != len(taken):
         found = len(taken)
         taken.update(row["key"] for row in inside if not why_not(row))
-    return ([row for row in inside if row["key"] in taken],
+    return (first + [row for row in inside if row["key"] in taken],
             [{"key": row["key"], "why": why_not(row)} for row in inside if row["key"] not in taken])
 
 

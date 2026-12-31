@@ -768,8 +768,11 @@ def reported_block(launch, since):
 def compatible(project, epic):
     """`--parallel`: the epic's tickets that may be started, as `parallel.batches` with the project's
     hotFiles and maxConcurrent, why the others may not,
-    and why none may when the epic itself is in the way."""
+    and why none may when the epic itself is in the way. A ticket that was begun here goes first; one that needs
+    the owner is in `needs_owner`, and then there are no batches. Nothing runs beside a ticket that a live session
+    or another machine works on, unless both name their files and share none."""
     import ticket_model
+    from route import begun_in
     from ticket_store import Refused, Store
     from workflow import primary
     settings, epic = parallel.settings(lanes.load_config(primary(project))), epic.strip().upper()
@@ -777,12 +780,30 @@ def compatible(project, epic):
     board = store.load()
     if epic not in [row["key"] for row in board["epics"]]:
         raise Refused(epic + " is not an epic.")
-    found, skipped = ticket_model.together(board, epic)
-    tickets = [{"key": row["key"], "waits_for": [b["key"] for b in row["waits_for"] if b["open"]],
-                "surface": ticket_model.surface(store.by_number[row["number"]]["body"])} for row in found]
-    return {"batches": parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
-            "max_concurrent": settings["max_concurrent"], "skipped": skipped,
-            "reason": ticket_model.closed_to_work(board, epic)}
+    closed = ticket_model.closed_to_work(board, epic)
+    files = {row["key"]: {"surface": ticket_model.surface(store.by_number[row["number"]]["body"])}
+             for row in ticket_model.in_order(board, epic)}        # read now: `begun_in` reads single tickets again
+    begun, passed, elsewhere, asked = [], {}, [], []
+    for row, answer in [] if closed else begun_in(store, epic, "build", True):
+        if answer["work"] == "elsewhere":
+            elsewhere.append(row)
+            passed[row["key"]] = answer["why"]
+        elif answer["action"] in ("skip", "refuse"):
+            asked.append({"key": row["key"], "why": answer["why"], "on_yes": answer.get("on_yes", [])})
+        else:
+            begun.append(row["key"])
+    for row in ticket_model.together(board, epic, begun, passed)[0]:
+        beside = next((other["key"] for other in elsewhere
+                       if not parallel.compatible(files[row["key"]], files[other["key"]], settings["hot_files"])), "")
+        if beside:
+            passed[row["key"]] = "%s is being worked on, and the two may touch the same files (see their `## Surface`)" % beside
+    asking = {row["key"] for row in asked}
+    found, skipped = ticket_model.together(board, epic, [key for key in begun if key not in passed], passed)
+    tickets = [{"key": row["key"], "waits_for": [] if row["key"] in begun else [b["key"] for b in row["waits_for"] if b["open"]],
+                **files[row["key"]]} for row in found]
+    return {"batches": [] if asked else parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
+            "max_concurrent": settings["max_concurrent"], "skipped": [row for row in skipped if row["key"] not in asking],
+            "needs_owner": asked, "reason": closed}
 
 
 def workspace(project, ticket):
