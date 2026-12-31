@@ -181,6 +181,7 @@ Tasks 1 to 3 add modules beside the old code. From Task 4 on, harnesses that pin
 - Produces: `tickets.py install-launcher --dir <dir>`, used by `setup`.
 
 - [ ] **Step 1: Find out where `bin/` reaches.** With a throwaway plugin directory holding `bin/zz-probe`, run `command -v zz-probe` through `claude --plugin-dir` on WSL and on Windows, each in: a main session, a subagent, a `--bg` session. Record the six answers in this plan under this step. Where the answer is no, the skill and the references call `"${CLAUDE_PLUGIN_ROOT}/bin/tickets"`, and `setup` installs the launcher.
+  Measured 2026-12-31, Claude Code 2.1.358: yes in all six. Skills and references call plain `tickets`; the launcher is for normal terminals only.
 - [ ] **Step 2: Failing tests:** each command maps to its store method; `--body-file -` reads stdin as UTF-8, CRLF becomes LF; `list` filters combine; a refusal prints one plain sentence and exits 1; `rpc` answers a malformed request with `ok: false` and exit 0; it works from a linked worktree; a project without `tickets` in its config exits 1 and names `/notion-dev:setup --from-notion`.
 - [ ] **Step 3: Implement.** `bin/tickets` probes the interpreter as `hooks/new-info-hook.sh` does and passes arguments unchanged. The skill is under 2,500 bytes: when to use it, the commands, "read the refusal, do not work around it".
 - [ ] **Step 4: Harness** `verify-tickets.sh`: runs the four test files, `bash -n` on the launcher, and asserts that `hooks.json` has no `PostToolUse` and that the skill's command list equals the parser's.
