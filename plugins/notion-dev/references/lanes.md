@@ -11,7 +11,7 @@ one. Both are tickets: an internal ticket has the type `internal` and never belo
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --ticket <key> [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
 ```
 
-Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is the
+Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is
 `internal` and no path matches `lanes.highRiskPaths` (forward-slash
 globs in the config; matching rules below). Anything else is `product`.
 `--lane` can only move toward safety: `--lane product` is honoured, `--lane internal`

@@ -4,6 +4,7 @@
 Run with knowledge.python. A run's ticket changes go through its journal (`record-run`, `ticket-pr`).
 """
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -691,6 +692,24 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
             "correction_preflight": correction_preflight}
 
 
+def places(project):
+    """Asks the Board, once and only if needed: raises for a key that is no ticket, and says whether an epic takes one
+    more, counting those it was asked about before. A frozen payload could not be corrected."""
+    from ticket_store import Refused, Store
+    board, asked = [], Counter()
+    def ask(keys=(), epic=""):
+        if not (keys or epic): return True
+        if not board:
+            store = Store(project); store.load()
+            board.append(store)
+        board[0].check(keys)
+        try: board[0].check(epic=epic, more=asked[epic] + 1)
+        except Refused: return False
+        asked[epic] += 1
+        return True
+    return ask
+
+
 def record_plan(state, facts_file, review_worker=None):
     """Prepare immutable payloads; execute with provider tools, then journal readback."""
     facts = json_input(facts_file)
@@ -743,7 +762,18 @@ def record_plan(state, facts_file, review_worker=None):
         require(facts.get("project_root"), "follow-ups need project_root: its config says where they go")
         convergence = load_config(facts["project_root"]).get("convergence", {})
         origin = {"ticket": facts["ticket"], "epic": epic, "pr_url": facts["pr_url"]}
-        followups = [followup_body(packet, convergence, origin) for packet in followups]
+        # What a plan decided stays, whatever GitHub says by the time it is made again.
+        frozen = output / "epic-record.json"
+        decided = read_json(frozen)["data"].get("followups", []) if frozen.exists() else []
+        if len(decided) == len(followups):
+            followups = [followup_body(packet, convergence, origin, lambda _: bool(made["epic"]))
+                         for packet, made in zip(followups, decided)]
+        else:
+            place = places((identity.get("ticket_source") or {}).get("project") or facts["project_root"])
+            packets, followups = followups, []
+            for packet in packets:
+                followups.append(followup_body(packet, convergence, origin, lambda epic: place(epic=epic)))
+                place(keys=packet.get("waits_for", []) + ([packet["lands_with"]] if packet.get("lands_with") else []))
     payloads = {
         "ticket-status": {"status": "implemented"},
         "ticket-resolution": {k: facts[k] for k in required if k != "ticket"},
@@ -941,9 +971,9 @@ def ticket_call(state, operation, call):
             "ticket_call needs op and an args object")
     op, args = call["op"], dict(call["args"])
     require(op in TICKET_OPS, "there is no ticket_call op %s: use %s" % (json.dumps(op), ", ".join(TICKET_OPS)))
-    named, value = {"create": ("once", marker_id(operation)), "comment": ("ident", marker_id(operation)),
-                    "move": ("leave_closed", True), "tick": ("leave_changed", True)}.get(op, ("", None))
-    if named:
+    ours = {"create": {"once": marker_id(operation), "leave_gone": True}, "comment": {"ident": marker_id(operation)},
+            "move": {"leave_closed": True}, "tick": {"leave_changed": True}}.get(op, {})
+    for named, value in ours.items():
         require(named not in args, op + ": the journal gives " + named)
         args[named] = value
     try:
@@ -951,7 +981,7 @@ def ticket_call(state, operation, call):
     except TypeError as error:
         raise Invalid("ticket_call %s: %s" % (op, error))
     for name, value in args.items():
-        if name in {"to_decide", "leave_closed", "leave_changed"}: fits = isinstance(value, bool)
+        if name in {"to_decide", "leave_closed", "leave_changed", "leave_gone"}: fits = isinstance(value, bool)
         elif name == "waits_for": fits = isinstance(value, list) and all(isinstance(key, str) for key in value)
         elif name == "verdicts": fits = isinstance(value, dict) and all(v in VERDICTS for v in value.values())
         else: fits = isinstance(value, str) and value in {"kind": KINDS, "to": MOVES, "type": TYPES + ("epic",)}.get(name, (value,))

@@ -12,6 +12,7 @@ tickets list [--stage <stage>] [--epic <key>] [--not-delivered] [--all]
 tickets show <key>
 tickets next <epic>
 tickets create --title … --type … [--epic <key>] [--waits-for <key>…] [--to-decide] [--once <id>] --body-file -
+tickets make [--plan <file|->|--finish <id>|--drop <id>]
 tickets edit <key> [--title …] [--type …] [--epic <key>|none] [--body-file -] [--seen <id>]
 tickets accept <key> [--epic <key>] [--seen <id>]
 tickets move <key> to-decide|ready|in-progress|merged|dropped [--reason …] [--seen <id>]

@@ -110,6 +110,14 @@ def _exact(text):
     return "\n".join(model._lines(text)).strip()
 
 
+def _with_context(body, rows):
+    """The text with these lines at the end of its Context."""
+    try:
+        return model.with_section(body, "Context", "\n\n".join(filter(None, [model.sections(body).get("Context", "")] + rows)))
+    except ValueError:      # a code fence that is not closed: the reply names them
+        return body
+
+
 class Store:
     def __init__(self, project, github=None, now=lambda: datetime.now(timezone.utc), tickets=None):
         """`tickets`: the config's `tickets` object, while a move from Notion has not written it yet."""
@@ -574,8 +582,8 @@ class Store:
         node = self.nodes[epic["number"]]
         return [None if model._foreign(child, node) else child["number"] for child in node["subIssues"]["nodes"]]
 
-    def _epic(self, key, ticket=None, is_epic=False):
-        """The epic the ticket may go into."""
+    def _epic(self, key, ticket=None, is_epic=False, more=1):
+        """The epic the ticket, or `more` new ones, may go into."""
         epic = self._find(key)
         if not epic["is_epic"]:
             raise Refused("%s is not an epic." % self._name(epic))
@@ -585,7 +593,7 @@ class Store:
         if ticket and ticket["number"] in children:
             return epic
         self._open(epic)
-        if len(children) >= CHILD_LIMIT:
+        if len(children) + more > CHILD_LIMIT:
             raise Refused("%s is full: GitHub allows %d tickets in an epic, so start another one." % (
                 epic["key"], CHILD_LIMIT))
         return epic
@@ -863,18 +871,34 @@ class Store:
 
     # ---- the changes ----
 
-    def create(self, title, type, body, epic="", waits_for=(), to_decide=False, once=""):
-        """`once` names the request: with the same one, the issue it made before is found and finished."""
+    def worded(self, title, type, body):
+        """Refused if a new ticket could not have these."""
+        self._title(title), self._type(type), self._fits(self._body(body) + " " * MARKER_ROOM)
+
+    def check(self, keys=(), epic="", more=1):
+        """Refused if one of `keys` is no ticket, or if `epic` does not take `more` new ones. Needs `load`."""
+        for key in keys:
+            self._find(key)
+        if epic:
+            self._epic(epic, more=more)
+
+    def create(self, title, type, body, epic="", waits_for=(), to_decide=False, once="", leave_gone=False):
+        """`once` names the request: with the same one, the issue it made before is found and finished.
+        `leave_gone`, for a run: a blocker that is not there any more, or an epic that takes no tickets now, is
+        named in the text and the reply instead of refused, and without its epic the ticket waits for the owner."""
         try:
             mark = model.marker("create", once or uuid.uuid4().hex)
         except ValueError:
             raise Refused("%s cannot name a request: use letters, digits and : . _ - only." % once)
         title, kind, text = self._title(title), self._type(type), self._body(body)
-        text = self._fits("\n\n".join(part for part in (text, mark) if part))
+        plain = text
+        marked = lambda text: self._fits("\n\n".join(part for part in (text, mark) if part))
+        text = marked(plain)
 
         sent = {}       # what this call knows of its issue, whatever GitHub shows
 
         def attempt():
+            nonlocal text, to_decide
             number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))
                           and self._ours(node)), default=sent.get("number"))
             if number and number not in self.nodes:
@@ -885,8 +909,26 @@ class Store:
             if found and (not found["open"] or model.acceptances(self.nodes[number], self.settings["owner"])):
                 # Finished before. What was changed or withdrawn since is the owner's.
                 return Done([number], None if number in self.first[0] else self._request("move", found, to="dropped"))
-            above = self._epic(epic, found, kind == "epic") if epic else None
-            blockers = [self._find(key) for key in _listed(waits_for)]
+            above, blockers, gone = None, [], []
+            if epic:
+                try:
+                    above = self._epic(epic, found, kind == "epic")
+                except Refused:
+                    if not leave_gone:
+                        raise
+                    gone.append("Proposed epic: %s. It took no tickets when this one was made." % epic)
+                    to_decide = True
+            for key in _listed(waits_for):
+                try:
+                    blockers.append(self._find(key))
+                except Refused:
+                    if not leave_gone:
+                        raise
+                    gone.append("It was to wait for %s, which was not there any more." % key)
+            if gone:
+                before, text = text, marked(_with_context(plain, gone))
+                if found and _exact(self.nodes[number]["body"]) == _exact(before):
+                    self._retext(found, body=text)
             if found:
                 name, database_id = found["key"], found["id"]
             else:
@@ -914,12 +956,13 @@ class Store:
             ticket = self.by_number[number]
             made_as(ticket["key"])
             undo = None if number in self.first[0] else self._request("move", ticket, to="dropped")
+            named = " ".join(gone)
             if to_decide:
-                return Done([number], undo)
+                return Done([number], undo, extra=named)
             if not self._is_owner():
-                return Done([number], undo, extra=self._only_owner())
+                return Done([number], undo, extra=_joined(named, self._only_owner()))
             if ticket["text_sha"] != model.fingerprint("[%s] %s" % (ticket["key"], title), text):
-                return Done([number], undo, extra="Its text was changed meanwhile, so read it and accept it.")
+                return Done([number], undo, extra=_joined(named, "Its text was changed meanwhile, so read it and accept it."))
             made = self._approve(ticket, ticket["text_sha"])
             if made:        # read a moment ago, and the reply shows the only thing that is new
                 self.nodes[number]["comments"]["nodes"].append({
@@ -927,7 +970,7 @@ class Store:
                     "createdAt": made["created_at"], "updatedAt": made["updated_at"]})
                 self.stale.discard(number)
                 self._parse()
-            return Done([number], undo)
+            return Done([number], undo, extra=named)
         return self._run(attempt)
 
     def _shown(self, number):

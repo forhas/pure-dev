@@ -12,6 +12,8 @@ import unittest
 from unittest import mock
 
 import test_ticket_store as stores
+import drafts
+import ticket_model as model
 from ticket_store import Refused, Result, Store
 import tickets
 
@@ -301,6 +303,153 @@ class ChangingTests(Shop):
     def test_a_create_refused_before_it_wrote_names_no_id(self):
         code, _, err = run("create", "--title", "Cart", "--type", "wish", "--body-file", "-", stdin=b"text")
         self.assertEqual((code, "--once" in err), (1, False))
+
+
+class MakeTests(Shop):
+    """`tickets make`: an agreed plan becomes tickets, also when it takes several tries."""
+
+    def plan(self, **changes):
+        text = lambda what: "## Requirements\n\n%s\n\n## Acceptance criteria\n\n- [ ] It does" % what
+        return {"epic": {"title": "Receipts", "text": "## Goal\n\nA receipt for every sale.\n\n## Context\n\nDana asked.",
+                         "done_when": [1, 3, "Dana signs the text"]},
+                "tickets": [{"title": "Print \"$(id)\" `x`", "type": "feature", "text": text("Print it.")},
+                            {"title": "Try printers", "type": "research", "text": text("Try them."), "waits_for": ["SHOP-1"]},
+                            {"title": "Choose one", "type": "research", "text": text("Choose."), "waits_for": [1, 2]}], **changes}
+
+    def make(self, plan, code=0):
+        return self.json("make", "--plan", "-", stdin=json.dumps(plan).encode("utf-8"), code=code)
+
+    def waiting(self):
+        return self.json("make")["plans"]
+
+    def check_shop(self, epic):
+        """Everything of `plan()` is there once and right."""
+        issues = self.world.load()["issues"]
+        self.assertEqual([issue["title"] for issue in issues.values()], [
+            "[SHOP-1] Cart", "[SHOP-2] Receipts", '[SHOP-3] Print "$(id)" `x`', "[SHOP-4] Try printers", "[SHOP-5] Choose one"])
+        self.assertEqual(self.world.issue(epic)["sub_issues"], [3, 4, 5])
+        self.assertEqual([self.world.issue(n)["blocked_by"] for n in (3, 4, 5)], [[], [1], [3, 4]])
+        for number in range(2, 6):
+            self.assertEqual([model.marked(c["body"])[0] for c in self.world.issue(number)["comments"]], ["accept"], number)
+        body = self.world.issue(epic)["body"]
+        self.assertIn("Done when:\n- [SHOP-3] resolved\n- [SHOP-5] verdict recorded\n- external: Dana signs the text — open\n\n## Context", body)
+        self.assertEqual({row["accepted"] for row in self.json("list")["board"]["tickets"][1:]}, {"yes"})
+
+    def test_an_epic_with_its_tickets(self):
+        self.add(1)
+        got = self.make(self.plan())
+        self.assertEqual([row["key"] for row in got["tickets"]], ["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5"])
+        self.check_shop(2)
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_stop_after_any_write_is_finished_by_a_new_session(self):
+        self.add(1)
+        self.make(self.plan())
+        writes = len(self.world.load()["writes"])
+        self.assertGreater(writes, 12)
+        for stop in range(1, writes):
+            with self.subTest(stop=stop):
+                self.fresh()
+                self.add(1)
+                self.alive = stop
+                answered = self.make(self.plan(), code=2)
+                self.alive = None
+                (plan,) = self.waiting()
+                self.assertIn("tickets make --finish " + plan["id"], answered["message"])
+                self.assertEqual((plan["title"], plan["of"]), ("Receipts", 4))
+                got = self.json("make", "--finish", plan["id"])
+                self.assertEqual([row["key"] for row in got["tickets"]], ["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5"])
+                self.check_shop(2)
+                self.assertEqual(self.waiting(), [])
+
+    def test_the_same_plan_again_makes_nothing_twice(self):
+        self.add(1)
+        self.make(self.plan())
+        before = self.world.load()["writes"]
+        self.make(self.plan())
+        self.assertEqual(self.world.load()["writes"], before)
+
+    def test_without_a_connection_the_plan_is_kept(self):
+        self.add(1)
+        self.alive = 0
+        self.make(self.plan(), code=2)
+        (plan,) = self.waiting()
+        self.assertEqual(plan["made"], [])
+        self.alive = None
+        self.json("make", "--finish", plan["id"])
+        self.check_shop(2)
+
+    def test_drop(self):
+        self.add(1)
+        self.alive = 4
+        self.make(self.plan(), code=2)
+        self.alive = None
+        (plan,) = self.waiting()
+        self.assertEqual(plan["made"], ["SHOP-2"])
+        code, out, _ = run("make")
+        self.assertEqual((code, out.count("\n")), (0, 1))
+        for part in (plan["id"], "Receipts", "1 of 4", "SHOP-2"): self.assertIn(part, out)
+        self.assertIn("SHOP-2", self.json("make", "--drop", plan["id"])["message"])
+        self.assertEqual(self.waiting(), [])
+        for ident in (plan["id"], "../tickets", ""):
+            self.assertIn("no unfinished", self.json("make", "--finish", ident, code=1)["message"])
+
+    def test_tickets_of_an_epic_that_is_there(self):
+        epic = self.add(1, labels=["epic"])
+        for number in (2, 3):
+            self.add(number, parent=epic)
+        plan = {"epic": "SHOP-1", "tickets": [dict(ticket, waits_for=[], before="SHOP-3") for ticket in self.plan()["tickets"][:2]]}
+        self.make(plan)
+        self.assertEqual(self.world.issue(epic)["sub_issues"], [2, 4, 5, 3])
+        self.make({"tickets": [{"title": "Alone", "type": "bug", "text": "It breaks."}]})
+        self.assertEqual(self.world.issue(6)["title"], "[SHOP-6] Alone")
+
+    def test_a_plan_with_a_mistake_makes_nothing(self):
+        self.add(1)
+        self.add(2, labels=["epic"], state="closed")
+        self.add(3, labels=["epic"])
+        epic, one = self.plan()["epic"], self.plan()["tickets"][0]
+        for changes, part in (
+                ({"tickets": []}, "at least one"), ({"order": [1]}, "order"), ({"tickets": [dict(one, body="x")]}, "body"),
+                ({"tickets": [dict(one, title=" ")]}, "title"), ({"tickets": [dict(one, title="[SHOP-7] A")]}, "number"),
+                ({"tickets": [dict(one, type="epic")]}, "epic"), ({"tickets": [dict(one, type="story")]}, "story"),
+                ({"tickets": [dict(one, text=" ")]}, "text"), ({"tickets": [dict(one, text="x" * 65530)]}, "65,536"),
+                ({"tickets": [dict(one, waits_for=[1])]}, "after"), ({"tickets": [dict(one, waits_for=["SHOP-9"])], "epic": None}, "no ticket SHOP-9"),
+                ({"tickets": [dict(one, waits_for="SHOP-1")]}, "waits_for"), ({"tickets": [dict(one, waits_for=[True])]}, "waits_for"),
+                ({"tickets": [dict(one, before="SHOP-1")]}, "before"), ({"tickets": [dict(one, before="SHOP-1")], "epic": "SHOP-3"}, "SHOP-1 is not in SHOP-3"),
+                ({"tickets": [one], "epic": "SHOP-2"}, "SHOP-2 is done"), ({"tickets": [one], "epic": "SHOP-9"}, "no ticket SHOP-9"),
+                ({"epic": dict(epic, done_when=["Dana signs"])}, "done_when"), ({"epic": dict(epic, done_when=[4])}, "done_when"),
+                ({"epic": dict(epic, done_when=[1, "a\n- b"])}, "done_when"), ({"epic": dict(epic, text="Sell.")}, "Goal"),
+                ({"epic": dict(epic, text="## Goal\n\nX\n\nDone when:\n- [SHOP-1] resolved")}, "done_when"),
+                ({"epic": 7}, "epic"), ({"tickets": [one] * 101}, "100")):
+            with self.subTest(changes=str(changes)[:80]):
+                self.assertIn(part, self.make(self.plan(**changes), code=1)["message"])
+                self.assertEqual(self.waiting(), [])
+        code, _, err = run("make", "--plan", "-", stdin=b"{")
+        self.assertEqual(code, 1)
+        self.assertIn("JSON", err)
+        self.assertEqual(self.world.load()["writes"], [])
+
+    def test_what_a_person_changed_meanwhile_stays(self):
+        self.add(1)
+        self.make(self.plan())
+        writes = len(self.world.load()["writes"])
+        self.fresh()
+        self.add(1)
+        self.alive = writes - 3         # the list is not there yet
+        self.make(self.plan(), code=2)
+        self.alive = None
+        self.assertNotIn("Done when:", self.world.issue(2)["body"])
+        self.json("edit", "SHOP-2", "--body-file", "-", stdin=b"## Goal\n\nLess.\n\nDone when:\n- [SHOP-3] resolved")
+        self.json("make", "--finish", self.waiting()[0]["id"])
+        self.assertIn("Less.", self.world.issue(2)["body"])
+        self.assertNotIn("SHOP-5", self.world.issue(2)["body"])
+
+    def test_two_sessions_do_not_make_at_once(self):
+        self.add(1)
+        with drafts.alone(drafts.folder(self.root)), mock.patch.object(drafts, "WAIT", 0.1):
+            self.assertIn("Another session", self.make(self.plan(), code=1)["message"])
+        self.assertEqual(len(self.world.load()["issues"]), 1)
 
 
 class RpcTests(Shop):

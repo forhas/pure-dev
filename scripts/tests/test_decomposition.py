@@ -36,6 +36,12 @@ class PremiseHeadingTests(unittest.TestCase):
                 self.assertEqual(scope.premise_items(text), ["the retry path exists"], (opener, closer))
         self.assertEqual(scope.premise_items("## Context\n- a bullet\n"), [])
 
+    def test_a_premise_with_invisible_characters_is_the_one_a_person_reads(self):
+        text = "## Premises to verify\n\n- The fix in #\u200b12 still holds\n"
+        self.assertEqual(scope.premise_items(text), ["The fix in #12 still holds"])
+        for quoted in ("The fix in #12 still holds", "The fix in #\u200b12 still holds"):
+            self.assertEqual(scope.premise_problems(text, [{"text": quoted, "verdict": "holds", "evidence": "git log"}]), [])
+
 
 class SubmoduleInitTests(unittest.TestCase):
     def test_nothing_to_do_is_silent_and_a_failure_is_a_warning_never_an_exception(self):
@@ -147,6 +153,27 @@ class FollowupPacketTests(unittest.TestCase):
     def test_a_follow_up_says_the_files_it_touches(self):
         body = self.made(surface=["src/@shop/retry.py", "web/**"])["body"]
         self.assertEqual(ticket_model.surface(body), ["src/@shop/retry.py", "web/**"])
+        body = self.made(surface=["the pages of @dana and #12", "a`@dana"])["body"]
+        self.assertNotRegex(body, "@dana|#12")
+
+    def test_the_run_of_a_follow_up_can_quote_its_text(self):
+        """Its text has invisible characters after @ and #; who types it again leaves them out."""
+        body = self.made(acceptance=["#12 stays fixed for @dana"], premises_to_verify=["The fix in #12 holds"],
+                         open_questions=["Ask @dana?"])["body"]
+        self.assertEqual(scope.premise_items(body), ["The fix in #12 holds"])
+        self.assertEqual(ticket_model.questions(body), ["Ask @dana?"])
+        ticked = ticket_model.tick(body, {"#12 stays fixed for @dana": "met"})
+        self.assertEqual(ticked, body.replace("[ ]", "[x]"))       # nothing else in it changes
+        item = {"id": "A1", "kind": "acceptance", "text": "#12 stays fixed for @dana", "readiness": "ready"}
+        verdicts = {"requirements": [{"id": "A1", "verdict": "met"}]}
+        for text in (item["text"], "- [ ] #\u200b12 stays fixed for @\u200bdana"):
+            found, missing = recording.criterion_verdicts(body, {"items": [{**item, "text": text}]}, verdicts)
+            self.assertEqual((ticket_model.tick(body, found), missing), (ticked, []))
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "ticket.md"; write_lf(source, body)
+            rt = runtime.Runtime(Path(folder) / "state.json"); rt.init("quoted", "EX-3")
+            rt.requirements(source, {"source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                                     "reviewed_whole_ticket": True, "items": [item]})
 
     def test_uncited_requirement_and_missing_goal_judgment_are_refused(self):
         for changes in ({"requirements": ["Retry once"]}, {"requirements": [{"text": "Retry", "facts": []}]},

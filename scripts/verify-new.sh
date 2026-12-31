@@ -26,29 +26,37 @@ assert_present "new: a \`--file <path>\` holds the text" "$NEW" 1 "$LN" '^- `--f
 S4=$(find_line "$NEW" 1 "$LN" '^## 4[.] Create$'); S5=$(find_line "$NEW" 1 "$LN" '^## 5[.] Change a ticket$')
 assert_order "new: look, ask, draft, then create" "$NEW" 1 "$LN" \
   look '^## 1[.] Look$' ask '^## 2[.] Ask' draft '^## 3[.] Draft$' create '^## 4[.] Create$'
-assert_present "new: the title and the text come from files, with \`--once\` and \`--body-file\`" "$NEW" "$S4" "$S5" \
-  '^tickets create --title "[$][(]cat .*--once <id>-1 --body-file [.]claude/'
-assert_present "new: a repeat uses the same id, so nothing is made twice" "$NEW" "$S4" "$S5" 'run the same command with the same id'
-assert_order "new: the epic, its tickets, then the \"Done when\" list with real keys" "$NEW" "$S4" "$S5" \
-  epic '`--type epic`' tickets '`--epic` and `--waits-for`' list '^3[.] Put the "Done when" list with the real keys'
+assert_present "new: an unfinished plan is looked for first, with \`tickets make\`" "$NEW" 1 "$S4" 'unfinished.*`tickets make` lists'
+assert_present "new: it is finished with its own id (\`--finish <id>\`) or dropped (\`--drop <id>\`)" "$NEW" 1 "$S4" \
+  '`tickets make --finish <id>`.*`--drop <id>`'
+assert_present "new: titles and texts reach the command in a file (\`--plan\`)" "$NEW" "$S4" "$S5" \
+  '^tickets make --plan [.]claude/notion-dev/new[.]json$'
+assert_present "new: a stop is continued with \`--finish\`, not by making it again" "$NEW" "$S4" "$S5" 'run the `--finish` line it prints'
+assert_absent "new: no ticket is made by hand with \`tickets create\`" "$NEW" 1 "$LN" 'tickets create'
 assert_present "new: an edit carries the \`--seen\` id" "$NEW" "$S5" "$LN" '^tickets edit <key> .*--seen <text[.]seen>'
 assert_present "new: an edit of a ticket that was not accepted asks before \`tickets accept <key> --seen <id>\`" "$NEW" "$S5" "$LN" \
   '`tickets accept <key> --seen <id>`'
-# The example is what gets copied: ticket_model must read its list and its sections.
+# The examples are what gets copied: the plan must pass, and the epic's draft must name no key.
 if PYTHONDONTWRITEBYTECODE=1 ${KNOWLEDGE_PY:-python3} - "$NEW" <<'PY'
-import re, sys
+import json, re, sys
 sys.path.insert(0, "plugins/notion-dev/scripts")
+import drafts
 import ticket_model as model
+from ticket_store import Store
 text = open(sys.argv[1], encoding="utf-8").read()
 blocks = re.findall(r"```markdown\n(.*?)```", text, re.S)
 epic = next(b for b in blocks if "Done when:" in b)
-items, errors = model.done_when(model.goal_lines(epic))
+assert not re.search(r"\[?" + model.KEY, epic), epic
+plan = json.loads(re.search(r"```json\n(.*?)```", text, re.S)[1])
+drafts.check(Store.__new__(Store), plan)
+made = drafts.with_list(plan["epic"]["text"], plan, lambda one: "SHOP-%d" % one)
+items, errors = model.done_when(model.goal_lines(made))
 assert not errors and [i["kind"] for i in items] == ["ticket", "external"], (items, errors)
 ticket = next(b for b in blocks if "## Requirements" in b)
 assert set(model.sections(ticket)) == {"Requirements", "Acceptance criteria", "Context", "Open questions", "Surface"}
 assert len(model.questions(ticket)) == 1
 PY
-then ok "new: ticket_model reads the two examples"; else bad "new: ticket_model reads the two examples"; fi
+then ok "new: the scripts take the examples"; else bad "new: the scripts take the examples"; fi
 assert_present "task-breakdown: one ticket is the default" "$TB" 1 "$LT" '^\*\*One ticket is the default\.\*\*'
 
 echo "== follow-ups of a run =="
@@ -58,6 +66,8 @@ assert_order "epic-update: the entry is made, then the goal is read, then the ep
 assert_present "epic-update: closes only on \`recommendation: close\` with \`rehome\` and \`errors\` empty" "$EU" 1 "$LE" \
   '`recommendation: close`, `rehome` empty and `errors` empty'
 assert_present "epic-update: a line of a dropped ticket is named, not met" "$EU" 1 "$LE" 'line whose ticket was dropped is not met'
+assert_present "epic-update: all tickets done and no goal list: the owner hears of \`tickets close-epic <key>\`" "$EU" 1 "$LE" \
+  'all tickets are done; close it with `tickets close-epic <key>`'
 assert_present "follow-ups: an open ticket for the same work is found first (\`tickets list --all\`)" "$FU" 1 "$LF" '`tickets list --all` once'
 for f in "$EU" "$FU" $ND/references/record.md; do
   assert_absent "$f: nobody is asked about filing (\`FILING_DECISIONS\`)" "$f" 1 "$(total_lines "$f")" 'FILING_DECISIONS|[Aa]pproved FILED|filing decision'

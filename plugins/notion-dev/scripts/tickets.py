@@ -59,6 +59,10 @@ def perform(store, op, args):
         return reply(True, tickets=[found["ticket"]], text=found["text"])
     if op == "next":
         return following(store.load(), args["epic"].strip().upper())
+    if op == "make":
+        from drafts import make
+        message, made, plans = make(store, **args)
+        return dict(reply(True, message, made), plans=plans)
     done = getattr(store, op)(**args)
     return reply(done.ok, done.message, done.tickets, undo=done.undo)
 
@@ -213,6 +217,12 @@ def parser():
                                                     "second ticket")
     body(one, required=True)
 
+    one = command("make", "Make the tickets of a plan that was agreed on, or finish a plan that was stopped. Without an "
+                          "option: the unfinished plans.").add_mutually_exclusive_group()
+    one.add_argument("--plan", type=text_of, metavar="<file|->", help="JSON, see scripts/drafts.py; - is stdin")
+    one.add_argument("--finish", metavar="<id>")
+    one.add_argument("--drop", metavar="<id>", help="forget the plan; its tickets that were made stay")
+
     one = command("edit", "Change a ticket's title, type, epic or text.", "key")
     one.add_argument("--title")
     one.add_argument("--type")
@@ -317,6 +327,13 @@ def lines_of(op, args, answered):
         return [line_of(row), "type: %s, accepted: %s" % (plain(row["type"]) or "none", row["accepted"]),
                 "url: " + plain(row["url"])] + ["pull request: " + plain(url) for url in row["prs"]] + [
                 "seen for accept and move: " + row["text_sha"]] + text_lines(text)
+    if op == "make":
+        rows = [plain("%s %s" % (row["key"], row["url"])) for row in answered["tickets"]]
+        plans = [plain("unfinished plan %s of %s, %s: %d of %d made%s" % (
+            one["id"], one["saved"], clean(one["title"]), len(one["made"]), one["of"],
+            " (%s)" % ", ".join(one["made"]) if one["made"] else "")) for one in answered["plans"]]
+        return [plain(answered["message"])] * bool(answered["message"]) + rows + (
+            plans or ([] if answered["message"] else ["No unfinished plans."]))
     rows = [plain(answered["message"])]
     if op == "next":
         rows += ["skipped %s: %s" % (skip["key"], plain(skip["why"])) for skip in answered["next"]["skipped"]]

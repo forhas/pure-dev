@@ -73,9 +73,10 @@ FOLLOWUP_TEXTS = ("title", "type", "goal", "scope", "evidence")
 FOLLOWUP_LISTS = ("acceptance", "premises_to_verify", "hypothesis", "edge_cases", "open_questions", "surface", "labels", "waits_for")
 
 
-def followup_body(packet, convergence, origin):
+def followup_body(packet, convergence, origin, takes=lambda epic: True):
     """The ticket of a filed finding: what `create` takes, and `blocks_goal`. `origin`: the run's ticket, its
-    epic or None, and its pull request. Nobody is asked: what a run may not decide waits for the owner."""
+    epic or None, and its pull request. `takes`: whether an epic takes one more ticket. Nobody is asked: what a
+    run may not decide waits for the owner."""
     from scope import is_meta, route_followup
     from ticket_store import TYPES
     def filled(value): return isinstance(value, str) and bool(value.strip())
@@ -112,7 +113,7 @@ def followup_body(packet, convergence, origin):
     epic = origin["epic"] if destination == "epic" else destination[5:] if destination.startswith("epic:") else ""
     meta = is_meta(lists["labels"])
     if meta and epic == origin["epic"]: epic = ""       # tooling never joins the product epic it was found in
-    joins = bool(accepted and epic)
+    joins = bool(accepted and epic and takes(epic))
     proposed = "" if joins else epic or not meta and origin["epic"]
 
     def say(text): return quiet(line(text))
@@ -129,7 +130,7 @@ def followup_body(packet, convergence, origin):
         ("Premises to verify", items("premises_to_verify")), ("Hypothesis — verify before implementing", items("hypothesis")),
         ("Edge cases", items("edge_cases")),
         # In backticks a path is read as one, also with an @ in it.
-        ("Surface", "\n".join("- " + ("`%s`" % v if not re.search(r"[\s`]", v) else line(v)) for v in lists["surface"])),
+        ("Surface", "\n".join("- " + ("`%s`" % v if not re.search(r"[\s`]", v) else say(v)) for v in lists["surface"])),
         ("Context", "\n\n".join(filter(None, context))), ("Open questions", items("open_questions")))
     return {"title": line(packet["title"]), "type": packet["type"], "epic": epic if joins else "", "to_decide": not joins,
             "waits_for": lists["waits_for"], "blocks_goal": goal["value"] == "yes",
@@ -141,15 +142,15 @@ def line(text):
     return " ".join(text.split()).replace("<!--", "&lt;!--")
 
 
-# Code spans and addresses are left out: GitHub neither mentions nor links in them.
-# An address ends at a bracket it did not open, so that `[text](address)@name` still counts.
-SIGNS = re.compile(r"\\[\\`]|https?://(?:[^\s<>()\[\]]|\([^\s<>()]*\))+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
+# Code spans and addresses stay as they are: GitHub mentions nobody in them. An address ends at a closing bracket
+# that it did not open.
+SIGNS = re.compile(r"\\[\\`]|https?://(?:[^\s<>()\[\]]|\([^\s<>()]*\)|\[[^\s<>\[\]]*\])+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
                    r"((?<![A-Za-z0-9])@(?=[A-Za-z0-9])|#(?=[0-9])|(?<![A-Za-z0-9])[Gg][Hh]-(?=[0-9]))", re.S)
 
 
 def quiet(row):
     """`@name` and `#12` as plain text, by an invisible character after the sign: a review mentions nobody
-    and links no other issue."""
+    and links no other issue by its number. The full address of an issue still links to it."""
     return SIGNS.sub(lambda found: found.group() + ("\u200b" if found.group(2) else ""), row)
 
 

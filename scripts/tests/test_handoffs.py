@@ -469,7 +469,7 @@ class HandoffTests(unittest.TestCase):
             "commands/work.md": ["workflow.py\" route --project", "never ask for a set phrase", "--unattended"],
             "references/pick-ticket.md": ["Never take a skipped ticket", "never accept one"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
-            "commands/new.md": ["tickets list --all", "`AskUserQuestion` round", "with the same id"],
+            "commands/new.md": ["tickets list --all", "`AskUserQuestion` round", "tickets make --plan", "tickets make --finish"],
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
             "skills/review-and-merge/SKILL.md": ["refresh --worker <accepted-review-id>", "ticket --config <primary-config>", "Resolve baseline citations BEFORE"],
             "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-observed", "record-run", "Begin before invoking Skill"],

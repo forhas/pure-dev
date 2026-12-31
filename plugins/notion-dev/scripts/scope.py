@@ -203,9 +203,10 @@ HEADING_LINE_RE = re.compile(r"^(?:#{1,6}\s|<h[1-6]\b[^>]*>)")   # a markdown he
 
 
 def premise_items(ticket_text):
-    """Bullets under a ticket's `Premises to verify` heading, verbatim."""
+    """Bullets under a ticket's `Premises to verify` heading, as a person reads them."""
+    from ticket_model import typed
     items, inside = [], False
-    for line in ticket_text.replace("\r\n", "\n").split("\n"):
+    for line in typed(ticket_text).replace("\r\n", "\n").split("\n"):
         if HEADING_LINE_RE.match(line):
             inside = bool(PREMISES_HEADING_RE.match(line))
             continue
@@ -218,6 +219,7 @@ def premise_items(ticket_text):
 
 def premise_problems(ticket_text, checks):
     """Every premise is checked against the code before planning; a moot ticket stops."""
+    from ticket_model import typed
     wanted = premise_items(ticket_text)
     if not wanted:
         return []
@@ -225,10 +227,11 @@ def premise_problems(ticket_text, checks):
         return ["check every premise to verify against the code before planning"]
     problems, seen = [], set()
     for check in checks:
-        if not isinstance(check, dict) or check.get("text") not in wanted:
+        quoted = typed(str(check.get("text"))) if isinstance(check, dict) else None
+        if quoted not in wanted:
             problems.append("premise check must quote a listed premise verbatim")
             continue
-        seen.add(check["text"])
+        seen.add(quoted)
         if check.get("verdict") not in {"holds", "false", "moot"} or not text(check.get("evidence")):
             problems.append("premise check needs verdict holds|false|moot and evidence")
         elif check["verdict"] == "false" and not text(check.get("correction")):

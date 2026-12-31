@@ -28,7 +28,8 @@ REPO_ROOT. The follow-ups were settled before planning (`references/follow-ups.m
    Otherwise leave the epic open and report why: tickets in `rehome` (the owner moves them, or closes the epic
    with `tickets close-epic <key> --open-tickets keep|drop`), each `errors` line, a goal that is `invalid` or
    `undefined`. A "Done when" line whose ticket was dropped is not met: name that line, only the owner can
-   change it. An open `external:` line never holds an epic open; name it.
+   change it. An open `external:` line never holds an epic open; name it. When the goal is `undefined` and no ticket
+   is open, tell the owner: "all tickets are done; close it with `tickets close-epic <key>` or add a Done when list".
 5. Confirm the operation (`record.md` step 2) and return, `none` for an empty list:
 
 ```

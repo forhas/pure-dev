@@ -739,6 +739,7 @@ class Runtime:
         return receipt["reasons"]
 
     def requirements(self, source, inventory):
+        from ticket_model import typed
         source = Path(source).resolve()
         text = source.read_text(encoding="utf-8")
         require(isinstance(inventory, dict), "requirements inventory must be an object")
@@ -756,7 +757,7 @@ class Runtime:
             require(item.get("kind") in {"requirement", "acceptance", "prerequisite", "constraint"},
                     "invalid requirement kind")
             require(isinstance(item.get("text"), str) and item["text"].strip()
-                    and item["text"] in text, "requirement must quote the source verbatim")
+                    and typed(item["text"]) in typed(text), "requirement must quote the source verbatim")
             require(item.get("readiness") in {"ready", "unknown", "blocked"}, "invalid readiness")
             if item["kind"] == "prerequisite" and item["readiness"] == "ready":
                 require(isinstance(item.get("evidence"), str) and item["evidence"].strip(),

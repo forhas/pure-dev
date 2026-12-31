@@ -67,8 +67,9 @@ reads the list. It names tickets of the epic with their required state (`- [STO-
 (`- external: the requester confirms the fix — open`). A ticket item is met once the ticket is merged,
 delivered or done; a dropped ticket, an unknown one and a line that does not parse are never met.
 Only the ticket items gate closure: a merge is not a deployment, so an `external:` line never holds
-the epic open, and `epic-goal` lists the open ones as `external_open`. A list naming no ticket gates
-nothing and keeps the every-child-resolved rule. Never invent a list from the current child count.
+the epic open, and `epic-goal` lists the open ones as `external_open`. Without a list, or
+with one naming no ticket, the goal is `undefined` and only the owner closes the epic. Never invent a
+list from the current child count.
 
 **`## Release obligations` is one ledger** (`references/boundaries.md`): `released` means the
 change reached its consumers — a versioned release, a deployment or an activation, whichever the

@@ -90,6 +90,12 @@ def marked(text):
     return match.groups() if match else ("", "")
 
 
+def typed(text):
+    """The text as a person sees it: a follow-up has an invisible character after @ and # (`recording.quiet`), and
+    who quotes it leaves that out."""
+    return text.replace("\u200b", "")
+
+
 def _lines(body):
     return (body or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
@@ -203,7 +209,7 @@ def with_section(body, name, text):
 def questions(body):
     """The open questions, one string each; "None", "-" and the like are none."""
     found, joined = [], False
-    for line in _lines(_shown(sections(body).get("Open questions", ""))):
+    for line in _lines(typed(_shown(sections(body).get("Open questions", "")))):
         item = re.match(r"^ ?" + BULLET + r"(?:\s+|$)(.*)$", line)
         text = re.sub(r"^\[[ xX]\]\s+", "", (item.group(1) if item else line).strip())
         if not line.strip():
@@ -218,11 +224,12 @@ def questions(body):
 
 def tick(body, verdicts):
     """`verdicts` maps a criterion's exact text to met, not-met or unverified; the last changes nothing."""
-    lines, left, changed = _lines(body), set(verdicts), False
+    lines, verdicts, changed = _lines(body), {typed(text): verdict for text, verdict in verdicts.items()}, False
+    left = set(verdicts)
     for name, start, end in _spans(lines):
         for index in range(start, end) if name == "Acceptance criteria" else ():
             box = TICK_RE.match(lines[index])
-            text = lines[index][box.end():].strip() if box else None
+            text = typed(lines[index][box.end():].strip()) if box else None
             if text in verdicts:
                 left.discard(text)
                 mark = {"met": "x", "not-met": " "}.get(verdicts[text])
@@ -329,8 +336,8 @@ def goal_state(lines, state):
     that two issues have: `state["twice"]` names those with an issue outside the epic.
 
     Only ticket items gate: a merge is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
-    outside) is reported in `external_open` and never holds the epic open. A list naming no
-    ticket is `undefined`, which keeps the every-child-resolved rule."""
+    outside) is reported in `external_open` and never holds the epic open. Without a list, or with one
+    naming no ticket, the goal is `undefined`: nothing closes the epic by itself, the owner does."""
     items, errors = done_when(lines)
     if items is None:
         return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}

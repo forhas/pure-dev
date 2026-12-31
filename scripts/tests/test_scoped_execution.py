@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -297,14 +298,103 @@ class TicketWriteTests(unittest.TestCase):
         with self.board.online(): self.assertIn('TEST-2 is in To decide. https://', workflow.record_run(self.state, operation)['receipt'])
         self.assertEqual(len(self.board.world.load()['issues']), 2)
 
-    def epic(self, *followups):
-        """TEST-1 in the epic TEST-40, merged with these findings filed."""
+    def shop(self, rules=({'match': 'security', 'to': 'epic'},)):
+        """TEST-1 in the epic TEST-40; the epic's issue number."""
         epic = self.board.world.add_issue('[TEST-40] Checkout', '## Goal\n\nA till.\n\nDone when:\n- [TEST-1] resolved', labels=['epic'])
         with self.board.world.edit() as state: state['issues'][str(epic)]['sub_issues'] = [self.board.number]
-        runtime.atomic_json(self.root / 'home/.claude/notion-dev.config.json', {'convergence': {
-            'destinations': [{'match': 'security', 'to': 'epic'}]}})
-        self.record({'epic': 'TEST-40', 'project_root': str(self.root / 'home'), 'followups': list(followups)})
-        return self.ops['epic-record'], epic
+        runtime.atomic_json(self.root / 'home/.claude/notion-dev.config.json', {'convergence': {'destinations': list(rules)}})
+        return epic
+
+    def file(self, *followups):
+        """TEST-1 merged, with these findings filed."""
+        with self.board.online():
+            return self.record({'epic': 'TEST-40', 'project_root': str(self.root / 'home'), 'followups': list(followups)})['epic-record']
+
+    def epic(self, *followups):
+        epic = self.shop()
+        return self.file(*followups), epic
+
+    def shut(self, epic):
+        with self.board.world.edit() as state: state['issues'][str(epic)]['state'] = 'closed'
+
+    def run_all(self, parent):
+        """The receipts of a parent's changes, by their names."""
+        children = [c['operation'] for c in workflow.record_build(self.state, parent)['children']]
+        got = {}
+        for operation in children:
+            workflow.record_next(self.state)
+            got[operation.rsplit(':', 1)[1]] = self.make(operation).get('receipt', 'refused')
+        return got
+
+    NEEDED = {'blocks_goal': {'value': 'yes', 'reason': 'the goal says so'}}
+
+    def test_a_follow_up_names_only_tickets_that_are_there(self):
+        with self.assertRaisesRegex(ValueError, 'no ticket TEST-99'): self.epic(boundaries.followup(waits_for=['TEST-1', 'TEST-99']))
+        def corrected(**changes):
+            runtime.atomic_json(self.planned, {**runtime.read_json(self.planned), 'followups': [boundaries.followup(**changes)]})
+            with self.board.online(): return workflow.record_plan(self.state, self.planned, self.reviewer)['operations']
+        with self.assertRaisesRegex(ValueError, 'no ticket TEST-98'): corrected(lands_with='TEST-98')
+        [parent] = [p['operation'] for p in corrected(waits_for=['TEST-1'], lands_with='TEST-1') if p['kind'] == 'epic-record']
+        self.assertIn('https://', self.run_all(parent)['follow-up-1'])
+
+    def test_an_epic_that_takes_no_ticket_is_only_proposed(self):
+        epic = self.shop([{'match': name, 'to': 'epic:' + key} for name, key in (('shut', 'TEST-50'), ('gone', 'TEST-51'), ('plain', 'TEST-1'))])
+        self.board.world.add_issue('[TEST-50] Safety', labels=['epic'], state='closed')
+        with self.board.world.edit() as state:      # room for one more
+            for number in range(500, 598):
+                state['issues'][str(number)] = {**state['issues']['1'], 'number': number, 'id': 90000 + number, 'title': '[TEST-%d] Old' % number}
+                state['issues'][str(epic)]['sub_issues'].append(number)
+        filed = [boundaries.followup(title=title, labels=labels, **self.NEEDED) for title, labels in (
+            ('Last', []), ('Over', []), ('Shut', ['shut']), ('Gone', ['gone']), ('Plain', ['plain']))]
+        self.file(*filed)
+        made = runtime.read_json(self.state.parent / 'record/epic-record.json')['data']['followups']
+        self.assertEqual([(f['epic'], f['to_decide'], re.findall('Proposed epic: (.+)', f['body'])) for f in made],
+                         [('TEST-40', False, [])] + [('', True, [key]) for key in ('TEST-40', 'TEST-50', 'TEST-51', 'TEST-1')])
+
+    def test_a_plan_that_is_made_keeps_what_it_decided(self):
+        _, epic = self.epic(boundaries.followup(waits_for=['TEST-1'], **self.NEEDED))
+        again = lambda: workflow.record_plan(self.state, self.planned, self.reviewer)
+        plan = again()      # also without a connection
+        self.shut(epic)
+        with self.board.online(): self.assertEqual(again(), plan)
+
+    def test_what_went_away_after_the_plan_costs_no_follow_up(self):
+        printer = self.board.world.add_issue('[TEST-60] Printer', TICKET)
+        parent, epic = self.epic(boundaries.followup(title='Waits', waits_for=['TEST-1', 'TEST-60'], open_questions=['Which?'], **self.NEEDED))
+        with self.board.world.edit() as state: state['issues'][str(printer)]['title'] = 'Printer'
+        operation = workflow.record_build(self.state, parent)['children'][0]['operation']
+        workflow.record_next(self.state)
+        with self.lost_after('/issues'), self.assertRaises(github.Unavailable): workflow.record_run(self.state, operation)
+        self.assertIn('TEST-60', self.make(operation)['receipt'])
+        issue = self.made('Waits')
+        self.assertIn('TEST-60', ticket_model.sections(issue['body'])['Context'])
+        self.assertEqual(ticket_model.questions(issue['body']), ['Which?'])
+        self.assertEqual(issue['blocked_by'], [self.board.number])
+        self.assertEqual([ticket_model.marked(c['body'])[0] for c in issue['comments']], ['accept'])
+        self.assertEqual(self.board.world.issue(epic)['sub_issues'], [self.board.number, issue['number']])
+
+    def test_a_blocker_that_goes_away_between_two_tries(self):
+        printer = self.board.world.add_issue('[TEST-60] Printer', TICKET)
+        parent, _ = self.epic(boundaries.followup(title='Waits', waits_for=['TEST-60'], **self.NEEDED))
+        operation = workflow.record_build(self.state, parent)['children'][0]['operation']
+        workflow.record_next(self.state)
+        with self.lost_after('/issues'), self.assertRaises(github.Unavailable): workflow.record_run(self.state, operation)
+        with self.board.world.edit() as state: state['issues'][str(printer)]['title'] = 'Printer'
+        self.assertIn('TEST-60', self.make(operation)['receipt'])
+        issue = self.made('Waits')
+        self.assertIn('TEST-60', issue['body'])
+        self.assertEqual([ticket_model.marked(c['body'])[0] for c in issue['comments']], ['accept'])
+
+    def test_an_epic_closed_after_the_plan_costs_no_follow_up(self):
+        parent, epic = self.epic(boundaries.followup(title='Late', **self.NEEDED))
+        self.shut(epic)
+        receipts = self.run_all(parent)
+        self.assertIn('TEST-40', receipts['follow-up-1'])
+        issue = self.made('Late')
+        self.assertIn('Proposed epic: TEST-40', ticket_model.sections(issue['body'])['Context'])
+        self.assertEqual(issue['comments'], [])      # nobody accepted it outside its epic
+        self.assertEqual(self.board.world.issue(epic)['sub_issues'], [self.board.number])
+        self.assertIn('https://', receipts['epic-log'])
 
     def made(self, title):
         return next(i for i in self.board.world.load()['issues'].values() if i['title'].endswith(title))
@@ -338,7 +428,7 @@ class TicketWriteTests(unittest.TestCase):
         for argv in (['record-plan', '--state', str(self.state), '--facts', str(self.planned), '--review-worker', self.reviewer],
                      ['record-build', '--state', str(self.state), '--parent', parent]):
             done = subprocess.run([sys.executable, workflow.__file__, *argv], capture_output=True, encoding='utf-8',
-                                  env={**os.environ, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'})
+                                  env={**os.environ, **self.board.world.env(), 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'})
             self.assertEqual(done.returncode, 0, done.stderr)       # a changed payload would be refused
         self.make(parent + ':child:follow-up-1')
         self.assertIn('Preserve · text', self.made('Café — שלום')['body'])
@@ -450,7 +540,8 @@ class TicketWriteTests(unittest.TestCase):
         cases += [(op, {'key': 'TEST-9', **more, **seen}, 'needs `seen`') for op, more in (('accept', {}), ('move', {'to': 'ready'}))
                   for seen in ({}, {'seen': ''}, {'seen': ' '})]
         cases += [('move', {'key': 'TEST-9', 'to': 'merged', 'leave_closed': False}, 'the journal gives leave_closed'),
-                  ('tick', {'key': 'TEST-9', 'verdicts': {}, 'leave_changed': False}, 'the journal gives leave_changed')]
+                  ('tick', {'key': 'TEST-9', 'verdicts': {}, 'leave_changed': False}, 'the journal gives leave_changed'),
+                  ('create', {'title': 'x', 'type': 'bug', 'body': '', 'leave_gone': False}, 'the journal gives leave_gone')]
         payload = self.root / 'payload.json'
         for op, args, reason in cases:
             with self.subTest(op=op, args=args):
@@ -530,6 +621,8 @@ class TicketWriteTests(unittest.TestCase):
                            ('_@octocat_, gh-12 and high-3', '_@~octocat_, gh-~12 and high-3'),
                            ('https://www.npmjs.com/package/@acme/x#1 @x', 'https://www.npmjs.com/package/@acme/x#1 @~x'),
                            ('(https://example.com/a#3) #4', '(https://example.com/a#3) #~4'),
+                           ('[x](https://a.b/c),@dana and (https://a.b/7)#12', '[x](https://a.b/c),@~dana and (https://a.b/7)#~12'),
+                           ('https://a.b/w_(@x)#1 [https://a.b/@c]#1', 'https://a.b/w_(@x)#1 [https://a.b/@c]#~1'),
                            ('`@app.route` and ``a ` #1``, @x', '`@app.route` and ``a ` #1``, @~x'),
                            ('one ` alone @x', 'one ` alone @~x'), ('\\`@x` it', '\\`@~x` it')):
             with self.subTest(text=text): self.assertEqual(quiet(text), want.replace('~', '\u200b'))
