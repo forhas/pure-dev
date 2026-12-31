@@ -62,8 +62,9 @@ def _carry_text(source, target) -> list:
 
 
 def _pinned(entry, matters) -> dict:
-    return {m["id"]: {"title": m["title"], "members": m["members"], "typed": entry["typed"][m["id"]]}
-            for m in matters if m["id"] in entry["typed"]}
+    """The matters the owner typed in or moved a session to."""
+    return {m["id"]: {"title": m["title"], "members": m["members"], "typed": entry["typed"].get(m["id"], {})}
+            for m in matters if m["id"] in {*entry["typed"], *entry["moved"].values()}}
 
 
 def run(project, facts, now, ask=None, carry_text=None) -> dict:
@@ -88,7 +89,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         digests[fix["id"]] = {i: _digest(i, known, facts, False) for i in fix["evidence"]}
 
     def apply(e):
-        if e["typed"]:
+        if e["typed"] or e["moved"]:
             judge.restore(review, facts, _matters(e), _pinned(e, _matters(e)))
         _reworded(e, review)
         cited = {i for rows in (review["matters"], review["verdicts"].values(), review["fixes"]) for r in rows for i in r["evidence"]}

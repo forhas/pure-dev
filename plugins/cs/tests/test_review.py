@@ -232,6 +232,19 @@ class PresentTest(ReviewCase):
         self.assertEqual(sorted(shown["m1"][2]), ["a", "b"])
         self.assertIn("ticket:SHOP-20", self.present()["evidence"])
 
+    def test_a_next_step_on_a_draft_alone_stays(self):
+        raw = reply(matter("m1", "abc"), matter("m2", (), evidence=["src:0:d1"]))
+        self.run_with(raw)
+        review.type_next(self.root, "m2", "Call Dana first", "", "")
+        self.run_with(raw)
+        self.assertEqual(self.matters()["m2"]["next"]["text"], "Call Dana first")
+
+    def test_a_moved_session_stays_when_the_review_drops_its_matter(self):
+        self.run_with(reply(matter("m1", "ab"), matter("m2", "c")))
+        review.move(self.root, "a", "m2")
+        self.run_with(reply(matter("m1", "abc")))
+        self.assertEqual({m: sorted(r["id"] for r in v["members"]) for m, v in self.matters().items()}, {"m1": ["b"], "m2": ["a", "c"]})
+
     def test_due_note(self):
         note = store.add_note("Renew the certificate", "2027-01-16", self.root)["id"]
         for reviewed in (False, True):
