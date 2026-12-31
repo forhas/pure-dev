@@ -98,7 +98,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried,
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
-        e["typed"] = {m: t for m, t in e["typed"].items() if m in ids and ids[m]["members"]}
+        e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
         e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and r in e["seen"]}
         fixes = {f["id"] for f in review["fixes"]}
         e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
