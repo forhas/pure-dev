@@ -506,6 +506,7 @@ class RouteTests(Repo, Pulls):
         numbers = self.surfaces(t1="web/**", t2="web/cart.ts", t3="api/**", t4="docs/**")
         with self.world.edit() as state:
             state["issues"][str(numbers["t4"])]["blocked_by"] = [numbers["t2"]]
+            state["issues"][str(numbers["t2"])]["blocked_by"] = [numbers["t3"]]       # it was begun all the same
         Store(self.root).claim("SHOP-2", "r1")
         self.run_marker("SHOP-2")
         batches, skipped, asked = self.parallel()
