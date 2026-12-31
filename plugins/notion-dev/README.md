@@ -230,7 +230,7 @@ link: https://...
   the window knows that a mail you wrote has not left yet.
 - An `<id>` stays the same as long as the message does.
 - At most 150,000 characters of all sources together are used, newest first. When that is not enough, the
-  window says from which date on a source was read and how many older messages were not.
+  window says from which date on a source was read and how many older messages or threads were not.
 
 Without a `review` command the window uses the lines of `read` and says that it cannot tell a draft from a
 sent message. `/notion-dev:init` adds the command for Slack and offers to write it for email.

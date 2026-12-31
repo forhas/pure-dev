@@ -8,7 +8,7 @@ plugin got there. Newest first.
 - A review in the `cs` window gets up to 150,000 characters of mail and chat (was 60,000), still newest first
   and at most 30 days back.
 - When older messages do not fit, the line says how far back the source was read: "Slack: read back to
-  Dec 14 (size limit). 150 older messages were not read."
+  Dec 14 (size limit). 150 older messages or threads were not read."
 
 ## 4.2.0
 

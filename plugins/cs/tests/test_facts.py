@@ -177,7 +177,7 @@ class ReadingTest(FactsCase):
         self.assertEqual(kept, ["src:0:%d" % n for n in range(8, 8 - len(kept), -1)])
         self.assertLess(len(kept), 9)
         self.assertEqual(cut["sources"], [])
-        self.assertIn("%d of 9 messages from Client mail" % (9 - len(kept)), cut["notes"][0])
+        self.assertIn("%d of 9 messages or threads from Client mail (read back to 2026-12-%02d)" % (9 - len(kept), 10 - len(kept)), cut["notes"][0])
 
     def test_resolved_tickets_go_before_mail_and_sessions(self):
         big = copy.deepcopy(self.found)

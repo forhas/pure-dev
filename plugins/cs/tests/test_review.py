@@ -272,6 +272,30 @@ class PresentTest(ReviewCase):
         self.run_with(reply(matter("m7", "abc")), self.collect(), NOW + 19999)
         self.assertLessEqual({early, added[0]}, {r["id"] for r in self.matters()["m1"]["members"]})
 
+    def test_a_note_placed_while_a_review_collects_or_judges_stays(self):
+        self.run_with(reply(matter("m1", "ab"), matter("m2", "c")))
+        found = self.collect()                                  # the facts of the next review are collected ...
+        store.add_note("Of no matter", None, self.root)
+        note = review.add_note(self.root, "m1", "Ask", "")["id"]        # ... and then the owner adds a note
+        self.run_with(reply(matter("m1", "ab"), matter("m2", "c")), found, NOW + 9999)
+        self.assertIn(note, {r["id"] for r in self.matters()["m1"]["members"]})
+        self.run_with(reply(matter("m1", "ab"), {**matter("m2", "c"), "members": ["rec:c", "rec:" + note]}), self.collect(), NOW + 19999)
+        self.assertIn(note, {r["id"] for r in self.matters()["m1"]["members"]})
+        store.change(note, state="done")
+        self.run_with(reply(matter("m1", "ab"), matter("m2", "c")), self.collect(), NOW + 29999)
+        self.assertEqual(review.load(self.root)["moved"], {})
+
+    def test_a_matter_without_records_stays_for_a_note_added_meanwhile(self):
+        self.run_with(reply(matter("m1", "abc"), matter("m2", (), evidence=["src:0:d1"])))
+        added = []
+
+        def ask(*_):
+            added.append(review.add_note(self.root, "m2", "Ask", "")["id"])
+            return reply(matter("m1", "abc"))
+
+        self.run_with(ask, self.collect(), NOW + 9999)
+        self.assertEqual([r["id"] for r in self.matters()["m2"]["members"]], added)
+
     def test_a_note_needs_a_real_matter(self):
         self.run_with(reply(matter("m1", "ab")))
         count = len(store.all_records()[0])

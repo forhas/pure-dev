@@ -250,7 +250,7 @@ def read_source(root, index, source, values, bash):
 
 def unread(name, count, times):
     """What of a source the review does not know. `times`: of its messages that were read, newest first."""
-    many = "message was" if count == 1 else "messages were"
+    many = "message or thread was" if count == 1 else "messages or threads were"
     if not times:
         return "%s: %d %s not read (size limit)." % (name, count, many)
     try:

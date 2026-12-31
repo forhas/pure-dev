@@ -208,12 +208,12 @@ class SourceTests(FactsRepo):
                              self.source("Chat", self.block("mid", 5, 70000))])
         body = self.facts()
         self.assertEqual([i["id"] for i in body["items"]], ["src:0:new", "src:1:mid"])
-        self.assertEqual(body["warnings"], ["Mail: read back to Dec 9 (size limit). 1 older message was not read."])
+        self.assertEqual(body["warnings"], ["Mail: read back to Dec 9 (size limit). 1 older message or thread was not read."])
 
     def test_a_source_of_which_nothing_fits_says_so(self):
         self.config(sources=[self.source("Mail", self.block("new", 9, 149000)),
                              self.source("Chat", self.block("a", 5, 70000) + self.block("b", 4, 70000))])
-        self.assertEqual(self.facts()["warnings"], ["Chat: 2 messages were not read (size limit)."])
+        self.assertEqual(self.facts()["warnings"], ["Chat: 2 messages or threads were not read (size limit)."])
 
     def test_one_huge_item_is_cut_not_lost(self):
         self.config(sources=[self.source("Mail", self.block("big", 9, 190000))])
