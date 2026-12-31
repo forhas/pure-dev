@@ -16,6 +16,11 @@ it selects, always with the whole shape; a real query must select these fields u
   query Tickets($owner,$name,$cursor)       {viewer{login} repository{issues{pageInfo nodes[Issue]}}}
                                               all states, no pull requests, by number
   query Ticket($owner,$name,$number,$cursor) {repository{issue: Issue}}; $cursor pages its comments
+  query Activity($owner,$name,$cursor)      {repository{
+                                              refs{pageInfo nodes{prefix name target{committedDate}}}
+                                                always those under refs/heads/ticket/
+                                              pullRequests{nodes{url updatedAt headRefName
+                                                isCrossRepository}}}}  the 100 last updated
 
   pageInfo {hasNextPage endCursor}
   Issue {number databaseId title body state(OPEN|CLOSED) stateReason url author{login}
@@ -156,11 +161,18 @@ class World:
                 world["issues"][str(parent)]["sub_issues"].append(issue["number"])
             return issue["number"]
 
-    def add_pull(self, title, head="", state="open"):
+    def add_pull(self, title, head="", state="open", updated=None, fork=False):
         with self.edit() as world:
             issue = make_issue(world, title, "", None)
-            issue.update(pull=True, head=head, state=state)
+            issue.update(pull=True, head=head, state=state, fork=fork)
+            issue["updated_at"] = updated or issue["updated_at"]
             return issue["number"]
+
+    def add_branch(self, name, committed):
+        with self.edit() as world:
+            sha = sha_of([name, committed])
+            world["commits"][sha] = {"message": name, "tree": sha_of("tree"), "parents": [], "date": committed}
+            world["refs"]["refs/heads/" + name] = sha
 
     def add_comment(self, number, body, user=None, editor=None):
         with self.edit() as world:
@@ -692,7 +704,7 @@ def graphql(world, query, variables):
     name = match.group(1) if match else ""
     if name == "Viewer":
         return {"viewer": who(world["viewer"])}
-    if name not in ("Repository", "Tickets", "Ticket"):
+    if name not in ("Repository", "Tickets", "Ticket", "Activity"):
         raise Refuse(200, "fake gh: unknown operation " + repr(name), kind="UNKNOWN")
     if "%s/%s" % (variables.get("owner"), variables.get("name")) != world["repo"]:
         raise Refuse(200, "Could not resolve to a Repository", kind="NOT_FOUND")
@@ -703,6 +715,19 @@ def graphql(world, query, variables):
             "isPrivate": world["visibility"] != "public",
             "defaultBranchRef": {"name": "main", "target": {
                 "oid": head, "tree": {"oid": world["commits"][head]["tree"]}}}}}
+    if name == "Activity":
+        prefix = "refs/heads/ticket/"
+        refs, info = page(sorted(ref for ref in world["refs"] if ref.startswith(prefix)),
+                          variables.get("cursor"), world["page_size"])
+        pulls = sorted((i for i in world["issues"].values() if i["pull"]), key=lambda i: i["updated_at"],
+                       reverse=True)
+        return {"repository": {
+            "refs": {"pageInfo": info, "nodes": [
+                {"prefix": prefix, "name": ref[len(prefix):],
+                 "target": {"committedDate": world["commits"][world["refs"][ref]].get("date")}} for ref in refs]},
+            "pullRequests": {"nodes": [
+                {"url": "https://github.com/%s/pull/%d" % (world["repo"], i["number"]), "headRefName": i["head"],
+                 "updatedAt": i["updated_at"], "isCrossRepository": bool(i.get("fork"))} for i in pulls[:100]]}}}
     issues = sorted((i for i in world["issues"].values() if not i["pull"]), key=lambda i: i["number"])
     if name == "Ticket":
         match = [i for i in issues if i["number"] == variables.get("number")]

@@ -1,0 +1,912 @@
+"""ticket_store.py: every change and its rules, against fake_github and the real github.py."""
+import contextlib
+from datetime import datetime, timedelta, timezone
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
+sys.path.insert(0, str(ROOT / "scripts/tests"))
+import fake_github  # noqa: E402
+import github  # noqa: E402
+import ticket_model as model  # noqa: E402
+from ticket_store import Refused, Store  # noqa: E402
+
+NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
+BODY = "## Requirements\n\nA cart.\n\n## Acceptance criteria\n\n- [ ] It adds\n- [ ] It removes"
+CLAIMS = "refs/notion-dev/claims/"
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "shop"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.configure()
+        self.worlds, self.folder, self.alive = 0, Path(folder.name), None
+        self.fresh()
+        self.addCleanup(lambda: self.env.stop())
+        self.real_run = subprocess.run
+        for patch in (mock.patch.object(github.time, "sleep"), mock.patch.object(subprocess, "run", self.run_gh)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def configure(self, **tickets):
+        path = self.root / ".claude/notion-dev.config.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({
+            "project": {"key": "SHOP"}, "knowledge": {"dir": "knowledge"},
+            "tickets": dict({"repo": "dana/shop", "owner": "dana", "delivers": True}, **tickets)}), encoding="utf-8")
+
+    def fresh(self):
+        if self.worlds:
+            self.env.stop()
+        self.worlds += 1
+        self.world = fake_github.World(self.folder / ("world%d.json" % self.worlds))
+        self.env = mock.patch.dict(os.environ, self.world.env())
+        self.env.start()
+
+    def run_gh(self, command, **more):
+        """The fake gh in this process, which is many times faster. `alive` = n: the connection is gone
+        for good once the n-th write from now was made."""
+        if command[1:2] != [str(Path(fake_github.__file__).resolve())]:
+            return self.real_run(command, **more)
+        if self.alive == 0:
+            return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.world.edit() as state:
+            before = len(state["writes"])
+            fake_github.finish_imports(state)
+            state["calls"].append(command[2:])
+            code = fake_github.handle(state, command[2:], more["input"])
+            wrote = len(state["writes"]) > before
+        if wrote and self.alive:
+            self.alive -= 1
+            if not self.alive:
+                return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
+        return subprocess.CompletedProcess(command, code, out.getvalue(), err.getvalue())
+
+    def store(self, machine="desk"):
+        store = Store(self.root, now=lambda: NOW)
+        store.me = dict(store.me, machine=machine)
+        return store
+
+    def add(self, key, body=BODY, accept=True, **more):
+        number = self.world.add_issue("[SHOP-%d] Cart" % key if key else "Cart", body, **more)
+        if accept:
+            self.accept(number)
+        return number
+
+    def accept(self, number):
+        issue = self.world.issue(number)
+        self.world.add_comment(number, model.marker(
+            "accept", model.fingerprint(issue["title"], issue["body"])) + "\nAccepted.", user="dana")
+
+    def change(self, number, **fields):
+        with self.world.edit() as state:
+            state["issues"][str(number)].update(fields)
+
+    def row(self, key):
+        return next(t for t in self.store().load()["tickets"] if t["key"] == key)
+
+    def stage(self, key):
+        return self.row(key)["stage"]
+
+    def claims(self):
+        return [ref[len(CLAIMS):] for ref in self.world.load()["refs"] if ref.startswith(CLAIMS)]
+
+    def refused(self, call, *parts):
+        """Refused with a sentence holding every part, and before anything was written."""
+        before = len(self.world.writes)
+        with self.assertRaises(Refused) as caught:
+            call()
+        for part in parts:
+            self.assertIn(part, str(caught.exception))
+        self.assertNotIn("\n", str(caught.exception))
+        self.assertEqual(self.world.writes[before:], [])
+        return caught.exception
+
+    def bodies(self, number, kind):
+        return [c["body"] for c in self.world.issue(number)["comments"] if model.marked(c["body"])[0] == kind]
+
+    def undo(self, result):
+        return getattr(self.store(), result.undo["op"])(**result.undo["args"])
+
+    def snapshot(self):
+        """Everything but times and random ids."""
+        state = self.world.load()
+        plain = lambda text: re.sub(r"(notion-dev:(?:create|claim)) \S+", r"\1 ID", text)
+        return {"issues": [dict({name: issue[name] for name in (
+                    "number", "title", "state", "reason", "labels", "milestone", "parent", "sub_issues", "blocked_by")},
+                    body=plain(issue["body"]), comments=[plain(c["body"]) for c in issue["comments"]])
+                    for issue in state["issues"].values()],
+                "claims": self.claims(), "milestones": [m["title"] for m in state["milestones"].values()]}
+
+
+def seed(test):
+    """SHOP-40 is an epic with 1, 2 and 3; 4 is undecided, 5 in progress here, 6 merged, 7 on hold."""
+    test.add(40, labels=["epic"])
+    for key in (1, 2, 3):
+        test.add(key, parent=1, labels=["type: feature"])
+    test.add(4, accept=False)
+    test.add(5)
+    test.store().claim("SHOP-5", "r5")
+    test.add(6, state="closed")
+    test.add(7, BODY + "\n\n## On hold\n\nDana is away", labels=["on hold"])
+    test.add(0, accept=False)       # issue 9, without a key
+    test.change(3, blocked_by=[2])
+
+
+OPERATIONS = {
+    "create": lambda s: s.create("Pay", "feature", BODY, epic="SHOP-40", waits_for=["SHOP-1", "SHOP-2"], once="op:1"),
+    "create undecided": lambda s: s.create("Pay", "bug", BODY, epic="SHOP-40", to_decide=True, once="op:1"),
+    "edit": lambda s: s.edit("SHOP-1", title="Basket", type="bug", epic="none", body=BODY + "\n\nMore."),
+    "accept": lambda s: s.accept("SHOP-4", epic="SHOP-40"),
+    "accept without a key": lambda s: s.accept("#9", epic="SHOP-40"),
+    "to-decide": lambda s: s.move("SHOP-5", "to-decide"),
+    "ready": lambda s: s.move("SHOP-5", "ready"),
+    "ready, reopened": lambda s: s.move("SHOP-6", "ready"),
+    "in-progress": lambda s: s.move("SHOP-1", "in-progress"),
+    "merged": lambda s: s.move("SHOP-5", "merged"),
+    "dropped": lambda s: s.move("SHOP-5", "dropped", reason="SHOP-1 asks the same"),
+    "close-epic, keep": lambda s: s.close_epic("SHOP-40", "keep"),
+    "close-epic, drop": lambda s: s.close_epic("SHOP-40", "drop"),
+    "hold": lambda s: s.hold("SHOP-1", "Dana is away"),
+    "resume": lambda s: s.resume("SHOP-7"),
+    "block": lambda s: s.block("SHOP-3", ["SHOP-1", "SHOP-4"]),
+    "unblock": lambda s: s.unblock("SHOP-2", ["SHOP-1"]),
+    "order": lambda s: s.order("SHOP-3", before="SHOP-1"),
+    "pin": lambda s: s.order("SHOP-3", pin=True),
+    "note": lambda s: s.note("SHOP-1", "Dana called"),
+    "deliver": lambda s: s.deliver(["SHOP-6"], "1.4", note="By mail"),
+    "comment": lambda s: s.comment("SHOP-1", "resolution", "op:2", "Done."),
+    "tick": lambda s: s.tick("SHOP-1", {"It adds": "met", "It removes": "unverified"}),
+    "claim": lambda s: s.claim("SHOP-1", "r1"),
+    "release": lambda s: s.release("SHOP-5"),
+}
+
+
+class RepeatTest(Base):
+    def start(self):
+        self.alive = None
+        self.fresh()
+        seed(self)
+
+    def test_repeating_and_losing_any_reply(self):
+        for name, act in OPERATIONS.items():
+            self.start()
+            at = len(self.world.writes)
+            first = act(self.store())
+            self.assertTrue(first.ok and first.message and first.tickets, name)
+            self.assertNotIn("\n", first.message)
+            wanted, writes = self.snapshot(), len(self.world.writes) - at
+            self.assertTrue(writes, name)
+            again = act(self.store())
+            self.assertEqual((self.snapshot(), len(self.world.writes) - at), (wanted, writes), name)
+            self.assertIsNone(again.undo, name)
+            for turn in range(1, writes + 1):
+                with self.subTest(name, reply_lost=turn):
+                    self.start()
+                    self.world.lose_reply = turn
+                    got = act(self.store())
+                    self.assertEqual((self.snapshot(), got.undo is None), (wanted, first.undo is None))
+                    act(self.store())
+                    self.assertEqual(self.snapshot(), wanted)
+                with self.subTest(name, stopped_after=turn):
+                    self.start()
+                    self.alive = turn
+                    with self.assertRaises(github.Unavailable) as caught:
+                        act(self.store())
+                    self.assertIn("again", str(caught.exception))
+                    self.alive = None
+                    act(self.store())
+                    self.assertEqual(self.snapshot(), wanted)
+
+    def test_create_finds_its_issue_without_a_given_id(self):
+        for turn in range(1, 5):
+            with self.subTest(turn=turn):
+                self.start()
+                self.world.lose_reply = turn
+                self.store().create("Pay", "feature", BODY, epic="SHOP-40", waits_for=["SHOP-1"])
+                made = [i for i in self.world.load()["issues"].values() if i["title"].endswith("Pay")]
+                self.assertEqual([(i["title"], i["parent"], i["blocked_by"], len(i["comments"])) for i in made],
+                                 [("[SHOP-41] Pay", 1, [2], 1)])
+
+    def order(self, board=None):
+        return (board or self.store().load())["epics"][0]["order"]
+
+    def test_undo_restores_the_former_stage(self):
+        for name in ("edit", "accept", "to-decide", "ready", "ready, reopened", "in-progress", "merged", "dropped",
+                     "hold", "resume", "block", "unblock", "order", "pin"):
+            with self.subTest(name):
+                self.start()
+                act = {"accept": lambda s: s.accept("SHOP-4"),
+                       "to-decide": lambda s: s.move("SHOP-1", "to-decide")}.get(name, OPERATIONS[name])
+                facts = lambda board: [[t[name] for name in (
+                    "key", "stage", "title", "type", "epic", "text_sha", "pinned", "hold", "accepted")]
+                    + sorted(b["key"] for b in t["waits_for"]) for t in board["tickets"]]
+                before = self.store().load()
+                result = act(self.store())
+                self.assertNotEqual(facts(self.store().load()) + self.order(), facts(before) + self.order(before))
+                self.undo(result)
+                after = self.store().load()
+                self.assertEqual(facts(after), facts(before))
+                if name == "order":
+                    self.assertEqual(after["epics"][0]["order"], before["epics"][0]["order"])
+
+    def test_no_connection(self):
+        self.start()
+        self.alive = 0
+        with self.assertRaises(github.Unavailable) as caught:
+            self.store().hold("SHOP-1", "x")
+        self.assertNotIn("again, ", str(caught.exception))      # nothing was sent, so nothing is half made
+
+
+class CreateTest(Base):
+    def test_create(self):
+        self.add(3)
+        self.add(8, state="closed", reason="not_planned")
+        epic = self.add(5, labels=["epic"])
+        got = self.store().create("  Pay\nby card ", "Feature", BODY, epic="shop-5", waits_for="SHOP-3")
+        self.assertEqual(got.tickets[0]["key"], "SHOP-9")
+        self.assertEqual((got.tickets[0]["title"], got.tickets[0]["type"], got.tickets[0]["epic"]),
+                         ("Pay by card", "feature", "SHOP-5"))
+        self.assertEqual((got.tickets[0]["stage"], got.tickets[0]["accepted"]), ("blocked", "yes"))
+        self.assertIn("waits for SHOP-3", got.message)
+        self.assertEqual(got.undo, {"op": "move", "args": {"key": "SHOP-9", "to": "dropped"}})
+        self.assertEqual(self.world.issue(epic)["sub_issues"], [got.tickets[0]["number"]])
+
+    def test_an_epic(self):
+        got = self.store().create("Export", "epic", "## Goal\n\nShip it.").tickets[0]
+        self.assertEqual((got["key"], got["is_epic"], got["stage"], got["type"]), ("SHOP-1", True, "open", ""))
+
+    def test_who_accepts(self):
+        self.assertEqual(self.store().create("A", "bug", BODY, to_decide=True).tickets[0]["stage"], "to-decide")
+        self.world.viewer = "mila"
+        got = self.store().create("B", "bug", BODY)
+        self.assertEqual(got.tickets[0]["stage"], "to-decide")
+        for part in ("To decide", "dana", "mila"):
+            self.assertIn(part, got.message)
+        self.world.viewer = "Dana"      # logins compare without case
+        self.assertEqual(self.store().create("C", "bug", BODY).tickets[0]["stage"], "can-start")
+
+    def race(self, title, before):
+        """Another machine creates an issue at the moment our issue is being created."""
+        real, done = fake_github.make_issue, []
+
+        def make(world, name, *rest):
+            if not done and name.endswith("Pay"):
+                done.append(1)
+                if before:
+                    real(world, title, BODY, "mila")
+                    return real(world, name, *rest)
+                made = real(world, name, *rest)
+                real(world, title, BODY, "mila")
+                return made
+            return real(world, name, *rest)
+        return mock.patch.object(fake_github, "make_issue", make)
+
+    def test_a_race_for_a_key(self):
+        with self.race("[SHOP-1] Theirs", before=True):
+            got = self.store().create("Pay", "bug", BODY).tickets[0]
+        self.assertEqual((got["key"], got["number"], got["stage"]), ("SHOP-2", 2, "can-start"))
+        self.assertEqual(self.world.issue(1)["title"], "[SHOP-1] Theirs")
+        self.fresh()
+        with self.race("[SHOP-1] Theirs", before=False):    # the higher number moves: that is theirs
+            self.store().create("Pay", "bug", BODY)
+        self.assertEqual(self.world.issue(1)["title"], "[SHOP-1] Pay")
+
+    def test_too_long(self):
+        self.refused(lambda: self.store().create("A", "bug", "x" * 65536), "65,536")
+        self.add(1)
+        self.refused(lambda: self.store().edit("SHOP-1", body="x" * 65537), "65,536")
+        self.refused(lambda: self.store().note("SHOP-1", "x" * 65536), "65,536")
+
+    def test_refusals(self):
+        self.add(1)
+        self.add(2, labels=["epic"], state="closed")
+        create = lambda **more: lambda: self.store().create(**dict({"title": "A", "type": "bug", "body": BODY}, **more))
+        self.refused(create(title=" \n"), "title")
+        self.refused(create(title="[SHOP-7] A"), "number")
+        self.refused(create(type="story"), "story", "feature")
+        self.refused(create(epic="SHOP-1"), "SHOP-1 is not an epic")
+        self.refused(create(epic="SHOP-2"), "SHOP-2", "done")
+        self.refused(create(waits_for=["SHOP-9"]), "SHOP-9")
+        self.refused(create(type="epic", epic="SHOP-2"), "epic")
+        self.refused(create(body=BODY + "\n## On hold\n\nWait"), "On hold")
+        self.refused(create(once="not an id"), "not an id")
+
+    def test_a_repeat_accepts_only_the_text_it_was_given(self):
+        self.store().create("Pay", "bug", BODY, to_decide=True, once="op:1")
+        self.change(1, body=self.world.issue(1)["body"].replace("A cart", "Two carts"))
+        got = self.store().create("Pay", "bug", BODY, once="op:1")
+        self.assertEqual(got.tickets[0]["stage"], "to-decide")
+        self.assertIn("changed", got.message)
+
+    def test_a_repeat_leaves_a_finished_ticket_alone(self):
+        self.add(40, labels=["epic"])
+        make = lambda: self.store().create("Pay", "bug", BODY, epic="SHOP-40", once="op:1")
+        make()
+        self.store().edit("SHOP-41", epic="none")
+        self.assertEqual(make().tickets[0]["epic"], "")
+
+
+class AcceptTest(Base):
+    def test_an_issue_without_a_key(self):
+        self.add(12)
+        number = self.add(0, accept=False, user="mila")
+        got = self.store().accept("#%d" % number).tickets[0]
+        self.assertEqual((got["key"], got["title"], got["stage"]), ("SHOP-13", "Cart", "can-start"))
+        self.assertEqual(self.world.issue(number)["title"], "[SHOP-13] Cart")
+
+    def test_a_key_given_to_an_old_issue_races_with_a_new_one(self):
+        for moves in (True, False):         # whether the creator of the new issue still looks
+            with self.subTest(moves=moves):
+                self.fresh()
+                old, store = self.add(0, accept=False), self.store()
+                real, new = store.github.rest, []
+
+                def rest(method, path, body=None):
+                    if method == "PATCH" and not new:
+                        new.append(self.world.add_issue("[SHOP-1] New", BODY, user="mila"))
+                    return real(method, path, body)
+                store.github.rest = rest
+                with mock.patch.object(github.time, "sleep", side_effect=lambda seconds: moves and self.change(
+                        new[0], title="[SHOP-2] New")) as sleep:
+                    got = store.accept("#%d" % old).tickets[0]
+                self.assertEqual(sleep.call_count, 1)
+                self.assertEqual((got["key"], got["problem"], got["accepted"]),
+                                 ("SHOP-1" if moves else "SHOP-2", "", "yes"))
+
+    def test_only_the_owner(self):
+        self.add(1, accept=False)
+        self.world.viewer = "mila"
+        self.refused(lambda: self.store().accept("SHOP-1"), "dana", "mila")
+        self.refused(lambda: self.store().move("SHOP-1", "ready"), "dana", "mila")
+
+    def test_changed_text_is_accepted_in_the_same_comment(self):
+        number = self.add(1)
+        self.change(number, title="[SHOP-1] Basket")
+        self.assertEqual(self.row("SHOP-1")["accepted"], "changed")
+        self.assertEqual(self.store().accept("SHOP-1").tickets[0]["accepted"], "yes")
+        self.assertEqual(len(self.bodies(number, "accept")), 1)
+
+    def test_into_an_epic(self):
+        self.add(40, labels=["epic"])
+        self.add(1, accept=False)
+        self.assertEqual(self.store().accept("SHOP-1", epic="SHOP-40").tickets[0]["epic"], "SHOP-40")
+
+    def test_a_hold_typed_by_hand_becomes_a_real_one(self):
+        self.add(1, BODY + "\n\n## On hold\n\nUntil May")
+        self.assertEqual(self.stage("SHOP-1"), "to-decide")
+        self.assertEqual(self.store().accept("SHOP-1").tickets[0]["stage"], "on-hold")
+
+    def test_a_closed_ticket(self):
+        self.add(1, state="closed")
+        self.refused(lambda: self.store().accept("SHOP-1"), "SHOP-1", "merged")
+
+    def test_two_issues_with_one_key(self):
+        self.add(1)
+        second = self.add(1)
+        self.refused(lambda: self.store().move("SHOP-1", "merged"), "2 issues", "SHOP-1")
+        self.assertEqual(self.store().accept("#%d" % second).tickets[0]["key"], "SHOP-2")
+        self.assertEqual(self.row("SHOP-1")["problem"], "")
+
+    def test_more_comments_than_one_page(self):
+        self.world.page_size = 3
+        number = self.add(1, accept=False)
+        for count in range(7):
+            self.world.add_comment(number, "Hello %d" % count)
+        self.accept(number)
+        self.assertEqual(self.stage("SHOP-1"), "can-start")
+        self.assertEqual(self.store().accept("SHOP-1").undo, None)
+        self.store().note("SHOP-1", "Dana called")
+        self.store().note("SHOP-1", "Dana called")
+        self.assertEqual(len(self.bodies(number, "note")), 1)
+        self.assertEqual(len(self.store().show("SHOP-1")["text"]["comments"]), 9)
+
+
+class EditTest(Base):
+    def test_seen(self):
+        number = self.add(1)
+        seen = self.store().show("SHOP-1")["text"]["seen"]
+        self.store().edit("SHOP-1", body=BODY + "\n\nMore.", seen=seen)
+        caught = self.refused(lambda: self.store().edit("SHOP-1", body="Mine", seen=seen), "SHOP-1", "newer")
+        self.assertEqual(caught.text["body"], BODY + "\n\nMore.")
+        self.store().edit("SHOP-1", body="Mine", seen=caught.text["seen"])
+        self.assertEqual(self.world.issue(number)["body"], "Mine")
+
+    def test_a_tick_made_meanwhile_is_not_lost(self):
+        number = self.add(1)
+        seen = self.store().show("SHOP-1")["text"]["seen"]
+        self.store().tick("SHOP-1", {"It adds": "met"})
+        self.refused(lambda: self.store().edit("SHOP-1", body=BODY + "\n\nMore.", seen=seen), "newer")
+        self.assertIn("- [x] It adds", self.world.issue(number)["body"])
+
+    def test_the_hold_and_the_create_marker_stay(self):
+        self.store().create("Pay", "bug", BODY, once="op:1")
+        text = self.store().show("SHOP-1")["text"]
+        self.assertEqual(text["body"], BODY)
+        self.store().hold("SHOP-1", "Dana is away")
+        self.store().edit("SHOP-1", body=BODY + "\n\nMore.", seen=text["seen"])
+        got = self.row("SHOP-1")
+        self.assertEqual((got["stage"], got["hold"], got["accepted"]), ("on-hold", "Dana is away", "yes"))
+        self.assertTrue(self.world.issue(1)["body"].endswith("<!-- notion-dev:create op:1 -->"))
+
+    def test_acceptance_is_renewed_only_if_it_matched(self):
+        number = self.add(1)
+        self.store().edit("SHOP-1", title="[SHOP-1] Basket")
+        self.assertEqual((self.row("SHOP-1")["accepted"], self.row("SHOP-1")["title"]), ("yes", "Basket"))
+        self.assertEqual(len(self.bodies(number, "accept")), 1)
+        self.change(number, body=BODY + "\n\nTheirs.")
+        self.store().edit("SHOP-1", title="Cart")
+        self.assertEqual(self.row("SHOP-1")["accepted"], "changed")
+
+    def test_by_somebody_else(self):
+        self.add(1)
+        self.world.viewer = "mila"
+        got = self.store().edit("SHOP-1", title="Basket")
+        self.assertEqual(got.tickets[0]["accepted"], "changed")
+        for part in ("dana", "mila"):
+            self.assertIn(part, got.message)
+
+    def test_type_and_epic(self):
+        self.add(40, labels=["epic"])
+        self.add(41, labels=["epic"])
+        number = self.add(1, labels=["type: bug", "Pinned"], parent=1)
+        got = self.store().edit("SHOP-1", type="research", epic="SHOP-41").tickets[0]
+        self.assertEqual((got["type"], got["epic"], got["accepted"]), ("research", "SHOP-41", "yes"))
+        self.assertEqual(self.world.issue(number)["labels"], ["Pinned", "type: research"])
+        self.refused(lambda: self.store().edit("SHOP-1", type="epic"), "epic")
+        self.refused(lambda: self.store().edit("SHOP-40", type="bug"), "epic")
+        self.refused(lambda: self.store().edit("SHOP-40", epic="SHOP-41"), "epic")
+        self.assertEqual(self.store().edit("SHOP-1", epic="none").tickets[0]["epic"], "")
+
+    def test_crlf_from_the_browser_is_no_change(self):
+        self.add(1, BODY.replace("\n", "\r\n") + "\r\n")
+        before = len(self.world.writes)
+        self.store().edit("SHOP-1", body=self.store().show("SHOP-1")["text"]["body"])
+        self.assertEqual(len(self.world.writes), before)
+
+
+class MoveTest(Base):
+    def test_wrong_moves(self):
+        self.add(1)
+        self.add(2, accept=False)
+        self.add(3, state="closed")
+        self.add(4, state="closed", reason="not_planned")
+        self.add(40, labels=["epic"])
+        self.add(5, parent=5)
+        number = self.add(6)
+        self.change(number, body=BODY + "\n\nTheirs.")
+        keyless = "#%d" % self.add(0, accept=False)
+        move = lambda key, to: lambda: self.store().move(key, to)
+        self.refused(move("SHOP-9", "ready"), "no ticket SHOP-9")
+        self.refused(move("8", "dropped"), "no ticket 8")
+        self.refused(move("SHOP-1", "blocked"), "blocked", "to-decide")
+        self.refused(move("SHOP-2", "in-progress"), "not accepted")
+        self.refused(move("SHOP-6", "in-progress"), "changed")
+        self.refused(move("SHOP-6", "ready"), "changed")
+        self.refused(lambda: self.store().claim("SHOP-3", "r1"), "merged", "ready")
+        self.refused(lambda: self.store().move("SHOP-2", "in-progress", reason="Now"), "not accepted")
+        self.refused(move("SHOP-3", "dropped"), "merged")
+        self.refused(move("SHOP-4", "merged"), "dropped", "ready")
+        for to in ("to-decide", "in-progress", "merged"):
+            self.refused(move("SHOP-40", to), "epic")
+        self.refused(move("SHOP-40", "dropped"), "SHOP-5", "close-epic")
+        for to in ("ready", "in-progress", "merged"):
+            self.refused(move(keyless, to), "accept")
+
+    def test_merged(self):
+        number = self.add(1)
+        self.store().move("SHOP-1", "in-progress")
+        self.assertEqual((self.claims(), self.stage("SHOP-1")), (["SHOP-1"], "in-progress"))
+        got = self.store().move("SHOP-1", "merged")
+        issue = self.world.issue(number)
+        self.assertEqual((issue["state"], issue["reason"], issue["labels"], self.claims()),
+                         ("closed", "completed", [], []))
+        self.assertIn("not delivered", got.message)
+        self.undo(got)
+        self.assertEqual((self.stage("SHOP-1"), self.claims()), ("in-progress", ["SHOP-1"]))
+
+    def test_dropped(self):
+        number = self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        self.store().move("SHOP-1", "dropped", reason="SHOP-2 asks the same")
+        issue = self.world.issue(number)
+        self.assertEqual((issue["state"], issue["reason"], issue["labels"], self.claims()),
+                         ("closed", "not_planned", [], []))
+        self.assertIn("SHOP-2 asks the same", self.bodies(number, "note")[0])
+
+    def test_delivered_is_never_taken_back_by_merged(self):
+        self.add(1, state="closed")
+        self.store().deliver(["SHOP-1"], "1.4")
+        self.assertEqual(self.store().move("SHOP-1", "merged").tickets[0]["stage"], "delivered")
+        got = self.store().move("SHOP-1", "ready").tickets[0]
+        self.assertEqual((got["stage"], got["release"], got["problem"]), ("can-start", "", ""))
+
+    def test_a_delivered_label_on_an_open_ticket_is_no_delivery(self):
+        self.add(1, labels=["delivered"])
+        self.assertEqual(self.store().move("SHOP-1", "merged").tickets[0]["stage"], "merged")
+
+    def test_an_issue_without_a_key_can_be_dropped_and_come_back(self):
+        number = self.add(0, accept=False)
+        got = self.store().move("#%d" % number, "dropped")
+        self.assertEqual(self.world.issue(number)["reason"], "not_planned")
+        self.undo(got)
+        self.assertEqual(self.world.issue(number)["state"], "open")
+
+    def test_closed_work_can_go_on(self):
+        self.add(1, state="closed")
+        self.store().deliver(["SHOP-1"], "1.4")
+        got = self.store().move("SHOP-1", "in-progress").tickets[0]
+        self.assertEqual((got["stage"], got["release"], got["problem"], self.claims()),
+                         ("in-progress", "", "", ["SHOP-1"]))
+
+    def test_no_undo_that_would_not_restore_it(self):
+        self.add(1)
+        self.store("laptop").claim("SHOP-1", "r1")
+        self.assertIsNone(self.store().move("SHOP-1", "merged").undo)
+
+
+class EpicTest(Base):
+    def plan(self):
+        self.epic = self.add(40, labels=["epic"])
+        self.add(1, parent=self.epic, state="closed")
+        self.add(2, parent=self.epic)
+        self.add(3, parent=self.epic)
+
+    def test_close_epic(self):
+        self.plan()
+        self.refused(lambda: self.store().close_epic("SHOP-40"), "SHOP-2", "SHOP-3", "keep", "drop")
+        self.refused(lambda: self.store().close_epic("SHOP-40", "both"), "both")
+        self.refused(lambda: self.store().close_epic("SHOP-2"), "not an epic")
+        got = self.store().close_epic("SHOP-40", "keep")
+        self.assertIsNone(got.undo)
+        self.assertEqual(self.world.issue(self.epic)["sub_issues"], [2])
+        self.assertEqual([self.stage(key) for key in ("SHOP-40", "SHOP-2", "SHOP-3")], ["done", "can-start", "can-start"])
+
+    def test_drop(self):
+        self.plan()
+        self.store().claim("SHOP-2", "r1")
+        self.store().close_epic("SHOP-40", "drop")
+        self.assertEqual([self.stage(key) for key in ("SHOP-40", "SHOP-1", "SHOP-2", "SHOP-3")],
+                         ["done", "merged", "dropped", "dropped"])
+        self.assertEqual(self.claims(), [])
+
+    def test_without_open_tickets(self):
+        self.add(40, labels=["epic"])
+        got = self.store().close_epic("SHOP-40")
+        self.assertEqual(self.stage("SHOP-40"), "done")
+        self.undo(got)
+        self.assertEqual(self.stage("SHOP-40"), "open")
+        self.store().move("SHOP-40", "dropped")
+        self.refused(lambda: self.store().close_epic("SHOP-40"), "dropped")
+
+    def test_epic_full(self):
+        epic = self.add(40, labels=["epic"])
+        for key in range(100, 200):
+            self.add(key, accept=False, parent=epic)
+        self.add(1)
+        for call in (lambda: self.store().edit("SHOP-1", epic="SHOP-40"),
+                     lambda: self.store().accept("SHOP-1", epic="SHOP-40"),
+                     lambda: self.store().create("A", "bug", BODY, epic="SHOP-40")):
+            self.refused(call, "SHOP-40", "100")
+
+    def test_order(self):
+        self.plan()
+        order = lambda: self.store().load()["epics"][0]["order"]
+        self.store().order("SHOP-3", before="SHOP-1")
+        self.assertEqual(order(), ["SHOP-3", "SHOP-1", "SHOP-2"])
+        self.store().order("SHOP-3", after="SHOP-1")
+        self.assertEqual(order(), ["SHOP-1", "SHOP-3", "SHOP-2"])
+        self.add(7)
+        self.refused(lambda: self.store().order("SHOP-3", before="SHOP-7"), "SHOP-7", "epic")
+        self.refused(lambda: self.store().order("SHOP-3", before="SHOP-3"), "SHOP-3")
+        self.refused(lambda: self.store().order("SHOP-3"), "before")
+        self.refused(lambda: self.store().order("SHOP-3", before="SHOP-1", pin=True), "one")
+
+
+class LinkTest(Base):
+    def test_hold(self):
+        number = self.add(1)
+        got = self.store().hold("SHOP-1", "Dana is away\r\nuntil May")
+        self.assertEqual((got.tickets[0]["stage"], got.tickets[0]["accepted"]), ("on-hold", "yes"))
+        self.assertEqual(got.tickets[0]["hold"], "Dana is away\nuntil May")
+        self.assertEqual(len(self.world.writes), 1)         # text and label at once
+        self.refused(lambda: self.store().hold("SHOP-1", " "), "reason")
+        self.refused(lambda: self.store().hold("SHOP-1", "# No\n\nheadings"), "headings")
+        self.store().resume("SHOP-1")
+        self.assertEqual((self.stage("SHOP-1"), self.world.issue(number)["body"]), ("can-start", BODY))
+        self.add(2, state="closed")
+        self.refused(lambda: self.store().hold("SHOP-2", "x"), "merged")
+
+    def test_a_circle_names_both(self):
+        for key in (1, 2, 3):
+            self.add(key)
+        self.store().block("SHOP-2", ["SHOP-1"])
+        self.store().block("SHOP-3", "SHOP-2")
+        self.refused(lambda: self.store().block("SHOP-1", "SHOP-2"), "SHOP-1 cannot wait for SHOP-2")
+        self.refused(lambda: self.store().block("SHOP-1", "SHOP-3"), "SHOP-1", "SHOP-3", "through SHOP-2")
+        self.refused(lambda: self.store().block("SHOP-1", "SHOP-1"), "itself")
+        self.add(4)
+        self.world.refuse(422, "Validation Failed: circular")
+        with mock.patch.object(Store, "_read", side_effect=Store._read, autospec=True) as read:
+            def spare(store):                   # the refusal must meet the write, not a read
+                state = self.world.load()["refusals"]
+                with self.world.edit() as world:
+                    world["refusals"] = []
+                Store_read(store)
+                with self.world.edit() as world:
+                    world["refusals"] = state
+            Store_read = read.side_effect
+            read.side_effect = spare
+            with self.assertRaises(Refused) as caught:
+                self.store().block("SHOP-4", "SHOP-1")
+        self.assertIn("SHOP-4 cannot wait for SHOP-1", str(caught.exception))
+
+    def test_unblock(self):
+        self.add(1)
+        self.add(2, blocked_by=[1])
+        self.assertEqual(self.store().unblock("SHOP-2", "SHOP-1").tickets[0]["stage"], "can-start")
+
+    def test_tick(self):
+        number = self.add(1)
+        self.refused(lambda: self.store().tick("SHOP-1", {"It flies": "met"}), "It flies")
+        self.refused(lambda: self.store().tick("SHOP-1", {"It adds": "yes"}), "yes")
+        got = self.store().tick("SHOP-1", {"It adds": "met"})
+        self.assertEqual(got.tickets[0]["accepted"], "yes")
+        self.assertIn("- [x] It adds\n- [ ] It removes", self.world.issue(number)["body"])
+
+    def test_comment(self):
+        number = self.add(1)
+        self.store().comment("SHOP-1", "epic-log", "r1", "One")
+        self.store().comment("SHOP-1", "epic-log", "r1", "Two")
+        self.store().comment("SHOP-1", "epic-log", "r2", "Three")
+        self.assertEqual([body.split("\n", 1)[1] for body in self.bodies(number, "epic-log")], ["Two", "Three"])
+        self.refused(lambda: self.store().comment("SHOP-1", "accept", "x", "y"), "accept")
+        self.refused(lambda: self.store().comment("SHOP-1", "note", "a b", "y"), "a b")
+        self.refused(lambda: self.store().note("SHOP-1", "\n"), "text")
+
+
+class DeliverTest(Base):
+    def setUp(self):
+        super().setUp()
+        for key in (1, 2, 3):
+            self.add(key, state="closed")
+
+    def test_deliver(self):
+        got = self.store().deliver(["SHOP-1", "SHOP-2", "SHOP-1"], "1.4", note="By mail")
+        self.assertEqual([(t["key"], t["stage"], t["release"]) for t in got.tickets],
+                         [("SHOP-1", "delivered", "1.4"), ("SHOP-2", "delivered", "1.4")])
+        self.assertIn("By mail", self.bodies(1, "delivery")[0])
+        self.assertEqual(len(self.world.load()["milestones"]), 1)
+        self.store().deliver("SHOP-3", "1.4")
+        self.assertEqual(len(self.world.load()["milestones"]), 1)
+        self.refused(lambda: self.store().deliver(["SHOP-1"], "1.5"), "SHOP-1", "1.4")
+
+    def test_one_unmerged_refuses_all(self):
+        self.add(4)
+        self.add(40, labels=["epic"], state="closed")
+        self.refused(lambda: self.store().deliver(["SHOP-1", "SHOP-4", "SHOP-40"], "1.4"), "SHOP-4", "SHOP-40")
+        self.refused(lambda: self.store().deliver(["SHOP-1"], " "), "release")
+        self.refused(lambda: self.store().deliver([], "1.4"), "ticket")
+        self.refused(lambda: self.store().deliver(["SHOP-1"], "1.4", note="x" * 65500), "65,536")
+        self.configure(delivers=False)
+        self.refused(lambda: self.store().deliver(["SHOP-1"], "1.4"), "does not deliver")
+
+    def test_a_failure_midway(self):
+        self.alive = 4      # milestone, comment, SHOP-1, comment of SHOP-2
+        with self.assertRaises(github.Unavailable) as caught:
+            self.store().deliver(["SHOP-1", "SHOP-2", "SHOP-3"], "1.4")
+        self.assertIn("Delivered so far: SHOP-1. Still to do: SHOP-2, SHOP-3", str(caught.exception))
+        self.alive = None
+        self.store().deliver(["SHOP-1", "SHOP-2", "SHOP-3"], "1.4")
+        self.assertEqual([self.stage("SHOP-%d" % key) for key in (1, 2, 3)], ["delivered"] * 3)
+        self.assertEqual([len(self.bodies(number, "delivery")) for number in (1, 2, 3)], [1, 1, 1])
+
+    def test_open_promises_are_a_warning(self):
+        path = self.root / "knowledge/epic/SHOP-40-export.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "# Export\n\n## Release obligations\n"
+            "- [SHOP-1] new status value — sign-off: yes — gate: none — released: no\n"
+            "- [SHOP-1] no approval here — sign-off: no — gate: none — released: no\n"
+            "- [SHOP-2] another ticket — sign-off: yes — gate: none — released: no\n"
+            "- commitment: the retry fix — for: Dana — ticket: [SHOP-1] — released: no\n"
+            "- commitment: long gone — for: Dana — ticket: [SHOP-1] — released: yes\n", encoding="utf-8")
+        got = self.store().deliver(["SHOP-1"], "1.4")
+        self.assertEqual(got.tickets[0]["stage"], "delivered")
+        for part in ("new status value", "the retry fix"):
+            self.assertIn(part, got.message)
+        for part in ("no approval here", "another ticket", "long gone"):
+            self.assertNotIn(part, got.message)
+
+
+class ClaimTest(Base):
+    def test_one_machine_wins(self):
+        self.add(1)
+        self.store("laptop").claim("SHOP-1", "r1")
+        self.refused(lambda: self.store("desk").claim("SHOP-1", "r2"), "SHOP-1", "laptop", "since", "2026-12-31")
+        self.refused(lambda: self.store("desk").move("SHOP-1", "in-progress"), "laptop")
+        self.assertEqual(self.store("laptop").claim("SHOP-1", "r1").tickets[0]["claim"],
+                         {"machine": "laptop", "at": "2026-12-31T12:00:00Z", "mine": True})
+
+    def collide(self, store, act):
+        """`act` runs between the store's look and its claim."""
+        real, done = store.github.rest, []
+
+        def rest(method, path, body=None):
+            if path == "git/commits" and not done:
+                done.append(1)
+                act()
+            return real(method, path, body)
+        store.github.rest = rest
+
+    def test_two_at_the_same_moment(self):
+        self.add(1)
+        desk = self.store("desk")
+        self.collide(desk, lambda: self.store("laptop").claim("SHOP-1", "r1"))
+        with self.assertRaises(Refused) as caught:
+            desk.claim("SHOP-1", "r2")
+        self.assertIn("laptop", str(caught.exception))
+        self.assertEqual(self.row("SHOP-1")["claim"]["machine"], "laptop")
+
+    def test_take_over(self):
+        number = self.add(1)
+        self.store("laptop").claim("SHOP-1", "r1")
+        self.store("desk").claim("SHOP-1", "r2", take_over=True)
+        self.assertEqual(self.row("SHOP-1")["claim"]["machine"], "desk")
+        self.assertEqual(len(self.bodies(number, "claim")), 2)
+        self.store("laptop").release("SHOP-1")      # the late one must not free the new one's claim
+        self.assertEqual((self.claims(), self.stage("SHOP-1")), (["SHOP-1"], "in-progress"))
+
+    def test_two_take_over_at_the_same_moment(self):
+        self.add(1)
+        self.store("laptop").claim("SHOP-1", "r1")
+        desk = self.store("desk")
+        self.collide(desk, lambda: self.store("tower").claim("SHOP-1", "r3", take_over=True))
+        with self.assertRaises(Refused) as caught:
+            desk.claim("SHOP-1", "r2", take_over=True)
+        self.assertIn("tower", str(caught.exception))
+        self.assertEqual(self.row("SHOP-1")["claim"]["machine"], "tower")
+
+    def test_a_claim_without_its_comment_is_completed(self):
+        number = self.add(1)
+        self.alive = 2      # the commit and the reference
+        with self.assertRaises(github.Unavailable):
+            self.store().claim("SHOP-1", "r1")
+        self.alive = None
+        self.assertEqual((self.claims(), self.bodies(number, "claim")), (["SHOP-1"], []))
+        self.store().claim("SHOP-1", "r1")
+        self.assertEqual((len(self.bodies(number, "claim")), self.stage("SHOP-1")), (1, "in-progress"))
+        self.assertIn("desk", self.bodies(number, "claim")[0])
+
+    def test_release(self):
+        self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        self.assertEqual(self.store().release("SHOP-1").tickets[0]["stage"], "can-start")
+        self.assertEqual(self.claims(), [])
+
+    def test_an_unreadable_claim_does_not_break_the_board(self):
+        self.add(1)
+        with self.world.edit() as state:
+            state["commits"]["f" * 40] = {"message": "hello", "tree": "x", "parents": []}
+            state["refs"][CLAIMS + "SHOP-1"] = "f" * 40
+        self.assertFalse(self.row("SHOP-1")["claim"]["mine"])
+
+
+class ReadTest(Base):
+    def test_calls_and_cache(self):
+        self.add(1)
+        path = self.root / ".claude/notion-dev/tickets.json"
+        self.assertIsNone(self.store().cached())
+        board = self.store().load()
+        self.assertEqual(len(self.world.calls), 2)
+        self.assertEqual({name: board[name] for name in ("version", "repo", "owner", "delivers", "synced")},
+                         {"version": 2, "repo": "dana/shop", "owner": "dana", "delivers": True,
+                          "synced": "2026-12-31T12:00:00Z"})
+        self.assertNotIn(b"\r", path.read_bytes())
+        self.alive = 0
+        later = Store(self.root, now=lambda: NOW + timedelta(days=2))
+        self.assertEqual(later.cached(), board)
+        with self.assertRaises(github.Unavailable):
+            later.load()
+        self.assertEqual(later.cached()["synced"], "2026-12-31T12:00:00Z")
+        self.assertEqual([p.name for p in path.parent.iterdir() if p.name.startswith(".runtime")], [])
+        path.write_text('{"version": 1, "tickets": {}}', encoding="utf-8")
+        self.assertIsNone(self.store().cached())
+
+    def test_a_slow_older_read_does_not_replace_a_newer_list(self):
+        self.add(1)
+        newer = Store(self.root, now=lambda: NOW + timedelta(seconds=5))
+        clock = iter([NOW, NOW + timedelta(seconds=9)])
+        older = Store(self.root, now=lambda: next(clock))
+        newer.load()
+        older.load()
+        self.assertEqual(newer.cached()["synced"], "2026-12-31T12:00:05Z")
+
+    def test_a_change_refreshes_the_list(self):
+        self.add(1)
+        self.store().hold("SHOP-1", "x")
+        self.assertEqual(self.store().cached()["tickets"][0]["stage"], "on-hold")
+
+    def test_a_list_that_cannot_be_saved_does_not_hide_the_change(self):
+        self.add(1)
+        with mock.patch("runtime.atomic_json", side_effect=PermissionError("denied")):
+            got = self.store().hold("SHOP-1", "x")
+        self.assertEqual(got.tickets[0]["stage"], "on-hold")
+        self.assertIn("could not be saved", got.message)
+
+    def test_activity(self):
+        self.add(1)
+        self.add(12)
+        self.store().claim("SHOP-1", "r1")
+        self.world.add_branch("ticket/SHOP-1-cart", "2027-01-02T10:00:00Z")
+        self.world.add_branch("ticket/SHOP-12-other", "2027-01-05T10:00:00Z")
+        ours = self.world.add_pull("[SHOP-1] Cart", "ticket/SHOP-1-cart", updated="2027-01-01T10:00:00Z")
+        self.world.add_pull("Not ours", "ticket/SHOP-1-cart", updated="2027-01-06T10:00:00Z", fork=True)
+        before = len(self.world.calls)
+        got = self.row("SHOP-1")
+        self.assertEqual(len(self.world.calls) - before, 4)     # issues, claims, the claim, activity
+        self.assertEqual((got["prs"], got["last_activity"]),
+                         (["https://github.com/dana/shop/pull/%d" % ours], "2027-01-02T10:00:00Z"))
+
+    def test_work_beyond_the_first_page_of_comments(self):
+        self.world.page_size = 2
+        number = self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        self.world.add_comment(number, "Hello")
+        link = "https://github.com/dana/shop/pull/77"
+        self.store().comment("SHOP-1", "pr", "r1", link)
+        self.assertEqual(self.row("SHOP-1")["prs"], [link])
+
+    def test_show(self):
+        number = self.add(1, BODY + "\n\n## On hold\n\nWait", labels=["on hold"])
+        self.world.add_comment(number, "Please hurry", user="mila")
+        self.store().note("SHOP-1", "Dana called")
+        got = self.store().show("SHOP-1")
+        self.assertEqual((got["ticket"]["key"], got["text"]["body"]), ("SHOP-1", BODY))
+        self.assertEqual(got["text"]["sections"]["Requirements"], "A cart.")
+        self.assertEqual([(c["by"], c["kind"], c["text"]) for c in got["text"]["comments"]][1:],
+                         [("mila", "", "Please hurry"), ("dana", "note", "Dana called")])
+
+    def test_from_a_worktree(self):
+        git = lambda *args: self.real_run(["git", "-C", str(self.root), "-c", "user.name=d", "-c", "user.email=d@example.com",
+                                           *args], check=True, capture_output=True)
+        git("commit", "-q", "--allow-empty", "-m", "x")
+        git("worktree", "add", "-q", str(self.folder / "tree"))
+        there = Store(self.folder / "tree", now=lambda: NOW)
+        self.assertEqual((there.root, there.me), (self.root, Store(self.root).me))
+
+    def test_a_project_that_was_not_set_up(self):
+        (self.root / ".claude/notion-dev.config.json").write_text('{"project": {"key": "SHOP"}}', encoding="utf-8")
+        self.refused(self.store, "/notion-dev:setup")
+
+    def test_github_refuses(self):
+        self.world.refuse(404, "Not Found", kind="NOT_FOUND")
+        with self.assertRaises(Refused) as caught:
+            self.store().load()
+        self.assertIn("dana/shop", str(caught.exception))
+
+    def test_one_broken_ticket(self):
+        self.add(1)
+        self.add(2)
+        real = model.parse
+        with mock.patch.object(model, "parse", lambda nodes, *rest: real([dict(nodes[0], state="?")] + nodes[1:], *rest)):
+            self.assertEqual(self.stage("SHOP-2"), "can-start")
+            self.refused(lambda: self.store().move("SHOP-1", "merged"), "could not be read")
+
+
+if __name__ == "__main__":
+    unittest.main()

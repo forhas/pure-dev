@@ -382,15 +382,21 @@ def _blocker(linked, node, project_key):
             "dropped": linked["state"] != "OPEN" and linked["stateReason"] in ("NOT_PLANNED", "DUPLICATE")}
 
 
-def _acceptance(node, owner):
-    """yes, no or changed. Only a comment written, and last edited, by the owner counts."""
-    given = set()
+def acceptances(node, owner):
+    """(comment, fingerprint) of every acceptance the owner wrote; "" for one somebody else edited since."""
+    found = []
     for comment in node["comments"]["nodes"]:
         kind, ident = marked(comment["body"])
-        editor = _login(comment.get("editor"))
-        if (kind == "accept" and owner and _login(comment["author"]) == owner.lower()
-                and (editor == owner.lower() or not editor and not comment.get("lastEditedAt"))):
-            given.add(ident)
+        if kind == "accept" and owner and _login(comment["author"]) == owner.lower():
+            editor = _login(comment.get("editor"))
+            valid = editor == owner.lower() or not editor and not comment.get("lastEditedAt")
+            found.append((comment, ident if valid else ""))
+    return found
+
+
+def _acceptance(node, owner):
+    """yes, no or changed. Only a comment written, and last edited, by the owner counts."""
+    given = {ident for _, ident in acceptances(node, owner) if ident}
     if not given:
         return "no"
     return "yes" if fingerprint(node["title"], node["body"]) in given else "changed"
