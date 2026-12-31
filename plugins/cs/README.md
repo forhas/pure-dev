@@ -132,10 +132,11 @@ session only if its tab is the selected one.
 ## The review
 
 A **review** is a Claude call (Sonnet, no tools) that sorts the project from the facts `cs` collected.
-`cs` then checks what the answer proposes: a verdict, fix or next step that points to no real fact is
-dropped, a session that is working now is never offered for closing, and an unsent draft alone never
-closes a session or changes a ticket. The describing sentences are Claude's own and are not checked;
-the evidence under each matter shows what they rest on.
+`cs` then checks what the answer proposes: a verdict or fix that points to no real fact is dropped, a
+next step that does keeps its text but gets no button, a session that is working now is never offered
+for closing, and an unsent draft alone never closes a session or changes a ticket. The describing
+sentences are Claude's own and are not checked; the evidence under each matter shows what they rest
+on.
 
 - It runs when you open the project and something changed, at most every 30 minutes. **Refresh** runs it
   at once if something changed. If nothing did, nothing is sent.

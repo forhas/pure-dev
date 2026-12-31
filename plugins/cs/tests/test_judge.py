@@ -86,6 +86,8 @@ class CheckTest(unittest.TestCase):
                                              fixes=[fix("set_ticket_status", evidence=ids, key="SHOP-20", status="done")]))
         out = done("src:0:d1")
         self.assertEqual((out["verdicts"]["b"]["verdict"], out["fixes"], out["dropped"]), ("keep", [], 2))
+        merge = self.check(reply(verdicts={"rec:a": verdict("merge", "b", evidence=("src:0:d1",))}))
+        self.assertEqual(merge["verdicts"]["a"]["verdict"], "keep")
         out = done("src:0:d1", "src:0:s1")
         self.assertEqual((out["verdicts"]["b"]["verdict"], len(out["fixes"]), out["dropped"]), ("close", 1, 0))
 

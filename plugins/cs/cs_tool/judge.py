@@ -268,7 +268,7 @@ class _Check:
             ok = rec and verdict and (cited or verdict == "keep")
             if ok and verdict in ("close", "merge"):
                 ok = not (self.records[rec].get("running") or self.records[rec].get("unread"))
-            if ok and verdict == "close" and rec in self.sessions:      # a draft can disprove a note
+            if ok and verdict in ("close", "merge") and rec in self.sessions:      # a draft can disprove a note
                 ok = self.shows_done(cited)
             if ok and verdict == "merge":
                 target = self.record(row.get("target"))

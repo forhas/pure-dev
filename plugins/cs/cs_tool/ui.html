@@ -235,7 +235,10 @@ async function closeRows(rows, say) {
   for (const r of rows) { const into = r.verdict === "merge" ? r.target : ""; groups.set(into, [...(groups.get(into) || []), r.id]); }
   for (const [into, ids] of groups) {
     const out = await api({action: "close", ids, project, reviewed: true, ...(into ? {into} : {})});
-    if (!out.ok) return closed;
+    if (!out.ok) {
+      if (closed.length) closedToast(closed, closed.length + " closed. " + (out.message || ""));
+      return closed;
+    }
     closed.push(...ids);
   }
   closedToast(closed, say);

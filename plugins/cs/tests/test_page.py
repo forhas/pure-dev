@@ -119,6 +119,13 @@ $("toast").lastElementChild.on.click(); out.reopen = last("reopen");""")
         self.assertEqual([b.get("into") for b in out["sent"]], ["logs", None])
         self.assertEqual(sorted(out["reopen"]["ids"]), ["timeout", "upgrade-logs"])
 
+    def test_a_refused_close_keeps_the_undo_of_the_others(self):
+        out = self.run_page("""await nav("Export timeouts"); let n = 0;
+const real = fetch; fetch = async (u, o) => JSON.parse(o.body).action === "close" && ++n === 2 ? {json: async () => ({ok: false, message: "Not closed: B"})} : real(u, o);
+await press("Close all 2"); out.toast = $("toast").firstElementChild.textContent; out.undo = !$("toast").lastElementChild.hidden;""")
+        self.assertIn("Not closed: B", out["toast"])
+        self.assertTrue(out["undo"])
+
     def test_fixes_are_unticked_applied_and_dismissed(self):
         run, ticket = self.fix("clear_run")["id"], self.fix("set_ticket_status")["id"]
         out = self.run_page("""
