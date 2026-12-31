@@ -162,6 +162,10 @@ class _Check:
         ids = [i for i in ids if isinstance(i, str) and i in self.known] if isinstance(ids, list) else []
         return list(dict.fromkeys(ids))
 
+    def shows_done(self, cited):
+        """An unsent draft alone does not show that anything happened."""
+        return any(self.by_id.get(i, {}).get("state") != "draft" for i in cited)
+
     def record(self, ident):
         """The record id behind an evidence id, or None."""
         rec = ident[len("rec:"):] if isinstance(ident, str) and ident.startswith("rec:") else None
@@ -256,6 +260,8 @@ class _Check:
             ok = rec and verdict and (cited or verdict == "keep")
             if ok and verdict in ("close", "merge"):
                 ok = not (self.records[rec].get("running") or self.records[rec].get("unread"))
+            if ok and verdict == "close" and rec in self.sessions:      # a draft can disprove a note
+                ok = self.shows_done(cited)
             if ok and verdict == "merge":
                 target = self.record(row.get("target"))
                 ok = target in self.sessions and target != rec and home.get(rec) and home.get(rec) == home.get(target)
@@ -285,6 +291,7 @@ class _Check:
         ids, out = {m["id"]: m for m in matters}, {}
         for row in rows:
             kind, args, cited = row.get("kind"), row.get("args"), self.cited(row)
+            cited = cited if self.shows_done(cited) else []
             matter = self.names.get(row["matter"], "") if isinstance(row.get("matter"), str) else ""
             matter = matter if matter in ids else ""
             shaped = (isinstance(kind, str) and kind in offered and kind in FIX_ARGS and isinstance(args, dict)

@@ -131,16 +131,19 @@ session only if its tab is the selected one.
 
 ## The review
 
-A **review** is one Claude call (Sonnet, no tools) that sorts the project from the facts `cs` collected.
-`cs` then checks the answer: a statement or proposal that points to no real fact is dropped, a session
-that is working now is never offered for closing, and an unsent draft never counts as sent.
+A **review** is a Claude call (Sonnet, no tools) that sorts the project from the facts `cs` collected.
+`cs` then checks what the answer proposes: a verdict, fix or next step that points to no real fact is
+dropped, a session that is working now is never offered for closing, and an unsent draft alone never
+closes a session or changes a ticket. The describing sentences are Claude's own and are not checked;
+the evidence under each matter shows what they rest on.
 
 - It runs when you open the project and something changed, at most every 30 minutes. **Refresh** runs it
   at once if something changed. If nothing did, nothing is sent.
 - Between reviews the window still updates by itself; the top line says how many things changed since.
 - If a review fails, the last one stays and a line says why.
 - A very large project does not fit into one review. The oldest work is left out, and a line says what.
-- It takes about half a minute. Closing a session that hands over details takes one more call.
+- It takes about half a minute. For each session whose details should move to another one, the review
+  makes one more call that reads that session. Clicking **Copy and close** makes none.
 
 A project is the main checkout of a session's folder, so a ticket worktree counts as its repo. The
 selector at the top also has **All projects** and **No project**. "Since your last look" stays fixed
@@ -234,7 +237,8 @@ known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. T
 - **A review sends the project's facts to Claude, under the same account**: session summaries, notes,
   tickets, epic plans, pull requests, and the texts of the last 30 days from the project's mail or Slack
   source, **unsent drafts included**. A source without a `review` command sends the lines its `read`
-  command prints. To keep a source out, remove it from the project's `.claude/notion-dev.config.json`.
+  command prints. For a session whose details should move to another one, it also sends that session's
+  transcript, at most the newest 60,000 characters. To keep a source out, remove it from the project's `.claude/notion-dev.config.json`.
 - Mail and chat texts are not kept on disk (they pass through a temporary file that is deleted at
   once). `cs` keeps only the review's own sentences to disk, and for each
   message it cites the date, the names and the subject.

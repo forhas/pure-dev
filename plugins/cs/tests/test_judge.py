@@ -81,6 +81,14 @@ class CheckTest(unittest.TestCase):
                          {"a": "keep", "b": "close", "c": "keep", "n": "keep"})
         self.assertEqual(out["dropped"], 1)
 
+    def test_a_draft_alone_proves_nothing_done(self):
+        done = lambda *ids: self.check(reply(verdicts={"rec:b": verdict("close", evidence=ids)},
+                                             fixes=[fix("set_ticket_status", evidence=ids, key="SHOP-20", status="done")]))
+        out = done("src:0:d1")
+        self.assertEqual((out["verdicts"]["b"]["verdict"], out["fixes"], out["dropped"]), ("keep", [], 2))
+        out = done("src:0:d1", "src:0:s1")
+        self.assertEqual((out["verdicts"]["b"]["verdict"], len(out["fixes"]), out["dropped"]), ("close", 1, 0))
+
     def test_running_session_never_closes(self):
         found = facts(sessions=[session("a", running=True), session("b", running=True), session("c")])
         out = self.check(reply(verdicts={"rec:a": verdict("close"), "rec:b": verdict("merge", "c")}), found)
