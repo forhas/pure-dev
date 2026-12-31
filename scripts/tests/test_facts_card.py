@@ -58,15 +58,15 @@ class FactsTests(FactsRepo):
     def test_every_ticket_in_progress_is_claimed(self):
         write(self.root / "knowledge/epic/STO-60-x.md", "---\nstatus: open\n---\n# [STO-60] Wallet\n\n## Next\n1. **[STO-70] Next** \u2014 ready\n"
               "In progress: [STO-72] Watch, with STO-74's logs \u2014 since 2026-09-10, [STO-73] Second \u2014 since\n  2026-09-11, [STO-75] Third \u2014 since 2026-09-12\n")
-        self.tickets_file(**{"STO_%d" % n: {"title": "t", "status": "Backlog", "epic": "STO-60"} for n in (70, 72, 73, 74, 75)})
+        self.tickets_file(**{"STO_%d" % n: {"title": "t", "stage": "can-start", "epic": "STO-60"} for n in (70, 72, 73, 74, 75)})
         self.assertEqual([t["key"] for t in self.facts()["tickets"] if t["claimed"]], ["STO-72", "STO-73", "STO-75"])
 
     def test_ticket_of_open_brief_marked_blocked_and_in_progress_is_claimed(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open" + "\n## Open threads\n- **Scope** pending\n  owner.\n")
         self.marker("STO-80", state="stopped", phase="implementation", heartbeat=iso(5))
-        ticket = lambda **kw: dict({"title": "t", "status": "Backlog"}, **kw)
+        ticket = lambda **kw: dict({"title": "t", "stage": "can-start"}, **kw)
         self.tickets_file(STO_22=ticket(epic="STO-60"), STO_72=ticket(epic="STO-60"), STO_70=ticket(epic="STO-60"),
-                          STO_80=ticket(), STO_81=ticket(status="Done"), STO_60=ticket(isEpic=True))
+                          STO_80=ticket(), STO_81=ticket(stage="done"), STO_60=ticket(is_epic=True))
         body = self.facts()
         self.assertNotEqual(self.ticket(body, "STO-22")["blocked"], "")
         self.assertTrue(self.ticket(body, "STO-72")["claimed"])
@@ -80,13 +80,13 @@ class FactsTests(FactsRepo):
         self.assertEqual(epic["threads"], ["- **Scope** pending owner."])
 
     def test_an_epic_without_a_brief_is_listed_from_the_ticket_list(self):
-        self.tickets_file(STO_9={"title": "New epic", "status": "Backlog", "isEpic": True},
-                          STO_8={"title": "Old epic", "status": "Done", "isEpic": True})
+        self.tickets_file(STO_9={"title": "New epic", "stage": "can-start", "is_epic": True},
+                          STO_8={"title": "Old epic", "stage": "done", "is_epic": True})
         self.assertEqual([(e["key"], e["open"]) for e in self.facts()["epics"]], [("STO-8", False), ("STO-9", True)])
 
     def test_run_is_clearable_only_with_merged_pr_and_resolved_ticket(self):
-        self.tickets_file(STO_1={"title": "", "status": "Done"}, STO_2={"title": "", "status": "Backlog"},
-                          STO_3={"title": "", "status": "Done"}, STO_4={"title": "", "status": "Backlog"})
+        self.tickets_file(STO_1={"title": "", "stage": "done"}, STO_2={"title": "", "stage": "can-start"},
+                          STO_3={"title": "", "stage": "done"}, STO_4={"title": "", "stage": "can-start"})
         for n in "1234":
             self.marker("STO-" + n, state="stopped", phase="record", heartbeat=iso(5000), branch="ticket/STO-" + n)
         pr = lambda n, state: {"number": n, "title": "x", "state": state, "headRefName": "ticket/STO-%d" % n,
@@ -123,7 +123,7 @@ class FactsTests(FactsRepo):
         run("clone", "-q", str(self.bare), str(root), cwd=self.temp.name)
         write(root / ".claude/notion-dev.config.json", json.dumps({"project": {"name": "Demo", "key": "STO"}}))
         write(root / ".claude/notion-dev/tickets.json", json.dumps(
-            {"version": 1, "synced": iso(), "tickets": {"STO-5": {"title": "בדיקה", "status": "Backlog"}}}, ensure_ascii=False))
+            {"version": 2, "synced": iso(), "tickets": [{"key": "STO-5", "title": "בדיקה", "stage": "can-start"}]}, ensure_ascii=False))
         done = subprocess.run([sys.executable, str(SCRIPTS / "facts_card.py"), "--root", str(root), "--since", SINCE],
                               capture_output=True, cwd=self.temp.name)
         self.assertEqual(done.returncode, 0, done.stderr)

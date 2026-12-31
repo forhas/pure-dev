@@ -85,8 +85,8 @@ class Repo(unittest.TestCase):
         write(self.root / ".claude/notion-dev/runs" / (name + ".json"), json.dumps(body))
 
     def tickets_file(self, synced=None, **tickets):
-        body = {"version": 1, "database": "d", "synced": synced or iso(), "tickets": {
-            key.replace("_", "-"): value for key, value in tickets.items()}}
+        body = {"version": 2, "repo": "dana/demo", "synced": synced or iso(), "began": "", "change": False, "tickets": [
+            dict(value, key=key.replace("_", "-")) for key, value in tickets.items()]}
         write(self.root / ".claude/notion-dev/tickets.json", json.dumps(body))
 
     def cli(self, since=SINCE):
@@ -119,7 +119,7 @@ class ShapeTests(Repo):
                                  "launches": []}))
         self.marker("coordinator-STO-67", state="stopped", state_path=str(state), heartbeat=iso(5))
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
-        self.tickets_file(STO_80={"title": "Metrics", "status": "Backlog"})
+        self.tickets_file(STO_80={"title": "Metrics", "stage": "can-start"})
         self.config(sources=[{"name": "mail", "read": "echo hi"}])
         self.assertEqual([s["title"] for s in self.cli()["sections"]], ORDER)
 
@@ -213,6 +213,18 @@ class PublishTests(Repo):
         self.publish()
         self.assertEqual(self.pointer().read_bytes(), before)
         self.assertEqual(self.pointer().stat().st_mtime, 1)
+
+    def test_the_tickets_command_is_named_only_when_the_tickets_are_on_github(self):
+        self.publish()
+        self.assertNotIn("tickets", self.read())
+        python = Path(self.temp.name) / "Program Files" / "python.exe"
+        write(python, "")
+        self.config(knowledge={"python": str(python)}, tickets={"repo": "dana/demo", "owner": "dana"})
+        self.publish()
+        self.assertEqual(self.read()["tickets"], [python.as_posix(), (SCRIPTS / "tickets.py").as_posix(), "rpc"])
+        self.config()
+        self.publish()
+        self.assertNotIn("tickets", self.read())
 
     def test_a_repo_without_a_config_gets_nothing(self):
         (self.root / ".claude/notion-dev.config.json").unlink()
@@ -449,16 +461,16 @@ class EpicTests(Repo):
 class TicketTests(Repo):
     def test_open_tickets_no_epic_brief_covers_by_status(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
-        self.tickets_file(STO_70={"title": "shown", "status": "Backlog"},
-                          STO_71={"title": "unshown child", "status": "Backlog", "epic": "STO-60"},
-                          STO_10={"title": "ten", "status": "In Progress", "url": "https://n/10"},
-                          STO_9={"title": "nine", "status": "Backlog"},
-                          STO_8={"title": "eight", "status": "Done"},
-                          STO_7={"title": "seven", "status": "Implemented"},
-                          STO_6={"title": "six", "status": "Cancelled"})
+        self.tickets_file(STO_70={"title": "shown", "stage": "can-start"},
+                          STO_71={"title": "unshown child", "stage": "can-start", "epic": "STO-60"},
+                          STO_10={"title": "ten", "stage": "in-progress", "url": "https://n/10"},
+                          STO_9={"title": "nine", "stage": "can-start"},
+                          STO_8={"title": "eight", "stage": "done"},
+                          STO_7={"title": "seven", "stage": "merged"},
+                          STO_6={"title": "six", "stage": "dropped"})
         section = self.section(self.cli(), "Tickets")
         self.assertEqual([l["text"] for l in section["lines"]],
-                         ["Backlog · [STO-9] nine", "In Progress · [STO-10] ten"])
+                         ["can-start · [STO-9] nine", "in-progress · [STO-10] ten"])
         self.assertEqual(section["lines"][1]["ref"], "https://n/10")
         self.assertEqual(section["note"], "tickets as of " + iso()[:10])
         self.assertEqual({l["tag"] for l in section["lines"]}, {"fact"})
@@ -466,25 +478,24 @@ class TicketTests(Repo):
     def test_only_a_child_of_an_epic_with_a_brief_leaves_tickets(self):
         write(self.root / "kb/epic/STO-60-x.md", BRIEF % "open")
         self.config(knowledge={"dir": "kb"})
-        self.tickets_file(STO_71={"title": "briefed child", "status": "Backlog", "epic": "STO-60"},
-                          STO_90={"title": "briefless child", "status": "Backlog", "epic": "STO-99"})
+        self.tickets_file(STO_71={"title": "briefed child", "stage": "can-start", "epic": "STO-60"},
+                          STO_90={"title": "briefless child", "stage": "can-start", "epic": "STO-99"})
         texts = self.texts(self.cli(), "Tickets")
         with self.subTest("a child of an epic with a brief is excluded"):
-            self.assertNotIn("Backlog · [STO-71] briefed child", texts)
+            self.assertNotIn("can-start · [STO-71] briefed child", texts)
         with self.subTest("a child of an epic without a brief is listed"):
-            self.assertIn("Backlog · [STO-90] briefless child", texts)
+            self.assertIn("can-start · [STO-90] briefless child", texts)
 
     def test_open_children_of_a_closed_epic_are_listed(self):
         write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "closed")
-        self.tickets_file(STO_71={"title": "left over", "status": "Backlog", "epic": "STO-60"})
-        self.assertIn("Backlog · [STO-71] left over", self.texts(self.cli(), "Tickets"))
+        self.tickets_file(STO_71={"title": "left over", "stage": "can-start", "epic": "STO-60"})
+        self.assertIn("can-start · [STO-71] left over", self.texts(self.cli(), "Tickets"))
 
-    def test_an_old_list_is_marked_stale_and_the_status_map_sets_the_resolved_set(self):
-        self.config(ticketSystem={"statusMap": {"done": "Shipped"}})
-        self.tickets_file(synced=iso(60 * 24 * 8), STO_1={"title": "a", "status": "Shipped"},
-                          STO_2={"title": "b", "status": "Done"})
+    def test_an_old_list_is_marked_stale(self):
+        self.tickets_file(synced=iso(60 * 24 * 8), STO_1={"title": "a", "stage": "delivered"},
+                          STO_2={"title": "b", "stage": "blocked"})
         section = self.section(self.cli(), "Tickets")
-        self.assertEqual([l["text"] for l in section["lines"]], ["Done · [STO-2] b"])
+        self.assertEqual([l["text"] for l in section["lines"]], ["blocked · [STO-2] b"])
         self.assertTrue(section["note"].endswith("(stale)"), section["note"])
         self.assertEqual(section["lines"][0]["tag"], "stale")
 
@@ -492,6 +503,18 @@ class TicketTests(Repo):
         self.assertIsNone(self.section(self.cli(), "Tickets"))
         write(self.root / ".claude/notion-dev/tickets.json", "{nope")
         self.assertEqual([l["tag"] for l in self.section(self.cli(), "Tickets")["lines"]], ["warn"])
+
+    def test_a_list_from_notion_counts_as_none(self):
+        write(self.root / ".claude/notion-dev/tickets.json", json.dumps({
+            "version": 1, "database": "d", "synced": iso(), "pending": {}, "epics": {},
+            "tickets": {"STO-9": {"title": "nine", "status": "Done", "statusChanged": iso(1)}}}))
+        body = self.cli()
+        self.assertIsNone(self.section(body, "Tickets"))
+        self.assertNotIn("STO-9", json.dumps(body))
+
+    def test_an_issue_without_a_ticket_number_is_left_out(self):
+        self.tickets_file(STO_9={"title": "nine", "stage": "can-start"}, **{"": {"title": "typed on GitHub", "stage": "to-decide"}})
+        self.assertEqual(self.texts(self.cli(), "Tickets"), ["can-start · [STO-9] nine"])
 
 
 class DoneSinceTests(Repo):
@@ -502,14 +525,14 @@ class DoneSinceTests(Repo):
         run("merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=self.root)
         run("tag", "v1", cwd=self.root)
         run("push", "-q", "--tags", "origin", "main", cwd=self.root)
-        self.tickets_file(STO_1={"title": "new", "status": "Done", "statusChanged": iso(1), "url": "https://n/1"},
-                          STO_2={"title": "old", "status": "Done", "statusChanged": "2025-01-01T00:00:00Z"},
-                          STO_3={"title": "open", "status": "Backlog", "statusChanged": iso(1)})
+        self.tickets_file(STO_1={"title": "new", "stage": "done", "closed": iso(1), "url": "https://n/1"},
+                          STO_2={"title": "old", "stage": "done", "closed": "2025-01-01T00:00:00Z"},
+                          STO_3={"title": "open", "stage": "can-start", "closed": iso(1)})
         section = self.section(self.cli(), "Done since")
         texts = [l["text"] for l in section["lines"]]
         self.assertIn("Merge side (tag v1)", texts[0])
         self.assertNotIn("side work", " ".join(texts))
-        self.assertEqual(texts[-1], "[STO-1] new — Done")
+        self.assertEqual(texts[-1], "[STO-1] new — done")
         self.assertNotIn("old", " ".join(texts))
         self.assertNotIn("note", section)
         self.assertIsNone(self.section(self.cli(since="2099-01-01T00:00:00Z"), "Done since"))

@@ -241,10 +241,12 @@ assert_has "card.py: on Windows a source's bash is Git for Windows', located fro
   "$ND/scripts/card.py" 'ok, out, _ = git(["--exec-path"], root, timeout=GIT_FAST)'
 assert_has "card.py: a timed-out source's whole process tree is killed on Windows too" \
   "$ND/scripts/card.py" '["taskkill", "/T", "/F", "/PID", str(process.pid)]'
-assert_has "the ticket-list hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
-  "$ND/hooks/tickets-hook.sh" "sys.version_info[0] == 3"
-assert_has "the ticket-list hook wrapper tries python3, python and py in turn" \
-  "$ND/hooks/tickets-hook.sh" 'for candidate in python3 python py; do'
+assert_has "the tickets command probes python3 by running it, so a Windows Store stub is skipped" \
+  "$ND/bin/tickets" "sys.version_info >= (3, 8)"
+assert_has "the tickets command tries python3, python and py in turn" \
+  "$ND/bin/tickets" 'for candidate in python3 python py; do'
+assert_has "the tickets command sets \`MSYS_NO_PATHCONV\`, so a title starting with / is never rewritten to a path" \
+  "$ND/bin/tickets" 'export MSYS_NO_PATHCONV=1'
 assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \

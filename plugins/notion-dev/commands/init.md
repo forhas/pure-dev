@@ -393,16 +393,6 @@ A source is a read-only command the project card and `/notion-dev:status` run. A
 
 Append `{"name", "rank", "authoritativeFor", "read", "review"}` to the config's `sources[]` (`rank` ≥ 1; the higher wins when two disagree). Then smoke-test it: run its `read` from `<main>`, with `{since}` = today (`date +%Y-%m-%d`), `{python}` = `knowledge.python` and `{plugin}` = `${CLAUDE_PLUGIN_ROOT}/scripts`, and show the first line or the error. Run its `review` the same way and check that every block has a state and that an unsent draft, if the owner has one, reads `draft`. No output means nothing new. An error keeps the entry, shown to the owner (a `--dm` person with no DM channel yet passes `resolve` and fails here).
 
-### 9b. Ticket list
-
-Skip when no `mcp__notion__*` tool is available. Run one full ticket query over the data source, as `/notion-dev:status` step 1 does; take the property names from `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/notion_config.py" resolve --project <main>`:
-
-```sql
-SELECT url, "userDefined:<idProperty>" AS id, "<title property>" AS title, "<statusProperty>" AS status, "<typeProperty>" AS type, "<parentTaskProperty>" AS parent, "<epicMarkerProperty>" AS epic_marker FROM "collection://<dataSourceId>" LIMIT 1000
-```
-
-Only `ticketSystem.scopeProperties` adds a `WHERE`; never filter by status, and leave out a column the database lacks. The plugin's hook writes `tickets.json`; write nothing yourself. Confirm with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tickets.py" show --root <main>`.
-
 ### 9c. Card provider
 
 ```bash
@@ -484,7 +474,7 @@ Print a short summary:
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" unexclude --root <main>
    ```
-6. **Card.** Run steps 9b (ticket list), 9c (provider) and 9a (sources).
+6. **Card.** Run steps 9c (provider) and 9a (sources).
 7. **Report:** what changed; what to commit — `.claude/notion-dev.config.json` only; what was skipped, each with its command; a `drafts` folder, which nothing reads now; then step 9d's `cs` lines.
 
 ## Re-configuration behavior

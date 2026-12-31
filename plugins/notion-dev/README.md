@@ -294,26 +294,22 @@ fails the read, since there is no DM to read yet.
 
 ## Ticket list
 
-`.claude/notion-dev/tickets.json` in the main checkout (git-ignored) holds every ticket of the
-configured database: title, status, type, epic, link, and when its status last changed. The card's
-**Tickets** and **Done since** read it, so the card never has to call Notion.
+`.claude/notion-dev/tickets.json` in the main checkout (git-ignored) holds the tickets as GitHub had
+them at the last look. The card's **Tickets** and **Done since** read it, so the card works without a
+connection.
 
-Nobody writes it by instruction. A `PostToolUse` hook (`hooks/tickets-hook.sh`) reads each Notion
-tool call any session makes (fetch, query, create, update) and updates the tickets it saw. A full
-query of the database also sets the "as of" time and drops tickets that are gone.
-`/notion-dev:init` runs one full query to fill it; `/notion-dev:status` runs one at its start, so
-**Talk it through** always refreshes it. A response the hook cannot read changes nothing and is
-logged to the [issue log](#runtime-issue-log); it never fails the tool call.
+Every `tickets` command refreshes it, and so does **Talk it through** (`/notion-dev:status`). A
+ticket changed on GitHub shows on the card after the next of these. The Tickets section says
+"tickets as of <date>", and marks it stale after 7 days. With no list yet, the card has no Tickets
+section; `tickets list` makes one.
 
-With no `tickets.json` yet, the card has no Tickets section at all. `/notion-dev:init` (step 9b) or
-`/notion-dev:status` fills it.
+The `tickets` command is on the PATH of every Claude Code session with this plugin; `tickets --help`
+lists what it does. For a normal terminal (WSL or Git Bash), install a small launcher once. It finds
+the newest installed version by itself, so a plugin update does not break it. In a session, ask for:
 
-**It can be behind.** A ticket created or edited only in the Notion web app shows on the card after
-the next notion-dev command reads it. The Tickets section says "tickets as of <date>", and marks it
-stale after 7 days. To refresh, use **Talk it through** or run `/notion-dev:status`.
-From the main checkout, `<python> <plugin>/scripts/tickets.py show --root .` prints the list
-(`<python>` is your `knowledge.python`; `<plugin>` is the installed plugin's folder,
-`~/.claude/plugins/cache/pure-dev/notion-dev/<version>`). Or ask any session to run `tickets.py show`.
+```
+tickets install-launcher --dir ~/.local/bin
+```
 
 ## Upgrading from 3.x
 
@@ -692,13 +688,14 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 ├── .claude-plugin/plugin.json   # plugin manifest
 ├── agents/                      # reviewer, reviewer-light, scout, fact-checker
 ├── commands/                    # slash commands (init, create-task, ticket, finalize, next-task, run-epic, new-info, knowledge, status, align)
+├── bin/tickets                  # the `tickets` command, on the PATH of every session
 ├── hooks/                       # hooks.json and its scripts:
 │   ├── session-env.sh           #   SessionStart: session id, primary checkout, card provider
 │   ├── stop-guard.sh            #   Stop: the --non-interactive stop guard
-│   ├── new-info-hook.sh         #   PreToolUse on Skill + UserPromptSubmit: the new-info offer guard
-│   └── tickets-hook.sh          #   PostToolUse on Notion tools: keeps the ticket list
+│   └── new-info-hook.sh         #   PreToolUse on Skill + UserPromptSubmit: the new-info offer guard
 ├── references/                  # phase and step references — deliberately NOT under commands/, where every .md registers as a slash command
 ├── skills/
+│   ├── tickets/                 # when and how to use the `tickets` command
 │   ├── ticket-system/           # Notion ticket operations: SKILL.md dispatcher + references/
 │   ├── input-source/            # input adapters (prompt, existing-ticket, notion-page)
 │   ├── ticket-interviewer/      # depth-calibrated requirements interview (used by create-task)
@@ -713,7 +710,7 @@ Add a new source by creating `skills/input-source/<name>.md` matching the output
 │   ├── card.py                  #   the project card provider (and `publish`)
 │   ├── facts_card.py            #   the facts for the cs window's review
 │   ├── align.py                 #   checks and reports the fixes picked in the cs window
-│   ├── tickets.py               #   the on-disk ticket list
+│   ├── tickets.py               #   the `tickets` command and the cs window's ticket provider
 │   ├── slack_source.py          #   the Slack source: read, set-token, resolve
 │   └── migrate.py               #   the 3.x config and state migration init runs
 ├── schema/                      # notion-dev.config, card.v1 and facts-card.v1 schemas

@@ -22,22 +22,12 @@ cannot show; go on with the rest.
 
 ## 1. Refresh the ticket list
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ticket-system/references/query.md` for the call shape, then run
-one full ticket query over the configured data source. The plugin's hook takes the result and
-rewrites `tickets.json`; write nothing yourself.
-
-```sql
-SELECT url, "userDefined:<idProperty>" AS id, "<title property>" AS title, "<statusProperty>" AS status, "<typeProperty>" AS type, "<parentTaskProperty>" AS parent, "<epicMarkerProperty>" AS epic_marker FROM "collection://<dataSourceId>" LIMIT 1000
+```bash
+tickets list
 ```
 
-- With `ticketSystem.scopeProperties`, add `WHERE "<scope name>" = '<scope value>'` before the
-  LIMIT, further pairs joined with `AND`.
-- Filter nothing else, the status included: a status left out would drop its tickets from the list.
-- Leave out a column the live database does not have.
-- The LIMIT stays above the expected ticket count: a truncated answer is not a full one.
-
-Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tickets.py" show --root <main>`. A `synced` time
-that did not move means the list was not refreshed: report tickets `as of` the old time.
+It reads the tickets from GitHub and saves the list the card reads. It fails → report tickets
+`as of` the time the card names.
 
 ## 2. The card and the sources
 

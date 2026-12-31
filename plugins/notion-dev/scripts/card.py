@@ -218,7 +218,7 @@ TEXT_LIMIT = 240
 REASON_LIMIT = 400            # a failure reason can carry the command that fixes it
 TAGS = ("fact", "stale", "warn")
 ACTIONS = [{"label": "Talk it through", "prompt": "/notion-dev:status"}]
-RESOLVED_DEFAULTS = {"done": "Done", "cancelled": "Cancelled", "implemented": "Implemented"}
+RESOLVED = ("merged", "delivered", "done", "dropped")
 KEY_IN_TEXT = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 # `next_phase` composes these causes; a coordinator ended on one is waiting for the owner.
@@ -402,20 +402,18 @@ def epics(root):
     return section("Epics", lines)
 
 
-def resolved_statuses(root):
-    status_map = dictionary(dictionary(config(root).get("ticketSystem")).get("statusMap"))
-    return {status_map.get(key) or default for key, default in RESOLVED_DEFAULTS.items()}
-
-
 def ticket_list(root):
-    """(synced, {key: ticket}) from the on-disk list, or None when there is none."""
+    """(synced, {key: ticket}) from the list the `tickets` command saves, or None when there is none yet.
+    Version 1 was filled from Notion and counts as none. An issue without a ticket number is left out."""
     path = Path(root) / ".claude" / "notion-dev" / "tickets.json"
     if not path.is_file():
         return None
     body = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("tickets"), dict):
-        raise ValueError("tickets.json is not a version 1 ticket list")
-    return body.get("synced"), {k: v for k, v in body["tickets"].items() if isinstance(v, dict)}
+    if isinstance(body, dict) and body.get("version") == 1:
+        return None
+    if not isinstance(body, dict) or body.get("version") != 2 or not isinstance(body.get("tickets"), list):
+        raise ValueError("tickets.json is not a version 2 ticket list")
+    return body.get("synced"), {t["key"]: t for t in body["tickets"] if isinstance(t, dict) and t.get("key")}
 
 
 def natural(key):
@@ -430,17 +428,16 @@ def ticket_text(key, ticket):
 def tickets(root, shown=()):
     """Unresolved tickets no epic brief covers, by status: not a child of an epic whose brief is not closed,
     and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). An
-    epic container (`isEpic`) is not a ticket here. A child of an epic without a brief, or with a closed one, stays listed: nothing else would show it."""
+    epic container (`is_epic`) is not a ticket here. A child of an epic without a brief, or with a closed one, stays listed: nothing else would show it."""
     listed = ticket_list(root)
     if listed is None:
         return None
     synced, found = listed
     when = parse_iso(synced)
     stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
-    done = resolved_statuses(root)
     briefed = {epic_key(path) for path in brief_paths(root) if open_epic(path)}
-    rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
-                   if not t.get("isEpic") and str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
+    rows = sorted(((str(t.get("stage") or "?"), natural(k), k, t) for k, t in found.items()
+                   if not t.get("is_epic") and str(t.get("epic")) not in briefed and k not in shown and t.get("stage") not in RESOLVED), key=lambda row: row[:2])
     lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
              for status, _, key, t in rows]
     note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")
@@ -473,11 +470,10 @@ def done_since(root, since):
         listed = ticket_list(root)
     except (OSError, ValueError):
         listed = None                       # the Tickets section reports the broken list
-    done = resolved_statuses(root)
     for key, ticket in sorted((listed or (None, {}))[1].items(), key=lambda item: natural(item[0])):
-        changed = parse_iso(ticket.get("statusChanged"))
-        if after and changed and changed > after and ticket.get("status") in done:
-            lines.append(line("%s \u2014 %s" % (ticket_text(key, ticket), ticket["status"]), ref=ticket.get("url")))
+        changed = parse_iso(ticket.get("closed"))
+        if after and changed and changed > after and ticket.get("stage") in RESOLVED:
+            lines.append(line("%s \u2014 %s" % (ticket_text(key, ticket), ticket["stage"]), ref=ticket.get("url")))
     if not fetched and not lines:
         lines.append(line("nothing new on local refs", "stale"))
     return section("Done since", lines, None if fetched else "local refs")
@@ -664,9 +660,10 @@ def validate(body):
 
 
 def publish(root):
-    """Write `.claude/notion-dev/card-provider.json`, which tells `cs` how to run this script.
+    """Write `.claude/notion-dev/card-provider.json`, which tells `cs` how to run this script, the facts
+    and, in a project with its tickets on GitHub, the `tickets` command.
 
-    Only in a configured repository, and only when the argv differs from the file's: a plugin
+    Only in a configured repository, and only when a command differs from the file's: a plugin
     update moves this script, a config change moves the interpreter."""
     root = Path(root)
     settings = read_object(root / ".claude" / "notion-dev.config.json")
@@ -678,16 +675,18 @@ def publish(root):
     # An existing file is one executable (a Windows path may hold spaces); else words, `py -3`.
     words = [python] if os.path.isfile(python) else python.split()
     argv = [slashed(word) for word in words + [os.path.abspath(__file__)]]
-    facts = argv[:-1] + [slashed(Path(os.path.abspath(__file__)).with_name("facts_card.py"))]
+    beside = lambda name: argv[:-1] + [slashed(Path(os.path.abspath(__file__)).with_name(name))]
+    body = {"version": 1, "argv": argv, "facts": beside("facts_card.py")}
+    if dictionary(settings.get("tickets")):
+        body["tickets"] = beside("tickets.py") + ["rpc"]
     pointer = root / ".claude" / "notion-dev" / "card-provider.json"
     current = read_object(pointer) or {}
-    if current.get("version") == 1 and current.get("argv") == argv and current.get("facts") == facts:
+    if {name: value for name, value in current.items() if name != "written"} == body:
         return
     from runtime import atomic_json          # lazy: the card itself needs neither
     from workflow import local_dir
     local_dir(root)                          # creates the self-ignoring directory
-    atomic_json(pointer, {"version": 1, "argv": argv, "facts": facts,
-                          "written": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    atomic_json(pointer, dict(body, written=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
 
 
 def main(argv=None):

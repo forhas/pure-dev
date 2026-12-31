@@ -31,11 +31,10 @@ for name in status new-info knowledge create-task next-task; do
 done
 
 echo "== /notion-dev:init: the new steps =="
-IN=$ND/commands/init.md; LI=$(total_lines "$IN"); ST=$ND/commands/status.md
-assert_order "init.md order: write, sources, ticket list, provider, cs, commit" "$IN" 1 "$LI" \
+IN=$ND/commands/init.md; LI=$(total_lines "$IN")
+assert_order "init.md order: write, sources, provider, cs, commit" "$IN" 1 "$LI" \
   "write files" '^### 9[.] Write files$' \
   "sources" '^### 9a[.] Sources' \
-  "ticket list" '^### 9b[.] Ticket list$' \
   "provider" '^### 9c[.] Card provider$' \
   "cs" '^### 9d[.] The `cs` window$' \
   "commit" '^### 10[.] Commit'
@@ -52,13 +51,6 @@ assert_present "init.md: a new source is smoke-tested with \`{since}\` = today" 
   'smoke-test it: run its `read` from `<main>`, with `[{]since[}]` = today'
 assert_present "init.md: \`sources\` and \`priorityOrder\` survive the rewrite" "$IN" 1 "$LI" \
   '^\*\*Preserve `sources` and `priorityOrder`\*\*'
-QUERY=$(grep -c '^SELECT url, ' "$ST")
-if [ "$QUERY" = 1 ] && [ "$(grep -cxF -- "$(grep '^SELECT url, ' "$ST")" "$IN")" = 1 ]; then
-  ok "init.md seeds with status.md's ticket query, byte for byte"
-else
-  bad "init.md seeds with status.md's ticket query, byte for byte"
-fi
-assert_present "init.md: the seeded list is confirmed with tickets.py \`show\`" "$IN" 1 "$LI" 'scripts/tickets[.]py" show --root <main>'
 assert_present "init.md: the provider is written by card.py \`publish\`" "$IN" 1 "$LI" \
   '^python3 "[$][{]CLAUDE_PLUGIN_ROOT[}]/scripts/card[.]py" publish --root <main>$'
 assert_present "init.md: the cs check reads \`cs@pure-dev\` from \`CLAUDE_CONFIG_DIR\` settings" "$IN" 1 "$LI" \
@@ -82,7 +74,7 @@ assert_order "init.md migration order: config, items, sources, state, exclude, c
   "local branch" '^   git -C <main> branch -D carlos-state$' \
   "remote branch" '^   git -C <main> push origin --delete carlos-state$' \
   "exclude" 'scripts/migrate[.]py" unexclude --root <main>$' \
-  "card" '^6[.] \*\*Card[.]\*\* Run steps 9b .*, 9c .* and 9a ' \
+  "card" '^6[.] \*\*Card[.]\*\* Run steps 9c .* and 9a ' \
   "report" '^7[.] \*\*Report:\*\*'
 assert_present "init.md: each step is shown, then applied on the owner's yes" "$IN" "$S" "$E" \
   'Show each step before applying it and apply it on the owner.s yes'

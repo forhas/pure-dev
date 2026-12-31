@@ -37,10 +37,10 @@ class EndToEndTest(HomeCase):
         self.write(root / ".claude/notion-dev.config.json", json.dumps({
             "project": {"name": "Shop", "key": "SHOP"},
             "sources": [{"name": "Client mail", "rank": 1, "read": "true", "review": "cat mail.txt"}]}))
-        ticket = lambda title, status, **more: dict({"title": title, "status": status}, **more)
-        self.write(root / ".claude/notion-dev/tickets.json", json.dumps({"version": 1, "synced": "2026-12-30T09:00:00Z", "tickets": {
-            "SHOP-40": ticket("Export timeouts", "In Progress", isEpic=True),
-            "SHOP-44": ticket("Watch the timeouts", "In Progress", epic="SHOP-40")}}))
+        ticket = lambda key, title, **more: dict({"key": key, "title": title, "stage": "in-progress"}, **more)
+        self.write(root / ".claude/notion-dev/tickets.json", json.dumps({"version": 2, "synced": "2026-12-30T09:00:00Z", "tickets": [
+            ticket("SHOP-40", "Export timeouts", is_epic=True),
+            ticket("SHOP-44", "Watch the timeouts", epic="SHOP-40")]}))
         self.write(root / ".claude/notion-dev/card-provider.json", json.dumps({
             "version": 1, "argv": [sys.executable, str(PROVIDER.with_name("card.py"))], "facts": [sys.executable, str(PROVIDER)]}))
         self.write(root / "knowledge/epic/SHOP-40-export.md", BRIEF)

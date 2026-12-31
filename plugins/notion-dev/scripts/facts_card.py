@@ -56,7 +56,7 @@ def logical(rows, heading):
     return found
 
 
-def read_epics(root, listed, resolved, warnings):
+def read_epics(root, listed, warnings):
     """(epics, {ticket: why it is blocked}, {tickets in progress}) from the briefs, then the list."""
     epics, blocked, claimed = [], {}, set()
     for path in card.brief_paths(root):
@@ -82,9 +82,9 @@ def read_epics(root, listed, resolved, warnings):
                 claimed.update(a or b for a, b in IN_PROGRESS.findall(row[len("In progress: "):]))
     known = {e["key"] for e in epics}
     for key, ticket in listed.items():
-        if ticket.get("isEpic") and key not in known:
+        if ticket.get("is_epic") and key not in known:
             epics.append({"id": "epic:" + key, "key": key, "title": str(ticket.get("title") or ""),
-                          "open": ticket.get("status") not in resolved, "brief_date": "", "next": [], "threads": []})
+                          "open": ticket.get("stage") not in card.RESOLVED, "brief_date": "", "next": [], "threads": []})
     return sorted(epics, key=lambda e: card.natural(e["key"])), blocked, claimed
 
 
@@ -148,16 +148,15 @@ def facts(root, since, now=None):
                background("done", lambda: card.done_since(root, since)),
                background("sources", lambda: read_sources(root, now))]
     synced, listed = attempt(warnings, "The ticket list", None, lambda: card.ticket_list(root)) or ("", {})
-    resolved = card.resolved_statuses(root)
-    epics, blocked, claimed = read_epics(root, listed, resolved, warnings)
+    epics, blocked, claimed = read_epics(root, listed, warnings)
     for item in items:
         if item["kind"] != "leftover-worktree":
             claimed.update([item["ticket"]] if item.get("ticket") else item.get("tickets", []))
     tickets = [{"id": "ticket:" + key, "key": key, "title": str(t.get("title") or ""),
-                "status": str(t.get("status") or ""), "resolved": t.get("status") in resolved,
+                "status": str(t.get("stage") or ""), "resolved": t.get("stage") in card.RESOLVED,
                 "epic": str(t.get("epic") or ""), "url": str(t.get("url") or ""), "claimed": key in claimed,
                 "blocked": blocked.get(key, "")}
-               for key, t in sorted(listed.items(), key=lambda i: card.natural(i[0])) if not t.get("isEpic")]
+               for key, t in sorted(listed.items(), key=lambda i: card.natural(i[0])) if not t.get("is_epic")]
     for thread in threads:
         thread.join()
     if isinstance(slow["gh"], Exception):
