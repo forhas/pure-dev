@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Every ticket change and its rules: read GitHub, check, write only what is missing, read back.
 
+Other windows, machines and people change tickets at the same time. So a write says only what it means
+(one label, not the list), a refused write is looked at again before it is reported, and text and
+claims are compared with what this call saw first.
+
 So a change that already holds writes nothing, and one that stopped halfway is finished by running it
 again. A method returns Result, or raises Refused (with one sentence for the person) or
 github.Unavailable. A ticket is named by its key, or as "#31" by its issue number while it has no key.
@@ -18,6 +22,7 @@ import platform
 import re
 import subprocess
 import time
+from urllib.parse import quote
 import uuid
 
 from card import brief_paths, config, dictionary, read_object
@@ -25,6 +30,7 @@ import github as transport
 from github import Rejected, Unavailable
 import ticket_model as model
 
+NO_COMMIT = "0" * 40
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CLAIMS = "notion-dev/claims/"
 ACTIVITY = """query Activity($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
@@ -32,6 +38,9 @@ ACTIVITY = """query Activity($owner:String!,$name:String!,$cursor:String){reposi
     nodes{prefix name target{... on Commit{committedDate}}}}
   pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC}){
     nodes{url updatedAt headRefName isCrossRepository}}}}"""
+# Changes a reference only if it is still at beforeOid; NO_COMMIT as afterOid deletes it.
+UPDATE_REFS = """mutation UpdateRefs($repository:ID!,$refs:[RefUpdate!]!){
+  updateRefs(input:{repositoryId:$repository,refUpdates:$refs}){clientMutationId}}"""
 BRANCH_RE = re.compile(r"ticket/(" + model.KEY + r")(?:-|$)")
 TYPES = ("feature", "bug", "improvement", "research", "internal")
 MOVES = ("to-decide", "ready", "in-progress", "merged", "dropped")
@@ -43,8 +52,9 @@ CHILD_LIMIT = 100
 AGAIN = "The change may be half made: run it again, nothing is done twice."
 
 Result = namedtuple("Result", "ok message tickets undo")
-# What a change hands back: issue numbers, undo, and a sentence instead of or after the ticket's stage.
-Done = namedtuple("Done", "numbers undo say extra", defaults=(None, "", ""))
+# What a change hands back: issue numbers, undo, a sentence instead of or after the ticket's stage, and
+# a last check of what was read back.
+Done = namedtuple("Done", "numbers undo say extra check", defaults=(None, "", "", None))
 
 
 class Refused(ValueError):
@@ -56,7 +66,7 @@ class Refused(ValueError):
 
 
 class Raced(Refused):
-    """Somebody else was faster; one more look decides."""
+    """Somebody else was faster, or so it seems: another look decides."""
 
 
 def _joined(*sentences):
@@ -81,6 +91,15 @@ def _seen(ticket):
     """What an editor saw. Unlike `text_sha` it covers ticks, so one made meanwhile is noticed."""
     text = "\n".join([ticket["title"].strip(), model.requirements(ticket["body"])])
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def _plain(ticket):
+    """The fingerprint without the key, which accepting may add."""
+    return model.fingerprint(ticket["title"], ticket["body"])
+
+
+def _exact(text):
+    return "\n".join(model._lines(text)).strip()
 
 
 class Store:
@@ -109,11 +128,17 @@ class Store:
         """The Board, read now. It is worth having even when it cannot be saved."""
         with self._plainly():
             self._read()
+            self._compose()
         self._save()
         return self.board
 
     def cached(self):
         """The last Board that was saved, or None. Its `synced` says how old it is."""
+        board = self._saved()
+        return {name: value for name, value in board.items() if name not in ("began", "change")} if board else None
+
+    def _saved(self):
+        """The file: the Board, plus when its reading began and whether it is a change's read-back."""
         board = read_object(self.path)
         return board if board and board.get("version") == 2 and board.get("repo") == self.settings["repo"] else None
 
@@ -122,6 +147,7 @@ class Store:
         with self._plainly():
             self._read()
             ticket = self._subject(key, keyless=True)
+            self._compose()
         self._save()
         return {"ticket": self._row(ticket["number"]), "text": self._text(ticket)}
 
@@ -139,8 +165,9 @@ class Store:
         return self.github.graphql(query, dict(variables, owner=owner, name=name))
 
     def _read(self):
-        """One call per 100 issues, one for the claims and one for each claim; one more if work is in progress."""
-        self.at, nodes, cursor = self.now(), [], None
+        """One call per 100 issues, one for the claims and one for each new claim."""
+        self.at, self.stale, self.claims_stale = self.now(), set(), False
+        self.began, nodes, cursor = self.at, [], None
         while True:
             data = self._ask(model.QUERY, cursor=cursor)
             page = data["repository"]["issues"]
@@ -148,22 +175,52 @@ class Store:
             if not page["pageInfo"]["hasNextPage"]:
                 break
             cursor = page["pageInfo"]["endCursor"]
-        self.viewer = data["viewer"]["login"]
+        self.viewer, self.repository = data["viewer"]["login"], data["repository"]["id"]
         self.all_nodes = nodes
         self.nodes = {node["number"]: node for node in nodes if isinstance(node, dict) and "number" in node}
-        self.claims = {}
-        for ref in self.github.rest("GET", "git/matching-refs/" + CLAIMS):
-            self.claims[ref["ref"].rsplit("/", 1)[1]] = self._claim_of(ref["object"]["sha"])
+        self._read_claims()
+        self._complete()
+
+    def _read_claims(self):
+        self.claims = {ref["ref"].rsplit("/", 1)[1]: self._claim_of(ref["object"]["sha"])
+                       for ref in self.github.rest("GET", "git/matching-refs/" + CLAIMS)}
+        self.claims_stale = False
+
+    def _look(self):
+        """Read back what this call wrote to, with what others changed last: one call instead of all."""
+        self.at, numbers, fresh = self.now(), sorted(self.stale), {}
+        for start in range(0, len(numbers) or 1, 50):
+            found = self._ask(model.look_query(numbers[start:start + 50]))["repository"]
+            for node in found.pop("recent")["nodes"] + list(found.values()):
+                fresh[node["number"]] = node
+        self.nodes.update(fresh)
+        self.all_nodes = [fresh.pop(node["number"], node) if isinstance(node, dict) and "number" in node else node
+                          for node in self.all_nodes] + list(fresh.values())
+        for number in self.nodes:       # what the others say about these issues
+            for linked in self._blockers(number):
+                if linked["number"] in self.nodes:
+                    there = self.nodes[linked["number"]]
+                    linked.update({name: there[name] for name in ("title", "state", "stateReason")})
+        self.stale = set()
+        if self.claims_stale:
+            self._read_claims()
+        self._complete()
+
+    def _complete(self):
+        """Parse, with the further comments that decide about acceptance or show work."""
         self._parse()
         while True:
-            short = set(model.incomplete(nodes, self.settings)) | {
+            short = set(model.incomplete(self.all_nodes, self.settings)) | {
                 t["number"] for t in self.tickets if t["stage"] == "in-progress"
                 and self.nodes[t["number"]]["comments"]["pageInfo"]["hasNextPage"]}
             if not short:
-                break
+                return
             for number in short:
                 self._page(number)
             self._parse()
+
+    def _compose(self):
+        """The Board of what was read; one more call if work is in progress."""
         self.board = dict(model.board(self.tickets, self._activity(), self.at), repo=self.settings["repo"],
                           owner=self.settings["owner"], delivers=self.settings["delivers"])
 
@@ -215,16 +272,36 @@ class Store:
         return next(row for row in self.board["tickets"] if row["number"] == number)
 
     def _save(self):
-        """Write the list for the window; "" or why it could not be saved."""
+        """Write the list for the window; "" or why it could not be saved.
+
+        A list is worth what its reading saw. A plain look gives way to one that began later, and to a
+        change's read-back in any doubt. A change knows only its own part anew: if another list was saved
+        meanwhile, it reads all again, so that neither change is missing."""
         from runtime import atomic_json, state_lock
         from workflow import local_dir
+        fine = lambda moment: moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        change = part = self.made
+        # A look that began before the last write must not replace this list.
+        stamp = self.written if change else self.began
         try:
             local_dir(self.root)
-            with state_lock(self.path.with_suffix(".lock"), 10):
-                known = (self.cached() or {}).get("synced", "")
-                # A read that began earlier but ended later must not win; a list from the future is a wrong clock.
-                if not self.board["synced"] < known <= model._stamp(self.now()):
-                    atomic_json(self.path, self.board)
+            for _ in range(2):
+                with state_lock(self.path.with_suffix(".lock"), 10):
+                    known = self._saved() or {}
+                    there = known.get("began", "")
+                    if there > fine(self.now()):
+                        there = ""      # from the future: a clock was wrong
+                    if part:
+                        late = there >= fine(self.began)
+                    else:
+                        late = there > fine(stamp) or there == fine(stamp) and known.get("change", False) and not change
+                    if not late:
+                        atomic_json(self.path, dict(self.board, began=fine(stamp), change=change))
+                if not late or not part:
+                    break
+                self._read()
+                self._compose()
+                part, stamp = False, self.began
         except (OSError, ValueError) as error:
             return "The list on this machine could not be saved (%s)." % error
         return ""
@@ -233,7 +310,8 @@ class Store:
 
     @contextmanager
     def _plainly(self):
-        self.wrote, self.hint = False, AGAIN
+        """`wrote`: a write was tried. `made`: one was, or may have been, taken by GitHub."""
+        self.wrote, self.made, self.hint = False, False, AGAIN
         try:
             yield
         except Rejected as error:
@@ -242,35 +320,87 @@ class Store:
                     error.message, self.settings["repo"])
             else:
                 why = "GitHub refused this: " + error.message
-            raise Refused(_joined(why, self.hint if self.wrote else ""))
+            raise Refused(_joined(why, self.hint if self.made else ""))
         except Unavailable as error:
-            raise Unavailable(_joined(str(error), self.hint) if self.wrote else str(error), error.until)
+            raise Unavailable(_joined(str(error), self.hint) if self.made else str(error), error.until)
 
-    def _write(self, method, path, body=None):
-        self.wrote = True
-        return self.github.rest(method, path, body)
+    def _write(self, method, path, body=None, number=None):
+        """`number`: an issue it changes that the path does not name."""
+        return self._sent((method, path, body), number, lambda: self.github.rest(method, path, body))
+
+    def _sent(self, request, number, send):
+        issue = re.match(r"issues/([0-9]+)", request[1])
+        self.wrote, self.last = True, repr(request)
+        try:
+            reply = send()
+        except Unavailable:
+            self.made = True
+            raise
+        finally:
+            self.stale.update(n for n in (number, issue and int(issue.group(1))) if n)
+            self.written = self.now()
+        self.made = True
+        return reply
 
     def _run(self, attempt):
-        """`attempt` writes only what is missing. So when a reply is lost, looking again and going on is
-        safe: nothing is repeated blindly."""
+        """`attempt` writes only what is missing, so looking again and going on is safe. That is done once
+        after a lost reply, and after a refused write as long as it is not the same one again: another
+        window may have made the same change."""
         with self._plainly():
-            self.first = None
-            for last in (False, True):
+            self.first, self.own, self.unlabelled = None, None, set()
+            lost, failed = False, set()
+            while True:
                 try:
                     self._read()
                     if self.first is None:
-                        self.first = (self.by_number, self.nodes, self.claims)
+                        self.first = (self.by_number, dict(self.nodes), self.claims)
                     done = attempt()
-                    if self.wrote:
-                        self._read()
+                    self._read_back(done)
                     break
-                except (transport.Broken, Raced):
-                    if last or not self.wrote:
+                except transport.Broken:
+                    if lost or not self.wrote:
                         raise
+                    lost = True
+                except (Raced, Rejected) as error:
+                    raced = isinstance(error, Raced)
+                    what = str(error) if raced else self.last if self.wrote else None
+                    if what is None or what in failed or not raced and error.status not in (404, 409, 422):
+                        raise
+                    failed.add(what)
+                except Refused:
+                    for ticket in self.tickets:     # a claim made by this call does not outlive its refusal
+                        if self.own and self.claims.get(ticket["key"], {}).get("sha") == self.own:
+                            self._free(ticket)
+                    raise
         trouble = self._save()
         rows = [self._row(number) for number in done.numbers]
         message = _joined(done.say or self._stage(rows[0]), done.extra, trouble)
         return Result(True, message, rows, done.undo)
+
+    def _read_back(self, done):
+        if self.stale or self.claims_stale:
+            self._look()
+        for number in self.unlabelled:      # somebody claimed it while this call took the label off
+            ticket = self.by_number[number]
+            if ticket["open"] and ticket["key"] in self.claims:
+                self._label(ticket, "in progress")
+        for number in done.numbers:
+            self._single(number)
+        if done.check:
+            done.check()
+        if self.stale or self.claims_stale:
+            self._look()
+        self._compose()
+
+    def _single(self, number):
+        """Of equal comments that two windows made at once, the first stays."""
+        seen, comments = set(), self.nodes[number]["comments"]["nodes"]
+        for comment in sorted(comments, key=lambda c: c["databaseId"]):
+            if model.marked(comment["body"])[0]:
+                same = ((comment["author"] or {}).get("login"), _exact(comment["body"]))
+                if same in seen:
+                    self._forget(number, [comment])
+                seen.add(same)
 
     def _was(self, ticket):
         """The ticket as this call found it, also after a lost reply."""
@@ -392,18 +522,32 @@ class Store:
 
     # ---- writes, each only if needed ----
 
-    def _set(self, ticket, add=(), drop=(), **fields):
-        """One PATCH for everything about the issue itself."""
-        node = self.nodes[ticket["number"]]
-        have = _labels(node)
-        labels = [name for name in have if name.lower() not in drop]
-        labels += [name for name in add if name not in [label.lower() for label in labels]]
-        body = {name: value for name, value in fields.items() if name not in ("title", "body")
-                or value != (node[name] or "")}
-        if labels != have:
-            body["labels"] = labels
-        if body:
-            self._write("PATCH", "issues/%d" % ticket["number"], body)
+    def _patch(self, ticket, **fields):
+        if fields:
+            self._write("PATCH", "issues/%d" % ticket["number"], fields)
+
+    def _retext(self, ticket, title=None, body=None):
+        """GitHub cannot be asked to change a text only if it is still the same, so look right before."""
+        node, path = self.nodes[ticket["number"]], "issues/%d" % ticket["number"]
+        fields = {name: value for name, value in (("title", title), ("body", body))
+                  if value is not None and value != (node[name] or "")}
+        if fields:
+            live = self.github.rest("GET", path)
+            if any(_exact(live[name]) != _exact(node[name]) for name in ("title", "body")):
+                raise Raced("The text of %s is being changed by somebody else: run it again." % self._name(ticket))
+            self._write("PATCH", path, fields)
+
+    def _has(self, ticket, name):
+        return name in [label.lower() for label in _labels(self.nodes[ticket["number"]])]
+
+    def _label(self, ticket, name):
+        if not self._has(ticket, name):
+            self._write("POST", "issues/%d/labels" % ticket["number"], {"labels": [name]})
+
+    def _unlabel(self, ticket, name):
+        for label in _labels(self.nodes[ticket["number"]]):
+            if label.lower() == name:
+                self._write("DELETE", "issues/%d/labels/%s" % (ticket["number"], quote(label, safe="")))
 
     def _comment(self, ticket, kind, ident, text):
         """The one comment with this marker."""
@@ -411,45 +555,56 @@ class Store:
             line = model.marker(kind, ident)
         except ValueError:
             raise Refused("%s cannot be the id of a comment: use letters, digits and : . _ - only." % (ident or '""'))
-        body = self._fits(line + "\n" + "\n".join(model._lines(text)).strip())
+        body = self._fits(line + "\n" + _exact(text))
         for comment in self.nodes[ticket["number"]]["comments"]["nodes"]:
             if model.marked(comment["body"]) == (kind, ident):
-                if "\n".join(model._lines(comment["body"])).strip() != body:
-                    self._write("PATCH", "issues/comments/%d" % comment["databaseId"], {"body": body})
+                if _exact(comment["body"]) != body:
+                    self._write("PATCH", "issues/comments/%d" % comment["databaseId"], {"body": body}, ticket["number"])
                 return
         self._write("POST", "issues/%d/comments" % ticket["number"], {"body": body})
 
     def _note(self, ticket, text):
-        text = "\n".join(model._lines(text)).strip()
+        text = _exact(text)
         self._comment(ticket, "note", hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:32], text)
 
     def _approve(self, ticket, wanted):
         """The owner's one acceptance comment holds this fingerprint."""
         given = model.acceptances(self.nodes[ticket["number"]], self.settings["owner"])
-        stale = [comment for comment, found in given if found != wanted]
+        stale, made = [comment for comment, found in given if found != wanted], None
         if len(stale) == len(given):
             body = {"body": model.marker("accept", wanted) + "\nAccepted."}
             if stale:
-                self._write("PATCH", "issues/comments/%d" % stale.pop(0)["databaseId"], body)
+                self._write("PATCH", "issues/comments/%d" % stale.pop(0)["databaseId"], body, ticket["number"])
             else:
-                self._write("POST", "issues/%d/comments" % ticket["number"], body)
-        self._forget(stale)
+                made = self._write("POST", "issues/%d/comments" % ticket["number"], body)
+        self._forget(ticket["number"], stale)
+        return made
 
-    def _forget(self, comments):
+    def _withdraw(self, ticket):
+        """No acceptance is left, and one comment says so: a repeated `create` must not accept again."""
+        given = [c for c, _ in model.acceptances(self.nodes[ticket["number"]], self.settings["owner"])]
+        if given and model.marked(given[0]["body"])[1] != model.WITHDRAWN:
+            self._write("PATCH", "issues/comments/%d" % given[0]["databaseId"], {
+                "body": model.marker("accept", model.WITHDRAWN) + "\nNo longer accepted."}, ticket["number"])
+        self._forget(ticket["number"], given[1:])
+
+    def _forget(self, number, comments):
         for comment in comments:
-            self._write("DELETE", "issues/comments/%d" % comment["databaseId"])
+            self._write("DELETE", "issues/comments/%d" % comment["databaseId"], number=number)
 
     def _join(self, number, database_id, epic):
         if number not in self._children(epic):
             self._write("POST", "issues/%d/sub_issues" % epic["number"],
-                        {"sub_issue_id": database_id, "replace_parent": True})
+                        {"sub_issue_id": database_id, "replace_parent": True}, number)
 
     def _leave(self, ticket):
         epic = self._find(ticket["epic"])
         self._write("DELETE", "issues/%d/sub_issue" % epic["number"], {"sub_issue_id": ticket["id"]})
+        self.stale.add(ticket["number"])
 
     def _wait(self, ticket, blockers):
-        there = [blocker["number"] for blocker in self._blockers(ticket["number"])]
+        number = ticket["number"]
+        there = [b["number"] for b in self._blockers(number)] if number in self.nodes else []      # or just made
         for blocker in blockers:
             if blocker["number"] not in there:
                 try:
@@ -458,13 +613,16 @@ class Store:
                 except Rejected as error:
                     if error.status != 422:
                         raise
-                    raise Refused("%s cannot wait for %s: GitHub says %s" % (
+                    raise Raced("%s cannot wait for %s: GitHub says %s" % (
                         ticket["key"], self._name(blocker), error.message))
 
     def _blockers(self, number):
         """What an issue waits for, as far as it is in this repository."""
         node = self.nodes[number]
-        return [linked for linked in node["blockedBy"]["nodes"] if not model._foreign(linked, node)]
+        try:
+            return [linked for linked in node["blockedBy"]["nodes"] if not model._foreign(linked, node)]
+        except (KeyError, TypeError):
+            return []       # a broken issue has a row that says so
 
     def _settle(self, number, moved):
         """No two issues keep one key: the one with the higher issue number takes the next. An issue that
@@ -483,12 +641,11 @@ class Store:
             else:
                 self._number(ticket)
                 moved, waited = True, False
-            self._read()
+            self._look()
         raise Raced("Other tickets are being created at the same moment: run it again.")
 
     def _number(self, ticket):
-        self._write("PATCH", "issues/%d" % ticket["number"], {
-            "title": "[%s] %s" % (model.next_key(self.tickets, self.settings["key"]), ticket["title"].strip())})
+        self._retext(ticket, "[%s] %s" % (model.next_key(self.tickets, self.settings["key"]), ticket["title"].strip()))
 
     # ---- claims ----
 
@@ -498,14 +655,17 @@ class Store:
             place += " in " + claim["checkout"]
         return "%s is in progress on %s since %s" % (ticket["key"], place, _when(claim["at"]))
 
+    def _unaccepted(self, ticket):
+        return ("The text of %s changed since it was accepted: read it and accept it again."
+                if ticket["accepted"] == "changed" else "%s is not accepted: accept it first.") % self._name(ticket)
+
     def _may_take(self, ticket, take_over=False):
         self._no_epic(ticket, "is not worked on itself: take one of its tickets")
         key, held = ticket["key"], self.claims.get(ticket["key"])
+        if ticket["accepted"] != "yes":
+            raise Refused(self._unaccepted(ticket))
         if held and ticket["claim"]["mine"]:
             return
-        if ticket["accepted"] != "yes":
-            raise Refused(("The text of %s changed since it was accepted: read it and accept it again."
-                           if ticket["accepted"] == "changed" else "%s is not accepted: accept it first.") % key)
         # Taking over is about the claim the caller saw, not one that somebody made since.
         if held and not (take_over and held["sha"] == self.first[2].get(key, {}).get("sha")):
             raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over.")
@@ -517,9 +677,10 @@ class Store:
         if not (held and ticket["claim"]["mine"]):
             claim = dict(self.me, run=str(run), at=model._stamp(self.now()))
             # The former claim as parent makes GitHub refuse the update if that claim was replaced meanwhile.
+            message = json.dumps(claim, ensure_ascii=False, sort_keys=True)
             sha = self._write("POST", "git/commits", {
-                "message": json.dumps(claim, ensure_ascii=False, sort_keys=True), "tree": EMPTY_TREE,
-                "parents": [held["sha"]] if held else []})["sha"]
+                "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
+            self.commits[sha], self.own, self.claims_stale = message, sha, True
             try:
                 if held:
                     self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
@@ -530,16 +691,47 @@ class Store:
                     raise
                 raise Raced("%s was taken by another machine at the same moment: run it again." % key)
             held = dict(claim, sha=sha)
-        self._set(ticket, add=("in progress",), drop=("delivered",), **self._opening(ticket))
+        self._patch(ticket, **self._opening(ticket))
+        self._unlabel(ticket, "delivered")
+        self._label(ticket, "in progress")
         self._comment(ticket, "claim", held["sha"], "In progress on %s since %s." % (held["machine"], held["at"]))
 
+    def _taken(self, number):
+        """What was read back: the ticket may have been closed, changed or taken over meanwhile."""
+        ticket = self.by_number[number]
+        held = self.claims.get(ticket["key"])
+        if ticket["open"] and ticket["accepted"] == "yes" and held and ticket["claim"]["mine"]:
+            return self._label(ticket, "in progress")
+        self._open(ticket)
+        if ticket["accepted"] != "yes":
+            raise Refused(self._unaccepted(ticket))
+        raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over." if held else
+                      "The claim of %s was given up meanwhile: run it again." % ticket["key"])
+
     def _free(self, ticket):
-        if ticket["key"] in self.claims:
-            try:
-                self._write("DELETE", "git/refs/" + CLAIMS + ticket["key"])
-            except Rejected as error:
-                if error.status not in (404, 422):      # gone already
-                    raise
+        """Give up the claim this call found or made, then the label; never a newer claim or its label."""
+        key, now = ticket["key"], self.claims.get(ticket["key"])
+        if now:
+            if now["sha"] not in (self.own, self.first[2].get(key, {}).get("sha")) or not self._unclaim(key, now["sha"]):
+                return
+        if self._has(ticket, "in progress"):
+            self.unlabelled.add(ticket["number"])
+            self.claims_stale = True        # the read-back shows a claim made since
+            self._unlabel(ticket, "in progress")
+
+    def _unclaim(self, key, sha):
+        """Whether the claim is gone; False if a newer one is there."""
+        ref, self.claims_stale = "refs/" + CLAIMS + key, True
+        try:
+            self._sent(("mutation", ref, sha), None, lambda: self.github.graphql(UPDATE_REFS, {
+                "repository": self.repository, "refs": [{"name": ref, "beforeOid": sha, "afterOid": NO_COMMIT}]}))
+        except Rejected:        # the error does not say why, the reference does
+            self._read_claims()
+            if self.claims.get(key, {}).get("sha") == sha:
+                raise
+            self.claims_stale = True
+            return key not in self.claims
+        return True
 
     # ---- undo ----
 
@@ -571,23 +763,32 @@ class Store:
 
         def attempt():
             number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))), default=None)
-            found = self.by_number.get(number)
-            if found and (found["accepted"] != "no" or not found["open"]):
-                return Done([number], None if number in self.first[0] else     # finished before
-                            self._request("move", found, to="dropped"))
+            found = self._subject("#%d" % number, keyless=True) if number else None
+            if found and (not found["open"] or [c for c in self.nodes[number]["comments"]["nodes"]
+                                                if model.marked(c["body"])[0] == "accept"]):
+                # Finished before. What was changed or withdrawn since is the owner's.
+                return Done([number], None if number in self.first[0] else self._request("move", found, to="dropped"))
             above = self._epic(epic, found, kind == "epic") if epic else None
             blockers = [self._find(key) for key in _listed(waits_for)]
-            if not found:
+            if found:
+                name, database_id = found["key"], found["id"]
+            else:
+                name = model.next_key(self.tickets, self.settings["key"])
+                self._once(once, "Look at `tickets list` first: %s may be there already, and running this again could "
+                                 "make a second ticket" % name)
                 made = self._write("POST", "issues", {
-                    "title": "[%s] %s" % (model.next_key(self.tickets, self.settings["key"]), title), "body": text,
+                    "title": "[%s] %s" % (name, title), "body": text,
                     "labels": ["epic" if kind == "epic" else "type: " + kind]})
-                number = made["number"]
-                self._read()
+                number, database_id = made["number"], made["id"]
+                self.stale.add(number)
+            self._once(once, "%s was created but may not be finished: look at it with `tickets show %s`, and do not "
+                             "create it again" % (name, name))
+            if above:
+                self._join(number, database_id, self.by_number[above["number"]])
+            self._wait({"number": number, "key": name}, blockers)
+            self._look()
             self._settle(number, False)
             ticket = self.by_number[number]
-            if above:
-                self._join(number, ticket["id"], self.by_number[above["number"]])
-            self._wait(ticket, blockers)
             undo = None if number in self.first[0] else self._request("move", ticket, to="dropped")
             if to_decide:
                 return Done([number], undo)
@@ -595,9 +796,20 @@ class Store:
                 return Done([number], undo, extra=self._only_owner())
             if ticket["text_sha"] != model.fingerprint("[%s] %s" % (ticket["key"], title), text):
                 return Done([number], undo, extra="Its text was changed meanwhile, so read it and accept it.")
-            self._approve(ticket, ticket["text_sha"])
+            made = self._approve(ticket, ticket["text_sha"])
+            if made:        # read a moment ago, and the reply shows the only thing that is new
+                self.nodes[number]["comments"]["nodes"].append({
+                    "databaseId": made["id"], "author": made["user"], "editor": None, "body": made["body"],
+                    "createdAt": made["created_at"], "updatedAt": made["updated_at"]})
+                self.stale.discard(number)
+                self._parse()
             return Done([number], undo)
         return self._run(attempt)
+
+    def _once(self, once, hint):
+        """Only a request with an id of its own is safe to run again."""
+        if not once:
+            self.hint = hint
 
     def edit(self, key, title=None, type=None, epic=None, body=None, seen=None):
         """`epic` "none" takes the ticket out of its epic. `seen` is `show(key)["text"]["seen"]`."""
@@ -612,38 +824,41 @@ class Store:
             if text != live:
                 new_body = self._with_kept(text, new_body)
             retitled = (new_title, new_body) != (node["title"], node["body"] or "")
-            if retitled and seen is not None and seen != _seen(ticket):
+            wanted = model.fingerprint(new_title, new_body)
+            given = model.acceptances(node, self.settings["owner"])
+            if retitled and (_seen(self._was(ticket)) if seen is None else seen) != _seen(ticket):
+                if self.wrote:      # accepted in advance, and not going to be there
+                    self._forget(number, [comment for comment, found in given if found == wanted])
                 raise Refused("The text of %s changed since you opened it: put your change into the newer text "
                               "and save again." % ticket["key"], self._text(ticket))
-            drop, add = (), ()
+            kind = None
             if type is not None:
                 kind = self._type(type)
                 if (kind == "epic") != ticket["is_epic"]:
                     raise Refused("A ticket cannot become an epic, nor an epic a ticket: create a new one.")
-                if kind != "epic" and kind != ticket["type"]:
-                    drop = [label.lower() for label in _labels(node) if label.lower().startswith("type:")]
-                    add = ("type: " + kind,)
             leaves = epic is not None and str(epic).strip().lower() in ("", "none")
             above = self._epic(epic, ticket, ticket["is_epic"]) if epic is not None and not leaves else None
 
-            wanted = model.fingerprint(new_title, new_body)
             renew = retitled and ticket["accepted"] == "yes" and self._is_owner()
-            given = [found for _, found in model.acceptances(node, self.settings["owner"])]
-            if renew and wanted not in given:
+            if renew and wanted not in [found for _, found in given]:
                 # Accept the new text before it is there: stopping in between never costs the acceptance.
                 self._write("POST", "issues/%d/comments" % number, {
                     "body": model.marker("accept", wanted) + "\nAccepted."})
-            self._set(ticket, add, drop, title=new_title, body=new_body)
+            self._retext(ticket, new_title, new_body)
             if renew or not retitled and ticket["accepted"] == "yes":
-                self._forget(comment for comment, found in model.acceptances(node, self.settings["owner"])
-                             if found != wanted)
+                self._forget(number, [comment for comment, found in given if found != wanted])
+            if kind and kind != "epic":
+                self._label(ticket, "type: " + kind)
+                for label in _labels(node):
+                    if label.lower().startswith("type:") and label.lower() != "type: " + kind:
+                        self._unlabel(ticket, label.lower())
             if above:
                 self._join(number, ticket["id"], above)
             elif leaves and ticket["epic"]:
                 self._leave(ticket)
 
             lost = retitled and wanted != ticket["text_sha"] and ticket["accepted"] == "yes" and not renew
-            return Done([number], self._former(ticket, new_title, new_body, kind if add else None, above, leaves),
+            return Done([number], self._former(ticket, new_title, new_body, kind, above, leaves),
                         extra=self._only_owner() if lost else "")
         return self._run(attempt)
 
@@ -667,48 +882,65 @@ class Store:
             args["seen"] = _seen(now)
         if above and was["epic"] != above["key"] or leaves and was["epic"]:
             args["epic"] = was["epic"] or "none"
-        if was["type"] and was["type"] != (kind or ticket["type"]):
+        if was["type"] and was["type"] != (kind or was["type"]):
             args["type"] = was["type"]
         return self._request("edit", ticket, **args) if args else None
 
-    def accept(self, key, epic=""):
+    def _same_text(self, ticket, seen):
+        """Only text the caller saw is accepted: `seen` is the `text_sha` it showed, and nothing may have
+        changed since this call began."""
+        if seen and seen not in (ticket["text_sha"], _plain(ticket)) or _plain(ticket) != _plain(self._was(ticket)):
+            raise Refused("The text of %s changed since you saw it: read the newer text and accept that." %
+                          self._name(ticket), self._text(ticket))
+
+    def _accepted(self, number):
+        """What was read back."""
+        ticket = self.by_number[number]
+        if ticket["accepted"] != "yes":
+            self._same_text(ticket, "")
+            raise Refused(self._unaccepted(ticket))
+
+    def accept(self, key, epic="", seen=""):
         def attempt():
             ticket = self._subject(key, keyless=True)
             self._open(ticket)
             self._must_own()
-            number = ticket["number"]
-            is_epic = "epic" in [label.lower() for label in _labels(self.nodes[number])]
+            self._same_text(ticket, seen)
+            number, is_epic = ticket["number"], self._has(ticket, "epic")
             above = self._epic(epic, ticket, is_epic) if epic else None
             if not ticket["key"]:
                 self._number(ticket)
-                self._read()
+                self._look()
                 self._settle(number, True)
             else:
                 self._settle(number, False)
             ticket = self._subject("#%d" % number)
+            self._same_text(ticket, "")
             if above:
                 self._join(number, ticket["id"], self.by_number[above["number"]])
             if model.sections(ticket["body"]).get("On hold"):
-                self._set(ticket, add=("on hold",))     # typed by hand: the owner accepts it as it reads
+                self._label(ticket, "on hold")      # typed by hand: the owner accepts it as it reads
             self._approve(ticket, ticket["text_sha"])
             was = self._was(ticket)
             moved = above and was["epic"] != above["key"]
             return Done([number], None if was["accepted"] == "yes" or moved else
-                        self._request("move", ticket, to="to-decide"))
+                        self._request("move", ticket, to="to-decide"), check=lambda: self._accepted(number))
         return self._run(attempt)
 
-    def move(self, key, to, reason=""):
+    def move(self, key, to, reason="", seen=""):
         """`ready`, `to-decide` and `in-progress` also open a closed ticket again. `merged` leaves a delivered one as it is."""
         def attempt():
             if to not in MOVES:
                 raise Refused("There is no move to %s: use %s." % (to, ", ".join(MOVES)))
             ticket = self._subject(key, keyless=to in ("to-decide", "dropped"))
-            stage, name = ticket["stage"], self._name(ticket)
+            stage, name, number, check = ticket["stage"], self._name(ticket), ticket["number"], None
+            if seen:
+                self._same_text(ticket, seen)
             if to not in ("ready", "dropped"):
                 self._no_epic(ticket, "is only open, done or dropped: use ready, dropped or close-epic")
             if to == "in-progress":
                 self._may_take(ticket)
-                change = lambda: self._take(ticket)
+                change, check = lambda: self._take(ticket), lambda: self._taken(number)
             elif to == "merged":
                 if stage == "dropped":
                     raise Refused("%s is dropped: move it to ready first, to open it again." % name)
@@ -726,14 +958,16 @@ class Store:
                 if accepts and ticket["accepted"] == "changed":
                     raise Refused("The text of %s changed since it was accepted: read it and accept it again." % name
                                   if ticket["open"] else "The text of %s changed since it was accepted: move it to "
-                                  "to-decide, read it and accept it again." % name)
+                                  "to-decide, read it and accept it again." % name, self._text(ticket))
                 if accepts:
                     self._must_own()
+                    self._same_text(ticket, seen)
+                    check = lambda: self._accepted(number)
                 change = lambda: self._reopen(ticket, to, accepts)
             if reason and reason.strip():
                 self._note(ticket, "%s: %s" % (to.capitalize(), reason.strip()))
             change()
-            return Done([ticket["number"]], self._moved(ticket, to))
+            return Done([number], self._moved(ticket, to), check=check)
         return self._run(attempt)
 
     def _moved(self, ticket, to):
@@ -747,24 +981,22 @@ class Store:
 
     def _close(self, ticket, reason):
         if ticket["open"]:
-            # A `delivered` label on an open ticket was set by hand and is no delivery.
-            self._set(ticket, drop=("in progress", "delivered"), state="closed", state_reason=reason)
-        else:
-            self._set(ticket, drop=("in progress",))
+            self._unlabel(ticket, "delivered")      # set by hand on an open ticket, it is no delivery
+            self._patch(ticket, state="closed", state_reason=reason)
         self._free(ticket)
 
     def _opening(self, ticket):
         """What opens a closed ticket; one that was delivered also loses its release."""
         fields = {} if ticket["open"] else {"state": "open"}
-        if ticket["release"] and "delivered" in [name.lower() for name in _labels(self.nodes[ticket["number"]])]:
+        if ticket["release"] and self._has(ticket, "delivered"):
             fields["milestone"] = None
         return fields
 
     def _reopen(self, ticket, to, accepts):
-        if to == "to-decide" and ticket["accepted"] == "yes":
-            self._forget(comment for comment, _ in model.acceptances(self.nodes[ticket["number"]],
-                                                                     self.settings["owner"]))
-        self._set(ticket, drop=("in progress", "delivered"), **self._opening(ticket))
+        if to == "to-decide":
+            self._withdraw(ticket)
+        self._patch(ticket, **self._opening(ticket))
+        self._unlabel(ticket, "delivered")
         self._free(ticket)
         if accepts:
             self._approve(ticket, ticket["text_sha"])
@@ -792,7 +1024,7 @@ class Store:
                 else:
                     self._close(ticket, "not_planned")
             if epic["open"]:
-                self._set(epic, state="closed", state_reason="completed")
+                self._patch(epic, state="closed", state_reason="completed")
             touched = [n for n, t in self.first[0].items() if t["epic"] == epic["key"] and t["open"]]
             return Done([epic["number"]] + touched, None if touched or not self._was(epic)["open"] else self._back(epic))
         return self._run(attempt)
@@ -804,10 +1036,12 @@ class Store:
             self._open(ticket)
             if not (reason or "").strip():
                 raise Refused("Say why %s is on hold: it needs a reason." % ticket["key"])
-            self._held(ticket, reason, add=("on hold",))
+            body = self._held(ticket, reason)
+            self._label(ticket, "on hold")      # first: a reason without the label reads as changed text
+            self._retext(ticket, body=body)
             was = self._was(ticket)
             on = "on hold" in [label.lower() for label in _labels(self.first[1][ticket["number"]])]
-            text = "\n".join(model._lines(reason)).strip()
+            text = _exact(reason)
             undo = (None if on and (was["hold"] == text or not was["hold"]) else
                     self._request("hold", ticket, reason=was["hold"]) if on else self._request("resume", ticket))
             return Done([ticket["number"]], undo)
@@ -817,20 +1051,21 @@ class Store:
         def attempt():
             ticket = self._subject(key)
             self._open(ticket)
-            self._held(ticket, "", drop=("on hold",))
+            self._retext(ticket, body=self._held(ticket, ""))
+            self._unlabel(ticket, "on hold")
             was = self._was(ticket)
             return Done([ticket["number"]], self._request("hold", ticket, reason=was["hold"]) if was["hold"] else None)
         return self._run(attempt)
 
-    def _held(self, ticket, reason, **labels):
-        """Section and label in one PATCH: a hold without its label would read as changed text."""
+    def _held(self, ticket, reason):
+        """The body with that reason in its "On hold" section."""
         body = self.nodes[ticket["number"]]["body"] or ""
-        if model.sections(body).get("On hold", "") != "\n".join(model._lines(reason)).strip():
+        if model.sections(body).get("On hold", "") != _exact(reason):
             try:
                 body = self._fits(model.with_section(body, "On hold", reason))
             except ValueError as error:
                 raise Refused(str(error))
-        self._set(ticket, body=body, **labels)
+        return body
 
     def block(self, key, by):
         def attempt():
@@ -894,7 +1129,7 @@ class Store:
             ticket = self._subject(key)
             if pin is not None:
                 self._no_epic(ticket, "cannot be pinned: pin its tickets")
-                self._set(ticket, **{"add" if pin else "drop": ("pinned",)})
+                (self._label if pin else self._unlabel)(ticket, "pinned")
                 undo = self._request("order", ticket, pin=not pin) if self._was(ticket)["pinned"] != bool(pin) else None
                 return Done([ticket["number"]], undo, "%s is %s." % (ticket["key"], "pinned" if pin else "not pinned"))
             other = self._find(before or after)
@@ -954,7 +1189,7 @@ class Store:
                 body = model.tick(ticket["body"], verdicts)
             except ValueError as error:
                 raise Refused("%s has %s: use its exact text." % (ticket["key"], error))
-            self._set(ticket, body=body)
+            self._retext(ticket, body=body)
             return Done([ticket["number"]], say="The acceptance criteria of %s are up to date." % ticket["key"])
         return self._run(attempt)
 
@@ -963,7 +1198,7 @@ class Store:
             ticket = self._subject(key)
             self._open(ticket)
             self._take(ticket, run, take_over)
-            return Done([ticket["number"]])
+            return Done([ticket["number"]], check=lambda: self._taken(ticket["number"]))
         return self._run(attempt)
 
     def release(self, key):
@@ -973,7 +1208,6 @@ class Store:
             if ticket["claim"] and not ticket["claim"]["mine"]:
                 return Done([ticket["number"]], say=self._elsewhere(ticket, self.claims[ticket["key"]]) +
                             ", so nothing was released.")
-            self._set(ticket, drop=("in progress",))
             self._free(ticket)
             return Done([ticket["number"]])
         return self._run(attempt)
@@ -1001,10 +1235,11 @@ class Store:
                 done = [t for t in tickets if t not in left]
                 self.hint = "Delivered so far: %s. Still to do: %s. Run it again to finish." % (
                     self._keys(done) or "none", self._keys(left) or "none")
-                if ticket in left or (note or "").strip():      # the comment first: the stage says all is done
+                if ticket in left or (note or "").strip():
                     self._comment(ticket, "delivery", hashlib.sha256(name.encode("utf-8")).hexdigest()[:32], text)
                 if ticket in left:
-                    self._set(ticket, add=("delivered",), milestone=milestone)
+                    self._patch(ticket, milestone=milestone)
+                    self._label(ticket, "delivered")        # last: it says that all is done
                     left = [t for t in left if t is not ticket]
             return Done([t["number"] for t in tickets], say="Delivered in %s: %s." % (name, self._keys(tickets)),
                         extra=self._promises([t["key"] for t in tickets]))

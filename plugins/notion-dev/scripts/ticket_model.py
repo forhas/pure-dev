@@ -25,15 +25,26 @@ ISSUE = """number databaseId title body state stateReason url author{login} crea
   labels(first:100){nodes{name}} milestone{title} parent{number repository{nameWithOwner}} subIssues(first:100){nodes{number repository{nameWithOwner}}}
   blockedBy(first:100){nodes{number title state stateReason repository{nameWithOwner}}} """
 QUERY = """query Tickets($owner:String!,$name:String!,$cursor:String){viewer{login}
-  repository(owner:$owner,name:$name){issues(first:100,after:$cursor,states:[OPEN,CLOSED]){
+  repository(owner:$owner,name:$name){id issues(first:100,after:$cursor,states:[OPEN,CLOSED]){
   pageInfo{hasNextPage endCursor} nodes{""" + ISSUE + COMMENTS % "" + "}}}}"
 # One issue; $cursor pages its comments (see `incomplete`).
 TICKET_QUERY = """query Ticket($owner:String!,$name:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$name){issue(number:$number){""" + ISSUE + COMMENTS % ",after:$cursor" + "}}}"
 
+
+
+def look_query(numbers):
+    """These issues, as "i31", and the 30 updated last, as "recent": what a change reads back."""
+    asked = " ".join("i%d:issue(number:%d){%s%s}" % (number, number, ISSUE, COMMENTS % "") for number in numbers)
+    return """query Look($owner:String!,$name:String!){repository(owner:$owner,name:$name){
+  recent:issues(first:30,states:[OPEN,CLOSED],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{%s%s}} %s}}""" % (
+        ISSUE, COMMENTS % "", asked)
+
+
 FIELDS = ("key", "number", "title", "type", "epic", "is_epic", "stage", "open", "accepted", "pinned", "waits_for",
           "hold", "questions", "release", "claim", "prs", "last_activity", "url", "created", "updated", "closed",
           "text_sha", "problem")
+WITHDRAWN = "withdrawn"  # the id of an acceptance comment the ticket's move to To decide took back
 WORK_KINDS = ("claim", "pr", "implementation", "resolution", "delivery")  # comments that show work going on
 STALE = timedelta(days=3)
 DONE = ("merged", "delivered", "done")
@@ -396,7 +407,7 @@ def acceptances(node, owner):
 
 def _acceptance(node, owner):
     """yes, no or changed. Only a comment written, and last edited, by the owner counts."""
-    given = {ident for _, ident in acceptances(node, owner) if ident}
+    given = {ident for _, ident in acceptances(node, owner) if ident not in ("", WITHDRAWN)}
     if not given:
         return "no"
     return "yes" if fingerprint(node["title"], node["body"]) in given else "changed"

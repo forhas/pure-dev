@@ -13,9 +13,13 @@ it selects, always with the whole shape; a real query must select these fields u
   query Viewer                              {viewer{login}}
   query Repository($owner,$name)            {repository{nameWithOwner visibility isPrivate
                                               defaultBranchRef{name target{oid tree{oid}}}}}
-  query Tickets($owner,$name,$cursor)       {viewer{login} repository{issues{pageInfo nodes[Issue]}}}
+  query Tickets($owner,$name,$cursor)       {viewer{login} repository{id issues{pageInfo nodes[Issue]}}}
                                               all states, no pull requests, by number
   query Ticket($owner,$name,$number,$cursor) {repository{issue: Issue}}; $cursor pages its comments
+  query Look($owner,$name)                  {repository{recent:issues{nodes[Issue]} i31:issue(number:31)…}}
+                                              the 30 last updated, and each issue the query names so
+  mutation UpdateRefs($repository,$refs)    refs: [{name beforeOid afterOid}]; 40 zeros: no such reference.
+                                              One that is not at beforeOid is answered with GitHub's generic error
   query Activity($owner,$name,$cursor)      {repository{
                                               refs{pageInfo nodes{prefix name target{committedDate}}}
                                                 always those under refs/heads/ticket/
@@ -56,6 +60,7 @@ WORLD = "NOTION_DEV_FAKE_GITHUB_WORLD"
 LOCK_WAIT = "NOTION_DEV_FAKE_GITHUB_WAIT"  # seconds a call waits for the world's lock (30)
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 API = "https://api.github.com/"
+NO_COMMIT = "0" * 40
 BODY_LIMIT = 65536
 CHILD_LIMIT = 100
 IMPORT_ACCEPT = "application/vnd.github.golden-comet-preview+json"
@@ -699,12 +704,28 @@ def node(world, issue, cursor=None):
              "body": c["body"], "createdAt": c["created_at"], "updatedAt": c["updated_at"]} for c in comments]}}
 
 
+def update_refs(world, updates):
+    for update in updates:
+        if (world["refs"].get(update["name"], NO_COMMIT) != update["beforeOid"]
+                or update["afterOid"] not in [NO_COMMIT] + list(world["commits"])):
+            raise Refuse(200, "Something went wrong while executing your query. Please include `0:0` when reporting this issue.")
+    for update in updates:
+        world["refs"].pop(update["name"], None)
+        if update["afterOid"] != NO_COMMIT:
+            world["refs"][update["name"]] = update["afterOid"]
+    return {"updateRefs": {"clientMutationId": None}}
+
+
 def graphql(world, query, variables):
+    if re.match(r"\s*mutation\s+UpdateRefs\b", query):
+        if variables.get("repository") != "R_" + world["repo"]:
+            raise Refuse(200, "Could not resolve to a node", kind="NOT_FOUND")
+        return update_refs(world, variables["refs"])
     match = re.match(r"\s*query\s+(\w+)", query)
     name = match.group(1) if match else ""
     if name == "Viewer":
         return {"viewer": who(world["viewer"])}
-    if name not in ("Repository", "Tickets", "Ticket", "Activity"):
+    if name not in ("Repository", "Tickets", "Ticket", "Look", "Activity"):
         raise Refuse(200, "fake gh: unknown operation " + repr(name), kind="UNKNOWN")
     if "%s/%s" % (variables.get("owner"), variables.get("name")) != world["repo"]:
         raise Refuse(200, "Could not resolve to a Repository", kind="NOT_FOUND")
@@ -729,6 +750,14 @@ def graphql(world, query, variables):
                 {"url": "https://github.com/%s/pull/%d" % (world["repo"], i["number"]), "headRefName": i["head"],
                  "updatedAt": i["updated_at"], "isCrossRepository": bool(i.get("fork"))} for i in pulls[:100]]}}}
     issues = sorted((i for i in world["issues"].values() if not i["pull"]), key=lambda i: i["number"])
+    if name == "Look":
+        asked = [int(number) for number in re.findall(r"\bi([0-9]+):issue\(number:\1\)", query)]
+        by_number = {i["number"]: i for i in issues}
+        if [number for number in asked if number not in by_number]:
+            raise Refuse(200, "Could not resolve to an Issue", kind="NOT_FOUND")
+        recent = sorted(issues, key=lambda i: i["updated_at"], reverse=True)[:30]
+        return {"repository": dict({"i%d" % number: node(world, by_number[number]) for number in asked},
+                                   recent={"nodes": [node(world, i) for i in recent]})}
     if name == "Ticket":
         match = [i for i in issues if i["number"] == variables.get("number")]
         if not match:
@@ -736,7 +765,8 @@ def graphql(world, query, variables):
         return {"repository": {"issue": node(world, match[0], variables.get("cursor"))}}
     listed, info = page(issues, variables.get("cursor"), world["page_size"])
     return {"viewer": who(world["viewer"]),
-            "repository": {"issues": {"pageInfo": info, "nodes": [node(world, i) for i in listed]}}}
+            "repository": {"id": "R_" + world["repo"],
+                           "issues": {"pageInfo": info, "nodes": [node(world, i) for i in listed]}}}
 
 
 # ---- the `gh` process ----
@@ -776,7 +806,7 @@ def handle(world, argv, text):
     body = json.loads(text) if text.strip() else {}
     path, _, query = endpoint.partition("?")
     query = dict(parse_qsl(query))
-    write = method != "GET" and path != "graphql"
+    write = method != "GET" and (path != "graphql" or body.get("query", "").lstrip().startswith("mutation"))
     if write:
         world["writes"].append([method, path, body])
     if world["signed_out"]:
@@ -790,15 +820,15 @@ def handle(world, argv, text):
         value = {"message": message} if status != 200 else {"data": None,
                                                             "errors": [{"type": kind, "message": message}]}
         return reply(status, value, extra, message)
-    if path == "graphql":
-        try:
-            return reply(200, {"data": graphql(world, body.get("query", ""), body.get("variables") or {})})
-        except Refuse as error:
+    try:
+        if path == "graphql":
+            status, value = 200, {"data": graphql(world, body.get("query", ""), body.get("variables") or {})}
+        else:
+            status, value = rest(world, method, path, query, body, headers)
+    except Refuse as error:
+        if path == "graphql":
             return reply(200, {"data": None, "errors": [{"type": error.kind, "message": error.message}]},
                          message=error.message)
-    try:
-        status, value = rest(world, method, path, query, body, headers)
-    except Refuse as error:
         return reply(error.status, {"message": error.message}, error.headers, error.message)
     link = {}
     if method == "GET" and isinstance(value, list) and "/matching-refs/" not in path:

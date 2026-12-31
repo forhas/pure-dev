@@ -34,6 +34,7 @@ class Base(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         self.configure()
         self.worlds, self.folder, self.alive = 0, Path(folder.name), None
+        self.ticks, self.hooks = 0, []
         self.fresh()
         self.addCleanup(lambda: self.env.stop())
         self.real_run = subprocess.run
@@ -61,6 +62,10 @@ class Base(unittest.TestCase):
         for good once the n-th write from now was made."""
         if command[1:2] != [str(Path(fake_github.__file__).resolve())]:
             return self.real_run(command, **more)
+        method, path, _ = fake_github.parse_argv(command[2:])
+        body = json.loads(more["input"] or "{}")
+        writes = method != "GET" and (path != "graphql" or body["query"].startswith("mutation"))
+        self.meet(False, writes, method, path)
         if self.alive == 0:
             return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
         out, err = io.StringIO(), io.StringIO()
@@ -70,14 +75,37 @@ class Base(unittest.TestCase):
             state["calls"].append(command[2:])
             code = fake_github.handle(state, command[2:], more["input"])
             wrote = len(state["writes"]) > before
+        self.meet(True, writes, method, path)
         if wrote and self.alive:
             self.alive -= 1
             if not self.alive:
                 return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
         return subprocess.CompletedProcess(command, code, out.getvalue(), err.getvalue())
 
+    def meet(self, after, writes, method, path):
+        for hook in [hook for hook in self.hooks if hook[0] == after]:
+            if hook in self.hooks and hook[1](writes, method, path):
+                self.hooks.remove(hook)     # first: what it does makes calls of its own
+                return hook[2]()
+
+    def around(self, match, act, after=False):
+        """Do `act` once, just before or after the first call that `match(writes, method, path)` names."""
+        self.hooks.append((after, match, act))
+
+    def around_write(self, turn, act, after=False):
+        left = [turn]
+
+        def match(writes, method, path):
+            left[0] -= writes
+            return writes and not left[0]
+        self.around(match, act, after)
+
+    def clock(self):
+        self.ticks += 1
+        return NOW + timedelta(microseconds=self.ticks)
+
     def store(self, machine="desk"):
-        store = Store(self.root, now=lambda: NOW)
+        store = Store(self.root, now=self.clock)
         store.me = dict(store.me, machine=machine)
         return store
 
@@ -178,7 +206,7 @@ OPERATIONS = {
 
 class RepeatTest(Base):
     def start(self):
-        self.alive = None
+        self.alive, self.hooks = None, []
         self.fresh()
         seed(self)
 
@@ -211,6 +239,23 @@ class RepeatTest(Base):
                     self.alive = None
                     act(self.store())
                     self.assertEqual(self.snapshot(), wanted)
+
+    def test_the_same_change_from_two_windows(self):
+        for name, act in OPERATIONS.items():
+            if name.startswith("create"):
+                continue        # each window names its own request
+            self.start()
+            at = len(self.world.writes)
+            act(self.store())
+            wanted, writes = self.snapshot(), len(self.world.writes) - at
+            for turn in range(1, writes + 1):
+                for after in (False, True):
+                    with self.subTest(name, turn=turn, after=after):
+                        self.start()
+                        self.around_write(turn, lambda: act(self.store()), after)
+                        self.assertTrue(act(self.store()).ok)
+                        self.assertEqual(self.hooks, [])
+                        self.assertEqual(self.snapshot(), wanted)
 
     def test_create_finds_its_issue_without_a_given_id(self):
         for turn in range(1, 5):
@@ -249,7 +294,31 @@ class RepeatTest(Base):
         self.alive = 0
         with self.assertRaises(github.Unavailable) as caught:
             self.store().hold("SHOP-1", "x")
-        self.assertNotIn("again, ", str(caught.exception))      # nothing was sent, so nothing is half made
+        self.assertNotIn("again", str(caught.exception))      # nothing was sent, so nothing is half made
+
+    def test_create_without_an_id_does_not_say_run_it_again(self):
+        make = lambda: self.store().create("Pay", "feature", BODY)
+        for turn, part in ((1, "tickets list"), (2, "tickets show SHOP-41")):
+            self.start()
+            self.alive = turn
+            with self.assertRaises(github.Unavailable) as caught:
+                make()
+            self.assertIn(part, str(caught.exception))
+            self.assertIn("SHOP-41", str(caught.exception))
+            self.assertNotIn("nothing is done twice", str(caught.exception))
+
+    def test_calls_per_change(self):
+        for name, wanted in (("create", 6), ("edit", 10), ("accept", 5), ("hold", 6), ("note", 4), ("pin", 4),
+                             ("tick", 5), ("claim", 9)):
+            self.start()
+            with self.world.edit() as state:        # nobody else is at work
+                state["refs"].pop(CLAIMS + "SHOP-5")
+                state["issues"]["6"]["labels"] = []
+            act = OPERATIONS[name] if name != "create" else (
+                lambda s: s.create("Pay", "feature", BODY, epic="SHOP-40"))
+            before = len(self.world.calls)
+            act(self.store())
+            self.assertEqual(len(self.world.calls) - before, wanted, name)
 
 
 class CreateTest(Base):
@@ -333,6 +402,15 @@ class CreateTest(Base):
         self.assertEqual(got.tickets[0]["stage"], "to-decide")
         self.assertIn("changed", got.message)
 
+    def test_a_repeat_does_not_accept_what_the_owner_withdrew(self):
+        make = lambda: self.store().create("Pay", "bug", BODY, once="op:1")
+        make()
+        self.store().move("SHOP-1", "to-decide")
+        self.assertEqual(self.row("SHOP-1")["accepted"], "no")
+        self.assertEqual(make().tickets[0]["stage"], "to-decide")
+        self.assertEqual(self.store().move("SHOP-1", "ready").tickets[0]["stage"], "can-start")
+        self.assertEqual(len(self.bodies(1, "accept")), 1)
+
     def test_a_repeat_leaves_a_finished_ticket_alone(self):
         self.add(40, labels=["epic"])
         make = lambda: self.store().create("Pay", "bug", BODY, epic="SHOP-40", once="op:1")
@@ -381,6 +459,45 @@ class AcceptTest(Base):
         self.assertEqual(self.store().accept("SHOP-1").tickets[0]["accepted"], "yes")
         self.assertEqual(len(self.bodies(number, "accept")), 1)
 
+    def test_text_the_owner_did_not_see(self):
+        number = self.add(1, accept=False)
+        seen = self.row("SHOP-1")["text_sha"]
+        self.store().tick("SHOP-1", {"It adds": "met"})     # is no change of the text
+        self.change(number, body=BODY + "\n\nTheirs.")
+        for call in (lambda: self.store().accept("SHOP-1", seen=seen),
+                     lambda: self.store().move("SHOP-1", "ready", seen=seen)):
+            self.assertIn("Theirs", self.refused(call, "SHOP-1", "changed").text["body"])
+        self.store().accept("SHOP-1", seen=self.row("SHOP-1")["text_sha"])
+        keyless = self.add(0, accept=False)
+        seen = next(t for t in self.store().load()["tickets"] if t["number"] == keyless)["text_sha"]
+        for _ in range(2):
+            self.assertEqual(self.store().accept("#%d" % keyless, seen=seen).tickets[0]["stage"], "can-start")
+
+    def test_text_changed_while_it_is_accepted(self):
+        for after in (False, True):
+            for keyed in (False, True):
+                for lost in (0, 1):
+                    with self.subTest(after=after, keyed=keyed, lost=lost):
+                        self.fresh()
+                        number = self.add(1 if keyed else 0, accept=False)
+                        self.world.lose_reply = lost
+                        self.around_write(1, lambda: self.change(number, body="Theirs"), after)
+                        with self.assertRaises(Refused) as caught:
+                            if keyed and lost:
+                                self.store().move("SHOP-1", "ready")
+                            else:
+                                self.store().accept("#%d" % number)
+                        self.assertIn("changed", str(caught.exception))
+                        self.assertEqual(caught.exception.text["body"], "Theirs")
+                        row = self.store().load()["tickets"][0]
+                        self.assertNotEqual(row["accepted"], "yes")
+
+        self.fresh()
+        self.add(1, accept=False)
+        self.around_write(1, lambda: self.change(1, body="Theirs"), after=True)
+        with self.assertRaises(Refused):
+            self.store().move("SHOP-1", "ready")
+
     def test_into_an_epic(self):
         self.add(40, labels=["epic"])
         self.add(1, accept=False)
@@ -401,6 +518,16 @@ class AcceptTest(Base):
         self.refused(lambda: self.store().move("SHOP-1", "merged"), "2 issues", "SHOP-1")
         self.assertEqual(self.store().accept("#%d" % second).tickets[0]["key"], "SHOP-2")
         self.assertEqual(self.row("SHOP-1")["problem"], "")
+
+    def test_two_equal_comments_become_one(self):
+        number = self.add(1)
+        for _ in range(2):
+            self.accept(number)
+            self.around_write(1, lambda: self.store().note("SHOP-1", "Dana called"))
+            self.store().note("SHOP-1", "Dana called")
+        self.assertEqual(len(self.bodies(number, "note")), 1)
+        self.store().accept("SHOP-1")
+        self.assertEqual(len(self.bodies(number, "accept")), 1)
 
     def test_more_comments_than_one_page(self):
         self.world.page_size = 3
@@ -432,6 +559,35 @@ class EditTest(Base):
         self.store().tick("SHOP-1", {"It adds": "met"})
         self.refused(lambda: self.store().edit("SHOP-1", body=BODY + "\n\nMore.", seen=seen), "newer")
         self.assertIn("- [x] It adds", self.world.issue(number)["body"])
+
+    def test_changes_made_during_the_call(self):
+        patch = lambda writes, method, path: method == "GET" and re.search(r"/issues/[0-9]+\?", path)
+        theirs = lambda: self.store().tick("SHOP-1", {"It adds": "met"})
+        cases = [("edit", lambda s: s.edit("SHOP-1", body=BODY + "\n\nMore."), False),
+                 ("title", lambda s: s.edit("SHOP-1", title="Basket"), False),
+                 ("tick", lambda s: s.tick("SHOP-1", {"It removes": "met"}), True),
+                 ("hold", lambda s: s.hold("SHOP-1", "Dana is away"), True)]
+        for name, act, carried in cases:
+            with self.subTest(name):
+                self.fresh()
+                number = self.add(1)
+                self.around(patch, theirs)
+                if carried:
+                    act(self.store())
+                else:
+                    with self.assertRaises(Refused) as caught:
+                        act(self.store())
+                    self.assertIn("newer", str(caught.exception))
+                    self.assertIn("[x] It adds", caught.exception.text["body"])
+                self.assertIn("- [x] It adds", self.world.issue(number)["body"])
+                self.assertEqual((self.row("SHOP-1")["accepted"], len(self.bodies(number, "accept"))), ("yes", 1))
+
+    def test_a_label_set_during_the_call_stays(self):
+        self.add(1)
+        self.around_write(1, lambda: self.store().order("SHOP-1", pin=True))
+        self.store().hold("SHOP-1", "Dana is away")
+        got = self.row("SHOP-1")
+        self.assertEqual((got["pinned"], got["stage"]), (True, "on-hold"))
 
     def test_the_hold_and_the_create_marker_stay(self):
         self.store().create("Pay", "bug", BODY, once="op:1")
@@ -528,6 +684,13 @@ class MoveTest(Base):
                          ("closed", "not_planned", [], []))
         self.assertIn("SHOP-2 asks the same", self.bodies(number, "note")[0])
 
+    def test_to_decide_forgets_every_acceptance(self):
+        number = self.add(1)
+        self.change(number, body=BODY + "\n\nTheirs.")
+        self.assertEqual(self.store().move("SHOP-1", "to-decide").tickets[0]["accepted"], "no")
+        self.change(number, body=BODY)
+        self.assertEqual(self.row("SHOP-1")["accepted"], "no")
+
     def test_delivered_is_never_taken_back_by_merged(self):
         self.add(1, state="closed")
         self.store().deliver(["SHOP-1"], "1.4")
@@ -623,13 +786,20 @@ class LinkTest(Base):
         got = self.store().hold("SHOP-1", "Dana is away\r\nuntil May")
         self.assertEqual((got.tickets[0]["stage"], got.tickets[0]["accepted"]), ("on-hold", "yes"))
         self.assertEqual(got.tickets[0]["hold"], "Dana is away\nuntil May")
-        self.assertEqual(len(self.world.writes), 1)         # text and label at once
         self.refused(lambda: self.store().hold("SHOP-1", " "), "reason")
         self.refused(lambda: self.store().hold("SHOP-1", "# No\n\nheadings"), "headings")
         self.store().resume("SHOP-1")
         self.assertEqual((self.stage("SHOP-1"), self.world.issue(number)["body"]), ("can-start", BODY))
         self.add(2, state="closed")
         self.refused(lambda: self.store().hold("SHOP-2", "x"), "merged")
+
+    def test_a_hold_never_reads_as_changed_text(self):
+        self.add(1)
+        for act in (lambda: self.store().hold("SHOP-1", "Dana is away"), lambda: self.store().resume("SHOP-1")):
+            seen = []
+            self.around_write(1, lambda: seen.append(self.row("SHOP-1")["accepted"]), after=True)
+            act()
+            self.assertEqual(seen, ["yes"])
 
     def test_a_circle_names_both(self):
         for key in (1, 2, 3):
@@ -640,20 +810,17 @@ class LinkTest(Base):
         self.refused(lambda: self.store().block("SHOP-1", "SHOP-3"), "SHOP-1", "SHOP-3", "through SHOP-2")
         self.refused(lambda: self.store().block("SHOP-1", "SHOP-1"), "itself")
         self.add(4)
-        self.world.refuse(422, "Validation Failed: circular")
-        with mock.patch.object(Store, "_read", side_effect=Store._read, autospec=True) as read:
-            def spare(store):                   # the refusal must meet the write, not a read
-                state = self.world.load()["refusals"]
-                with self.world.edit() as world:
-                    world["refusals"] = []
-                Store_read(store)
-                with self.world.edit() as world:
-                    world["refusals"] = state
-            Store_read = read.side_effect
-            read.side_effect = spare
-            with self.assertRaises(Refused) as caught:
-                self.store().block("SHOP-4", "SHOP-1")
-        self.assertIn("SHOP-4 cannot wait for SHOP-1", str(caught.exception))
+        self.add(5)
+        blocks = lambda writes, method, path: writes and path.endswith("/blocked_by")
+        self.around(blocks, lambda: self.store().block("SHOP-1", "SHOP-4"))
+        with self.assertRaises(Refused) as caught:
+            self.store().block("SHOP-4", "SHOP-1")
+        self.assertIn("SHOP-4 cannot wait for SHOP-1, because SHOP-1 already waits", str(caught.exception))
+        for _ in range(2):
+            self.around(blocks, lambda: self.world.refuse(422, "too many"))
+        with self.assertRaises(Refused) as caught:
+            self.store().block("SHOP-4", "SHOP-5")
+        self.assertIn("SHOP-4 cannot wait for SHOP-5: GitHub says too many", str(caught.exception))
 
     def test_unblock(self):
         self.add(1)
@@ -706,7 +873,7 @@ class DeliverTest(Base):
         self.refused(lambda: self.store().deliver(["SHOP-1"], "1.4"), "does not deliver")
 
     def test_a_failure_midway(self):
-        self.alive = 4      # milestone, comment, SHOP-1, comment of SHOP-2
+        self.alive = 5      # milestone; comment, release and label of SHOP-1; comment of SHOP-2
         with self.assertRaises(github.Unavailable) as caught:
             self.store().deliver(["SHOP-1", "SHOP-2", "SHOP-3"], "1.4")
         self.assertIn("Delivered so far: SHOP-1. Still to do: SHOP-2, SHOP-3", str(caught.exception))
@@ -781,6 +948,59 @@ class ClaimTest(Base):
         self.assertIn("tower", str(caught.exception))
         self.assertEqual(self.row("SHOP-1")["claim"]["machine"], "tower")
 
+    def moves(self, path_end):
+        return lambda writes, method, path: writes and path.endswith(path_end)
+
+    def test_only_the_claim_that_was_seen_is_given_up(self):
+        laptop = lambda **more: lambda: self.store("laptop").claim("SHOP-1", "r2", **more)
+        acts = (lambda s: s.move("SHOP-1", "ready"), lambda s: s.release("SHOP-1"))
+        for act in acts:
+            for name, when, lost, theirs in (
+                    ("reply lost, then their claim", (self.moves("graphql"), True), 1, laptop()),
+                    ("take-over just before", (self.moves("graphql"), False), 0, laptop(take_over=True)),
+                    ("claim before the label goes", (self.moves("/labels/in%20progress"), False), 0, laptop())):
+                with self.subTest(name):
+                    self.fresh()
+                    self.add(1)
+                    self.store().claim("SHOP-1", "r1")
+                    self.world.lose_reply = lost
+                    self.around(when[0], theirs, when[1])
+                    got = act(self.store())
+                    self.assertEqual(self.hooks, [])
+                    row = self.row("SHOP-1")
+                    self.assertEqual((row["stage"], row["claim"]["machine"]), ("in-progress", "laptop"))
+                    self.assertIn("laptop", got.message)
+                    if name.startswith("take-over"):    # their label is not even touched
+                        self.assertEqual([w for w in self.world.writes if w[0] == "DELETE"], [])
+
+    def test_a_held_claim_does_not_excuse_unaccepted_text(self):
+        number = self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        self.change(number, body="Theirs")
+        self.refused(lambda: self.store().claim("SHOP-1", "r1"), "changed")
+        self.assertEqual(self.claims(), ["SHOP-1"])
+
+    def test_a_claim_is_checked_after_it_was_made(self):
+        for name, theirs, part in (
+                ("text", lambda: self.change(1, body="Theirs"), "changed"),
+                ("closed", lambda: self.store("laptop").move("SHOP-1", "dropped"), "dropped"),
+                ("withdrawn", lambda: self.store("laptop").move("SHOP-1", "to-decide"), "not accepted"),
+                ("taken over", lambda: self.store("laptop").claim("SHOP-1", "r2", take_over=True), "laptop")):
+            for start, lost in ((lambda s: s.claim("SHOP-1", "r1"), 0), (lambda s: s.claim("SHOP-1", "r1"), 1),
+                                (lambda s: s.move("SHOP-1", "in-progress"), 0)):
+                with self.subTest(name, lost=lost):
+                    self.fresh()
+                    self.add(1)
+                    self.around(self.moves("/comments"), lambda: (theirs(), setattr(self.world, "lose_reply", lost)))
+                    with self.assertRaises(Refused) as caught:
+                        start(self.store())
+                    self.assertIn(part, str(caught.exception))
+                    row = self.row("SHOP-1")
+                    if name == "taken over":
+                        self.assertEqual((row["claim"]["machine"], row["stage"]), ("laptop", "in-progress"))
+                    else:
+                        self.assertEqual((self.claims(), self.world.issue(1)["labels"]), ([], []))
+
     def test_a_claim_without_its_comment_is_completed(self):
         number = self.add(1)
         self.alive = 2      # the commit and the reference
@@ -829,12 +1049,65 @@ class ReadTest(Base):
 
     def test_a_slow_older_read_does_not_replace_a_newer_list(self):
         self.add(1)
-        newer = Store(self.root, now=lambda: NOW + timedelta(seconds=5))
-        clock = iter([NOW, NOW + timedelta(seconds=9)])
-        older = Store(self.root, now=lambda: next(clock))
-        newer.load()
-        older.load()
-        self.assertEqual(newer.cached()["synced"], "2026-12-31T12:00:05Z")
+        last = lambda writes, method, path: "matching-refs" in path
+        self.around(last, lambda: self.store().hold("SHOP-1", "x"), after=True)
+        self.assertEqual(self.store().load()["tickets"][0]["stage"], "can-start")
+        self.assertEqual(self.store().cached()["tickets"][0]["stage"], "on-hold")
+
+    def test_on_a_tie_a_plain_look_does_not_replace_a_change(self):
+        self.add(1)
+        still = lambda: Store(self.root, now=lambda: NOW)
+        self.around(lambda writes, method, path: "matching-refs" in path,
+                    lambda: still().hold("SHOP-1", "x"), after=True)
+        still().load()
+        self.assertEqual(self.store().cached()["tickets"][0]["stage"], "on-hold")
+
+    def test_a_look_that_began_during_a_change_does_not_replace_it(self):
+        self.add(1)
+        slow = self.store()
+        self.around_write(1, lambda: (slow._plainly().__enter__(), slow._read(), slow._compose()))
+        self.store().hold("SHOP-1", "x")
+        self.assertEqual(slow._save(), "")
+        self.assertEqual(self.store().cached()["tickets"][0]["stage"], "on-hold")
+
+    def test_a_list_from_a_wrong_clock_is_replaced(self):
+        self.add(1)
+        Store(self.root, now=lambda: NOW + timedelta(days=400)).load()
+        self.assertEqual(self.store().load(), self.store().cached())
+
+    def busy(self):
+        """More issues than a change reads back, all updated later than those of the test."""
+        for key in range(100, 131):
+            self.world.add_issue("[SHOP-%d] Other" % key, updated="2027-06-01T00:00:00Z")
+
+    def test_two_changes_at_once_are_both_in_the_list(self):
+        self.busy()
+        self.add(1)
+        self.add(2)
+        self.add(3)
+        self.store().hold("SHOP-2", "x")
+        for turn in (1, 2):
+            for after in (False, True):
+                self.store().resume("SHOP-1")
+                self.store().block("SHOP-3", "SHOP-2")
+                self.around_write(turn, lambda: self.store().unblock("SHOP-3", "SHOP-2"), after)
+                self.store().hold("SHOP-1", "x")
+                rows = {t["key"]: t for t in self.store().cached()["tickets"]}
+                self.assertEqual((rows["SHOP-1"]["stage"], rows["SHOP-3"]["stage"]), ("on-hold", "can-start"))
+
+    def test_what_a_change_means_for_other_tickets_is_in_the_list(self):
+        for number in (1, 2):
+            self.add(39 + number, labels=["epic"])
+        self.add(1, parent=1)
+        self.add(2, blocked_by=[3])
+        self.busy()
+        self.store().edit("SHOP-1", epic="SHOP-41")
+        self.assertEqual([epic["order"] for epic in self.store().cached()["epics"]], [[], ["SHOP-1"]])
+        self.store().edit("SHOP-1", epic="none")
+        self.assertEqual([epic["order"] for epic in self.store().cached()["epics"]], [[], []])
+        self.store().move("SHOP-1", "merged")
+        rows = {t["key"]: t for t in self.store().cached()["tickets"]}
+        self.assertEqual((rows["SHOP-1"]["stage"], rows["SHOP-2"]["stage"]), ("merged", "can-start"))
 
     def test_a_change_refreshes_the_list(self):
         self.add(1)
@@ -903,8 +1176,12 @@ class ReadTest(Base):
         self.add(1)
         self.add(2)
         real = model.parse
-        with mock.patch.object(model, "parse", lambda nodes, *rest: real([dict(nodes[0], state="?")] + nodes[1:], *rest)):
-            self.assertEqual(self.stage("SHOP-2"), "can-start")
+        def broken(nodes, *rest):
+            nodes[0].update(blockedBy=None)
+            return real(nodes, *rest)
+        with mock.patch.object(model, "parse", broken):
+            self.assertEqual(self.store().hold("SHOP-2", "x").tickets[0]["stage"], "on-hold")
+            self.refused(lambda: self.store().accept("SHOP-1"), "could not be read")
             self.refused(lambda: self.store().move("SHOP-1", "merged"), "could not be read")
 
 
