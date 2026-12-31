@@ -61,11 +61,11 @@ class Pages:
             self.wake()
 
     def ready(self, project, states):
-        """The newest facts, collected now if there are none (the server was restarted). None if that fails."""
+        """The newest facts. Waits for a collection that is under way. None if there are none."""
         self.look(project, states)
         with self.lock:
             entry = self.entries[project]
-            self.lock.wait_for(lambda: entry["facts"] or entry["state"] == "idle", WAIT_SECONDS)
+            self.lock.wait_for(lambda: entry["state"] != "collecting", WAIT_SECONDS)
             return entry["facts"]
 
     def busy(self) -> bool:

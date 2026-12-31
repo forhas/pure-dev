@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import judge, opener, pages, review, server, store
+from cs_tool import facts, judge, opener, pages, review, server, store
 from tests.test_facts import BASIC, FactsCase
 from tests.test_judge import fix, matter, reply, verdict
 
@@ -158,6 +158,20 @@ class ReviewingTest(PagesCase):
             "SHOP-40": {"SHOP-44": (False, "Already started"), "SHOP-45": (False, "until batching is turned on")},
             "": {"SHOP-13": (False, "blocked in the plan of SHOP-12"), "SHOP-20": (True, ""), "SHOP-51": (False, "Already started")}})
         self.assertEqual((plan[-1]["title"], plan[-1]["note"]), ("No open epic", "3 open tickets, 1 can start"))
+
+    def test_a_click_gets_the_facts_that_are_being_collected(self):
+        self.look()
+        entry = self.srv.pages.entries[self.root]
+        entry["at"] = 0
+        fresh, go = dict(entry["facts"], done=["new"]), threading.Event()
+
+        def slow(*args):
+            go.wait(5)
+            return fresh
+        with mock.patch.object(facts, "collect", slow):
+            threading.Timer(0.3, go.set).start()
+            self.assertEqual(self.srv.pages.ready(self.root, lambda: {})["done"], ["new"])
+            self.wait()
 
     def test_no_project(self):
         self.add("lost", cwd=str(self.tmp / "gone"), topic="Lost")
