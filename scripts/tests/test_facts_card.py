@@ -203,18 +203,22 @@ class SourceTests(FactsRepo):
     def block(self, ident, day, size):
         return "== %s \u00b7 sent \u00b7 2026-12-%02d 10:00Z \u00b7 p \u00b7 s\n  %s\n" % (ident, day, "x" * size)
 
-    def test_cap_60000_newest_first(self):
-        self.config(sources=[self.source("Mail", self.block("old", 1, 29000) + self.block("new", 9, 29000)),
-                             self.source("Chat", self.block("mid", 5, 29000))])
+    def test_cap_150000_newest_first(self):
+        self.config(sources=[self.source("Mail", self.block("old", 1, 70000) + self.block("new", 9, 70000)),
+                             self.source("Chat", self.block("mid", 5, 70000))])
         body = self.facts()
         self.assertEqual([i["id"] for i in body["items"]], ["src:0:new", "src:1:mid"])
-        self.assertEqual([w for w in body["warnings"] if "Mail" in w and "1 " in w], body["warnings"])
-        self.assertEqual(len(body["warnings"]), 1)
+        self.assertEqual(body["warnings"], ["Mail: read back to Dec 9 (size limit). 1 older message or thread was not read."])
+
+    def test_a_source_of_which_nothing_fits_says_so(self):
+        self.config(sources=[self.source("Mail", self.block("new", 9, 149000)),
+                             self.source("Chat", self.block("a", 5, 70000) + self.block("b", 4, 70000))])
+        self.assertEqual(self.facts()["warnings"], ["Chat: 2 messages or threads were not read (size limit)."])
 
     def test_one_huge_item_is_cut_not_lost(self):
-        self.config(sources=[self.source("Mail", self.block("big", 9, 90000))])
+        self.config(sources=[self.source("Mail", self.block("big", 9, 190000))])
         body = self.facts()
-        self.assertLessEqual(len(body["items"][0]["text"]), 60000)
+        self.assertLessEqual(len(body["items"][0]["text"]), 150000)
         self.assertEqual(len(body["warnings"]), 1)
 
     def test_read_is_the_fallback(self):

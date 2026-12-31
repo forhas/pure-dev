@@ -156,7 +156,7 @@ provider, is reviewed from the `cs` records alone.
 The state must come from the mail system or the file, never from the wording.
 The README states that `read` must not list drafts. For Slack, `slack_source.py` prints this format for whole messages and threads. Slack offers no access to drafts, so there are none.
 
-Sources are read newest first up to 60,000 characters in total **(call)**; what is cut is a warning.
+Sources are read newest first up to 150,000 characters in total **(call)** (60,000 before notion-dev 4.2.1); what is cut is a warning.
 
 ### 2. Decide whether to ask Claude
 

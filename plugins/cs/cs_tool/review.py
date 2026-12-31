@@ -100,7 +100,10 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
 
     def apply(e):
         if e["typed"] or e["moved"]:
-            judge.restore(review, facts, _matters(e), _pinned(e, _matters(e)))
+            # What the owner placed after the facts were collected is not in them.
+            known_recs = {r["rec"] for r in facts["sessions"] + facts["notes"]}
+            late = [{"id": "rec:" + r, "rec": r, "text": "", "due": "", "updated": 0} for r in e["moved"] if r not in known_recs and _open(r)]
+            judge.restore(review, {**facts, "notes": facts["notes"] + late}, _matters(e), _pinned(e, _matters(e)))
         _reworded(e, review)
         cited = {i for rows in (review["matters"], review["verdicts"].values(), review["fixes"]) for r in rows for i in r["evidence"]}
         cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
@@ -110,11 +113,16 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
-        e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and r in e["seen"]}
+        e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and _open(r)}
         fixes = {f["id"] for f in review["fixes"]}
         e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
 
     return change(project, apply)
+
+
+def _open(rec) -> bool:
+    found = store.load(rec)
+    return bool(found) and found["state"] == "open"
 
 
 def _failure(error) -> str:
@@ -190,6 +198,19 @@ def _real(entry, matter):
     if not found:
         raise ValueError("no such matter")
     return found
+
+
+def add_note(project, matter, text, due) -> dict:
+    """A note that the owner put in a matter: reviews leave it there, like a moved session."""
+    note = {}
+
+    def apply(entry):
+        _real(entry, matter)
+        note.update(store.add_note(text, due=due, project=project))
+        entry["moved"][note["id"]] = matter
+
+    change(project, apply)
+    return note
 
 
 def move(project, rec, matter):

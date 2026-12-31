@@ -285,6 +285,21 @@ await all(pane(), e => e.tag === "form")[0].on.submit({preventDefault: () => {}}
         self.assertIn("1 detail from “Timeout” will be added when you next write in this session", out["text"])
         self.assertIn("The filter is warn.", out["text"])
 
+    def test_a_note_of_a_matter(self):
+        note = next(t["id"] for t in self.data["topics"] if t["kind"] == "note")
+        home = next(m for m in self.page["matters"] if note in [r["id"] for r in m["members"]])
+        other = next(m for m in self.page["matters"] if m["id"] not in (home["id"], "unsorted"))
+        out = self.run_page("""
+await nav(%s); await press("Add note");
+const area = all(pane(), e => e.tag === "textarea")[0]; area.value = "Ask Lee"; area.on.input();
+await all(pane(), e => e.tag === "form")[0].on.submit({preventDefault: () => {}}); await new Promise(r => setImmediate(r)); out.add = last("add");
+out.closed = all(pane(), e => e.tag === "form").length; out.again = buttons().filter(b => b === "Add note").length;
+await nav(%s); const move = all(pane(), e => e.dataset.k === "mv" + %s)[0]; move.value = %s; await move.on.change(); out.move = last("move");
+""" % tuple(map(json.dumps, (other["title"], home["title"], note, other["id"]))))
+        self.assertEqual(out["add"], {"action": "add", "text": "Ask Lee", "due": "", "project": self.project, "matter": other["id"]})
+        self.assertEqual((out["closed"], out["again"]), (0, 1))
+        self.assertEqual(out["move"], {"action": "move", "id": note, "matter": other["id"], "project": self.project})
+
     def test_a_note_can_be_edited_and_done(self):
         note = next(t["id"] for t in self.data["topics"] if t["kind"] == "note")
         out = self.run_page("""

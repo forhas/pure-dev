@@ -22,7 +22,7 @@ import card
 GH_SECONDS = 20
 SOURCE_SECONDS = 60
 SOURCE_DAYS = 30           # how far back a review reads the sources, whatever the last look
-SOURCE_CHARS = 60000       # of all sources together, newest first
+SOURCE_CHARS = 150000      # of all sources together, newest first
 PR_FIELDS = "number,title,state,isDraft,headRefName,url"
 STATES = ("sent", "received", "draft", "unknown")
 KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
@@ -248,6 +248,19 @@ def read_source(root, index, source, values, bash):
         ["%s does not say what was sent and what is still a draft: it has no `review` command." % name]
 
 
+def unread(name, count, times):
+    """What of a source the review does not know. `times`: of its messages that were read, newest first."""
+    many = "message or thread was" if count == 1 else "messages or threads were"
+    if not times:
+        return "%s: %d %s not read (size limit)." % (name, count, many)
+    try:
+        day = datetime.strptime(times[-1][:10], "%Y-%m-%d")
+    except ValueError:
+        return "%s: %d older %s not read (size limit)." % (name, count, many)
+    month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[day.month - 1]     # strftime follows the locale
+    return "%s: read back to %s %d (size limit). %d older %s not read." % (name, month, day.day, count, many)
+
+
 def read_sources(root, now):
     settings = card.config(root)
     sources = [s for s in settings.get("sources") or [] if isinstance(s, dict)]
@@ -284,7 +297,7 @@ def read_sources(root, now):
             continue
         kept.append(item)
         used += size
-    warnings += ["%s: %d older messages were left out (size limit)." % pair for pair in left.items()]
+    warnings += [unread(name, count, [i["time"] for i in kept if i["source"] == name]) for name, count in left.items()]
     return kept, warnings
 
 

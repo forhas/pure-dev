@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2.2.0
+
+- **Notes per matter.** **Add note** on a matter's page puts the note there, and reviews leave it there.
+- **Move to** beside a note puts it in another matter, as sessions already could.
+- A session that starts and is moved while a review runs keeps its new place when the review ends.
+
 ## 2.1.0
 
 - **A clearer window.** Each section on the left is a box with its own colour and icon, matters are counted,

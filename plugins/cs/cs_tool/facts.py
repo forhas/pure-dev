@@ -167,7 +167,9 @@ def for_prompt(facts):
     for row in left["items"]:
         sources[row["source"]] = sources.get(row["source"], 0) + 1
     all_of = {name: sum(i["source"] == name for i in facts["items"]) for name in sources}
-    notes += ["%d of %d messages from %s" % (n, all_of[name], name) for name, n in sources.items()]
+    back_to = {row["source"]: row.get("time", "")[:10] for row in body["items"]}        # the last one is the oldest that stays
+    notes += ["%d of %d messages or threads from %s%s" % (n, all_of[name], name, " (read back to %s)" % back_to[name] if back_to.get(name) else "")
+              for name, n in sources.items()]
     notes = ["The project is too large for one review: %s were left out." % ", ".join(notes)] if notes else []
     body["warnings"] = body["warnings"] + notes
     return json.dumps(body, ensure_ascii=False), {

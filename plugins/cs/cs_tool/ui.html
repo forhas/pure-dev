@@ -48,6 +48,7 @@ summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 9p
 .b:hover:not(:disabled){background:var(--wash);border-color:var(--mut)} .b:active:not(:disabled){background:var(--line)}
 .b.p{background:var(--act);color:var(--actink);border-color:var(--act)} .b.p:hover:not(:disabled){background:var(--acthover);border-color:var(--acthover)}
 .link{font-size:14px;font-weight:600;color:var(--mut);padding:7px 9px;border-radius:7px} .link:hover{color:var(--ink);background:var(--wash)}
+select.quiet{width:96px;padding:6px 4px;border-color:transparent;background:transparent;color:var(--mut);font-size:14px;font-weight:600} select.quiet:hover{color:var(--ink);background:var(--wash)} .quiet option{color:var(--ink);background:var(--bg)}
 .mut{color:var(--mut)} .sm{font-size:14px} .red{color:var(--red)}
 
 /* the frame */
@@ -99,7 +100,7 @@ kbd{font:600 12px/1 "Segoe UI",system-ui,sans-serif;padding:4px 7px;border-radiu
 .hd h3{display:flex;align-items:center;gap:10px;flex:1;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-.012em} .hd h3[data-n]::after{margin-left:0;background:color-mix(in oklch,currentColor 13%,transparent);font-weight:650}
 .hd.you{background:var(--youwash)} .hd.you .i{color:var(--youtext)}
 .hd .link:hover{background:var(--line)}
-.row,.fix,.go{padding:15px 18px} .row+.row,.row+.form,.form+.row,.fix+.fix,.go+.go{border-top:1px solid var(--line)} .block>.form{padding:0 18px}
+.row,.fix,.go{padding:15px 18px} .row+.row,.row+.form,.form+.row,.fix+.fix,.go+.go{border-top:1px solid var(--line)} .block>.form{padding:16px 18px;margin:0}
 .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;align-items:start}
 .line p,.fix p,.tk p{color:var(--mut);font-size:14.5px;max-width:68ch;margin-top:2px} .line p.red,.fix p.red{color:var(--red)}
 .line .acts{justify-content:flex-end}
@@ -148,7 +149,7 @@ code{font:13.5px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;backg
 <body>
 <header>
   <h1><select id="proj" aria-label="Project" data-k="proj" data-tip="Switch to another project"></select></h1>
-  <div class="r"><span class="mut sm" id="meta" role="status"></span><button class="b" id="refresh" type="button" data-key="R" data-tip="Look for changes, and review the project again if there are any">Refresh</button><button class="b" id="add" type="button" data-key="N" data-tip="Write down something you must not forget, with a due date if it has one">Add note</button><button class="b" id="help" type="button" data-key="?" data-tip="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button></div>
+  <div class="r"><span class="mut sm" id="meta" role="status"></span><button class="b" id="refresh" type="button" data-key="R" data-tip="Look for changes, and review the project again if there are any">Refresh</button><button class="b" id="add" type="button" data-key="N" data-tip="Write down something for the project. The next review puts it in the matter where it fits">Add note</button><button class="b" id="help" type="button" data-key="?" data-tip="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button></div>
   <div id="busy" hidden></div>
 </header>
 <form class="form" id="addform" hidden>
@@ -248,6 +249,7 @@ const TIPS = {
   "Open": "Bring this session's terminal to the front, or start the session again", "Open session": "Bring this session's terminal to the front, or start the session again",
   "Close": "Mark it as done. You can undo this, and the conversation itself is kept", "Copy and close": "Hand its open details to the other session, then mark this one as done",
   "Done": "Remove this note. You can undo this", "Not this": "Drop this proposal. It comes back only if the facts change", "Bring back": "Show this proposal again",
+  "Add note": "Write down something for this matter. Reviews leave it here",
   "Read draft": "Show the unsent mail here", "Edit": "Write it in your own words. A review keeps them", "Apply": "A Claude session opens, checks this one fix again and applies it",
   "Start": "See what starting does, then confirm", "Finish it": "See what finishing does, then confirm", "Reopen": "Put it back into the list",
   "Talk it through": "Open a Claude session that goes through the project with you", "Edit next action": "Write what comes next in this session yourself",
@@ -392,11 +394,15 @@ function matterForm(m) {
     m.typed && button("Let the review decide", "mauto", () => save({action: "type", project, matter: m.id, next: "", move: "", person: ""}), "link"));
 }
 
+function moveTo(t, m, label, cls = "") {
+  const others = page().matters.filter(x => real(x) && x.id !== m.id);
+  const move = h("select", {class: cls, "aria-label": "Move to another matter", "data-k": "mv" + t.id, onchange: async () => { if (move.value && (await send("move", {id: t.id, matter: move.value})).ok) { move.blur(); toast("Moved"); draw(true); } }},
+    h("option", {value: ""}, label), others.map(x => h("option", {value: x.id}, x.title)));
+  return others.length > 0 && move;
+}
+
 function details(t, m) {
   const editing = form && form.id === t.id && form.kind;
-  const others = page().matters.filter(x => real(x) && x.id !== m.id);
-  const move = h("select", {"aria-label": "Move to another matter", "data-k": "mv" + t.id, onchange: async () => { if (move.value && (await send("move", {id: t.id, matter: move.value})).ok) { move.blur(); toast("Moved"); draw(true); } }},
-    h("option", {value: ""}, "Move to another matter"), others.map(x => h("option", {value: x.id}, x.title)));
   return h("div", {class: "det"},
     editing === "next" && textForm(t), editing === "status" && statusForm(t),
     !editing && t.action && [h("h4", {}, "Next action of this session"), h("p", {}, t.action)],
@@ -408,7 +414,7 @@ function details(t, m) {
       button("Close", "ddo" + t.id, () => closeOne(t.id)),
       button("Edit next action", "den" + t.id, () => { form = {id: t.id, kind: "next"}; draw(true, "edit"); }),
       button("Change status", "dst" + t.id, () => { form = {id: t.id, kind: "status"}; draw(true, "status"); }),
-      others.length > 0 && move),
+      moveTo(t, m, "Move to another matter")),
     t.command && fold("man" + t.id, "Open manually", "fold", false,
       isLive(t) && h("p", {}, "This session is already running. This command starts a second copy."), commandBox(t.id, t.command)));
 }
@@ -442,17 +448,24 @@ function sessionRow(r, m) {
     isOpen && details(t, m));
 }
 
-function noteRow(r) {
+function noteForm(body) {
+  const text = h("textarea", {rows: 3, "aria-label": "Note", placeholder: "What do you need to remember?", "data-k": "ntext", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text);
+  const due = h("input", {type: "date", "aria-label": "Due date", value: form.due, "data-k": "ndue", oninput: () => { form.due = due.value; }});
+  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); if (form.text.trim()) save({...body, text: form.text, due: form.due}); }}, text, due, h("button", {class: "b p"}, "Save"), cancel());
+}
+function notesOf(m, notes) {
+  const adding = form && form.kind === "newnote" && form.id === m.id;
+  const add = real(m) && !adding && button("Add note", "nn", () => { form = {kind: "newnote", id: m.id, text: "", due: ""}; draw(true, "ntext"); }, notes.length ? "link" : "b");
+  if (!notes.length && !adding) return add && h("div", {class: "talk"}, add);
+  return h("section", {class: "block"}, head(notes.length > 1 ? "Notes" : "Note", "note", "", notes.length, add), notes.map(r => noteRow(r, m)), adding && noteForm({action: "add", project, matter: m.id}));
+}
+function noteRow(r, m) {
   const t = topic(r.id), closing = r.verdict === "close" || r.verdict === "merge";
-  if (form && form.kind === "note" && form.id === t.id) {
-    const text = h("textarea", {rows: 3, "aria-label": "Note", "data-k": "ntext", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text);
-    const due = h("input", {type: "date", "aria-label": "Due date", value: form.due, "data-k": "ndue", oninput: () => { form.due = due.value; }});
-    return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "edit_note", id: t.id, text: form.text, due: form.due}); }}, text, due, h("button", {class: "b p"}, "Save"), cancel());
-  }
+  if (form && form.kind === "note" && form.id === t.id) return noteForm({action: "edit_note", id: t.id});
   return h("div", {class: "row"}, h("div", {class: "line"},
     h("div", {}, h("div", {dir: "auto"}, t.context || t.title), t.due_mark && h("p", {class: t.group === "you" ? "red" : ""}, t.due_mark), r.reason && h("p", {}, (closing ? "Can go: " : "") + r.reason), r.reason && why(t.id, r.evidence)),
     h("div", {class: "acts"}, button("Edit", "ne" + t.id, () => { form = {kind: "note", id: t.id, text: t.context || t.title, due: t.due}; draw(true, "ntext"); }, "link"),
-      button("Done", "nd" + t.id, () => closeOne(t.id)))));
+      moveTo(t, m, "Move to", "quiet"), button("Done", "nd" + t.id, () => closeOne(t.id)))));
 }
 
 function matterPage(m) {
@@ -464,7 +477,7 @@ function matterPage(m) {
     (m.next.text || m.next.kind !== "none" || real(m)) && nextStep(m),
     list("Continue in this session", "session", going), list(going.length || closing.length ? "Also open" : sessions.length === 1 ? "The session" : "Sessions", "session", rest),
     list(closing.length === 1 ? "A session you can close" : closing.length + " sessions you can close", "done", closing, closing.length > 1 && button("Close all " + closing.length, "closeall", () => closeRows(closing), "link")),
-    notes.length > 0 && block(notes.length === 1 ? "Note" : "Notes", "note", "", notes.length, notes.map(noteRow)),
+    notesOf(m, notes),
     fixes.length > 0 && block("Out of step", "house", "", fixes.length, fixes.map(f => fixRow(f, false)))];
 }
 

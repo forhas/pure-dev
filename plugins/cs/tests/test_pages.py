@@ -255,6 +255,11 @@ class ActionTest(PagesCase):
         self.wait(lambda p: p["fixes"])
         self.post("type", matter="m1", next="Call Dana", move="person", person="Dana")
         self.wait(lambda p: p["groups"][0]["title"] == "Waiting for Dana")
+        self.assertEqual(self.post("add", text="Ask Lee", due="", matter="m1")[0], 200)
+        asked = next(r["id"] for r in store.all_records()[0] if r["first_prompt"] == "Ask Lee")
+        self.wait(lambda p: asked in [r["id"] for r in p["matters"][0]["members"]])
+        self.post("close", ids=[asked])
+        self.wait(lambda p: len(p["matters"][0]["members"]) == 2)
         note = store.add_note("Old", None, self.root)["id"]
         self.post("move", id=note, matter="m1")
         self.wait(lambda p: len(p["matters"][0]["members"]) == 3)
@@ -275,7 +280,7 @@ class ActionTest(PagesCase):
                              ("type", {"matter": "m1", "next": 3}), ("start", {"kind": 3, "target": "SHOP-20"}), ("draft", {}),
                              ("edit_note", {"id": "a", "text": "x"}), ("edit_note", {"id": "ghost", "text": "x"}),
                              ("card", {}), ("seen", {}), ("card_action", {"index": 0}), ("done", {"id": "a"}),
-                             ("add", {"text": "x", "due": "soon"}), ("add", {"text": "x", "project": str(self.tmp)})):
+                             ("add", {"text": "x", "due": "soon"}), ("add", {"text": "x", "matter": "m9"}), ("add", {"text": "x", "matter": 3}), ("add", {"text": "x", "matter": "m1", "due": "soon"}), ("add", {"text": "x", "project": str(self.tmp)})):
             self.assertEqual(self.post(action, **body)[0], 400, (action, body))
         for action, body in (("apply", {"ids": ["ghost"]}), ("start", {"kind": "start", "target": "SHOP-44"})):
             self.assertFalse(self.post(action, **body)[1]["ok"])
