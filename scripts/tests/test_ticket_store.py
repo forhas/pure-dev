@@ -1024,6 +1024,14 @@ class LinkTest(Base):
         self.assertEqual((self.row("SHOP-1")["stage"], self.row("SHOP-1")["claim"]), ("dropped", None))
         self.assertEqual(self.world.issue(number)["labels"], [])
 
+    def test_a_claim_whose_reply_was_lost_goes_when_the_ticket_was_dropped(self):
+        number = self.add(1)
+        self.around(lambda writes, method, path: writes and path.endswith("/git/refs"), lambda: (
+            self.change(number, state="closed", reason="not_planned"), setattr(self, "drop", "reply")))
+        got = self.store().move("SHOP-1", "in-progress", leave_closed=True)
+        self.assertIn("No change: SHOP-1 is dropped", got.message)
+        self.assertEqual(self.claims(), [])
+
     def test_an_own_drop_whose_reply_was_lost_still_gives_up_the_claim(self):
         self.add(1)
         self.store().claim("SHOP-1", "run")
