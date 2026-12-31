@@ -1076,6 +1076,8 @@ class Store:
             stage, name, number, check = ticket["stage"], self._name(ticket), ticket["number"], None
             if stays(ticket):
                 self._give_up()
+                if not self.taking and ticket["claim"] and ticket["claim"]["mine"]:
+                    self._free(ticket)
                 return Done([number], say="No change: %s, so it stays as it is" % self._stage(ticket))
             if seen:
                 self._same_text(ticket, seen)
@@ -1378,15 +1380,26 @@ class Store:
     def claim_record(self, key, run, take_over=False):
         """For recording a merged pull request: takes over the claim of a machine that is gone, in every state of
         the ticket, and changes nothing else. The time stays: the merge came after it."""
+        def ours(number):
+            """What was read back: a third machine may have taken it over meanwhile."""
+            ticket = self.by_number[number]
+            held = self.claims.get(ticket["key"])
+            if not held:
+                raise Refused("The claim of %s was given up meanwhile: run it again." % ticket["key"])
+            if not ticket["claim"]["mine"]:
+                raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over.")
+
         def attempt():
             ticket = self._subject(key)
             held = self.claims.get(ticket["key"])
-            if held and not ticket["claim"]["mine"]:
+            if not held:
+                return Done([ticket["number"]])
+            if not ticket["claim"]["mine"]:
                 if not (take_over and held["sha"] == self.first[2].get(ticket["key"], {}).get("sha")):
                     raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over.")
-                self.claims_stale = True
                 self._hold(ticket["key"], held, dict(self.me, run=str(run), at=held["at"]))
-            return Done([ticket["number"]])
+            self.claims_stale = True        # `ours` needs the claims as they are then
+            return Done([ticket["number"]], check=lambda: ours(ticket["number"]))
         return self._run(attempt)
 
     def release(self, key):

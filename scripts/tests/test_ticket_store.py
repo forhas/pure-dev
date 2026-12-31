@@ -1145,6 +1145,35 @@ class ClaimTest(Base):
         self.store("laptop").release("SHOP-1")      # the late one must not free the new one's claim
         self.assertEqual((self.claims(), self.stage("SHOP-1")), (["SHOP-1"], "in-progress"))
 
+    def test_a_claim_for_recording_that_is_taken_over_at_once_is_refused(self):
+        for closed in (False, True):
+            with self.subTest(closed=closed):
+                self.fresh()
+                number = self.add(1)
+                self.store("laptop").claim("SHOP-1", "r1")
+                if closed:
+                    self.change(number, state="closed", reason="completed")
+                self.around(lambda writes, method, path: method == "PATCH" and "/refs/" in path,
+                            lambda: self.store("tower").claim_record("SHOP-1", "r3", take_over=True), after=True)
+                with self.assertRaises(Refused) as caught:
+                    self.store("desk").claim_record("SHOP-1", "r2", take_over=True)
+                self.assertIn("tower", str(caught.exception))
+                self.assertEqual(self.row("SHOP-1")["claim"]["machine"], "tower")
+
+    def test_a_ticket_that_stays_closed_gives_up_only_our_own_claim(self):
+        for state, labels in (("completed", ["delivered"]), ("not_planned", [])):
+            for machine, left in (("desk", []), ("laptop", ["SHOP-1"])):
+                with self.subTest(state=state, machine=machine):
+                    self.fresh()
+                    number = self.add(1)
+                    self.store(machine).claim("SHOP-1", "r1")
+                    self.change(number, state="closed", reason=state)
+                    with self.world.edit() as world:
+                        fake_github.set_labels(world, world["issues"][str(number)], labels)
+                    got = self.store().move("SHOP-1", "merged", leave_closed=True)
+                    self.assertIn("No change", got.message)
+                    self.assertEqual((self.claims(), self.world.issue(number)["labels"]), (left, labels))
+
     def test_two_take_over_at_the_same_moment(self):
         self.add(1)
         self.store("laptop").claim("SHOP-1", "r1")

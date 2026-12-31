@@ -63,17 +63,27 @@ def run_here(root, key):
     return dict(marker, path=str(path)), supported(read_json(marker["runtime_state"])), False
 
 
+def has_run(root, key):
+    try:
+        return bool(run_here(root, key)[0])
+    except Invalid:
+        return True         # `on_ticket` says what is wrong with it
+
+
 def began(state):
     """When a run began: what was merged before is not its own. "" for one that was made to record a merge."""
     return "" if state.get("record_recovery") else datetime.fromtimestamp(
         state["events"][0]["wall"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def numbers(rows):
+    return " and ".join("#%d (%s)" % (row["number"], row["headRefName"]) for row in rows)
+
+
 def others_reason(key, marker, request, others):
     """Why the owner has to say which pull request is meant; "" if there is no doubt."""
     if not others:
         return ""
-    numbers = lambda rows: " and ".join("#%d (%s)" % (row["number"], row["headRefName"]) for row in rows)
     if not marker:
         return "%s has several open pull requests: %s. Go on with #%d, or name another" % (
             key, numbers([request] + others), request["number"])
@@ -81,7 +91,7 @@ def others_reason(key, marker, request, others):
     before = [row for row in others if row["headRefName"] == marker["branch"]]
     if before:
         return "pull request #%d was %s; %s. Go on with that run" % (
-            before[0]["number"], "merged before that run began" if before[0]["state"] == "MERGED" else "closed", here)
+            before[0]["number"], "merged before" if before[0]["state"] == "MERGED" else "closed", here)
     return "%s, and pull request %s is not its own. Go on with that run" % (here, numbers(others))
 
 
@@ -100,19 +110,25 @@ def busy(key, marker, session):
 
 
 def on_ticket(store, row, phase="all", unattended=False, session="", named=None):
-    """The answer for one ticket. `row` is its row on the Board just read; `named` a pull request the caller named."""
+    """The answer for one ticket. `row` is its row on the Board just read; `named` a pull request the caller named.
+    `work`, for `on_epic`: "here" when it was begun and has to go on or be decided, "elsewhere" when a live session or
+    another machine works on it, else ""."""
     key, root = row["key"], store.root
 
+    begun = lambda: bool(marker or request or claim and claim["mine"] and not finished)
+
     def answer(action, why="", **more):
-        return dict({"action": action, "key": key, "why": why, "pr": request["number"] if request else None,
+        return dict({"action": action, "key": key, "why": why + (settled if action != "refuse" else ""),
+                     "work": "elsewhere" if gone or elsewhere else "here" if begun() else "",
+                     "pr": request["number"] if request else None,
                      "state": marker.get("runtime_state", ""), "phase": phase, "stage": row["stage"]}, **more)
 
-    marker, request = {}, None
+    marker, request, claim, finished, gone, elsewhere, settled = {}, None, row["claim"] or {}, False, "", "", ""
     try:
         marker, state, finished = run_here(root, key)
     except Invalid as error:
-        return answer("refuse", str(error))
-    claim, branch = row["claim"] or {}, marker.get("branch", "")
+        return answer("refuse", str(error), work="here")
+    branch = marker.get("branch", "")
     elsewhere = store.whereabouts(row) if claim and not claim["mine"] else ""
     found = pulls(root, key, branch, row["prs"])
     if named and named["number"] not in [r["number"] for r in found]:
@@ -121,9 +137,15 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
     # a ticket that was opened again still has the merged one of its earlier run.
     own = [r for r in found if r["headRefName"] == branch] if marker else [named] if named else found
     since = began(state) if marker else claim.get("at", "")
-    request = latest(own, "OPEN") or (latest(own, "MERGED", since) if marker or claim or named else None)
-    asked = named["number"] if named and marker else None
-    others = [r for r in found if r is not request and (r["number"] == asked or r["state"] == "OPEN" and (marker or not named))]
+    asked = named["number"] if named else None
+    request = latest([r for r in own if r["number"] == asked], "OPEN") or latest(own, "OPEN") or (
+        latest(own, "MERGED", since) if marker or claim or named else None)
+    others = [r for r in found if r is not request and (r["state"] == "OPEN" or marker and r["number"] == asked)]
+    if request and request["number"] == asked:      # the owner said which one is meant
+        settled = "; you named #%d, so %s is left alone" % (asked, numbers(others)) if others else ""
+        others = []
+    elif named and not marker:
+        others = []         # refused below, for what the named one is
     strange = others_reason(key, marker, request, others)
     merged = bool(request) and request["state"] == "MERGED"
     gone, stop = busy(key, marker, session)
@@ -133,7 +155,7 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
         """Only the owner can say. An unattended run that stops here has begun something, or passes the ticket over."""
         if unattended:
             return answer("refuse" if strange else "skip", why, on_yes=on_yes,
-                          outcome="stopped" if marker or request else "none-selected")
+                          outcome="stopped" if begun() else "none-selected")
         return answer("take-over" if elsewhere else "ask", why, on_yes=on_yes, then=then, **more)
 
     if merged and (marker or claim and not (finished and claim["mine"]) or named and row["open"] and not finished):
@@ -144,7 +166,7 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
         reasons += [elsewhere] if elsewhere else []
         return undecided("; ".join([why] + reasons), then) if reasons else answer(then, why)
     if not row["open"]:
-        return answer("refuse", "%s is closed (%s)" % (key, row["stage"]))
+        return answer("refuse", "%s is closed (%s)" % (key, row["stage"]), work="")
     if named and not marker and (merged or not request):
         return answer("refuse", "pull request #%d %s" % (named["number"], "is merged and its results are recorded" if merged else
                       "was closed without a merge" if named["state"] == "CLOSED" else "was merged before the work on %s began" % key))
@@ -209,7 +231,22 @@ def on_epic(store, row, phase, everything, unattended, session):
     if everything:
         epic = next(e for e in board["epics"] if e["key"] == key)
         return answer("drive", "%d of %d done" % (epic["done"], epic["total"]))
-    passed = []
+    passed, seen = [], set()
+    # Work that was begun comes first, also what the Board keeps from starting: changed text, on hold, closed.
+    for ticket in model.in_order(board, key):
+        ours = bool(ticket["claim"] and ticket["claim"]["mine"]) or has_run(store.root, ticket["key"])
+        if not ours and not (ticket["open"] and ticket["prs"]):
+            continue
+        inside = on_ticket(store, ticket, phase, unattended, session)
+        if inside["work"] == "here":
+            more = {"epic": key, "skipped": passed}
+            if inside["action"] in ("ask", "take-over", "skip", "refuse"):
+                return dict(inside, **more)
+            return dict(inside, action="pick", then=inside["action"], **more)
+        if inside["work"] == "elsewhere":
+            passed.append({"key": ticket["key"], "why": inside["why"]})
+            seen.add(ticket["key"])
+    board = dict(board, tickets=[t for t in board["tickets"] if t["key"] not in seen])
     while True:
         found = model.next_in(board, key)
         if not found["key"]:
@@ -219,10 +256,10 @@ def on_epic(store, row, phase, everything, unattended, session):
         if inside["action"] not in ("skip", "refuse"):
             return dict(inside, action="pick", then=inside["action"], epic=key, skipped=passed + found["skipped"],
                         why=found["reason"])
-        # What the Board cannot see, such as a session that is working on it: take the next one.
+        # Never started, and only the owner can say: take the next one.
         passed.append({"key": found["key"], "why": inside["why"]})
         board = dict(board, tickets=[t for t in board["tickets"] if t is not ticket])
-    return answer("pick", found["reason"], skipped=passed + found["skipped"], outcome="none-selected")
+    return answer("pick", "no ticket of %s can start" % key if passed else found["reason"], skipped=passed + found["skipped"], outcome="none-selected")
 
 
 def route(project, target="", phase="all", everything=False, parallel=False, unattended=False, session=""):
@@ -265,4 +302,5 @@ def route(project, target="", phase="all", everything=False, parallel=False, una
             found = on_ticket(store, row, phase, unattended, session, named)
     except Refused as error:
         return refuse(str(error), name if re.fullmatch(model.KEY, name) else "")
+    found.pop("work", None)
     return dict(found, outcome=found.get("outcome", "stopped")) if found["action"] in ("skip", "refuse") else found

@@ -265,7 +265,19 @@ class RouteTests(Repo, Pulls):
                     self.assertEqual((found["action"], found["then"], found["pr"], alone), ("ask", then, 7, "refuse"))
                     self.assertIn("#7", found["why"])
                     self.assertIn("#9", found["why"])
-        self.assertEqual(self.go("7")["then"], "record")
+
+    def test_naming_the_pull_request_of_the_run_settles_which_one_is_meant(self):
+        number = self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.names(number, 9)
+        self.pr(9, headRefName="ticket/SHOP-1-other")
+        for state, then in ((OPEN, "review"), (MERGED, "record")):
+            self.pr(7, state=state)
+            for alone in (False, True):
+                found = self.go("7", unattended=alone)
+                self.assertEqual((found["action"], found["pr"]), (then, 7))
+                self.assertIn("#9", found["why"])
+        self.assertEqual(self.go("9")["action"], "ask")
 
     def test_a_named_pull_request_that_was_merged_before_this_run_is_not_its_own(self):
         self.add("SHOP-1", labels=["in progress"])
@@ -284,6 +296,10 @@ class RouteTests(Repo, Pulls):
         found, alone = self.both()
         self.assertEqual((found["action"], found["pr"], alone), ("ask", 9, "refuse"))
         self.assertEqual((self.go("7")["action"], self.go("7")["pr"]), ("review", 7))
+        self.assertIn("#9", self.go("7")["why"])
+        Store(self.root).claim("SHOP-1", "r1")
+        self.pr(7, state=MERGED, mergedAt="2020-01-01T00:00:00Z")
+        self.assertIn("#7 was merged before", self.go("7")["why"])
 
     def test_a_merged_one_of_a_machine_that_is_gone_can_be_taken_over(self):
         number = self.add("SHOP-1")
@@ -362,6 +378,95 @@ class RouteTests(Repo, Pulls):
         self.run_marker("SHOP-2", state="running")
         found = self.go("SHOP-5", session="new-session")
         self.assertEqual((found["key"], {s["key"] for s in found["skipped"]}), ("SHOP-3", {"SHOP-1", "SHOP-2"}))
+
+    def begun(self, **run):
+        """An epic with SHOP-1 begun here, and SHOP-2 that could start."""
+        parent = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"])
+        number = self.add("SHOP-1", parent=parent)
+        self.add("SHOP-2", parent=parent)
+        Store(self.root).claim("SHOP-1", "r1")
+        self.run_marker(**run)
+        return number
+
+    def held_up(self, then, *said, key="SHOP-1"):
+        """The epic gives the answer of the ticket that is begun, never the next one."""
+        found, alone = self.go("SHOP-5"), self.go("SHOP-5", unattended=True)
+        self.assertEqual((found["action"], found["then"], found["key"], found["epic"]), ("ask", then, key, "SHOP-5"))
+        self.assertEqual((alone["key"], alone["outcome"]), (key, "stopped"))
+        self.assertIn(alone["action"], ("skip", "refuse"))
+        for part in said:
+            self.assertIn(part, found["why"])
+            self.assertIn(part, alone["why"])
+        return found
+
+    def test_an_epic_stops_at_a_second_pull_request_of_a_ticket_that_is_begun(self):
+        number = self.begun()
+        self.names(number, 9)
+        self.pr(7)
+        self.pr(9, headRefName="ticket/SHOP-1-other")
+        self.held_up("review", "#7", "#9")
+        self.change(3, state="closed", reason="completed")      # also when nothing else is left
+        self.held_up("review", "#7", "#9")
+
+    def test_an_epic_stops_at_a_changed_text_of_a_ticket_that_is_begun(self):
+        self.change(self.begun(), body="## Requirements\n\nSell more.\n")
+        self.assertIn("tickets accept SHOP-1", self.held_up("continue", "changed")["on_yes"][0])
+
+    def test_an_epic_stops_at_a_ticket_that_is_begun_and_on_hold(self):
+        self.change(self.begun(), body="## Requirements\n\nSell.\n\n## On hold\n\nWait for Dana.\n")
+        with self.world.edit() as state:
+            fake_github.set_labels(state, state["issues"]["2"], ["in progress", "on hold"])
+        self.assertIn("tickets resume SHOP-1", " ".join(self.held_up("continue", "on hold")["on_yes"]))
+
+    def test_an_epic_stops_at_an_open_pull_request_without_a_run_here(self):
+        parent = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"])
+        number = self.add("SHOP-1", parent=parent)
+        self.add("SHOP-2", parent=parent)
+        self.names(number, 7)
+        self.pr(7)
+        self.change(number, body="## Requirements\n\nSell more.\n")
+        self.held_up("review", "changed")
+
+    def test_an_epic_stops_at_a_claim_of_ours_whose_run_is_lost(self):
+        self.change(self.begun(), body="## Requirements\n\nSell more.\n")
+        (self.root / ".claude/notion-dev/runs/SHOP-1.json").unlink()
+        self.held_up("start", "changed")
+
+    def test_an_epic_stops_at_a_run_that_cannot_be_read(self):
+        self.begun()
+        (self.root / ".claude/notion-dev/runtime/SHOP-1/state.json").unlink()
+        for alone in (False, True):
+            found = self.go("SHOP-5", unattended=alone)
+            self.assertEqual((found["action"], found["key"], found["outcome"]), ("refuse", "SHOP-1", "stopped"))
+
+    def test_an_epic_passes_over_what_a_live_session_or_another_machine_works_on(self):
+        number = self.begun(state="running")
+        for body in ("## Requirements\n\nSell.\n", "## Requirements\n\nSell more.\n"):
+            self.change(number, body=body)
+            for alone in (False, True):
+                found = self.go("SHOP-5", session="new", unattended=alone)
+                self.assertEqual((found["action"], found["key"], [s["key"] for s in found["skipped"]]), ("pick", "SHOP-2", ["SHOP-1"]))
+                self.assertIn("another session", found["skipped"][0]["why"])
+        self.run_marker()
+        store = Store(self.root)
+        store.me = {"machine": "other-machine", "checkout": "/x"}
+        self.change(number, body="## Requirements\n\nSell.\n")
+        store.claim("SHOP-1", "r9", take_over=True)
+        found = self.go("SHOP-5")
+        self.assertEqual((found["key"], [s["key"] for s in found["skipped"]]), ("SHOP-2", ["SHOP-1"]))
+        self.assertIn("other-machine", found["skipped"][0]["why"])
+        self.change(3, state="closed", reason="completed")
+        found = self.go("SHOP-5")
+        self.assertEqual((found["key"], found["outcome"], found["why"]), ("", "none-selected", "no ticket of SHOP-5 can start"))
+
+    def test_an_epic_first_records_what_is_merged_and_goes_on_past_what_was_dropped(self):
+        number = self.begun()
+        self.change(number, state="closed", state_reason="not_planned", reason="not_planned")
+        self.assertEqual(self.go("SHOP-5")["key"], "SHOP-2")
+        self.change(number, state_reason="completed", reason="completed")
+        self.pr(7, state=MERGED)
+        found = self.go("SHOP-5", phase="build")
+        self.assertEqual((found["action"], found["key"], found["then"], found["phase"]), ("pick", "SHOP-1", "record", "record"))
 
     def test_an_epic_with_nothing_to_start_says_so(self):
         parent = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"])

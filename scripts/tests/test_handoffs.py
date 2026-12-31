@@ -320,6 +320,17 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resume explicitly"):
             self.prepare("probe")
 
+    def test_completion_gives_back_the_claim_of_a_ticket_that_is_closed(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        runtime.atomic_json(self.root / ".claude/notion-dev.config.json", runtime.read_json(self.board.config))
+        marker = self.completion_fixture()
+        with self.board.online():
+            ticket_store.Store(self.root).claim("TEST-1", "invocation-1")
+            self.board.change(state="closed", reason="completed")
+            workflow.complete(self.state, marker, "host")
+        self.assertEqual([r for r in self.board.world.load()["refs"] if "claims" in r], [])
+        self.assertEqual((self.board.issue()["state"], self.board.issue()["labels"]), ("closed", []))
+
     def test_completion_gives_the_claim_back_and_never_waits_for_github(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)       # the marker's checkout
         runtime.atomic_json(self.root / ".claude/notion-dev.config.json", runtime.read_json(self.board.config))
