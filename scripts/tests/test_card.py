@@ -222,7 +222,7 @@ class PublishTests(Repo):
         self.config(knowledge={"python": str(python)}, tickets={"repo": "dana/demo", "owner": "dana"})
         self.publish()
         self.assertEqual(self.read()["tickets"], [python.as_posix(), (SCRIPTS / "tickets.py").as_posix(), "rpc"])
-        self.config()
+        self.config(knowledge={"python": str(python)})      # only `tickets` goes
         self.publish()
         self.assertNotIn("tickets", self.read())
 

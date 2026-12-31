@@ -6,6 +6,7 @@ verify-prose-scripts.sh 85
 verify-lifecycle.sh 77
 verify-runtime.sh 72
 verify-knowledge-py.sh 67
+verify-tickets.sh 60
 verify-coordinator.sh 53
 verify-evidence.sh 44
 verify-stop-guard.sh 42
