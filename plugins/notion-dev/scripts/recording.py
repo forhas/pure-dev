@@ -115,6 +115,7 @@ def followup_body(packet, convergence, origin, takes=lambda epic: True):
     if meta and epic == origin["epic"]: epic = ""       # tooling never joins the product epic it was found in
     joins = bool(accepted and epic and takes(epic))
     proposed = "" if joins else epic or not meta and origin["epic"]
+    require(not (epic or proposed) or (epic or proposed) not in lists["waits_for"], "a ticket cannot wait for its own epic")
 
     def say(text): return quiet(line(text))
     def items(name): return "\n".join("- " + say(v) for v in lists[name])

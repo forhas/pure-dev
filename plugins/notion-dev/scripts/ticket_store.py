@@ -48,6 +48,7 @@ TYPES = ("feature", "bug", "improvement", "research", "internal")
 MOVES = ("to-decide", "ready", "in-progress", "merged", "dropped")
 KINDS = ("claim", "pr", "implementation", "resolution", "delivery", "epic-log", "note", "import")
 VERDICTS = ("met", "not-met", "unverified")
+OWN_EPIC = "%s cannot wait for its own epic: the epic closes after its tickets."
 NOT_TICKED = "Not ticked, because the text changed: "
 TEXT_LIMIT = 65536
 MARKER_ROOM = 100       # for the marker line of a comment whose text is checked before the first write
@@ -596,6 +597,8 @@ class Store:
         if len(children) + more > CHILD_LIMIT:
             raise Refused("%s is full: GitHub allows %d tickets in an epic, so start another one." % (
                 epic["key"], CHILD_LIMIT))
+        if ticket and epic["number"] in [blocker["number"] for blocker in self._blockers(ticket["number"])]:
+            raise Refused(OWN_EPIC % self._name(ticket))
         return epic
 
     # ---- writes, each only if needed ----
@@ -925,6 +928,8 @@ class Store:
                     if not leave_gone:
                         raise
                     gone.append("It was to wait for %s, which was not there any more." % key)
+            if above and above["number"] in [blocker["number"] for blocker in blockers]:
+                raise Refused(OWN_EPIC % "A ticket")
             if gone:
                 before, text = text, marked(_with_context(plain, gone))
                 if found and _exact(self.nodes[number]["body"]) == _exact(before):
@@ -1266,6 +1271,8 @@ class Store:
             ticket = self._subject(key)
             self._open(ticket)
             blockers = self._others(ticket, by)
+            if ticket["epic"] and ticket["epic"] in [blocker["key"] for blocker in blockers]:
+                raise Refused(OWN_EPIC % ticket["key"])
             for blocker in blockers:
                 path = self._path(blocker["number"], ticket["number"])
                 if path is not None:

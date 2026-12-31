@@ -218,8 +218,10 @@ def parser():
     body(one, required=True)
 
     one = command("make", "Make the tickets of a plan that was agreed on, or finish a plan that was stopped. Without an "
-                          "option: the unfinished plans.").add_mutually_exclusive_group()
-    one.add_argument("--plan", type=text_of, metavar="<file|->", help="JSON, see scripts/drafts.py; - is stdin")
+                          "option: the unfinished plans.")
+    one.add_argument("--plan", type=text_of, metavar="<file|->", help="JSON, see scripts/drafts.py; - is stdin. With "
+                     "--finish: the corrected plan, for the tickets that are not made yet")
+    one = one.add_mutually_exclusive_group()
     one.add_argument("--finish", metavar="<id>")
     one.add_argument("--drop", metavar="<id>", help="forget the plan; its tickets that were made stay")
 
@@ -329,9 +331,10 @@ def lines_of(op, args, answered):
                 "seen for accept and move: " + row["text_sha"]] + text_lines(text)
     if op == "make":
         rows = [plain("%s %s" % (row["key"], row["url"])) for row in answered["tickets"]]
-        plans = [plain("unfinished plan %s of %s, %s: %d of %d made%s" % (
+        plans = [plain("unfinished plan %s of %s, %s: %d of %d made%s%s" % (
             one["id"], one["saved"], clean(one["title"]), len(one["made"]), one["of"],
-            " (%s)" % ", ".join(one["made"]) if one["made"] else "")) for one in answered["plans"]]
+            " (%s)" % ", ".join(one["made"]) if one["made"] else "",
+            ", and maybe %s: look at `tickets list`" % clean(one["maybe"]) if one["maybe"] else "")) for one in answered["plans"]]
         return [plain(answered["message"])] * bool(answered["message"]) + rows + (
             plans or ([] if answered["message"] else ["No unfinished plans."]))
     rows = [plain(answered["message"])]

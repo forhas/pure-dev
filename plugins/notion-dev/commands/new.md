@@ -94,8 +94,8 @@ Any clear yes is enough. For a change, show only what is new and ask again.
 
 ## 4. Create
 
-After the yes, write the whole draft with the Write tool to `.claude/notion-dev/new.json` in the main checkout. One
-ticket is a plan with one ticket:
+After the yes, write the whole draft with the Write tool to `.claude/notion-dev/new-<name>.json` in the main checkout,
+with a short `<name>` you make up for this draft. One ticket is a plan with one ticket:
 
 ```json
 {"epic": {"title": "<title>", "text": "## Goal\n\n<the outcome>", "done_when": [1, "<a condition outside the tickets>"]},
@@ -108,14 +108,18 @@ new one, the key of an existing one, or left out. New tickets go to the end of a
 earlier has `"before": "<key>"`.
 
 ```bash
-tickets make --plan .claude/notion-dev/new.json
+tickets make --plan .claude/notion-dev/new-<name>.json
 ```
 
 It saves the plan, makes the epic, its tickets and the "Done when" list, and prints each key with its url. After a
 stop or a lost reply run the `--finish` line it prints: nothing is made twice. A refusal: say its reason and what was
 already made. Do not work around it.
 
-When all is made, delete `new.json`. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
+After a stop, never give a changed plan as a new one, as that would make everything twice: correct the file and run
+`tickets make --finish <id> --plan <file>`. What is made stays as it is, and the rest follows the file. The same helps
+when a ticket is refused for good halfway.
+
+When all is made, delete the file. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
 open questions to answer first. The owner's own yes accepts a ticket. When the command says it waits for a
 decision, somebody else has to accept it.
 

@@ -205,6 +205,11 @@ class FollowupPacketTests(unittest.TestCase):
         self.assertEqual((got["epic"], got["to_decide"]), ("", True))
         self.assertNotIn("Proposed epic", got["body"])
 
+    def test_a_follow_up_never_waits_for_the_epic_it_goes_into(self):
+        for goal in ("yes", "no"):      # joins it, or proposes it
+            with self.subTest(goal), self.assertRaisesRegex(ValueError, "its own epic"):
+                self.made(blocks_goal={"value": goal, "reason": "x"}, waits_for=["EX-1"])
+
 
 class PrClaimTests(unittest.TestCase):
     facts = {"requirement": "Bound retries", "behavior": ["Retries once"], "validation": ["Suite passed"],

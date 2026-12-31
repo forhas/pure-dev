@@ -357,6 +357,9 @@ class MakeTests(Shop):
                 (plan,) = self.waiting()
                 self.assertIn("tickets make --finish " + plan["id"], answered["message"])
                 self.assertEqual((plan["title"], plan["of"]), ("Receipts", 4))
+                there = {issue["title"].split("]")[0][1:] for issue in self.world.load()["issues"].values()} - {"SHOP-1"}
+                self.assertEqual(len(there - set(plan["made"])), bool(plan["maybe"]))      # never a silent one
+                self.assertEqual("may be there" in answered["message"], bool(plan["maybe"]))
                 got = self.json("make", "--finish", plan["id"])
                 self.assertEqual([row["key"] for row in got["tickets"]], ["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5"])
                 self.check_shop(2)
@@ -423,7 +426,10 @@ class MakeTests(Shop):
                 ({"epic": dict(epic, text="## Goal\n\nX\n\nDone when:\n- [SHOP-1] resolved")}, "done_when"),
                 ({"epic": 7}, "epic"), ({"tickets": [one] * 101}, "100")):
             with self.subTest(changes=str(changes)[:80]):
-                self.assertIn(part, self.make(self.plan(**changes), code=1)["message"])
+                message = self.make(self.plan(**changes), code=1)["message"]
+                self.assertIn(part, message)
+                self.assertIn("Nothing was made: correct the plan and run it again.", message)
+                self.assertNotIn("--finish", message)
                 self.assertEqual(self.waiting(), [])
         code, _, err = run("make", "--plan", "-", stdin=b"{")
         self.assertEqual(code, 1)
@@ -444,6 +450,103 @@ class MakeTests(Shop):
         self.json("make", "--finish", self.waiting()[0]["id"])
         self.assertIn("Less.", self.world.issue(2)["body"])
         self.assertNotIn("SHOP-5", self.world.issue(2)["body"])
+
+    def stopped(self, writes=3):
+        """The epic is made, and nothing else."""
+        self.add(1)
+        self.alive = writes
+        self.make(self.plan(), code=2)
+        self.alive = None
+        return self.waiting()[0]
+
+    def test_a_changed_plan_does_not_start_the_same_work_again(self):
+        held = self.stopped()
+        self.assertEqual(held["made"], ["SHOP-2"])
+        before = self.world.load()["writes"]
+        changed = self.plan()
+        changed["tickets"][2]["title"] = "Choose a printer"
+        for plan in (changed, {"tickets": [dict(self.plan()["tickets"][1], title=" try  PRINTERS")]}):
+            message = self.make(plan, code=1)["message"]
+            for part in ("Receipts", "SHOP-2", "--finish " + held["id"], "--drop " + held["id"]): self.assertIn(part, message)
+        self.assertEqual(self.world.load()["writes"], before)
+        self.make({"tickets": [{"title": "Alone", "type": "bug", "text": "It breaks."}]})      # other work goes on
+        self.assertEqual([one["id"] for one in self.waiting()], [held["id"]])
+
+    def finish(self, held, plan, code=0):
+        return self.json("make", "--finish", held["id"], "--plan", "-", stdin=json.dumps(plan).encode("utf-8"), code=code)
+
+    def test_finish_takes_over_what_is_not_made_yet(self):
+        held = self.stopped()
+        plan = self.plan()
+        plan["tickets"][2:] = [dict(plan["tickets"][2], title="Choose a printer")]
+        plan["epic"]["done_when"] = [3]
+        self.finish(held, plan)
+        issues = self.world.load()["issues"]
+        self.assertEqual([i["title"] for i in issues.values()][2:], ['[SHOP-3] Print "$(id)" `x`', "[SHOP-4] Try printers", "[SHOP-5] Choose a printer"])
+        self.assertTrue(self.world.issue(2)["body"].split("Done when:")[1].startswith("\n- [SHOP-5] verdict recorded\n\n"))
+        self.assertEqual(self.waiting(), [])
+        self.assertIn("--drop", self.json("make", "--drop", "x", "--plan", "-", stdin=b"{}", code=1)["message"])
+
+    def test_finish_does_not_change_what_is_there(self):
+        held = self.stopped()
+        before = self.world.load()["writes"]
+        for changes, part in (({"epic": dict(self.plan()["epic"], title="Bills")}, 'The epic "Receipts"'), ({"epic": None}, "The epic"),
+                              ({"tickets": [dict(self.plan()["tickets"][0], waits_for=["SHOP-9"])] * 3}, 'Ticket 1 "Print')):
+            self.assertIn(part, self.finish(held, self.plan(**changes), code=1)["message"])
+        self.assertEqual(self.world.load()["writes"], before)
+        self.finish(held, self.plan())
+        self.check_shop(2)
+
+    def test_a_ticket_that_is_refused_halfway(self):
+        held = self.stopped()
+        self.change(1, title="Cart")        # SHOP-1, which ticket 2 waits for, is gone
+        message = self.json("make", "--finish", held["id"], code=1)["message"]
+        for part in ('Ticket 2 "Try printers"', "SHOP-1", "Made so far: SHOP-2, SHOP-3.", "--plan <file>", "--drop"): self.assertIn(part, message)
+        self.assertNotIn("may be there", message)
+        plan = self.plan()
+        plan["tickets"][1]["waits_for"] = []
+        self.finish(held, plan)
+        self.assertEqual(self.world.issue(2)["sub_issues"], [3, 4, 5])
+
+    def test_a_first_write_that_is_refused_leaves_no_plan(self):
+        self.add(1)
+        self.around_write(1, lambda: self.world.refuse(403, "Must have write access"))
+        message = self.make(self.plan(), code=1)["message"]
+        self.assertIn("Nothing was made", message)
+        self.assertNotIn("--finish", message)
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_session_that_dies_while_a_ticket_is_made(self):
+        self.add(1)
+        with mock.patch.object(Store, "create", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.make(self.plan())
+        (held,) = self.waiting()
+        self.assertEqual((held["made"], held["maybe"]), ([], 'the epic "Receipts"'))
+        self.assertIn("tickets list", run("make")[1])
+        self.assertIn("tickets list", self.json("make", "--drop", held["id"])["message"])
+
+    def test_a_plan_file_that_cannot_be_read_is_named(self):
+        held = self.stopped()
+        for name, text in (("aaaaaaaaaaaa", "{"), ("bbbbbbbbbbbb", '{"plan": {}}')):
+            (drafts.folder(self.root) / (name + ".json")).write_text(text, encoding="utf-8")
+        got = self.json("make")
+        self.assertEqual([one["id"] for one in got["plans"]], [held["id"]])
+        for part in ("aaaaaaaaaaaa.json", "bbbbbbbbbbbb.json"): self.assertIn(part, got["message"])
+        self.json("make", "--finish", held["id"])
+        self.check_shop(2)
+
+    def test_half_a_character_is_refused(self):
+        plan = self.plan()
+        plan["tickets"][0]["text"] += "\ud83d"
+        self.assertIn("character", self.make(plan, code=1)["message"])
+
+    def test_a_ticket_cannot_wait_for_its_epic(self):
+        self.add(1, labels=["epic"])
+        got = self.make({"epic": "SHOP-1", "tickets": [
+            self.plan()["tickets"][0], dict(self.plan()["tickets"][1], waits_for=["shop-1"])]}, code=1)
+        self.assertIn('Ticket 2 "Try', got["message"])
+        self.assertEqual(self.world.load()["writes"], [])       # seen before the first ticket
+        self.assertIn("its own epic", got["message"])
 
     def test_two_sessions_do_not_make_at_once(self):
         self.add(1)

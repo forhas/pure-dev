@@ -948,6 +948,17 @@ class LinkTest(Base):
             self.store().block("SHOP-4", "SHOP-5")
         self.assertIn("SHOP-4 cannot wait for SHOP-5: GitHub says too many", str(caught.exception))
 
+    def test_a_ticket_never_waits_for_its_own_epic(self):
+        epic = self.add(1, labels=["epic"])
+        self.add(2, parent=epic)
+        self.add(3)
+        self.refused(lambda: self.store().create("A", "bug", BODY, epic="SHOP-1", waits_for=["SHOP-1"]), "its own epic")
+        self.refused(lambda: self.store().block("SHOP-2", ["SHOP-1"]), "its own epic")
+        self.assertEqual(self.world.load()["writes"], [])
+        self.store().block("SHOP-3", ["SHOP-1"])
+        self.refused(lambda: self.store().edit("SHOP-3", epic="SHOP-1"), "its own epic")
+        self.refused(lambda: self.store().accept("SHOP-3", epic="SHOP-1"), "its own epic")
+
     def test_unblock(self):
         self.add(1)
         self.add(2, blocked_by=[1])
