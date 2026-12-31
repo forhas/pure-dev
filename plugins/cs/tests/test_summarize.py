@@ -1,4 +1,6 @@
 import json
+import unittest
+from unittest import mock
 
 from cs_tool import store, summarize
 from tests.base import HomeCase
@@ -117,3 +119,20 @@ class SummarizeTest(HomeCase):
         subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
         summarize.refresh([self.record(cwd=str(repo))], run=lambda p: GOOD)
         self.assertTrue(store.load("s1")["repo_root"].endswith("repo"))
+
+
+class UsageTest(unittest.TestCase):
+    def call(self, **reply):
+        done = mock.Mock(returncode=0, stdout=json.dumps({"result": "hi", **reply}), stderr="")
+        usage = []
+        with mock.patch.object(summarize.shutil, "which", lambda _: "claude"), mock.patch.object(summarize.subprocess, "run", lambda *_, **__: done):
+            self.assertEqual(summarize.run_claude("x", usage=usage), "hi")
+        return usage
+
+    def test_tokens_include_the_cached_ones(self):
+        self.assertEqual(self.call(usage={"input_tokens": 5, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 100, "output_tokens": 7}),
+                         [{"input": 125, "output": 7}])
+
+    def test_a_reply_without_a_count_is_still_a_reply(self):
+        self.assertEqual(self.call(), [{"input": 0, "output": 0}])
+        self.assertEqual(self.call(usage=None), [{"input": 0, "output": 0}])

@@ -75,7 +75,18 @@ Restart open Claude Code sessions afterwards. Then you may delete the old clone,
 
 ## The window
 
-The left side lists the project's matters; the right side shows the one you select.
+The left side lists the project's matters; the right side shows the one you select. Each section has its
+own colour, and the same colour marks whose move it is on the right. Point at a button to read more
+about it, where its text alone does not say enough. Light or dark follows your system.
+
+| Key | Does |
+|---|---|
+| `J` / `K` | Next or previous entry |
+| `/` | Search |
+| `R` | Refresh |
+| `N` | Add a note |
+| `Esc` | Close what is open, or cancel |
+| `?` | Show these keys |
 
 | On the left | What it holds |
 |---|---|
@@ -143,7 +154,8 @@ on.
 - Between reviews the window still updates by itself; the top line says how many things changed since.
 - If a review fails, the last one stays and a line says why.
 - A very large project does not fit into one review. The oldest work is left out, and a line says what.
-- It takes about half a minute. For each session whose details should move to another one, the review
+- On a project with 13 open sessions and notes it took 75 seconds: 15 to collect the facts and 60 for
+  Claude. Point at "Reviewed ..." at the top to see Claude's time and tokens for the last one. For each session whose details should move to another one, the review
   makes one more call that reads that session. Clicking **Copy and close** makes none.
 
 A project is the main checkout of a session's folder, so a ticket worktree counts as its repo. The

@@ -26,7 +26,8 @@ the previous summary unless the new turns show they are done."""
 FIELDS = ("topic", "status", "person", "action", "later", "context", "refs")
 
 
-def run_claude(prompt: str, system=SYSTEM, model="haiku", timeout=60) -> str:
+def run_claude(prompt: str, system=SYSTEM, model="haiku", timeout=60, usage=None) -> str:
+    """The reply of one Claude call without tools. `usage`: a list that gets the call's token counts."""
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("claude not found on PATH")
@@ -42,6 +43,10 @@ def run_claude(prompt: str, system=SYSTEM, model="haiku", timeout=60) -> str:
     out = json.loads(p.stdout)
     if out.get("is_error"):
         raise RuntimeError(str(out.get("result"))[:200])
+    if usage is not None:
+        used = out.get("usage") or {}
+        usage.append({"input": sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                      "output": used.get("output_tokens") or 0})
     return out["result"]
 
 

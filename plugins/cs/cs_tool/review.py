@@ -3,16 +3,18 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 from cs_tool import facts as facts_of
-from cs_tool import issues, judge, projects, store, topics
+from cs_tool import issues, judge, projects, store, summarize, topics
 
 AGAIN_SECONDS = 30 * 60
 APPLY_SECONDS = 24 * 3600
 DUE_DAYS = 7
 EMPTY = {"project": "", "review": None, "fingerprint": "", "at": 0, "tried": 0, "problem": "",
+         "cost": {},        # Claude calls, seconds and tokens of the review
          "rows": {},        # evidence id -> print of the fact at the review
          "seen": {},        # record -> its `updated` when the facts were collected
          "known": {},       # evidence id -> what the window says about it
@@ -56,9 +58,9 @@ def due(entry, fingerprint, now, asked) -> bool:
     return bool(asked) or now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
 
 
-def _carry_text(source, target) -> list:
+def _carry_text(source, target, run=None) -> list:
     from cs_tool import merge
-    return judge.carry(merge.source_text(source), target)
+    return judge.carry(merge.source_text(source), target, run)
 
 
 def _pinned(entry, matters) -> dict:
@@ -72,8 +74,15 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
     entry = load(project)
     previous = _matters(entry)
     pinned = _pinned(entry, previous)
+    used, start = [], time.monotonic()
+
+    def claude(prompt, **options):
+        return summarize.run_claude(prompt, usage=used, **options)
+
+    ask = ask or (lambda *a: judge.ask(*a, run=claude))
+    carry_text = carry_text or (lambda *a: _carry_text(*a, run=claude))
     try:
-        review = judge.check((ask or judge.ask)(facts, previous, pinned), facts, previous, pinned)
+        review = judge.check(ask(facts, previous, pinned), facts, previous, pinned)
     except Exception as error:
         kind = _failure(error)
         issues.record("review:" + kind, "degraded", "review", "a review of the project", type(error).__name__,
@@ -81,7 +90,8 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         why = {"timeout": "Claude did not answer in time", "bad-reply": "Claude's answer could not be used"}.get(
             kind, "Claude could not be asked")
         return change(project, lambda e: e.update(tried=now, problem="The review failed: %s." % why))
-    carried = _carries(review, entry["carried"], carry_text or _carry_text)
+    carried = _carries(review, entry["carried"], carry_text)
+    cost = {"calls": len(used), "seconds": round(time.monotonic() - start), **{k: sum(u[k] for u in used) for k in ("input", "output")}}
     known, digests = facts_of.evidence(facts), {}
     for rec, row in review["verdicts"].items():
         digests["verdict:" + rec] = {i: _digest(i, known, facts, True) for i in row["evidence"]}
@@ -96,7 +106,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
         cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
-        e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried,
+        e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried, cost=cost,
                  known={i: known[i] for i in cited if i in known}, digests=digests,
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}

@@ -89,7 +89,7 @@ class Pages:
         closed = [line["text"] for s in card.cs_sections(project, entry["since"], records) if s["title"] == "Closed topics"
                   for line in s["lines"]]
         page.update(
-            state=entry["state"], reviewed=projects._iso(stored["at"]) if stored["review"] else "",
+            state=entry["state"], reviewed=projects._iso(stored["at"]) if stored["review"] else "", cost=stored["cost"],
             changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [stored["problem"]])),
             plan=plan(found, page["parked"]) if found else [], tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
