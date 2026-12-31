@@ -406,12 +406,12 @@ def fitted(blocks, room):
 def as_block(channel, place, root, messages, link, oldest, names, me):
     """(latest activity, text) of one thread in the source block format of `facts_card.parse_blocks`."""
     flat = lambda value: " ".join(CONTROL.sub(" ", str(value)).split()).replace(" \u00b7 ", " - ")
-    first = flat(readable(messages[0].get("text") or "", names))[:80] or "(no text)"
     people = ", ".join(dict.fromkeys(flat(named(names, lambda _, m=m: names.author(m), m.get("user") or "bot"))
                                      for m in messages))
     state = "sent" if me and messages[-1].get("user") == me else "received"
-    header = "== " + " \u00b7 ".join(["%s-%s" % (channel, root), state, moment(messages[-1]["ts"]), people,
-                                      "%s: %s" % (flat(place), first)])
+    header = "== " + " \u00b7 ".join(["%s-%s" % (channel, root), state, moment(messages[-1]["ts"]),
+                                      "%s: %s" % (flat(place), people),
+                                      ""])        # a chat has no subject, and cs stores subjects: no text goes there
     rows = [rendered(m, oldest, names, []) for m in messages]
     return float(messages[-1]["ts"]), "\n".join([header] + (["link: " + link] if link else []) + rows)
 

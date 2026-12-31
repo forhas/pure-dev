@@ -463,7 +463,8 @@ class Blocks(Case):
         items, warnings = facts_card.parse_blocks(out, 0, "Slack")
         self.assertEqual(warnings, [])
         self.assertEqual([i["state"] for i in items], ["sent", "received"])
-        self.assertEqual(items[1]["subject"], "#general: Can you check?")
+        self.assertEqual([i["subject"] for i in items], ["", ""])      # a subject is stored by cs, and there is none
+        self.assertTrue(items[1]["people"].startswith("#general: "), items[1])
         self.assertIn("Ping", items[1]["text"])
         self.assertEqual(items[1]["link"], "https://last.slack.com/archives/C1/p" + ts(10).replace(".", ""))
         self.assertIn("== x", items[0]["text"])
