@@ -434,6 +434,7 @@ class RouteTests(Repo, Pulls):
 
     def test_an_epic_stops_at_a_run_that_cannot_be_read(self):
         self.begun()
+        Store(self.root).release("SHOP-1")      # the run alone says that it was begun
         (self.root / ".claude/notion-dev/runtime/SHOP-1/state.json").unlink()
         for alone in (False, True):
             found = self.go("SHOP-5", unattended=alone)
