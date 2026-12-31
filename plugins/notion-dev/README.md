@@ -158,16 +158,17 @@ Every build command takes `--non-interactive` to run to the end without asking (
 ## Project card
 
 `cs card` prints the card in the terminal. `scripts/card.py` computes it each time. It reads files, fetches git and runs your
-sources; it never changes your files and never calls Notion, so its ticket lines are as fresh as
-the [ticket list](#ticket-list). A section with nothing to show is left out. A section that fails
+sources; it never changes your files and does not ask GitHub, so its ticket lines are as fresh as
+the saved ticket list, and say how old that is. A section with nothing to show is left out. A section that fails
 shows one warning line, and the rest of the card still shows.
 
 | Section | Shows | Comes from |
 |---|---|---|
 | In flight | Stopped and live ticket runs, epic runs (their background sessions too), ticket worktrees, each with its resume command | run markers in `.claude/notion-dev/runs/` and `git worktree list` |
 | Waiting | An epic run that waits for your approval or an answer | the epic run's state |
-| Epics | Per open epic: the next ready ticket, `In progress:`, `Blocked:`, and the brief's last commit date | each brief's `## Next` |
-| Tickets | Open tickets of no briefed epic, and none an epic line shows (a closed brief does not count), by status; "tickets as of <date>", marked stale after 7 days | the ticket list |
+| Look at | What the Board nudges about: too many active epics, a stale ticket, a finished epic | the saved ticket list |
+| Epics | Per open epic: how many of its tickets are done, and its goal | the saved ticket list |
+| In progress, To decide, Start next, Cannot start | Every open ticket once, in the Board's order and with the Board's reason; "tickets as of <time>, <age>", marked stale after 7 days | the saved ticket list |
 | Done since | First-parent commits on `origin/<base>` (merges, tags, pushed reports), then tickets that reached a resolved status | `git fetch` (10 s; local refs if it fails, and the card says so) and the ticket list |
 | Sources | Per source: `N new` and the newest three lines, or the reason it failed | each source's `read` command (15 s each, in parallel) |
 | Due | Your `cs` notes for this project due within 7 days, overdue first | `cs` itself |
@@ -175,9 +176,9 @@ shows one warning line, and the rest of the card still shows.
 
 **Talk it through** in the `cs` window runs `/notion-dev:status` in a new session. That command keeps no state: it
 refreshes the ticket list, runs the card, reads each source in full and the open epic briefs, and
-reports IN FLIGHT, BLOCKED ON YOU, DUE, WAITING ON, DONE SINCE, NEXT (top 3) and INCONSISTENCIES.
+reports IN FLIGHT, TO DECIDE, BLOCKED ON YOU, DUE, WAITING ON, DONE SINCE, NEXT (top 3) and INCONSISTENCIES.
 Every line is tagged as a fact (with its source), inferred, or a recommendation. NEXT follows the
-config's `priorityOrder[]`, then each epic's `## Next`; dependency order inside an epic always wins.
+config's `priorityOrder[]`, then the Board's Start next.
 
 How `cs` finds the card: `.claude/notion-dev/card-provider.json` in the main checkout (git-ignored)
 names the interpreter with `card.py`, and with `facts_card.py` for the window's review. The plugin's `SessionStart` hook rewrites it after a plugin
@@ -186,10 +187,11 @@ update or a change to `knowledge.python`; `/notion-dev:init` writes it too (`car
 `schema/card.v1.schema.json`.
 
 **The review in the `cs` window** gets its facts from `scripts/facts_card.py`
-(`schema/facts-card.v1.schema.json`): tickets, epics with their `## Next` and open threads, unfinished runs,
-pull requests, and each source's last 30 days. `cs` sends them to Claude to sort them, under your
-account; its README says what else a review reads. The fixes you approve there go to `/notion-dev:align`, which
-checks each one again, changes only what still fits, and reports the rest with a reason.
+(`schema/facts-card.v1.schema.json`): tickets with their stage and the first 1,000 characters of each open, accepted one,
+epics with their progress and open threads, unfinished runs, pull requests, and each source's last 30 days. `cs` sends them to Claude to sort them, under your
+account; its README says what else a review reads. The window applies the fixes of tickets and epics that
+you approve there itself. Stopped runs and facts go to `/notion-dev:align`, which checks each one again, changes only what
+still fits, and reports the rest with a reason.
 
 ## Sources
 

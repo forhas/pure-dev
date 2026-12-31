@@ -36,6 +36,10 @@ for kind in $(sed -n 's/^- \*\*`\([a-z_]*\)`\*\* .*/\1/p' "$A"); do
   case " $KINDS " in *" $kind "*) ok "align.py knows \`$kind\`" ;; *) bad "align.py does not know \`$kind\`" ;; esac
 done
 
+assert_present "a fix of a ticket or an epic is not applied here: \"this is applied in the window\"" "$A" 1 "$L" \
+  'this is applied in the window'
+assert_absent "align.md changes no ticket" "$A" 1 "$L" 'tickets([.]py)? (move|close-epic|accept|edit)'
+
 echo "== align.py and dismiss-run =="
 if PYTHONPATH=scripts/tests "$PY" -m unittest test_align; then ok "test_align"; else bad "test_align"; fi
 

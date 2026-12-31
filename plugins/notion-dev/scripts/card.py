@@ -23,6 +23,9 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import ticket_model as model
+
+
 def git(args, cwd, timeout=60):
     """(ok, stdout, stderr); never prompts, UTF-8 whatever the platform's code page."""
     try:
@@ -167,7 +170,7 @@ def inflight(root, now=None):
     """What is in flight in this checkout, each item with the command that resumes it.
 
     Offline and read-only: run markers under `.claude/notion-dev/runs/`, the state of epic runs, and
-    `git worktree list`. No `gh`, no Notion, no network, nothing created."""
+    `git worktree list`. No `gh`, no network, nothing created."""
     root = Path(root)
     now = now or datetime.now(timezone.utc)
     local = root / ".claude" / "notion-dev"
@@ -197,12 +200,12 @@ SOURCE_SECONDS = 15
 STALE_DAYS = 7
 SOURCE_LINES = 3
 MAX_LINES = 30
+GROUP_LINES = 10              # of each group of tickets
 TEXT_LIMIT = 240
 REASON_LIMIT = 400            # a failure reason can carry the command that fixes it
 TAGS = ("fact", "stale", "warn")
 ACTIONS = [{"label": "Talk it through", "prompt": "/notion-dev:status"}]
 RESOLVED = ("merged", "delivered", "done", "dropped")
-KEY_IN_TEXT = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 # `next_phase` composes these causes; a coordinator ended on one is waiting for the owner.
 WAIT_CAUSES = ("approval needed: ", "owner question: ")
@@ -318,52 +321,6 @@ def brief_rows(path):
     return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
 
 
-def closed_brief(rows):
-    header = next((r for r in rows if r.startswith("Epic: ") and "Status: " in r), "")
-    return "Status: closed" in header
-
-
-def open_epic(path):
-    """Whether a brief covers its epic's children; an unreadable one does (`epics` warns about it)."""
-    try:
-        return not closed_brief(brief_rows(path))
-    except (OSError, ValueError):
-        return True
-
-
-def brief_lines(root, path):
-    """The card lines of one epic brief; [] when the epic is closed; ValueError when unreadable."""
-    rows = brief_rows(path)
-    if closed_brief(rows):
-        return []
-    start = next((i for i, r in enumerate(rows) if r.rstrip() == "## Next"), None)
-    if start is None:
-        raise ValueError("no `## Next` heading")
-    logical = []
-    for row in rows[start + 1:]:
-        if row.startswith("## "):
-            break
-        if row[:1] in (" ", "\t") and logical and row.strip():
-            logical[-1] += " " + row.strip()
-        elif row.strip():
-            logical.append(row.strip())
-    if not logical:
-        raise ValueError("`## Next` is empty")
-    first = next((r for r in logical if r.startswith("1. ")), None)
-    claimed = [r for r in logical if r.startswith(("In progress: ", "Blocked: "))]
-    if first:
-        shown = ["next: " + first[3:].replace("**", "")] + claimed
-    else:                                   # `epic complete`, the goal-met form, or all claimed
-        shown = ([] if logical[0] in claimed else [logical[0]]) + claimed
-    key = epic_key(path)
-    title = next((r[2:].strip() for r in rows if r.startswith("# ")), key)
-    title = title.replace("[%s]" % key, "").strip()
-    rel = path.relative_to(root).as_posix()
-    ok, date, _ = git(["log", "-1", "--format=%cs", "--", rel], root, timeout=GIT_FAST)
-    head = "%s %s (brief %s)" % (key, title, date if ok and date else "not committed")
-    return [line(head, ref=rel)] + [line("  " + r) for r in shown]
-
-
 def epic_key(path):
     """The epic a brief belongs to: the key its filename starts with."""
     return "-".join(path.stem.split("-")[:2])
@@ -374,29 +331,27 @@ def brief_paths(root):
     return sorted((Path(root) / directory / "epic").glob("*.md"))
 
 
-def epics(root):
-    root = Path(root)
-    lines = []
-    for path in brief_paths(root):
-        try:
-            lines += brief_lines(root, path)
-        except (OSError, ValueError) as error:
-            lines.append(line("%s: cannot read the brief: %s" % (path.name, error), "warn"))
-    return section("Epics", lines)
-
-
-def ticket_list(root):
-    """(synced, {key: ticket}) from the list the `tickets` command saves, or None when there is none yet.
-    Version 1 was filled from Notion and counts as none. An issue without a ticket number is left out."""
+def saved_board(root):
+    """The Board the `tickets` command saved last, or None when there is none of this repository yet."""
     path = Path(root) / ".claude" / "notion-dev" / "tickets.json"
     if not path.is_file():
         return None
     body = json.loads(path.read_text(encoding="utf-8-sig"))
-    if isinstance(body, dict) and body.get("version") == 1:
+    if isinstance(body, dict) and body.get("version") == 1:      # filled from Notion
         return None
     if not isinstance(body, dict) or body.get("version") != 2 or not isinstance(body.get("tickets"), list):
         raise ValueError("tickets.json is not a version 2 ticket list")
-    return body.get("synced"), {t["key"]: t for t in body["tickets"] if isinstance(t, dict) and t.get("key")}
+    return body if body.get("repo") == dictionary(config(root).get("tickets")).get("repo") else None
+
+
+def as_of(synced, now):
+    """When a list was read, and how long ago that is."""
+    when, age = parse_iso(synced), age_minutes(synced, now)
+    if when is None:
+        return "an unknown time"
+    count, unit = ((age, "minute") if age < 120 else (age / 60, "hour") if age < 48 * 60 else (age / 1440, "day"))
+    count = max(1, int(count))
+    return "%s UTC, %d %s%s ago" % (when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M"), count, unit, "" if count == 1 else "s")
 
 
 def natural(key):
@@ -404,33 +359,92 @@ def natural(key):
     return head, int(number) if number.isdigit() else 0, key
 
 
-def ticket_text(key, ticket):
-    return "[%s] %s" % (key, ticket.get("title") or "")
+def name_of(row):
+    """An issue without a ticket number goes by its issue number, which the `tickets` command takes too."""
+    return row["key"] or "#%s" % row["number"]
 
 
-def tickets(root, shown=()):
-    """Unresolved tickets no epic brief covers, by status: not a child of an epic whose brief is not closed,
-    and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). An
-    epic container (`is_epic`) is not a ticket here. A child of an epic without a brief, or with a closed one, stays listed: nothing else would show it."""
-    listed = ticket_list(root)
-    if listed is None:
-        return None
-    synced, found = listed
-    when = parse_iso(synced)
-    stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
-    briefed = {epic_key(path) for path in brief_paths(root) if open_epic(path)}
-    rows = sorted(((str(t.get("stage") or "?"), natural(k), k, t) for k, t in found.items()
-                   if not t.get("is_epic") and str(t.get("epic")) not in briefed and k not in shown and t.get("stage") not in RESOLVED), key=lambda row: row[:2])
-    lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
-             for status, _, key, t in rows]
-    note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")
-    return section("Tickets", capped(lines), note)
+def once(rows):
+    """One row per name, the open one first: two issues can have the same number, and each says so."""
+    found = {}
+    for row in sorted(rows, key=lambda r: not r["open"]):
+        found.setdefault(name_of(row), row)
+    return sorted(found.values(), key=lambda r: natural(name_of(r)))
 
 
-def done_since(root, since):
-    """First-parent commits on origin's base branch after `since`, then tickets resolved after it."""
-    root = Path(root)
-    after = parse_iso(since)
+def work_of(row):
+    """Where a ticket in progress is worked on."""
+    claim = row["claim"]
+    where = "no machine holds it" if not claim else "on this machine" if claim["mine"] else \
+        "on %s since %s" % (claim["machine"], claim["at"])
+    return where + (", pull request #" + row["prs"][-1].rsplit("/", 1)[1] if row["prs"] else "")
+
+
+def why_not(row, board):
+    """The Board's reason why this open ticket cannot be taken now, "" if it can. A wait also says how far the
+    other ticket is: the next step can be somebody else's merge."""
+    why = model._why_not(row)
+    if not why:
+        return ""
+    if row["stage"] == "in-progress" and row["claim"] and not row["problem"]:
+        return "in progress " + work_of(row)
+    waits = {blocker["key"] for blocker in row["waits_for"] if blocker["open"]} if row["stage"] == "blocked" else ()
+    return "; ".join([why] + ["%s is in progress %s" % (other["key"], work_of(other)) for other in board["tickets"]
+                              if other["key"] in waits and other["stage"] == "in-progress" and other["claim"]])
+
+
+def plan_of(epic, board):
+    """What the Board says about an open epic, as lines."""
+    left = ["external: " + item["text"] if item["kind"] == "external" else item["key"]
+            for item in epic["done_when"] if not item["met"]]
+    starts = [entry for entry in board["start_next"] if entry["key"] in epic["order"]]
+    return (["Goal: " + epic["goal"]] if epic["goal"] else []) + [
+        "%d of %d tickets are done." % (epic["done"], epic["total"])] + (
+        ["Done when, still open: " + ", ".join(left)] if left else []) + (
+        ["Can start, in this order: " + ", ".join(entry["key"] for entry in starts)] if starts else [])
+
+
+def ticket_sections(root, now):
+    """The Board as the last `tickets` call saved it. Every open ticket is in exactly one group, and its place
+    and its reason are the Board's own."""
+    from setup_project import check          # it imports this module
+    stop = check(root)
+    if stop:
+        return [section("Tickets", [line(stop, "warn")])]
+    board = saved_board(root)
+    if board is None:
+        return []
+    synced = parse_iso(board.get("synced"))
+    stale = synced is None or now - synced > timedelta(days=STALE_DAYS)
+    rows, reasons = [r for r in once(board["tickets"]) if r["open"]], {e["key"]: e["reason"] for e in board["start_next"]}
+
+    def text(row, more):
+        return line("[%s] %s%s" % (name_of(row), row["title"], " \u2014 " + " ".join(more.split()) if more else ""),
+                    "warn" if row["problem"] else "stale" if stale else "fact", row["url"])
+
+    tickets = [r for r in rows if not r["is_epic"]]
+    places = {key: place for place, key in enumerate(reasons)}
+    going = [r for r in tickets if r["stage"] == "in-progress"]
+    asked = [r for r in tickets if r["stage"] == "to-decide"]
+    ready = sorted((r for r in tickets if r["key"] in reasons), key=lambda r: places[r["key"]])
+    held = [r for r in tickets if r["stage"] not in ("in-progress", "to-decide") and r["key"] not in reasons]
+    plans = {e["key"]: e for e in board["epics"]}
+    epics = [text(r, "; ".join(filter(None, ["%d of %d done" % (plans[r["key"]]["done"], plans[r["key"]]["total"]),
+                                             plans[r["key"]]["goal"], r["problem"]]))) for r in rows if r["is_epic"]]
+    found = [section(title, capped(lines, GROUP_LINES)) for title, lines in (
+        ("Look at", [line(nudge["text"], "warn", nudge["key"]) for nudge in board["nudges"]]),
+        ("Epics", epics),
+        ("In progress", [text(r, "; ".join(filter(None, [work_of(r), r["problem"]]))) for r in going]),
+        ("To decide", [text(r, why_not(r, board)) for r in asked]),
+        ("Start next", [text(r, reasons[r["key"]]) for r in ready]),
+        ("Cannot start", [text(r, why_not(r, board)) for r in held])) if lines]
+    if found:
+        found[0]["note"] = "tickets as of " + as_of(board.get("synced"), now) + (" (stale)" if stale else "")
+    return found
+
+
+def commits_since(root, since):
+    """(first-parent commits on origin's base branch after `since`, whether the fetch worked)."""
     base = dictionary(config(root).get("git")).get("baseBranch") or "main"
     fetched = run_capped(["git", "fetch", "-q", "origin"], root, FETCH_SECONDS)[0] == 0
     refs = ["refs/remotes/origin/" + base, "refs/heads/" + base]
@@ -448,15 +462,25 @@ def done_since(root, since):
             tags = [r[len("tag: "):] for r in refs_on.split(", ") if r.startswith("tag: ")]
             tagged = " (tag %s)" % ", ".join(tags) if tags else ""
             lines.append(line("%s %s%s" % (date, subject, tagged), ref=commit))
-    lines = capped(lines)
+    return capped(lines), fetched
+
+
+def closed_since(board, since):
+    """The tickets closed after `since`."""
+    after, lines = parse_iso(since), []
+    for row in once(board["tickets"]) if board else ():
+        closed = parse_iso(row["closed"])
+        if row["key"] and row["stage"] in RESOLVED and after and closed and closed > after:
+            lines.append(line("[%s] %s \u2014 %s" % (row["key"], row["title"], row["stage"]), ref=row["url"]))
+    return lines
+
+
+def done_since(root, since):
+    lines, fetched = commits_since(root, since)
     try:
-        listed = ticket_list(root)
+        lines += closed_since(saved_board(root), since)
     except (OSError, ValueError):
-        listed = None                       # the Tickets section reports the broken list
-    for key, ticket in sorted((listed or (None, {}))[1].items(), key=lambda item: natural(item[0])):
-        changed = parse_iso(ticket.get("closed"))
-        if after and changed and changed > after and ticket.get("stage") in RESOLVED:
-            lines.append(line("%s \u2014 %s" % (ticket_text(key, ticket), ticket["stage"]), ref=ticket.get("url")))
+        pass                                # the ticket sections report the broken list
     if not fetched and not lines:
         lines.append(line("nothing new on local refs", "stale"))
     return section("Done since", lines, None if fetched else "local refs")
@@ -563,7 +587,7 @@ def run_sources(root, since):
 
 
 def guarded(title, build, *args):
-    """A section, or one `warn` line: a broken input never costs the rest of the card."""
+    """What `build` gives, or a section with one `warn` line: a broken input never costs the rest of the card."""
     try:
         return build(*args)
     except Exception as error:
@@ -580,11 +604,9 @@ def card(root, since, now=None):
                for t, b in (("Done since", done_since), ("Sources", run_sources))]
     for thread in threads:
         thread.start()
-    planned = guarded("Epics", epics, root)
-    shown = {key for row in (planned or {}).get("lines", [])
-             for key in KEY_IN_TEXT.findall(row["text"] + " " + row.get("ref", ""))}
-    sections = [guarded("In flight", in_flight, root, now), guarded("Waiting", waiting, root, now), planned,
-                guarded("Tickets", tickets, root, shown)]
+    board = guarded("Tickets", ticket_sections, root, now)
+    sections = [guarded("In flight", in_flight, root, now), guarded("Waiting", waiting, root, now)]
+    sections += board if isinstance(board, list) else [board]
     for thread in threads:
         thread.join()
     sections += [slow.get("Done since"), slow.get("Sources")]

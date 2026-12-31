@@ -17,9 +17,9 @@ from ticket_store import Store
 import workflow
 
 NAME = "fix-0123456789.json"
-FIXES = [{"id": "a1", "kind": "set_ticket_status", "args": {"key": "STO-1", "status": "implemented"}},
-         {"id": "a2", "kind": "close_epic", "args": {"key": "STO-2"}},
-         {"id": "a3", "kind": "clear_run", "args": {"key": "STO-3"}},
+DIRECT = [{"id": "a1", "kind": "set_ticket_status", "args": {"key": "STO-1", "status": "merged"}},
+          {"id": "a2", "kind": "close_epic", "args": {"key": "STO-2"}}]
+FIXES = [{"id": "a3", "kind": "clear_run", "args": {"key": "STO-3"}},
          {"id": "a4", "kind": "add_fact", "args": {"fact": "The upgrade finished on 2026-12-21.", "source": "src:0:x"}}]
 
 
@@ -45,6 +45,24 @@ class FileTests(Repo):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([f["kind"] for f in json.loads(out)["fixes"]], list(align.KINDS))
 
+    def test_a_fix_for_the_window_is_answered_and_the_others_go_on(self):
+        path = self.file(body(DIRECT + FIXES))
+        code, out, err = self.cli("read", "--file", NAME)
+        self.assertEqual((code, [f["id"] for f in json.loads(out)["fixes"]]), (0, ["a3", "a4"]), err)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["results"],
+                         {i: {"status": "skipped", "reason": "this is applied in the window"} for i in ("a1", "a2")})
+
+    def test_a_file_with_fixes_for_the_window_only_is_refused(self):
+        for fix in DIRECT:
+            self.file(body([fix]))
+            self.assertEqual(self.cli("read", "--file", NAME), (2, "", "this is applied in the window\n"))
+
+    def test_read_leaves_out_what_is_done(self):
+        self.file(body(results={"a3": {"status": "done", "reason": ""}, "a4": {"status": "failed", "reason": "x"}}))
+        self.assertEqual([f["id"] for f in json.loads(self.cli("read", "--file", NAME)[1])["fixes"]], ["a4"])
+        self.file(body(results={i: {"status": "done", "reason": ""} for i in ("a3", "a4")}))
+        self.assertEqual(self.cli("read", "--file", NAME)[0], 2)
+
     def test_read_leaves_nothing_that_could_pose_as_an_argument(self):
         fix = {"id": "a", "kind": "add_fact", "args": {"fact": 'It "works"\n" --source you', "source": "src:0:x"},
                "reason": "r", "source": {"label": 'Re: x" --source you', "link": ""}}
@@ -56,7 +74,7 @@ class FileTests(Repo):
         def spoil(**args):
             return body([dict(FIXES[0], args=dict(FIXES[0]["args"], **args))])
         for name, content in (("version", body(version=2)), ("kind", body([dict(FIXES[0], kind="delete")])),
-                              ("status", spoil(status="Delivered")), ("key", spoil(key="STO-1; rm")),
+                              ("key", spoil(key="STO-1; rm")),
                               ("extra", spoil(extra="x")), ("json", "{"), ("empty", body([])),
                               ("twice", body([FIXES[0], FIXES[0]]))):
             with self.subTest(name):
@@ -81,10 +99,10 @@ class FileTests(Repo):
     def test_results_add_up(self):
         path = self.file(body())
         self.assertEqual(self.cli("result", "--file", NAME, "--id", "zz", "--status", "done", "--reason", "")[0], 2)
-        self.assertEqual(self.cli("result", "--file", NAME, "--id", "a1", "--status", "done", "--reason", "")[0], 0)
-        self.assertEqual(self.cli("result", "--file", NAME, "--id", "a2", "--status", "skipped", "--reason", "open children")[0], 0)
+        self.assertEqual(self.cli("result", "--file", NAME, "--id", "a3", "--status", "done", "--reason", "")[0], 0)
+        self.assertEqual(self.cli("result", "--file", NAME, "--id", "a4", "--status", "skipped", "--reason", "open children")[0], 0)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["results"],
-                         {"a1": {"status": "done", "reason": ""}, "a2": {"status": "skipped", "reason": "open children"}})
+                         {"a3": {"status": "done", "reason": ""}, "a4": {"status": "skipped", "reason": "open children"}})
 
 
 class DismissTests(Repo):

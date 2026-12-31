@@ -7,13 +7,22 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
-from test_card import BRIEF, ROOT, SCRIPTS, SINCE, Repo, iso, run, write
+from test_card import BRIEF, ROOT, SCRIPTS, SINCE, Repo, iso, issue, run, write
 import card
 import facts_card
+import fake_github
+import setup_project
+import ticket_model
 
 FIXTURE = ROOT / "scripts/fixtures/card/facts.json"
 FAKE_GH = ROOT / "scripts/tests/fake_gh.py"
+# `gh api` is answered by fake_github.py, the rest by fake_gh.py.
+BOTH = """import runpy, sys
+sys.argv[0] = %r if sys.argv[1] == "api" else %r
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 class FactsRepo(Repo):
@@ -21,13 +30,23 @@ class FactsRepo(Repo):
         super().setUp()
         self.world_path = Path(self.temp.name) / "world.json"
         self.world()
-        for name, value in (("NOTION_DEV_GH_FAKE", str(FAKE_GH)), ("NOTION_DEV_FAKE_GH_WORLD", str(self.world_path))):
-            old = os.environ.get(name)
-            os.environ[name] = value
-            self.addCleanup(lambda n=name, o=old: os.environ.pop(n, None) if o is None else os.environ.__setitem__(n, o))
+        self.github = fake_github.World(Path(self.temp.name) / "github.json", repo="dana/demo")
+        both = Path(self.temp.name) / "both.py"
+        write(both, BOTH % (str(Path(fake_github.__file__).resolve()), str(FAKE_GH)))
+        env = mock.patch.dict(os.environ, dict(self.github.env(), NOTION_DEV_GH_FAKE=str(both),
+                                               NOTION_DEV_FAKE_GH_WORLD=str(self.world_path)))
+        env.start()
+        self.addCleanup(env.stop)
 
     def world(self, **body):
         write(self.world_path, json.dumps(body))
+
+    def add(self, key, title="t", body="Sell.", accept=True, **more):
+        name = "[%s] %s" % (key, title) if key else title
+        number = self.github.add_issue(name, body, **more)
+        if accept:
+            self.github.add_comment(number, ticket_model.marker("accept", ticket_model.fingerprint(name, body)))
+        return number
 
     def facts(self):
         body = facts_card.facts(self.root, SINCE)
@@ -43,6 +62,12 @@ class FactsTests(FactsRepo):
         body = self.facts()
         self.assertEqual((body["version"], body["project"], body["tickets"], body["items"]), (1, "Demo", [], []))
         self.assertEqual(body["apply"]["prompt"], "/notion-dev:align {file}")
+        self.assertEqual(body["apply"]["kinds"], ["set_ticket_status", "close_epic", "clear_run", "add_fact"])
+        self.assertEqual(body["apply"]["direct"], ["set_ticket_status", "close_epic"])
+        self.assertEqual(body["prompts"], {
+            "start": "/notion-dev:work {key}", "finish": "/notion-dev:work {key}", "talk": "/notion-dev:status",
+            "write": "/notion-dev:new --file {file}", "improve": "/notion-dev:new {key}"})
+        self.assertEqual(body["warnings"], [])
 
     def test_validate_rejects_a_spoiled_document(self):
         good = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -50,43 +75,119 @@ class FactsTests(FactsRepo):
         for spoil in (lambda f: f.update(version=2), lambda f: f.pop("tickets"),
                       lambda f: f["items"][0].update(state="posted"), lambda f: f["tickets"][0].update(claimed="no"),
                       lambda f: f["runs"][0].pop("clearable"), lambda f: f["epics"][0].update(next="x"),
+                      lambda f: f["tickets"][0].update(text=1), lambda f: f["tickets"][0].update(more="x"),
                       lambda f: f["items"].append(dict(f["items"][0]))):
             bad = copy.deepcopy(good)
             spoil(bad)
             self.assertNotEqual(facts_card.validate(bad), [])
 
-    def test_every_ticket_in_progress_is_claimed(self):
-        write(self.root / "knowledge/epic/STO-60-x.md", "---\nstatus: open\n---\n# [STO-60] Wallet\n\n## Next\n1. **[STO-70] Next** \u2014 ready\n"
-              "In progress: [STO-72] Watch, with STO-74's logs \u2014 since 2026-09-10, [STO-73] Second \u2014 since\n  2026-09-11, [STO-75] Third \u2014 since 2026-09-12\n")
-        self.tickets_file(**{"STO_%d" % n: {"title": "t", "stage": "can-start", "epic": "STO-60"} for n in (70, 72, 73, 74, 75)})
-        self.assertEqual([t["key"] for t in self.facts()["tickets"] if t["claimed"]], ["STO-72", "STO-73", "STO-75"])
-
-    def test_ticket_of_open_brief_marked_blocked_and_in_progress_is_claimed(self):
-        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open" + "\n## Open threads\n- **Scope** pending\n  owner.\n")
-        self.marker("STO-80", state="stopped", phase="implementation", heartbeat=iso(5))
-        ticket = lambda **kw: dict({"title": "t", "stage": "can-start"}, **kw)
-        self.tickets_file(STO_22=ticket(epic="STO-60"), STO_72=ticket(epic="STO-60"), STO_70=ticket(epic="STO-60"),
-                          STO_80=ticket(), STO_81=ticket(stage="done"), STO_60=ticket(is_epic=True))
+    def test_tickets_say_their_stage_and_why_they_cannot_start(self):
+        write(self.root / "knowledge/epic/STO-1-x.md", BRIEF)
+        self.marker("STO-3", state="stopped", phase="build", heartbeat=iso(5))      # a run here claims nothing by itself
+        epic = self.add("STO-1", "Shop", "## Goal\nSell.\n\nDone when:\n- [STO-2] resolved\n- external: Dana signs \u2014 open\n", labels=["epic"])
+        self.add("STO-2", state="closed", reason="completed", parent=epic)
+        self.add("STO-3", parent=epic)
+        going = self.add("STO-4", labels=["in progress"])
+        self.github.add_comment(going, ticket_model.marker("pr", "r1") + "\nhttps://github.com/dana/demo/pull/31")
+        self.add("STO-5", blocked_by=[going], parent=epic)
+        self.add("STO-6", body="## On hold\nDana is away.\n", labels=["on hold"])
+        self.add("STO-7", accept=False)
+        self.add("", "Typed on GitHub", accept=False)
+        changed = self.add("STO-9")
+        with self.github.edit() as state:
+            state["issues"][str(changed)]["body"] = "Sell more."
+        self.add("STO-10", state="closed", reason="not_planned")
+        self.add("STO-11", body="## Open questions\n- Which?\n")
+        self.add("STO-12")
+        self.add("STO-12")
+        self.add("", "An old issue", accept=False, state="closed", reason="completed")
+        with self.github.edit() as state:
+            commit = "c" * 40
+            state["commits"][commit] = {"message": json.dumps({"machine": "laptop", "checkout": "x", "run": "r1", "at": "2026-12-30T09:00:00Z"}),
+                                        "tree": "t", "parents": []}
+            state["refs"]["refs/notion-dev/claims/STO-4"] = commit
         body = self.facts()
-        self.assertNotEqual(self.ticket(body, "STO-22")["blocked"], "")
-        self.assertTrue(self.ticket(body, "STO-72")["claimed"])
-        self.assertTrue(self.ticket(body, "STO-80")["claimed"])
-        plain = self.ticket(body, "STO-70")
-        self.assertEqual((plain["blocked"], plain["claimed"], plain["resolved"]), ("", False, False))
-        self.assertTrue(self.ticket(body, "STO-81")["resolved"])
-        self.assertNotIn("STO-60", [t["key"] for t in body["tickets"]])
-        epic = body["epics"][0]
-        self.assertEqual((epic["key"], epic["title"], epic["open"]), ("STO-60", "Wallet Indexing", True))
-        self.assertEqual(epic["threads"], ["- **Scope** pending owner."])
+        work = "in progress on laptop since 2026-12-30T09:00:00Z, pull request #31"
+        self.assertEqual({t["key"]: (t["status"], t["resolved"], t["claimed"], t["blocked"]) for t in body["tickets"]}, {
+            "STO-2": ("merged", True, False, ""),
+            "STO-3": ("can-start", False, False, ""),
+            "STO-4": ("in-progress", False, True, work),
+            "STO-5": ("blocked", False, False, "waits for STO-4; STO-4 is " + work),
+            "STO-6": ("on-hold", False, False, "on hold: Dana is away."),
+            "STO-7": ("to-decide", False, False, "not accepted yet"),
+            "#8": ("to-decide", False, False, "it has no number yet"),
+            "STO-9": ("to-decide", False, False, "its text changed since you accepted it"),
+            "STO-10": ("dropped", True, False, ""),
+            "STO-11": ("needs-detail", False, False, "it has 1 open question"),
+            "STO-12": ("can-start", False, False, "2 issues have the number STO-12.")})
+        # `cs` starts a ticket that is not resolved, claimed or blocked: exactly those the Board starts next.
+        self.assertEqual([t["key"] for t in body["tickets"] if not (t["resolved"] or t["claimed"] or t["blocked"])],
+                         [e["key"] for e in card.saved_board(self.root)["start_next"]])
+        self.assertEqual(body["epics"], [{
+            "id": "epic:STO-1", "key": "STO-1", "title": "Shop", "open": True, "brief_date": "",
+            "next": ["Goal: Sell.", "1 of 3 tickets are done.", "Done when, still open: external: Dana signs",
+                     "Can start, in this order: STO-3"],
+            "threads": ["- **Scope** pending owner."]}])
+        self.assertNotEqual(body["tickets_synced"], "")
 
-    def test_an_epic_without_a_brief_is_listed_from_the_ticket_list(self):
-        self.tickets_file(STO_9={"title": "New epic", "stage": "can-start", "is_epic": True},
-                          STO_8={"title": "Old epic", "stage": "done", "is_epic": True})
-        self.assertEqual([(e["key"], e["open"]) for e in self.facts()["epics"]], [("STO-8", False), ("STO-9", True)])
+    def test_only_the_start_of_open_accepted_text_is_told(self):
+        long = "## Requirements\n\n" + "x" * 3000
+        self.add("STO-1", body=long)
+        self.add("STO-2", body="Unseen.", accept=False)
+        self.add("STO-3", body="Finished.", state="closed", reason="completed")
+        self.add("STO-4", body="Short.\n\n<!-- notion-dev:create abc -->")
+        self.assertEqual({t["key"]: t.get("text") for t in self.facts()["tickets"]},
+                         {"STO-1": long[:1000], "STO-2": None, "STO-3": None, "STO-4": "Short."})
+        with mock.patch.object(facts_card, "TEXT_CHARS", 300):
+            self.assertEqual([len(t.get("text", "")) for t in self.facts()["tickets"]], [150, 0, 0, 6])
+
+    def test_a_closed_epic_tells_no_plan(self):
+        write(self.root / "knowledge/epic/STO-1-x.md", BRIEF)
+        self.add("STO-1", "Old", labels=["epic"], state="closed", reason="completed")
+        [epic] = self.facts()["epics"]
+        self.assertEqual((epic["open"], epic["next"], epic["threads"]), (False, [], []))
+
+    def test_without_github_the_last_list_and_one_line_with_its_age(self):
+        self.add("STO-1")
+        self.facts()
+        path = self.root / ".claude/notion-dev/tickets.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        write(path, json.dumps(dict(saved, synced=iso(185))))
+        self.github.signed_out = True
+        body = self.facts()
+        self.assertEqual([(t["key"], "text" in t) for t in body["tickets"]], [("STO-1", False)])
+        [warning] = body["warnings"]
+        self.assertIn("not signed in", warning)
+        self.assertRegex(warning, r"These are as of .* UTC, 3 hours ago\.$")
+        path.unlink()
+        body = self.facts()
+        self.assertEqual((body["tickets"], body["epics"], body["tickets_synced"]), ([], [], ""))
+        self.assertIn("no saved list", body["warnings"][0])
+
+    def test_a_project_still_in_notion_gets_the_one_sentence(self):
+        write(self.root / "knowledge/epic/STO-1-x.md", BRIEF)
+        self.tickets_file(issue(1, "[STO-1] a"))
+        self.config(tickets=None, ticketSystem={"kind": "notion"})
+        body = self.facts()
+        self.assertEqual((body["tickets"], body["epics"], body["warnings"]), ([], [], [setup_project.STILL_IN_NOTION]))
+        self.assertEqual(self.github.calls, [])
+
+    def test_a_problem_no_ticket_row_tells_is_a_warning(self):
+        self.add("STO-1", labels=["epic"])
+        self.add("STO-1", labels=["epic"])
+        self.add("STO-2", state="closed", reason="completed")
+        self.add("STO-2", state="closed", reason="completed")
+        body = self.facts()
+        self.assertEqual(body["warnings"], ["STO-1: 2 issues have the number STO-1.", "STO-2: 2 issues have the number STO-2."])
+        self.assertEqual((len(body["epics"]), len(body["tickets"])), (1, 1))
+
+    def test_done_names_tickets_closed_since(self):
+        self.add("STO-1", "Cart", state="closed", reason="completed")
+        self.assertIn("[STO-1] Cart \u2014 merged", self.facts()["done"])
 
     def test_run_is_clearable_only_with_merged_pr_and_resolved_ticket(self):
-        self.tickets_file(STO_1={"title": "", "stage": "done"}, STO_2={"title": "", "stage": "can-start"},
-                          STO_3={"title": "", "stage": "done"}, STO_4={"title": "", "stage": "can-start"})
+        for n in "1234":
+            self.add("STO-" + n, **({"state": "closed", "reason": "completed"} if n in "13" else {}))
         for n in "1234":
             self.marker("STO-" + n, state="stopped", phase="record", heartbeat=iso(5000), branch="ticket/STO-" + n)
         pr = lambda n, state: {"number": n, "title": "x", "state": state, "headRefName": "ticket/STO-%d" % n,
@@ -110,20 +211,20 @@ class FactsTests(FactsRepo):
         self.assertEqual(len([w for w in body["warnings"] if "gh" in w]), 1)
         self.assertEqual(len(body["runs"]), 1)
 
-    def test_broken_brief_and_ticket_list_are_warnings(self):
-        write(self.root / "knowledge/epic/STO-60-x.md", BRIEF % "open")
+    def test_a_broken_brief_is_a_warning(self):
+        self.add("STO-61", labels=["epic"])
+        (self.root / "knowledge/epic").mkdir(parents=True)
         (self.root / "knowledge/epic/STO-61-x.md").write_bytes(b"\xff\xfe\xff")
-        write(self.root / ".claude/notion-dev/tickets.json", "{")
         body = self.facts()
-        self.assertEqual([e["key"] for e in body["epics"]], ["STO-60"])
-        self.assertEqual(len(body["warnings"]), 2, body["warnings"])
+        self.assertEqual([e["key"] for e in body["epics"]], ["STO-61"])
+        self.assertEqual(len(body["warnings"]), 1, body["warnings"])
 
     def test_path_with_space_and_hebrew(self):
         root = Path(self.temp.name) / "my שלום repo"
         run("clone", "-q", str(self.bare), str(root), cwd=self.temp.name)
-        write(root / ".claude/notion-dev.config.json", json.dumps({"project": {"name": "Demo", "key": "STO"}}))
-        write(root / ".claude/notion-dev/tickets.json", json.dumps(
-            {"version": 2, "synced": iso(), "tickets": [{"key": "STO-5", "title": "בדיקה", "stage": "can-start"}]}, ensure_ascii=False))
+        write(root / ".claude/notion-dev.config.json", json.dumps(
+            {"project": {"name": "Demo", "key": "STO"}, "tickets": {"repo": "dana/demo", "owner": "dana"}}))
+        self.add("STO-5", "בדיקה")
         done = subprocess.run([sys.executable, str(SCRIPTS / "facts_card.py"), "--root", str(root), "--since", SINCE],
                               capture_output=True, cwd=self.temp.name)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -147,7 +248,8 @@ class FactsTests(FactsRepo):
     def test_the_schema_file_matches_the_validator(self):
         schema = json.loads((SCRIPTS.parent / "schema/facts-card.v1.schema.json").read_text(encoding="utf-8"))
         for name, shape in facts_card.SHAPE.items():
-            self.assertEqual(set(schema["properties"][name]["items"]["properties"]), set(shape))
+            self.assertEqual(set(schema["properties"][name]["items"]["properties"]), set(shape) | set(facts_card.OPTIONAL.get(name, ())))
+            self.assertEqual(set(schema["properties"][name]["items"]["required"]), set(shape))
         self.assertEqual(schema["properties"]["items"]["items"]["properties"]["state"]["enum"], list(facts_card.STATES))
 
 

@@ -4,8 +4,8 @@
   facts_card.py --root <main checkout> --since <ISO time of the last look>
 
 Tickets, epics, unfinished runs, pull requests and what the project's sources say, each with an id
-the review can cite. Read-only; the network is used only by `git fetch`, `gh` and the configured
-source commands. Whatever cannot be read becomes one entry in `warnings`, never a failure. Shape:
+the review can cite. It changes nothing but the saved ticket list; the network is used only by `git fetch`,
+`gh` and the configured source commands. Whatever cannot be read becomes one entry in `warnings`, never a failure. Shape:
 schema/facts-card.v1.schema.json, checked by `validate`. Standard library only, UTF-8, LF.
 """
 import argparse
@@ -17,19 +17,24 @@ import threading
 import time
 from pathlib import Path
 
+import align
 import card
+import ticket_model as model
 
 GH_SECONDS = 20
 SOURCE_SECONDS = 60
 SOURCE_DAYS = 30           # how far back a review reads the sources, whatever the last look
 SOURCE_CHARS = 150000      # of all sources together, newest first
+TICKET_CHARS = 1000        # of each open, accepted ticket's text
+TEXT_CHARS = 50000         # of all those texts together: with many tickets each gets less
 PR_FIELDS = "number,title,state,isDraft,headRefName,url"
 STATES = ("sent", "received", "draft", "unknown")
-KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
-# The entries of an "In progress:" line; a key inside a title is not one.
-IN_PROGRESS = re.compile(r"^\[?([A-Z][A-Z0-9]{1,9}-\d+)\]?|, \[([A-Z][A-Z0-9]{1,9}-\d+)\] ")
-PROMPTS = {"start": "/notion-dev:work {key}", "finish": "/notion-dev:work {pr}", "talk": "/notion-dev:status"}
-APPLY = {"prompt": "/notion-dev:align {file}", "dir": ".claude/notion-dev/align", "kinds": list(KINDS)}
+KINDS = align.DIRECT + tuple(align.KINDS)
+PROMPTS = {"start": "/notion-dev:work {key}", "finish": "/notion-dev:work {key}", "talk": "/notion-dev:status",
+           "write": "/notion-dev:new --file {file}", "improve": "/notion-dev:new {key}"}
+# `direct`: the window applies these itself, through the provider's `tickets` command.
+APPLY = {"prompt": "/notion-dev:align {file}", "dir": align.DIR.as_posix(), "kinds": list(KINDS),
+         "direct": list(align.DIRECT)}
 SHAPE = {
     "tickets": {"id": str, "key": str, "title": str, "status": str, "resolved": bool, "epic": str, "url": str,
                 "claimed": bool, "blocked": str},
@@ -40,52 +45,69 @@ SHAPE = {
     "items": {"id": str, "source": str, "state": str, "time": str, "people": str, "subject": str, "text": str,
               "link": str},
 }
+OPTIONAL = {"tickets": {"text": str}}
 
 
-def logical(rows, heading):
-    """The rows under a `## ` heading, each hard-wrapped entry joined into one."""
-    start = next((i for i, r in enumerate(rows) if r.rstrip() == heading), None)
-    found = []
-    for row in rows[start + 1:] if start is not None else []:
-        if row.startswith("## "):
-            break
-        if row[:1] in (" ", "\t") and found and row.strip():
-            found[-1] += " " + row.strip()
-        elif row.strip():
-            found.append(row.strip())
+def read_board(root):
+    """(the Board or None, {issue number: its text}, what to warn about)."""
+    from setup_project import check          # lazy, as in card.py
+    from ticket_store import Store
+    stop = check(root)
+    if stop:
+        return None, {}, [stop]
+    store = Store(root)
+    store.github.budget = GH_SECONDS         # `cs` waits 90 s for everything
+    try:
+        board = store.load()
+    except Exception as error:               # whatever it was, the last list is better than none
+        board = store.cached()
+        return board, {}, ["The tickets could not be read from GitHub (%s). %s" % (
+            card.clean(str(error), 160), "These are as of %s." % card.as_of(board.get("synced"), store.now())
+            if board else "There is no saved list either.")]
+    return board, {t["number"]: model.requirements(t["body"]) for t in store.tickets}, []
+
+
+def ticket_rows(board, texts):
+    """The tickets; of the issues without a ticket number only the open ones, which wait for a decision."""
+    rows = [r for r in card.once(board["tickets"]) if not r["is_epic"] and (r["key"] or r["open"])]
+    told = {r["number"] for r in rows if r["open"] and r["accepted"] == "yes" and texts.get(r["number"])}
+    share, found = min(TICKET_CHARS, TEXT_CHARS // max(1, len(told))), []
+    for row in rows:
+        name = card.name_of(row)
+        found.append({"id": "ticket:" + name, "key": name, "title": row["title"], "status": row["stage"],
+                      "resolved": not row["open"], "epic": row["epic"], "url": row["url"],
+                      "claimed": row["open"] and (row["stage"] == "in-progress" or bool(row["claim"])),
+                      "blocked": card.clean(card.why_not(row, board)) if row["open"] else ""})
+        if row["number"] in told:
+            found[-1]["text"] = texts[row["number"]][:share]
     return found
 
 
-def read_epics(root, listed, warnings):
-    """(epics, {ticket: why it is blocked}, {tickets in progress}) from the briefs, then the list."""
-    epics, blocked, claimed = [], {}, set()
+def read_briefs(root, warnings):
+    """{epic: (date of its brief, its open threads)}: what GitHub does not know about an epic."""
+    briefs = {}
     for path in card.brief_paths(root):
         try:
             rows = card.brief_rows(path)
         except (OSError, ValueError) as error:
             warnings.append("The brief %s could not be read (%s)." % (path.name, type(error).__name__))
             continue
-        key = card.epic_key(path)
-        title = next((r[2:].strip() for r in rows if r.startswith("# ")), key).replace("[%s]" % key, "").strip()
         ok, date, _ = card.git(["log", "-1", "--format=%cs", "--", path.relative_to(root).as_posix()], root,
                                timeout=card.GIT_FAST)
-        is_open = not card.closed_brief(rows)
-        nexts = logical(rows, "## Next")
-        epics.append({"id": "epic:" + key, "key": key, "title": title, "open": is_open,
-                      "brief_date": date if ok else "", "next": nexts if is_open else [],
-                      "threads": logical(rows, "## Open threads") if is_open else []})
-        for row in nexts if is_open else []:
-            if row.startswith("Blocked: "):
-                for ticket in card.KEY_IN_TEXT.findall(row.split("(")[0]):
-                    blocked[ticket] = "blocked in the plan of " + key
-            elif row.startswith("In progress: "):
-                claimed.update(a or b for a, b in IN_PROGRESS.findall(row[len("In progress: "):]))
-    known = {e["key"] for e in epics}
-    for key, ticket in listed.items():
-        if ticket.get("is_epic") and key not in known:
-            epics.append({"id": "epic:" + key, "key": key, "title": str(ticket.get("title") or ""),
-                          "open": ticket.get("stage") not in card.RESOLVED, "brief_date": "", "next": [], "threads": []})
-    return sorted(epics, key=lambda e: card.natural(e["key"])), blocked, claimed
+        start, end = model.region(rows, "## Open threads")
+        briefs[card.epic_key(path)] = (date if ok else "", [] if start is None else
+                                       [" ".join(r.split()) for r in model.logical(rows[start + 1:end])])
+    return briefs
+
+
+def epic_rows(board, briefs):
+    plans, found = {e["key"]: e for e in board["epics"]}, []
+    for row in card.once(r for r in board["tickets"] if r["is_epic"]):
+        date, threads = briefs.get(row["key"], ("", []))
+        found.append({"id": "epic:" + row["key"], "key": row["key"], "title": row["title"], "open": row["open"],
+                      "brief_date": date, "next": card.plan_of(plans[row["key"]], board) if row["open"] else [],
+                      "threads": threads if row["open"] else []})
+    return found
 
 
 def pull_requests(root, items):
@@ -145,18 +167,10 @@ def facts(root, since, now=None):
         return thread
 
     threads = [background("gh", lambda: pull_requests(root, items)),
-               background("done", lambda: card.done_since(root, since)),
+               background("board", lambda: read_board(root)),
+               background("done", lambda: card.commits_since(root, since)[0]),
                background("sources", lambda: read_sources(root, now))]
-    synced, listed = attempt(warnings, "The ticket list", None, lambda: card.ticket_list(root)) or ("", {})
-    epics, blocked, claimed = read_epics(root, listed, warnings)
-    for item in items:
-        if item["kind"] != "leftover-worktree":
-            claimed.update([item["ticket"]] if item.get("ticket") else item.get("tickets", []))
-    tickets = [{"id": "ticket:" + key, "key": key, "title": str(t.get("title") or ""),
-                "status": str(t.get("stage") or ""), "resolved": t.get("stage") in card.RESOLVED,
-                "epic": str(t.get("epic") or ""), "url": str(t.get("url") or ""), "claimed": key in claimed,
-                "blocked": blocked.get(key, "")}
-               for key, t in sorted(listed.items(), key=lambda i: card.natural(i[0])) if not t.get("is_epic")]
+    briefs = read_briefs(root, warnings)
     for thread in threads:
         thread.join()
     if isinstance(slow["gh"], Exception):
@@ -164,17 +178,25 @@ def facts(root, since, now=None):
         slow["gh"] = ([], {})
     if isinstance(slow["done"], Exception):
         warnings.append("Finished work could not be read (%s)." % type(slow["done"]).__name__)
-        slow["done"] = None
+        slow["done"] = []
     if isinstance(slow["sources"], Exception):
         slow["sources"] = [], ["The sources could not be read (%s)." % type(slow["sources"]).__name__]
+    if isinstance(slow["board"], Exception):
+        slow["board"] = None, {}, ["The tickets could not be read (%s)." % card.clean(str(slow["board"]), 160)]
+    board, texts, notes = slow["board"]
+    tickets = attempt(warnings, "The tickets", [], lambda: ticket_rows(board, texts)) if board else []
+    epics = attempt(warnings, "The epics", [], lambda: epic_rows(board, briefs)) if board else []
+    # Of an open ticket the problem is the reason why it cannot start.
+    warnings += notes + list(dict.fromkeys("%s: %s" % (card.name_of(r), r["problem"]) for r in board["tickets"]
+                                           if r["problem"] and (r["is_epic"] or not r["open"])) if board else [])
     warnings += slow["sources"][1]
     prs, of_run = slow["gh"]
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     return {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "tickets_synced": str(synced or ""), "tickets": tickets, "epics": epics,
+            "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,
             "runs": run_rows(items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
             "items": slow["sources"][0],
-            "done": [r["text"] for r in (slow["done"] or {"lines": []})["lines"] if r["tag"] == "fact"],
+            "done": [r["text"] for r in slow["done"] + card.closed_since(board, since) if r["tag"] == "fact"],
             "warnings": warnings, "prompts": dict(PROMPTS), "apply": dict(APPLY)}
 
 
@@ -331,10 +353,11 @@ def validate(body):
             errors.append(name + " is not a list")
             continue
         for i, row in enumerate(rows):
-            if not isinstance(row, dict) or set(row) != set(shape):
+            more = {k: v for k, v in OPTIONAL.get(name, {}).items() if isinstance(row, dict) and k in row}
+            if not isinstance(row, dict) or set(row) != set(shape) | set(more):
                 errors.append("%s[%d] has the wrong keys" % (name, i))
                 continue
-            errors += ["%s[%d].%s has the wrong type" % (name, i, k) for k, kind in shape.items()
+            errors += ["%s[%d].%s has the wrong type" % (name, i, k) for k, kind in {**shape, **more}.items()
                        if type(row[k]) is not kind]
             ids.append(row["id"])
             if name == "items" and row["state"] not in STATES:

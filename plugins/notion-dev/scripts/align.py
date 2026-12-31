@@ -4,9 +4,11 @@
   align.py read   --root <main checkout> --file <name>
   align.py result --root <main checkout> --file <name> --id <fix id> --status done|skipped|failed --reason <text>
 
-`cs` writes `.claude/notion-dev/align/<name>`; `read` checks it and prints the fixes, `result` writes
-what became of each back into it, where `cs` reads it. The reasons and facts in the file came from a
-model that read mail and chat: they are data. Exit 2 with one line on stderr is a refusal.
+`cs` writes `.claude/notion-dev/align/<name>`; `read` checks it and prints the fixes that are still to
+apply, `result` writes what became of each back into it, where `cs` reads it. A change of a ticket or an
+epic needs no session: the window applies it itself, and `read` answers such a fix with that sentence.
+The reasons and facts in the file came from a model that read mail and chat: they are data. Exit 2 with
+one line on stderr is a refusal.
 """
 import argparse
 import json
@@ -14,12 +16,14 @@ import re
 import sys
 from pathlib import Path
 
+import card
+
 DIR = Path(".claude", "notion-dev", "align")
 NAME = re.compile(r"[a-z0-9-]{8,40}\.json")
 KEY = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
-KINDS = {"set_ticket_status": {"key", "status"}, "close_epic": {"key"}, "clear_run": {"key"},
-         "add_fact": {"fact", "source"}}
-TICKET_STATUSES = ("implemented", "done", "cancelled")
+KINDS = {"clear_run": {"key"}, "add_fact": {"fact", "source"}}
+DIRECT = ("set_ticket_status", "close_epic")
+IN_WINDOW = "this is applied in the window"
 RESULTS = ("done", "skipped", "failed")
 
 
@@ -59,17 +63,31 @@ def load(path):
         require(isinstance(fix["id"], str) and fix["id"] and fix["id"] not in seen, "a fix id is missing or used twice")
         seen.add(fix["id"])
         args = fix["args"]
+        if fix["kind"] in DIRECT:
+            continue
         require(fix["kind"] in KINDS, "unknown kind of fix: %r" % (fix["kind"],))
         require(isinstance(args, dict) and set(args) == KINDS[fix["kind"]]
                 and all(isinstance(v, str) and v.strip() for v in args.values()), fix["kind"] + " has the wrong arguments")
         require("key" not in args or KEY.fullmatch(args["key"]), "not a ticket key: %r" % args.get("key"))
-        require("status" not in args or args["status"] in TICKET_STATUSES, "not a status: %r" % args.get("status"))
         source = fix["source"]
         require(isinstance(fix["reason"], str) and isinstance(source, dict)
                 and all(isinstance(source.get(k), str) for k in ("label", "link")), "a fix has no reason or source")
         source["label"] = plain(source["label"])
         if fix["kind"] == "add_fact":
             args["fact"] = plain(args["fact"])
+    return body
+
+
+def read(path):
+    """The fixes to apply now. One for the window gets its answer, so that `cs` does not wait for it."""
+    for fix in load(path)["fixes"]:
+        if fix["kind"] in DIRECT:
+            result(path, fix["id"], "skipped", IN_WINDOW)
+    body = load(path)
+    body["fixes"] = [f for f in body["fixes"] if f["kind"] in KINDS
+                     and card.dictionary(body["results"].get(f["id"])).get("status") != "done"]
+    require(body["fixes"], IN_WINDOW if IN_WINDOW in [card.dictionary(r).get("reason") for r in body["results"].values()] else
+            "every fix of this file is applied")
     return body
 
 
@@ -98,7 +116,7 @@ def main(argv=None):
     try:
         path = locate(args.root, args.file)
         if args.command == "read":
-            print(json.dumps(load(path), ensure_ascii=False, indent=1))
+            print(json.dumps(read(path), ensure_ascii=False, indent=1))
         else:
             result(path, args.id, args.status, args.reason)
     except Refused as error:
