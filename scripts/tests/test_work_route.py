@@ -1,11 +1,15 @@
 """`/notion-dev:work`: where a run goes on (`workflow.py route`), and what `resume-pr` checks before it binds a pull request."""
+import contextlib
+import io
 import json
 from pathlib import Path
+import shlex
+import sys
 import unittest
 from unittest import mock
 
 import test_lean_workflow as lean
-from test_card import Repo, iso, write
+from test_card import Repo, iso, run, write
 from test_lean_workflow import ROOT, runtime, workflow
 from test_runtime import Board
 import coordinator
@@ -85,6 +89,13 @@ class RouteTests(Repo, Pulls):
         if found["action"] in ("skip", "refuse"):
             self.assertIn(found["outcome"], result.OUTCOMES)
         return found
+
+    def command(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["workflow.py", *args]), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(out):
+            code = workflow.main()
+        return code, json.loads(out.getvalue())
 
     def both(self, target="SHOP-1", **more):
         """What the owner gets, then what an unattended run gets."""
@@ -172,6 +183,9 @@ class RouteTests(Repo, Pulls):
         found, alone = self.both(session="new-session")
         self.assertEqual((found["action"], found["then"], alone), ("ask", "continue", "skip"))
         self.assertIn("--session old-session", found["on_yes"][0])
+        self.command(*shlex.split(found["on_yes"][0])[1:])
+        self.assertEqual(self.go(session="new-session")["action"], "continue")
+        self.run_marker(state="running")
         self.assertEqual(self.go(session="old-session")["action"], "continue")
 
     def test_an_old_build_flow_is_refused(self):
@@ -284,6 +298,27 @@ class RouteTests(Repo, Pulls):
         self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"], state="closed", reason="completed")
         self.assertEqual(self.go("SHOP-5", everything=True)["outcome"], "epic-complete")
 
+    # ---- the command line
+
+    def test_the_command_line(self):
+        self.epic()
+        where = ("route", "--project", str(self.root))
+        for more, action in ((["--target", "SHOP-5", "--all", "--parallel"], "drive"), (["--target", "SHOP-1"], "ask"),
+                             (["--target", "SHOP-1", "--unattended"], "skip"), (["--target", "SHOP-5", "--phase", "record"], "refuse")):
+            code, found = self.command(*where, *more)
+            self.assertEqual((code, found["action"]), (0, action))
+        run("checkout", "-q", "-b", "ticket/SHOP-2-cart", cwd=self.root)
+        self.assertEqual(self.command(*where)[1]["key"], "SHOP-2")
+        self.world.signed_out = True
+        with self.assertRaises(ValueError):       # the script turns it into exit 2
+            self.command(*where, "--target", "SHOP-1")
+
+    def test_lane_reads_the_type_of_the_ticket(self):
+        self.add("SHOP-1", labels=["type: internal"])
+        with mock.patch.object(workflow, "lane", return_value={}) as lane:
+            self.command("lane", "--project", str(self.root), "--ticket", "SHOP-1")
+        self.assertEqual(lane.call_args.args[1], "internal")
+
     # ---- it only looks
 
     def test_it_changes_nothing_on_github(self):
@@ -321,6 +356,14 @@ class ResumeTests(unittest.TestCase, Pulls):
 
     def ready(self):
         self.run_git("worktree", "add", "-q", "-b", self.branch, str(self.tree))
+
+    def test_the_title_of_the_claim_is_the_one_the_run_read(self):
+        with mock.patch.object(workflow, "claim", return_value={}) as claim, \
+                mock.patch.object(sys, "argv", ["workflow.py", "claim", "--project", str(self.repo), "--preflight", "x",
+                                                "--ticket", "TEST-1", "--state", str(self.state)]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            workflow.main()
+        self.assertEqual(claim.call_args.args[3], "Generic requirement")
 
     def claims(self):
         return [ref for ref in self.world.load()["refs"] if "/claims/" in ref]

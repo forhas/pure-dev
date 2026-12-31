@@ -25,6 +25,17 @@ else
   bad "handoff sections, empty sections, unnamed files, generated paths, explicit no-choices, CLI exit, adoption"
 fi
 
+echo "== route: where work goes on =="
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_work_route.py'; then
+  ok "every state of a ticket, its pull request and its epic; resume-pr looks up the merge and the claim"
+else
+  bad "every state of a ticket, its pull request and its epic; resume-pr looks up the merge and the claim"
+fi
+assert_present "work asks \`workflow.py\` \`route\`, with \`--unattended\` for nobody to ask" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
+  'scripts/workflow[.]py" route --project [.] --target "<key>" .*\[--unattended\]$'
+assert_present "work: \`--non-interactive\` always goes to route as \`--unattended\`" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
+  '^Add `--unattended` when `--non-interactive` was given'
+
 echo "== run-ticket: the build phase =="
 TL=$(total_lines "$TICKET")
 assert_present "work: the hint offers \`--phase build|review|record|all\` and \`--lane product|internal\`" "$ND/commands/work.md" 1 5 \
