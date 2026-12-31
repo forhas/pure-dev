@@ -17,18 +17,21 @@ class El {
   setAttribute(k, v) { this.attrs[k] = v; if (k === "data-k") this.dataset.k = v; if (["value", "checked", "disabled", "hidden"].includes(k)) this[k] = v === "" ? true : v; if (k === "selected") this.selected = true; }
   addEventListener(k, f) { this.on[k] = f; }
   focus() { document.activeElement = this; } blur() { document.activeElement = null; }
-  scrollIntoView() {}
+  scrollIntoView() {} animate() { animated += 1; } matches() { return false; } showModal() { this.open = true; }
+  prepend(...c) { this.children.unshift(...c); } get parentElement() { return this._parent || (this._parent = new El("div")); }
   get textContent() { return this._text + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); }
   set textContent(v) { this._text = v; this.children = []; }
   get firstElementChild() { return this.children[0] || (this.children[0] = new El("span")); }
   get lastElementChild() { return this.children[1] || (this.firstElementChild, this.children[1] = new El("button")); }
 }
+let animated = 0;
 const ids = {}, sent = [], listeners = {}, store = {}, answers = {};
-globalThis.document = {getElementById: i => ids[i] || (ids[i] = new El("div")), createElement: t => new El(t),
-  addEventListener: (k, f) => { listeners["doc-" + k] = f; }, querySelectorAll: () => [], activeElement: null, hidden: false};
+globalThis.document = {getElementById: i => ids[i] || (ids[i] = new El("div")), createElement: t => new El(t), createElementNS: (_, t) => new El(t),
+  addEventListener: (k, f) => { const before = listeners["doc-" + k]; listeners["doc-" + k] = e => { before?.(e); f(e); }; },
+  querySelectorAll: q => q === "#items .item" ? all($("items"), e => e.attrs.class === "item") : [], activeElement: null, hidden: false};
 globalThis.location = {search: "?k=x"};
 globalThis.localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }};
-globalThis.innerWidth = 1280; globalThis.scrollTo = () => {};
+globalThis.innerWidth = 1280; globalThis.matchMedia = () => ({matches: calm}); let calm = false; globalThis.scrollTo = () => {};
 let selection = "";
 globalThis.getSelection = () => ({toString: () => selection, removeAllRanges: () => { selection = ""; }});
 globalThis.addEventListener = (k, f) => { listeners[k] = f; };
@@ -69,6 +72,26 @@ class PageTest(HomeCase):
 
     def fix(self, kind):
         return next(f for f in self.page["fixes"] if f["kind"] == kind)
+
+    def test_keys_move_through_the_list(self):
+        out = self.run_page("""
+const key = (k, target) => listeners["doc-keydown"]({key: k, target: target || {}, preventDefault: () => { out.kept = k; }});
+const at = () => all($("items"), e => e.attrs["aria-current"] === "true").map(e => e.children[0].textContent)[0];
+for (const b of all($("items"), e => e.tag === "button")) b.click = () => b.on.click({});
+const go = k => { for (const b of all($("items"), e => e.tag === "button")) b.click = () => b.on.click({}); key(k); };
+out.start = at(); go("j"); out.next = at(); go("k"); go("k"); out.back = at();
+key("j", {closest: () => ({})}); out.typing = at(); key("?"); out.help = $("keys").open; key("x"); out.moved = animated > 0; $("keys").open = false;
+calm = true; animated = 0; go("j"); out.calm = animated;""")
+        self.assertEqual((out["start"], out["next"], out["back"], out["typing"]), ("Overview", "Export timeouts", "Overview", "Overview"))
+        self.assertEqual((out["help"], out["kept"], out["moved"], out["calm"]), (True, "j", True, 0))
+
+    def test_buttons_say_what_they_do(self):
+        out = self.run_page("""
+const tips = {}; const read = () => { for (const b of all(pane(), e => e.tag === "button" && /^(b|b p|link)$/.test(e.attrs.class))) tips[b.textContent] = b.attrs["data-tip"] || ""; };
+read(); for (const t of ["Export timeouts", "Second payment provider", "5 fixes to approve", "Plan"]) { await nav(t); read(); }
+out.tips = tips;""")
+        plain = {"Close all 2", "Apply 5 fixes"}       # the text says it, or stands beside it
+        self.assertEqual({k for k, v in out["tips"].items() if not v}, plain)
 
     def test_page_script_parses(self):
         p = subprocess.run([NODE, "--check", "-"], input=script().encode("utf-8"), capture_output=True)
@@ -265,7 +288,7 @@ await nav("Closed"); out.closed = text(); await press("Reopen"); out.reopen = la
 
     def test_overview_has_done_and_talk(self):
         out = self.run_page("""out.done = all(pane(), e => e.tag === "details")[0]; out.done = [!!out.done.attrs.open, out.done.textContent];
-out.steps = all(pane(), e => e.tag === "button" && e.attrs.class === "go").map(e => e.children[0].textContent); await press("Talk it through"); out.sent = last("start");""")
+out.steps = all(pane(), e => e.tag === "button" && e.attrs["data-k"]?.startsWith("go")).map(e => e.children[0].textContent); await press("Talk it through"); out.sent = last("start");""")
         self.assertFalse(out["done"][0])
         self.assertIn("Upgrade the servers", out["done"][1])
         self.assertIn("Fix the search index", out["done"][1])
