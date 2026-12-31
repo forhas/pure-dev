@@ -289,12 +289,16 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
             "dismissed": away, "evidence": known, "parked": review["parked"]}
 
 
+def outdated(entry, rec, runtime) -> bool:
+    """A proposal to close `rec` no longer holds: it went on since the review, or Claude may be working in it."""
+    return rec["updated"] > entry["seen"].get(rec["id"], 0) or rec["kind"] == "session" and runtime in ("running", "unknown")
+
+
 def _row(rec, entry, mine, views, home) -> dict:
     """A session or note of a matter, with the verdict as far as it still holds."""
     row = dict(entry["review"]["verdicts"].get(rec) or judge._keep(), id=rec)
-    changed = mine[rec]["updated"] > entry["seen"].get(rec, 0)
     target = row["target"]
-    if row["verdict"] in ("close", "merge") and (changed or mine[rec]["kind"] == "session" and views[rec]["runtime"] in ("running", "unknown")
+    if row["verdict"] in ("close", "merge") and (outdated(entry, mine[rec], views[rec]["runtime"])
                                                  or _dismissed(entry, "verdict:" + rec)):
         row["verdict"] = "keep"
     if row["verdict"] == "merge" and (target not in mine or home.get(target) != home[rec]):

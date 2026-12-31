@@ -223,6 +223,24 @@ class ActionTest(PagesCase):
         self.assertEqual(self.post("close", ids=["a"], into="b")[0], 400)
         self.assertEqual((store.load("a")["state"], store.load("b")["carry"]), ("open", []))
 
+    def test_a_proposed_close_refuses_a_session_that_went_on(self):
+        self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close"), "rec:b": verdict("close")})
+        self.look()
+        self.srv.states = {"b": {"state": "running"}}
+        store.change("a", updated=time.time() + 60)
+        for sid in "ab":
+            code, body = self.post("close", ids=[sid], reviewed=True)
+            self.assertEqual((code, store.load(sid)["state"]), (400, "open"))
+            self.assertIn(sid.upper(), body["message"])
+        self.assertEqual(self.post("close", ids=["a"])[0], 200)       # the owner's own Close always works
+
+    def test_a_proposed_close_that_still_holds(self):
+        self.reply = reply(matter(members="ab"), verdicts={"rec:a": verdict("close")})
+        self.look()
+        self.srv.states = {}
+        self.assertEqual(self.post("close", ids=["b"], reviewed=True)[0], 400)
+        self.assertEqual((self.post("close", ids=["a"], reviewed=True)[0], store.load("a")["state"]), (200, "done"))
+
     def test_apply_start_and_the_owners_corrections(self):
         self.reply = reply(matter(members="ab"), fixes=[fix("clear_run", key="SHOP-31")])
         [one] = self.look()["fixes"]

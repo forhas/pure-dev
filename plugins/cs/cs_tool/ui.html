@@ -227,15 +227,18 @@ function proposals() {
 }
 const chosen = f => f.state !== "applying" && (f.state === "failed" ? ticked.has(f.id) : !unticked.has(f.id));
 
+const closeOne = async id => { if ((await api({action: "close", ids: [id]})).ok) closedToast([id]); };
+const closedToast = (ids, say) => toast(say || (ids.length > 1 ? ids.length + " closed" : "Closed: " + (topic(ids[0]) || {title: ""}).title), () => api({action: "reopen", ids}));
+/* Rows a review proposed to close: the server checks that each still holds. */
 async function closeRows(rows, say) {
   const groups = new Map(), closed = [];
   for (const r of rows) { const into = r.verdict === "merge" ? r.target : ""; groups.set(into, [...(groups.get(into) || []), r.id]); }
   for (const [into, ids] of groups) {
-    const out = await api({action: "close", ids, ...(into ? {project, into} : {})});
+    const out = await api({action: "close", ids, project, reviewed: true, ...(into ? {into} : {})});
     if (!out.ok) return closed;
     closed.push(...ids);
   }
-  toast(say || (closed.length > 1 ? closed.length + " closed" : "Closed: " + (topic(closed[0]) || {title: ""}).title), () => api({action: "reopen", ids: closed}));
+  closedToast(closed, say);
   return closed;
 }
 async function applyFixes(list) {
@@ -320,7 +323,7 @@ function details(t, m) {
     t.refs.length > 0 && [h("h4", {}, "Commands and files"), h("div", {class: "acts", style: "margin-top:4px"}, t.refs.map(x => h("code", {}, x)))],
     t.folder && [h("h4", {}, "Folder"), h("p", {}, h("code", {}, t.folder))],
     !editing && h("div", {class: "acts"},
-      button("Close", "ddo" + t.id, () => closeRows([{id: t.id, verdict: "close"}])),
+      button("Close", "ddo" + t.id, () => closeOne(t.id)),
       button("Edit next action", "den" + t.id, () => { form = {id: t.id, kind: "next"}; draw(true, "edit"); }),
       button("Change status", "dst" + t.id, () => { form = {id: t.id, kind: "status"}; draw(true, "status"); }),
       others.length > 0 && move),
@@ -367,7 +370,7 @@ function noteRow(r) {
   return h("div", {class: "row"}, h("div", {class: "line"},
     h("div", {}, h("div", {dir: "auto"}, t.context || t.title), t.due_mark && h("p", {class: t.group === "you" ? "red" : ""}, t.due_mark), r.reason && h("p", {}, (closing ? "Can go: " : "") + r.reason), r.reason && why(t.id, r.evidence)),
     h("div", {class: "acts"}, button("Edit", "ne" + t.id, () => { form = {kind: "note", id: t.id, text: t.context || t.title, due: t.due}; draw(true, "ntext"); }, "link"),
-      button("Done", "nd" + t.id, () => closeRows([{id: t.id, verdict: "close"}])))));
+      button("Done", "nd" + t.id, () => closeOne(t.id)))));
 }
 
 function matterPage(m) {

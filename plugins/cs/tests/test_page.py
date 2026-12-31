@@ -109,7 +109,7 @@ out.reopen = last("reopen");""")
         self.assertEqual(out["heads"], ["Continue in this session", "Also open", "2 sessions you can close", "Out of step"])
         self.assertIn("It first copies 2 details to “Logs from Dana”.", out["close"])
         self.assertIn("level=warn", out["close"])
-        self.assertEqual(out["sent"], {"action": "close", "ids": ["timeout"], "project": self.project, "into": "logs"})
+        self.assertEqual(out["sent"], {"action": "close", "ids": ["timeout"], "project": self.project, "reviewed": True, "into": "logs"})
         self.assertTrue(out["undo"])
         self.assertEqual(out["reopen"], {"action": "reopen", "ids": ["timeout"]})
 

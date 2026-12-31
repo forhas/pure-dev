@@ -229,19 +229,24 @@ class Server:
         return {"ok": True, "message": ""}
 
     def _close(self, body):
-        """Close sessions and notes. With `into`, that session gets the details the last review found."""
+        """Close sessions and notes. `reviewed`: because a review proposed it, so the proposal must still hold.
+        With `into`, that session gets the details the review found."""
         records, into = [self._record(i) for i in self._ids(body)], body.get("into")
         if body.get("project") and any(projects.of(r) != self._project(body) for r in records):
             raise BadRequest("another project")
-        if into is None:
+        if into is None and not body.get("reviewed"):
             return merge.close([r["id"] for r in records])
         entry = review.load(self._project(body))
         verdicts = (entry["review"] or {"verdicts": {}})["verdicts"]
         rows = {r["id"]: verdicts.get(r["id"], {}) for r in records}
-        if any(row.get("verdict") != "merge" or row.get("target") != into for row in rows.values()):
-            raise BadRequest("the review found nothing to copy")
-        if any(r["updated"] > entry["seen"].get(r["id"], 0) for r in records):
-            raise BadRequest("the session changed since the review")
+        if any((row.get("verdict"), row.get("target") or None) != ("merge" if into else "close", into) for row in rows.values()):
+            raise BadRequest("the review no longer proposes this")
+        views = {v["id"]: v for v in topics.snapshot(self.states)[0]}
+        for r in records:
+            if review.outdated(entry, r, views[r["id"]]["runtime"] if r["id"] in views else "unknown"):
+                raise BadRequest("Not closed: \u201c%s\u201d may have gone on since the review." % views.get(r["id"], {"title": r["id"]})["title"])
+        if into is None:
+            return merge.close(list(rows))
         merge.close(list(rows), into, {i: row["carry"] for i, row in rows.items()})
 
     def _with_facts(self, action, project, body):
