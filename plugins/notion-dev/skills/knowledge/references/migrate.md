@@ -28,7 +28,7 @@ Without `--apply` it prints the complete diff and writes nothing.
    than emitted empty. The index drops a section that ends up with no bullets — the shipped
    schema rejects one — and gains a bullet for every `stable` concept the client never
    catalogued, because `check` requires one. A bundle with no `index.md` or `log.md` is given the
-   same seed `/notion-dev:init` writes.
+   same seed `/notion-dev:setup` writes.
 4. **Move the brief.** `docs/epics/<KEY>-<n>-<slug>.md`, or whatever `epicDocs.dir` named, moves
    to `<knowledge.dir>/epic/` with the `type: Epic` frontmatter added — `status: stable`, since
    `retrieve` seeds on this document under `--filter 'status: stable'`, citing the Notion URL on

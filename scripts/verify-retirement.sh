@@ -58,8 +58,8 @@ assert_lacks "issue-log: a routine stop no longer leans on the retired flow-tria
   "$ND/skills/issue-log/SKILL.md" 'The ledger already records'
 
 assert_lacks "README: no legacy 15-round review default survives the retired workflows" "$ND/README.md" '15-round'
-assert_lacks "init: no legacy review-cap default survives the retired workflows" "$ND/commands/init.md" 'legacy defaults to'
-assert_lacks "init: no optional build-flow availability is reported" "$ND/commands/init.md" 'build-flow availability'
+assert_lacks "setup: no legacy review-cap default survives the retired workflows" "$ND/commands/setup.md" 'legacy defaults to'
+assert_lacks "setup: no optional build-flow availability is reported" "$ND/commands/setup.md" 'build-flow availability'
 assert_lacks "README: internal-lane tickets claim no one-round review cap" "$ND/README.md" 'internal-lane tickets need one'
 
 echo "== no live file routes to a retired path =="
@@ -71,21 +71,21 @@ else bad "no live notion-dev file names a retired path:"; printf '%s\n' "$hits" 
 
 echo "== no live file names Carlos =="
 # History keeps the name: changelogs, the design docs and cs's own. This harness has to spell it,
-# and so does the 3.x migration, file by file: init, the helper, its test, harness and fixtures.
+# and so does the 3.x migration, file by file: its steps, the helper, its test, harness and fixtures.
 MENTIONS=$(mktemp)
 trap 'rm -f "$MENTIONS"' EXIT
 git grep --untracked -niI -e carlos -- . ':(exclude)*CHANGELOG.md' ':(exclude)docs/superpowers' \
   ':(exclude)plugins/cs/docs' ':(exclude)scripts/verify-retirement.sh' \
-  ':(exclude)plugins/notion-dev/commands/init.md' ':(exclude)plugins/notion-dev/scripts/migrate.py' \
+  ':(exclude)plugins/notion-dev/references/setup-3x.md' ':(exclude)plugins/notion-dev/scripts/migrate.py' \
   ':(exclude)scripts/tests/test_migrate.py' ':(exclude)scripts/verify-migration.sh' \
   ':(exclude)scripts/fixtures/migrate/config-3.6.1.json' ':(exclude)scripts/fixtures/migrate/MEMORY.md' >"$MENTIONS"
 scanned=$?
 if [ "$scanned" -gt 1 ]; then bad "git grep could not scan the tree (exit $scanned)"; fi
 assert_absent "no live file mentions carlos, in any case" "$MENTIONS" 1 "$(total_lines "$MENTIONS")" '.'
 sed 's/^/        /' "$MENTIONS"
-# init.md is excluded above for its migration section; its mentions are pinned by count instead.
-IN=$ND/commands/init.md
-assert_count "init.md: its deliberate mentions of carlos, in any case" "$IN" 1 "$(total_lines "$IN")" '[Cc][Aa][Rr][Ll][Oo][Ss]' 8
+# The steps are excluded above; their mentions are pinned by count instead.
+IN=$ND/references/setup-3x.md
+assert_count "setup-3x.md: its deliberate mentions of carlos, in any case" "$IN" 1 "$(total_lines "$IN")" '[Cc][Aa][Rr][Ll][Oo][Ss]' 8
 
 echo "== behaviour: refusals and legacy-runs =="
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_lean_workflow.py' \

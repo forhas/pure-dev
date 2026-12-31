@@ -142,7 +142,8 @@ def line(text):
 
 
 # Code spans and addresses are left out: GitHub neither mentions nor links in them.
-SIGNS = re.compile(r"\\[\\`]|https?://[^\s<>]+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
+# An address ends at a bracket it did not open, so that `[text](address)@name` still counts.
+SIGNS = re.compile(r"\\[\\`]|https?://(?:[^\s<>()\[\]]|\([^\s<>()]*\))+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
                    r"((?<![A-Za-z0-9])@(?=[A-Za-z0-9])|#(?=[0-9])|(?<![A-Za-z0-9])[Gg][Hh]-(?=[0-9]))", re.S)
 
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""A notion-dev 3.x project to 4.0.0, driven by `/notion-dev:init` (design §9).
+"""A notion-dev 3.x project to 4.0.0, driven by `/notion-dev:setup` (design §9).
 
-  migrate.py check --root <main>          exit 2 with one line when the config is from 3.x
   migrate.py plan --root <main>           JSON: the config changes, Carlos's open items, what is left of his state
   migrate.py apply-config --root <main>   write the migrated config (atomic, LF)
   migrate.py drop-sources --root <main> --name <name>...
   migrate.py unexclude --root <main>      remove the state folder's line from .git/info/exclude
 
-Nothing here removes a worktree or a branch: init runs those git commands on the owner's yes.
+Nothing here removes a worktree or a branch: setup runs those git commands on the owner's yes.
 `plan` writes nothing. Standard library only; output is UTF-8 and LF on every platform.
 """
 import argparse
@@ -20,7 +19,7 @@ import sys
 
 from runtime import Invalid, atomic_json, require
 
-OLD = "this project's config is from notion-dev 3.x: run /notion-dev:init to migrate"
+OLD = "this project's config is from notion-dev 3.x: run /notion-dev:setup to migrate"
 CONFIG = Path(".claude") / "notion-dev.config.json"
 BRANCH = "carlos-state"
 REMOTE = "origin"
@@ -110,7 +109,7 @@ def carlos_items(memory_md):
 
 def read_config(root):
     path = Path(root) / CONFIG
-    require(path.is_file(), str(path) + " is missing; run /notion-dev:init")
+    require(path.is_file(), str(path) + " is missing; run /notion-dev:setup")
     config = json.loads(path.read_text(encoding="utf-8"))
     require(isinstance(config, dict), str(path) + " is not a JSON object")
     return path, config
@@ -218,18 +217,12 @@ def unexclude(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "plan", "apply-config", "drop-sources", "unexclude"):
+    for name in ("plan", "apply-config", "drop-sources", "unexclude"):
         command = commands.add_parser(name)
         command.add_argument("--root", required=True, help="the project's main checkout")
         if name == "drop-sources":
             command.add_argument("--name", action="append", required=True, help="repeatable")
     args = parser.parse_args(argv)
-    if args.command == "check":
-        path = Path(args.root) / CONFIG
-        if path.is_file() and is_old(json.loads(path.read_text(encoding="utf-8"))):
-            print(OLD, file=sys.stderr)
-            return 2
-        return 0
     if args.command == "drop-sources":
         result = drop_sources(args.root, args.name)
     else:

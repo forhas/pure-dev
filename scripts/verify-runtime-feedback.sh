@@ -343,10 +343,10 @@ done
 # access to that repository, and every trigger since went unanswered. Each run
 # paid the full 15-minute round bound before the designed local fallback, and
 # nothing in the timeout report pointed at the repo-side cause, so the next run
-# paid it again. The fix is the report naming the prerequisite, and init saying
+# paid it again. The fix is the report naming the prerequisite, and setup saying
 # what Codex needs the way it already says what Copilot needs.
 RR=plugins/notion-dev/references/reviewer-recovery.md
-INIT=plugins/notion-dev/commands/init.md
+INIT=plugins/notion-dev/commands/setup.md
 if [ -f "$RR" ] && [ -f "$INIT" ]; then
   echo "== notion-dev reviewer recovery — a timeout names the repo-side prerequisite =="
   LRR=$(total_lines "$RR")
@@ -366,7 +366,7 @@ if [ -f "$RR" ] && [ -f "$INIT" ]; then
     "reason=timeout bound" 'At the bound, report reason=timeout' \
     "prerequisite rule" "timeout report names the reviewer's repo-side prerequisite"
 
-  assert_present "init: the Codex choice states the Codex GitHub app must reach this repo" \
+  assert_present "setup: the Codex choice states the Codex GitHub app must reach this repo" \
     "$INIT" 1 "$LINIT" 'the Codex GitHub app must be installed with access to this repo'
 fi
 

@@ -37,8 +37,8 @@ A world also: `calls` (every argv), `writes` ([method, path, body] of every non-
 attempted, refused ones
 included, with the full path), `fail_next` = n (the next n calls fail before anything happens), `lose_reply` = k (the
 k-th write from now is made and its reply lost), `refuse(...)`, `signed_out`, `viewer`,
-`visibility`, `page_size`, `import_available`, `import_fails` (titles), `import_pending` (calls an
-import stays pending).
+`visibility`, `page_size`, `import_available` (True, or the status it is refused with), `import_fails`
+(titles), `import_pending` (calls an import stays pending).
 
 Each call holds the world's lock from reading it to saving it, as GitHub takes changes one at a time.
 A bug in this file is answered as HTTP 418 "fake gh crashed: ...", which nothing else sends.
@@ -637,8 +637,8 @@ def import_view(world, ident):
 
 
 def import_route(world, method, parts, query, body, headers):
-    if not world["import_available"] or parts[:1] != ["issues"]:
-        raise Refuse(404, "Not Found")
+    if world["import_available"] is not True or parts[:1] != ["issues"]:
+        raise Refuse(world["import_available"] or 404, "Not Found")
     if headers.get("accept") != IMPORT_ACCEPT:
         raise Refuse(415, "Unsupported Media Type")
     if method == "GET" and len(parts) == 2:
@@ -646,6 +646,7 @@ def import_route(world, method, parts, query, body, headers):
     if method == "POST" and len(parts) == 1:
         if not isinstance(need(body, "issue"), dict):
             raise Refuse(422, "Validation Failed: issue is invalid")
+        need(body["issue"], "title")
         for comment in body.get("comments", []):
             need(comment, "body")
         ident = len(world["imports"]) + 1

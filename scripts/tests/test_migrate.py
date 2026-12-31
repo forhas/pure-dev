@@ -19,12 +19,12 @@ FIXTURES = ROOT / "scripts/fixtures/migrate"
 sys.path.insert(0, str(SCRIPTS))
 import card
 import migrate
-import notion_config
+import setup_project
 import workflow
 from runtime import Invalid
 
 SCHEMA = json.loads((ROOT / "plugins/notion-dev/schema/notion-dev.config.schema.json").read_text(encoding="utf-8"))
-LINE = "this project's config is from notion-dev 3.x: run /notion-dev:init to migrate"
+LINE = "this project's config is from notion-dev 3.x: run /notion-dev:setup to migrate"
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": (int, float)}
 
 
@@ -71,6 +71,9 @@ class MigrateConfigTests(unittest.TestCase):
     def test_the_old_config_is_invalid_and_the_migrated_one_is_valid(self):
         self.assertTrue(errors(old_config(), SCHEMA), "the validator must reject the 3.x config")
         new, _ = migrate.migrate_config(old_config())
+        # The tickets move next, with `import_notion.py`; everything else already fits.
+        self.assertEqual(errors(new, SCHEMA), ["config lacks tickets", "config does not allow ticketSystem"])
+        new = setup_project.moved_config(new, {"repo": "dana/shop", "owner": "dana", "delivers": False})
         self.assertEqual(errors(new, SCHEMA), [])
 
     def test_keys_are_moved_and_dropped(self):
@@ -215,15 +218,15 @@ class CliTests(Project):
         self.cli("unexclude")
         self.assertEqual(self.exclude.read_bytes(), b"# mine\n*.tmp\n")
 
-    def test_check_stops_a_3x_config_with_the_one_line(self):
-        self.assertEqual(self.cli("check", code=2)[1].strip(), LINE)
+    def test_check_stops_a_3x_config_and_then_one_in_notion(self):
+        self.assertEqual(setup_project.check(self.root), LINE)
         self.cli("apply-config")
-        self.assertEqual(self.cli("check"), ("", ""))
+        self.assertEqual(setup_project.check(self.root), setup_project.STILL_IN_NOTION)
 
 
 def step_four(main):
-    """The commands `/notion-dev:init` step 4 gives, as argument lists for this fixture."""
-    text = (ROOT / "plugins/notion-dev/commands/init.md").read_text(encoding="utf-8")
+    """The commands `/notion-dev:setup` gives for the state, as argument lists for this fixture."""
+    text = (ROOT / "plugins/notion-dev/references/setup-3x.md").read_text(encoding="utf-8")
     step = text.split("\n4. **State.**")[1].split("\n5. **Exclude line.**")[0]
     found = {}
     for block in re.findall(r"```bash\n(.*?)```", step, re.S):
@@ -247,7 +250,7 @@ class DirtyWorktreeTests(Project):
         dirty = json.loads(self.cli("plan")[0])["dirty"]
         self.assertEqual(sorted(line.split()[-1] for line in dirty), ["MEMORY.md", "draft.md"])
 
-    def test_the_init_commands_commit_the_edit_then_remove_the_worktree(self):
+    def test_the_setup_commands_commit_the_edit_then_remove_the_worktree(self):
         commands = step_four(self.root)
         self.assertFalse([word for block in commands.values() for command in block for word in command
                           if word in ("--force", "-f") and "worktree" in command])
@@ -311,10 +314,6 @@ class GitEnvTests(unittest.TestCase):
 
 
 class LoadPointTests(Project):
-    def test_ticket_system_resolve_stops_with_the_migrate_line(self):
-        with self.assertRaisesRegex(Invalid, re.escape(LINE)):
-            notion_config.resolve(self.root)
-
     def test_preflight_stops_with_the_migrate_line(self):
         with self.assertRaisesRegex(Invalid, re.escape(LINE)):
             workflow.preflight(self.root, "s1")

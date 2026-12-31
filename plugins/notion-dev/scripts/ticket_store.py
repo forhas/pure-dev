@@ -111,14 +111,15 @@ def _exact(text):
 
 
 class Store:
-    def __init__(self, project, github=None, now=lambda: datetime.now(timezone.utc)):
+    def __init__(self, project, github=None, now=lambda: datetime.now(timezone.utc), tickets=None):
+        """`tickets`: the config's `tickets` object, while a move from Notion has not written it yet."""
         from workflow import primary
         try:
             self.root = primary(project)
         except (OSError, ValueError, subprocess.CalledProcessError):
             raise Refused("%s is not in a Git checkout: run this in the project's folder." % project)
         settings = config(self.root)
-        tickets, key = dictionary(settings.get("tickets")), dictionary(settings.get("project")).get("key")
+        tickets, key = dictionary(tickets or settings.get("tickets")), dictionary(settings.get("project")).get("key")
         if not (key and tickets.get("owner") and re.match(r"[\w.-]+/[\w.-]+$", str(tickets.get("repo")))):
             raise Refused(NOT_SET_UP)
         self.settings = {"repo": tickets["repo"], "owner": tickets["owner"], "key": key,
@@ -160,6 +161,16 @@ class Store:
             self._compose()
         self._save()
         return {"ticket": self._row(ticket["number"]), "text": self._text(ticket)}
+
+    def everything(self):
+        """(the issues as GitHub has them, every comment included, by number; their tickets). Nothing is saved."""
+        with self._plainly():
+            self._read()
+            for number, node in self.nodes.items():
+                while dictionary(dictionary(node.get("comments")).get("pageInfo")).get("hasNextPage"):
+                    self._page(number)
+            self._parse()
+        return self.nodes, self.tickets
 
     def epic(self, key):
         """An epic as `knowledge.py epic-goal` reads it: its text, its tickets in order and its log."""

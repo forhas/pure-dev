@@ -16,7 +16,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" preflight --project "$REPO_R
 Omit the flag for interactive runs. Save the returned `marker`, `runtime`, `invocation` and
 `root`; the helper creates the ignored local directory and session-owned preflight marker
 before checking config/cleanliness. It preserves pre-existing changes. Missing session ID
-means no Stop-hook protection; say so. Missing config means run init, not invent defaults.
+means no Stop-hook protection; say so. Missing config means run `/notion-dev:setup`, not invent defaults.
 A refused branch check means the primary is off its configured base: ask, never switch it back.
 Clearing dirt is the user's call; any commit or pull you then make in the primary runs inside
 `knowledge.py lock take --section preflight`, released after. Do not leave a running preflight marker on an abort: use `workflow.py marker --path <marker>

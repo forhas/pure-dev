@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/forhas/pure-dev/main/plugins/notion-dev/schema/notion-dev.config.schema.json",
   "title": "notion-dev Plugin Config",
   "type": "object",
-  "required": ["project", "ticketSystem", "git", "verify"],
+  "required": ["project", "tickets", "git", "verify"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
@@ -23,94 +23,16 @@
         }
       }
     },
-    "ticketSystem": {
+    "tickets": {
       "type": "object",
-      "required": ["databaseId"],
+      "required": ["repo", "owner", "delivers"],
       "additionalProperties": false,
+      "description": "Where the tickets are: the issues of a GitHub repository. Written by /notion-dev:setup.",
       "properties": {
-        "databaseId": { "type": "string" },
-        "dataSourceId": { "type": "string" },
-        "idProperty": { "type": "string", "default": "ID" },
-        "statusProperty": { "type": "string", "default": "Status" },
-        "typeProperty": {
-          "type": "string",
-          "default": "Type",
-          "description": "Property name holding the ticket type. Plugin tolerates either Select or Multi-Select on the live DB; when Multi-Select, it reads the first value and writes a single-item array."
-        },
-        "prProperty": {
-          "type": "string",
-          "default": "PR",
-          "description": "Property name (URL) where /notion-dev:work writes the PR link. When absent from the live DB, the plugin skips the write with a warning rather than aborting."
-        },
-        "assigneeProperty": {
-          "type": "string",
-          "default": "Assignee",
-          "description": "People property that create-task assigns new tickets to. Absence-tolerant — when missing or not People-typed on the live DB, the assignment write is skipped with a warning rather than aborting."
-        },
-        "defaultAssignee": {
-          "type": "string",
-          "description": "Default assignee for new tickets: a Notion user id, email, or display name, resolved via notion-get-users at create time. Empty string or absent means create-task prompts interactively. Written explicitly by /notion-dev:init (including \"\" when the user declines a default)."
-        },
-        "statusMap": {
-          "type": "object",
-          "additionalProperties": { "type": "string" },
-          "description": "Maps logical statuses to Notion option names. The plugin WRITES inProgress and implemented. It only READS done and cancelled — these exist so the epic-close check knows which of your Status options mean resolved, and no plugin command ever transitions a ticket into them. Defaults: inProgress→In Progress, implemented→Implemented, done→Done, cancelled→Cancelled."
-        },
-        "typeMap": {
-          "type": "object",
-          "additionalProperties": { "type": "string" },
-          "description": "Maps logical type keys (feature, bug, improvement, research, internal) to Notion option labels. Defaults: feature→Feature, bug→Bug, improvement→Improvement, research→Research, internal→Internal. Internal tickets (tooling, CI, docs, ops) take the light lane and are filed to convergence.metaDestination."
-        },
-        "staticProperties": {
-          "type": "object",
-          "additionalProperties": { "type": "string" },
-          "description": "Extra Notion properties to set on every new ticket. Keyed by property name; value is the option name (for Select/Status) or text value. Set once at ticket creation; never modified by updateTicket or upsertSection. A default only: never filters or refuses a page."
-        },
-        "scopeProperties": {
-          "type": "object",
-          "additionalProperties": { "type": "string" },
-          "description": "The project pin for a database shared by several projects. Keyed by property name. Set on every new ticket; a fetched page with another value is refused and epic search filters by it. {} means nothing pins the project."
-        },
-        "epicProperty": {
-          "type": "string",
-          "default": "Epic",
-          "description": "Select property holding the Epic tag in multi-task missions. Absence-tolerant — writes skip with a warning if the live DB has no such property."
-        },
-        "phaseProperty": {
-          "type": "string",
-          "default": "Phase",
-          "description": "Select property holding the Phase tag when a mission groups tasks into sequential stages. Absence-tolerant."
-        },
-        "stepProperty": {
-          "type": "string",
-          "default": "Step",
-          "description": "Number property holding the sequence position within a Phase. Absence-tolerant."
-        },
-        "creationDateProperty": {
-          "type": "string",
-          "default": "Creation Date",
-          "description": "Property holding the ticket's creation timestamp. The live property may be either a Date property (the plugin writes the creation timestamp) or a Created time property (Notion auto-populates; the plugin never writes). Absence-tolerant — when missing or of any other type, the write is skipped with a warning rather than aborting."
-        },
-        "parentTaskProperty": {
-          "type": "string",
-          "default": "Parent task",
-          "description": "Self-referential Relation property linking a ticket to its Epic container page. The only relation property this plugin configures — blocking order between tickets is not a relation, it is rendered into the ticket body as a '## Blocked by' section. Not because self-referential relations are symmetric (they are not), and not because subtype is undetectable (the propertyUrl field reveals it), but as a design judgment: the signal is asymmetric (absent proves single_property and safe; present is ambiguous, since a two-way relation whose companion was deleted still carries propertyUrl yet behaves one-way), and representing dependency order conditionally on that schema accident is worse than representing it uniformly in the body. Absence-tolerant, and type-tolerant on the same terms: a property of this name that exists but is not a self-referential Relation is treated exactly as if it were absent \u2014 fetchTicket returns \"\" for it, and no operation writes to or filters on it. Both unusable states are recorded (missing-property:parentTaskProperty / wrong-type:parentTaskProperty) and both degrade identically: containment falls back to Epic-select tagging and a marked epic can still be identified, but it can never gain children. /notion-dev:init detects a wrong-typed column under the default name and reports the Parent task slot unavailable when no correctly-typed relation could be bound at all; if it binds a differently-named self-referential relation instead, the slot is available and the mistyped column is reported as a note."
-        },
-        "epicMarkerProperty": {
-          "type": "string",
-          "default": "Is Epic",
-          "description": "Checkbox property that marks a page as an Epic container. This is the sole signal used to identify epics \u2014 carrying an Epic select value or having children never enters into it. Set to true by createEpic (through createTicket's isEpic argument). The property is usable only when it is both present AND a checkbox type, and the two unusable states \u2014 absent, or present but not a Checkbox \u2014 degrade identically: epics cannot be identified at all, findEpics returns null, every guard treats the page as not an epic rather than falling back to any structural guess, and no operation ever queries or writes the property. Note findEpics also returns null when parentTaskProperty is unusable — epic containers need both slots, so discovery must not report finding a container that cannot take children. Both unusable states are recorded (missing-property:epicMarkerProperty / wrong-type:epicMarkerProperty). Read against the live schema by fetchTicket, findEpics and createEpic, each applying that check (and by createTicket only on its isEpic write path, which records nothing); read as an already-collapsed metadata value by getEpicContext, epic-update and /notion-dev:work's epic guard, which inherit it through fetchTicket. The full contract is stated once as the \"Marker usability rule\" under \"Epic containers\" in skills/ticket-system/references/create-ops.md."
-        }
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "owner/name. Whoever can read it can read the tickets." },
+        "owner": { "type": "string", "minLength": 1, "description": "The GitHub login that accepts tickets. Nobody else can." },
+        "delivers": { "type": "boolean", "default": false, "description": "true: merged work is delivered later, in a release, and shown as merged until then. false: merged is done." }
       }
-    },
-    "inputSources": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": ["prompt", "existing-ticket", "notion-page"]
-      },
-      "default": ["prompt", "existing-ticket", "notion-page"],
-      "uniqueItems": true
     },
     "git": {
       "type": "object",
@@ -148,11 +70,11 @@
       "properties": {
         "superpowers": {
           "type": "boolean",
-          "description": "Setup-time snapshot from /notion-dev:init. Not an availability gate; commands verify live superpowers skills."
+          "description": "Setup-time snapshot from /notion-dev:setup. Not an availability gate; commands verify live superpowers skills."
         },
         "featureDev": {
           "type": "boolean",
-          "description": "Setup-time snapshot from /notion-dev:init. Not an availability gate; commands verify live feature-dev skills."
+          "description": "Setup-time snapshot from /notion-dev:setup. Not an availability gate; commands verify live feature-dev skills."
         }
       }
     },
@@ -196,7 +118,7 @@
           "default": [],
           "description": "Client-specific concept directories accepted beyond the canonical set."
         },
-        "python": { "type": "string", "default": "python3", "minLength": 1, "description": "The Python 3 interpreter every notion-dev command runs scripts/knowledge.py with — python3, python, or py -3. Written by /notion-dev:init from its probe; python3 stands for this value in every skill and command." }
+        "python": { "type": "string", "default": "python3", "minLength": 1, "description": "The Python 3 interpreter every notion-dev command runs scripts/knowledge.py with — python3, python, or py -3. Written by /notion-dev:setup from its probe; python3 stands for this value in every skill and command." }
       }
     },
     "verify": {
@@ -229,13 +151,13 @@
       "type": "string",
       "enum": ["codex", "copilot"],
       "default": "codex",
-      "description": "Code reviewer the review-and-merge loop drives. 'codex' triggers via an @codex review comment; 'copilot' requests the copilot-pull-request-reviewer[bot] reviewer via the REST API. Either falls back to the local fresh-agent review loop when unavailable. Written by /notion-dev:init. When absent on an upgraded project, review-and-merge resolves a value for that run only (prompt, or default 'codex' non-interactively) and does not write the config; re-run /notion-dev:init to persist it."
+      "description": "Code reviewer the review-and-merge loop drives. 'codex' triggers via an @codex review comment; 'copilot' requests the copilot-pull-request-reviewer[bot] reviewer via the REST API. Either falls back to the local fresh-agent review loop when unavailable. Written by /notion-dev:setup. When absent on an upgraded project, review-and-merge resolves a value for that run only (prompt, or default 'codex' non-interactively) and does not write the config; re-run /notion-dev:setup to persist it."
     },
     "reviewsCap": {
       "type": "integer",
       "minimum": 1,
       "default": 3,
-      "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Internal-lane tickets need one external round; set 1 for them. Legacy workflows retain their documented 15-round default. Hand-edited: init and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
+      "description": "Maximum external review rounds on the lean path; default 3. Explicit positive values are honored. Independent internal review uses runtime full/delta budgets, not a second copy of this cap. Internal-lane tickets need one external round; set 1 for them. Legacy workflows retain their documented 15-round default. Hand-edited: setup and review do not rewrite this key. A cap never authorizes merging unmet mandatory work."
     },
     "catchup": {
       "type": "object",
@@ -349,7 +271,7 @@
     "convergence": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Hand-edited knobs that keep an epic converging. Init never prompts for them and preserves them on reconfigure, like reviewsCap.",
+      "description": "Hand-edited knobs that keep an epic converging. Setup never asks for them and keeps them, like reviewsCap.",
       "properties": {
         "nonGoalDestination": {
           "type": "string",

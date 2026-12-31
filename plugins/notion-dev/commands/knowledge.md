@@ -26,15 +26,15 @@ failure to write the log never fails the run.
 - Record `REPO_ROOT` **first**: the first path listed by `git worktree list` — the primary
   checkout, never a worktree.
 - `.claude/notion-dev.config.json` exists in `$REPO_ROOT`; load it. Missing → abort and tell the
-  user to run `/notion-dev:init`. Read the `knowledge` block; on `migrate` the block may be
+  user to run `/notion-dev:setup`. Read the `knowledge` block; on `migrate` the block may be
   absent, since writing it is what step 6 of that operation does.
 - `iwe --version` succeeds and reports ≥ 0.19. Missing or older → abort, naming both install
   routes: `cargo install iwe --root ~/.local` (works wherever Rust does; required on hosts whose
   GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL), or `brew install iwe` /
   `npm i -g @iwe-org/iwe` where the prebuilt binary runs. Record `missing-dependency:iwe`.
-- `<knowledge.python> --version` succeeds (the interpreter `/notion-dev:init` recorded; `python3` by default) — the shipped script is Python 3.8+, standard library only.
-- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" check --root "$REPO_ROOT"` fails → stop with its line.
-- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded), and in every `primary_sync.py` line.
+- `<knowledge.python> --version` succeeds (the interpreter `/notion-dev:setup` recorded; `python3` by default) — the shipped script is Python 3.8+, standard library only.
+- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup_project.py" check --root "$REPO_ROOT"` fails → stop with its line.
+- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:setup` recorded), and in every `primary_sync.py` line.
 - `<epicBranch>` = `git.prTargetBranch`, falling back to `git.baseBranch` — the branch the bundle
   lives on. The tree is clean: `/notion-dev:new-info`'s precondition block's clean-tree rule
   applied verbatim — exactly two exempt dirt kinds, the offending paths reported from

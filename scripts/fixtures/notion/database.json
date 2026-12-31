@@ -1,0 +1,18 @@
+{
+ "object": "database",
+ "id": "d0d0d0d0-0000-4000-8000-0000000000db",
+ "title": [
+  {
+   "type": "text",
+   "plain_text": "Tickets"
+  }
+ ],
+ "in_trash": false,
+ "data_sources": [
+  {
+   "id": "a1a1a1a1-0000-4000-8000-0000000000aa",
+   "name": "Tickets"
+  }
+ ],
+ "request_id": "r-1"
+}

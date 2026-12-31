@@ -3,8 +3,10 @@
     "key": "TEST",
     "name": "Example"
   },
-  "ticketSystem": {
-    "databaseId": "fixture-db"
+  "tickets": {
+    "repo": "example/project",
+    "owner": "example",
+    "delivers": false
   },
   "git": {
     "baseBranch": "main"

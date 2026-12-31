@@ -343,7 +343,7 @@ class SpecSourceTests(unittest.TestCase):
             with self.subTest(shape=name):
                 self.assertLessEqual(set(schema["required"]), set(value))
                 self.assertLessEqual(set(value), set(schema["properties"]))
-                self.assertLessEqual(set(value["ticketSystem"]), set(schema["properties"]["ticketSystem"]["properties"]))
+                self.assertEqual(set(value["tickets"]), set(schema["properties"]["tickets"]["required"]))
                 self.assertNotIn("specSources", value)
 
     def test_every_client_shape_without_the_key_is_unchanged(self):

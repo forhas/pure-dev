@@ -86,25 +86,14 @@ assert_count "the seven source keys are \`uncommitted\`, \`unpushed\`, \`worktre
 assert_present "a fork branch's configured push target is read from its git config" "$CO" 1 "$(total_lines "$CO")" 'git\(where, "config", "--get", "branch\." \+ branch \+ "\.remote"\)'
 assert_present "a stale branch is found by its PR state, \`--state all\`" "$CO" 1 "$(total_lines "$CO")" '"pr", "list", "--head", branch, "--state", "all"'
 
-echo "== notion_config.py =="
-NC=$ND/scripts/notion_config.py
-unit test_notion_config "primary config from a worktree, defaults, filled maps, resolved set, schema usability and signatures, CLI"
 RT=$ND/scripts/runtime.py
 assert_present "a run reads its ticket only from its own project: \`Store\` of the \`config\`" "$RT" 1 "$(total_lines "$RT")" 'store = Store\(Path\(config\)\.resolve\(\)\.parent\)'
-assert_present "the resolved set is \`implemented\`, \`done\`, \`cancelled\`" "$NC" 1 "$(total_lines "$NC")" '^RESOLVED = \("implemented", "done", "cancelled"\)$'
-assert_present "an unknown parent relation target is usable null, never a guessed \`wrong-type\`" "$NC" 1 "$(total_lines "$NC")" \
-  '^            usable = entry\["self_referential"\]          # None: unknown, never a guessed wrong-type$'
-assert_present "an unusable property carries its \`missing-property:\` or \`wrong-type:\` signature" "$NC" 1 "$(total_lines "$NC")" \
-  'entry\["signature"\] = \("missing-property:" if entry\["state"\] == "absent" else "wrong-type:"\) \+ key'
 
 # Dry-run findings (LAST, notion-dev 3.0.0): each guard names the mechanism, not the prose around it.
 DRY_ND=plugins/notion-dev
-DRY_INIT=$DRY_ND/commands/init.md
 DRY_RI=$DRY_ND/scripts/review_inputs.py
 DRY_REC=$DRY_ND/scripts/recording.py
 DRY_WF=$DRY_ND/scripts/workflow.py
-assert_present "init stages \`.mcp.json\` only when \`git check-ignore\` says it is not ignored" "$DRY_INIT" 1 "$(total_lines "$DRY_INIT")" \
-  '^git check-ignore -q \.mcp\.json [|][|] git add \.mcp\.json'
 assert_present "review-inputs adopts the live body when only the host session link differs (\`attribution_only\`)" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
   '^        attribution_only[(]frozen[.]read_bytes'
 assert_present "review-inputs freezes the live body in the branch that tests \`attributed\`" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \

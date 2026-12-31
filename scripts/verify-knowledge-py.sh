@@ -14,7 +14,7 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 PY=plugins/notion-dev/scripts/knowledge.py
 # The interpreter to run knowledge.py (and this harness's own inline scripts) with.
-# python3, python, or "py -3" — the same value /notion-dev:init records as knowledge.python.
+# python3, python, or "py -3" — the same value /notion-dev:setup records as knowledge.python.
 # Unquoted everywhere it is invoked below: "py -3" is two words and must word-split.
 PYBIN=${KNOWLEDGE_PY:-python3}
 ROOT=plugins/notion-dev

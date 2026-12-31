@@ -77,10 +77,10 @@ echo "== the Notion adapter is gone =="
 for path in commands/create-task.md skills/ticket-system skills/input-source skills/ticket-interviewer; do
   if [ -e "$ND/$path" ]; then bad "gone: $path"; else ok "gone: $path"; fi
 done
-# init.md and issue-log still speak of Notion until they are rewritten.
+# issue-log still speaks of Notion until it is rewritten.
 left=$(grep -rnE 'ticket-system|create-task|ticket-interviewer|input-source|fetchTicket|findEpics|appendToSection|postComment|refreshEpicTasks|listEpicChildren|startEpic|updateStatus' \
   "$ND/commands" "$ND/skills" "$ND/references" "$ND/agents" --include='*.md' |
-  grep -vE '^[^:]*/(commands/init|skills/issue-log/|references/convergence)' || true)
+  grep -vE '^[^:]*/(skills/issue-log/|references/convergence)' || true)
 if [ -z "$left" ]; then ok "no instruction names an operation of the adapter"; else bad "no instruction names an operation of the adapter: $left"; fi
 
 echo

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Windows CLI support — notion-dev works from a Windows-native Claude Code session (Git Bash)
-# exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:init` writes and
+# exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:setup` writes and
 # every command reads, LF-forced knowledge.py output, a repo-wide .gitattributes, a
 # windows-latest CI job for the script harness, and README prerequisites.
 #
@@ -16,18 +16,19 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 . ./scripts/lib/instruction-view.sh
 
-ND=plugins/notion-dev; SCHEMA=$ND/schema/notion-dev.config.schema.json; INIT=$ND/commands/init.md; README=$ND/README.md; KPY=$ND/scripts/knowledge.py; WF=.github/workflows/verify.yml
+ND=plugins/notion-dev; SCHEMA=$ND/schema/notion-dev.config.schema.json; SETUP=$ND/commands/setup.md; README=$ND/README.md; KPY=$ND/scripts/knowledge.py; WF=.github/workflows/verify.yml
 assert_has "schema: knowledge.python key with default python3" "$SCHEMA" '"python": { "type": "string", "default": "python3"'
-L=$(total_lines "$INIT")
-assert_present "init: probes python3, python, py -3 in order and records PYTHON_CMD" "$INIT" 1 "$L" 'python3 --version.*python --version.*py -3 --version.*PYTHON_CMD'
-assert_present "init: detects Git Bash via uname -s (MINGW/MSYS) and names the Windows install routes" "$INIT" 1 "$L" 'uname -s.*MINGW.*MSYS.*Git for Windows.*Git Bash.*npm i -g @iwe-org/iwe.*winget install Python'
-assert_present "init: writes python: <PYTHON_CMD> into the knowledge block" "$INIT" 1 "$L" 'python: <PYTHON_CMD>'
-# The omit rules are the mechanism, not the write: a placeholder written when the probe
-# found nothing fails the schema's minLength and outlives the missing interpreter.
-assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe recorded one, omitting it when no interpreter was found" \
-  "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
-assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
-  "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
+L=$(total_lines "$SETUP"); SP=$ND/scripts/setup_project.py; LS=$(total_lines "$SP")
+assert_present "setup: probes python3, python, py -3 in order" "$SETUP" 1 "$L" 'python3 --version.*python --version.*py -3 --version'
+assert_present "setup: says that Windows runs in \`Git Bash\`" "$SETUP" 1 "$L" 'On Windows every command runs in Git Bash, from Git for Windows'
+assert_present "setup: names the route to it there, \`winget install Python\`" "$SETUP" 1 "$L" 'winget install Python'
+assert_present "setup: names the route to iwe that works on Windows, \`npm i -g @iwe-org/iwe\`" "$SETUP" 1 "$L" 'npm i -g @iwe-org/iwe` .also on Windows'
+assert_present "setup_project.py: looks for \`python3\`, \`python\` and \`py -3\` in that order" "$SP" 1 "$LS" 'for name in [(]"python3", "python", "py -3"[)]:'
+# Only an interpreter that ran is written, and only when it is not the default: an unusable name
+# would outlive the missing interpreter.
+assert_present "setup_project.py: writes \`python\` only when one was found and it is not \`python3\`" "$SP" 1 "$LS" \
+  'if python and python != .*"python", "python3"'
+assert_present "setup_project.py: a \`--python\` that does not run is refused" "$SP" 1 "$LS" 'if given[.]get[(]"python"[)] and not runs[(]python[)]:'
 for f in commands/work.md commands/new-info.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
   n=$(total_lines "$ND/$f")
   case "$f" in commands/work.md)
@@ -94,7 +95,7 @@ rm -f "$GUARDCODE"
 
 # Runtime/telemetry use the same interpreter contract; behavioral fixtures are
 # discovered by the existing Windows job through verify-runtime.sh.
-for helper in runtime telemetry workflow issue_log primary_sync pr_gate closeout notion_config; do
+for helper in runtime telemetry workflow issue_log primary_sync pr_gate closeout setup_project import_notion; do
   assert_has "$helper forces UTF-8 and LF output" "$ND/scripts/$helper.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 done
 assert_has "runtime protocol uses the configured interpreter" "$ND/references/runtime.md" 'Use configured `knowledge.python` for `python3`'
@@ -218,8 +219,8 @@ assert_has "the merge-turn fixtures resolve the temp root, so no path is a short
 LI=$ND/references/lean-intake.md
 assert_present "lean-intake: the \`claim\` command carries no title, so none is rewritten to a path or run by the shell" "$LI" 1 "$(total_lines "$LI")" \
   '^python3 .*workflow[.]py" claim --project "[$]REPO_ROOT" --preflight "[$]RUN_MARKER" --ticket <key> --state "[$]RUNTIME_STATE"$'
-assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
-  '^Write `knowledge[.]python` as `PYTHON_CMD`'
+assert_present "setup: a \`knowledge.python\` that does not run here is replaced with \`--python\`" "$SETUP" 1 "$L" \
+  'knowledge[.]python` of the settings does not run here → give the one that does with `--python`'
 
 assert_has "card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'

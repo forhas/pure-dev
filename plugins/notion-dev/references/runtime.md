@@ -6,7 +6,7 @@ One invocation per ticket, retained on resume. Never edit state JSON directly or
 ## Platform
 
 The one home of these caveats; other files point here. Use configured `knowledge.python` for `python3`
-in every plugin command (`python` or `py -3` on Windows; `/notion-dev:init` records it). Commands
+in every plugin command (`python` or `py -3` on Windows; `/notion-dev:setup` records it). Commands
 run unchanged from Ubuntu/WSL2 and from Windows Git Bash (the shell Claude Code's Bash tool uses
 there), never PowerShell. Write UTF-8 without BOM and LF; pass JSON as real files or stdin, never
 /dev/fd process substitution. The primary checkout's writers serialize on `knowledge.py lock`

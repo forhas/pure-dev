@@ -43,7 +43,7 @@ caller that already holds `KNOWLEDGE_CONTEXT` passes it in instead of triggering
 older than 2.39, which includes Ubuntu 22.04 under WSL), and `brew install iwe` /
 `npm i -g @iwe-org/iwe` where the prebuilt binary runs. The signature is
 `missing-dependency:iwe`. Nothing here depends on the LSP (`iwes`) or the MCP server (`iwec`).
-`python3` in every `knowledge.py` line below stands for `knowledge.python` from `$REPO_ROOT/.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded).
+`python3` in every `knowledge.py` line below stands for `knowledge.python` from `$REPO_ROOT/.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:setup` recorded).
 `<knowledge.python>` on `PATH` (default `python3`; `python` or `py -3` on Windows) runs
 `${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py` — standard library only, no `pip` step.
 
@@ -70,6 +70,6 @@ failing to write the log never fails the run:
   a commit is unpushed.
 - `missing-dependency:iwe` — `iwe` absent or below 0.19, at the three places that probe for it:
   `/notion-dev:knowledge`'s preconditions, `/notion-dev:new-info`'s preconditions, and
-  `/notion-dev:init`'s preflight. `/notion-dev:work` does not probe —
+  `/notion-dev:setup`'s preflight. `/notion-dev:work` does not probe —
   they reach the bundle only through `retrieve`, which degrades with `partial:knowledge-retrieve`
   and lets the run continue, so a probe there would abort a run that has no need to stop.

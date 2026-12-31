@@ -10,13 +10,13 @@ The `cs` window starts this after the owner picked fixes there: the choice is ma
 again except where a rule below says so. It applies those fixes and nothing else.
 
 Resolve the primary checkout (`<main>`, the first `git worktree list --porcelain` entry) and load
-its `.claude/notion-dev.config.json`; missing → stop and name `/notion-dev:init`. `python3` below
+its `.claude/notion-dev.config.json`; missing → stop and name `/notion-dev:setup`. `python3` below
 stands for `knowledge.python`, as everywhere in the plugin; use it for every script.
 
 ## 1. Read the fixes
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" check --root <main>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup_project.py" check --root <main>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/align.py" read --root <main> --file <file>
 ```
 

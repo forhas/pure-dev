@@ -35,7 +35,7 @@ ED=$(instruction_view epic-doc)
 TK=$ND/references/run-ticket.md
 NT=$ND/references/pick-ticket.md
 NI=$ND/commands/new-info.md
-IN=$ND/commands/init.md
+IN=$ND/commands/setup.md
 FZ=$ND/references/finish-run.md
 SG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
@@ -196,15 +196,15 @@ echo "== knowledge skill: iwe surface =="
 # and scripts/knowledge.py (Task 1, already landed, out of scope here). No
 # other plugin file may contain an iwe subcommand.
 for spec in "$ED:epic-doc/SKILL.md" "$TK:run-ticket.md" "$NT:pick-ticket.md" "$NI:new-info.md" \
-            "$IN:init.md" "$FZ:finish-run.md" "$KC:knowledge.md"; do
+            "$IN:setup.md" "$FZ:finish-run.md" "$KC:knowledge.md"; do
   f=${spec%%:*}
   name=${spec#*:}
   for lit in "iwe find" "iwe retrieve" "iwe schema" "iwe stats" "iwe rename"; do
     assert_lacks "iwe surface: $name never invokes \`$lit\`" "$f" "$lit"
   done
 done
-assert_has "iwe surface: init.md probes \`iwe --version\` only" "$IN" 'iwe --version'
-assert_lacks "iwe surface: init.md never invokes \`iwe retrieve\`" "$IN" 'iwe retrieve'
+assert_has "iwe surface: setup_project.py asks iwe for its version" "$ND/scripts/setup_project.py" 'tool("iwe")'
+assert_lacks "iwe surface: setup.md never invokes \`iwe retrieve\`" "$IN" 'iwe retrieve'
 assert_lacks "iwe surface: the knowledge skill never claims \`iwe rename\` — migrate rewrites links in Python" \
   "$KS" 'iwe rename'
 
@@ -319,36 +319,18 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "== call sites: init.md =="
+echo "== call sites: setup =="
 # ---------------------------------------------------------------------------
-if [ -f "$IN" ]; then
-  L=$(total_lines "$IN")
-  PF=$(find_line "$IN" 1 "$L" '^### 1\. Preflight$')
-  PF_END=$(find_line "$IN" $((PF + 1)) "$L" '^### ')
-  [ -n "$PF_END" ] || PF_END=$L
-  assert_present "init.md preflight, region-scoped to step 1, probes \`iwe --version\`" \
-    "$IN" "$PF" "$PF_END" 'Probe `iwe --version`'
-  assert_present "init.md preflight, same region, probes the interpreter in order starting with \`python3 --version\`" \
-    "$IN" "$PF" "$PF_END" 'python3 --version.*python --version.*py -3 --version'
-  assert_has "init.md: writes \`postMergeHooks: [\"notion-dev:knowledge\"]\`" \
-    "$IN" 'postMergeHooks: ["notion-dev:knowledge"]'
-  assert_lacks "init.md: no leftover \`epicDocs\` reference" "$IN" 'epicDocs'
-  assert_has "init.md: scaffolds \`index.md\`" "$IN" 'index.md'
-  assert_has "init.md: scaffolds \`log.md\`" "$IN" 'log.md'
-  assert_has "init.md: scaffolds \`.iwe/\`" "$IN" '.iwe/'
-  # A scaffold of bare headings fails the shipped okf-index/okf-log schemas, so the very
-  # first post-merge capture on a new project returns KNOWLEDGE: failed.
-  assert_has "init.md: the scaffolded catalog carries one seed bullet pointing at \`log.md\`, not just a heading" \
-    "$IN" '- [Update log](log.md) — this'
-  assert_has "init.md: the scaffolded log carries one dated \`- bundle created\` entry" \
-    "$IN" '- bundle created'
-  assert_has "init.md: type directories are NOT created — git cannot track an empty directory" \
-    "$IN" 'Type directories are not created'
-  assert_lacks "init.md: no leftover \"create the canonical type directories\" promise" \
-    "$IN" 'create the canonical type directories'
-else
-  bad "missing: $IN"
-fi
+# What it writes is tested in test_setup_project.py, which verify-setup.sh runs.
+SP=$ND/scripts/setup_project.py
+assert_present "setup_project.py: the hook is \`notion-dev:knowledge\`" "$SP" 1 "$(total_lines "$SP")" '^HOOK = "notion-dev:knowledge"$'
+assert_present "setup_project.py: a missing hook is appended, never the list replaced" "$SP" 1 "$(total_lines "$SP")" '^            hooks[.]append[(]HOOK[)]$'
+# A scaffold of bare headings fails the shipped okf-index/okf-log schemas, so the very
+# first post-merge capture on a new project returns KNOWLEDGE: failed.
+assert_present "setup_project.py: the new catalog carries one seed bullet pointing at \`log.md\`, not just a heading" \
+  "$SP" 1 "$(total_lines "$SP")" '- \[Update log\]\(log[.]md\) — this bundle'
+assert_present "setup_project.py: the new log carries one dated \`- bundle created\` entry" \
+  "$SP" 1 "$(total_lines "$SP")" '"# Update log.n.n## %s.n- bundle created.n" % date[.]today'
 
 # ---------------------------------------------------------------------------
 echo "== signatures, README, version =="

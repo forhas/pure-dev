@@ -33,7 +33,7 @@ from urllib.parse import urlencode
 
 API = "https://slack.com/api/"
 DEADLINE_SECONDS = 12            # inside the card's 15 s cap on a source
-RESOLVE_SECONDS = 60             # `resolve` runs from /notion-dev:init, not from the card
+RESOLVE_SECONDS = 60             # `resolve` runs from /notion-dev:setup, not from the card
 PAGE = 200
 TEXT_LIMIT = 120
 FULL_DEADLINE_SECONDS = 60       # `read --full` is run by the report, outside the card's cap

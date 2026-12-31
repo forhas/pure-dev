@@ -1,0 +1,796 @@
+"""import_notion.py: a project's tickets from Notion to GitHub, against recorded shapes and fake_github."""
+import contextlib
+import copy
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import threading
+import unittest
+from unittest import mock
+import urllib.error
+
+import test_ticket_store as stores
+import card
+import import_notion as move
+import notion_text
+import setup_project
+import ticket_model as model
+from github import Unavailable
+from ticket_store import Refused, Store
+
+FIXTURES = stores.ROOT / "scripts/fixtures/notion"
+TOKEN = "ntn_" + "x1" * 20
+BRIEF = """# [SHOP-10] Checkout
+
+Epic: SHOP-10 · Status: open
+
+## Goal
+
+Customers pay in one place. Ask @dana.
+
+Done when:
+- [SHOP-1] resolved
+- [SHOP-3] resolved
+- external: the bank has signed — open
+
+## Open threads
+
+- **Waiting on the bank** — blocks SHOP-3.
+  Unblocked by: the contract, see SHOP-7.
+- **Colours** — informs SHOP-7; revisit in SHOP-5.
+
+## Next
+
+1. **SHOP-7** the receipt
+2. **SHOP-5** the total
+
+In progress: none
+Blocked: SHOP-3 (see Open threads).
+"""
+
+
+def fixture(name):
+    return json.loads((FIXTURES / (name + ".json")).read_text(encoding="utf-8"))
+
+
+def pid(number):
+    return "%08d-0000-4000-8000-%012d" % (number, number)
+
+
+class Answer(io.BytesIO):
+    pass
+
+
+class FakeNotion:
+    """Notion's side of the requests, as an opener. `fails`: (status, headers) of the next answers."""
+
+    def __init__(self):
+        self.database, self.source, self.query, self.texts, self.comments = map(
+            fixture, ("database", "data_source", "query", "page_markdown", "comments"))
+        self.fails, self.asked, self.size = [], [], 100
+
+    def open(self, request, timeout):
+        path = request.full_url.split("/v1/", 1)[1]
+        path, _, query = path.partition("?")
+        body = json.loads(request.data) if request.data else {}
+        self.asked.append((request.get_method(), path, query, body))
+        assert request.get_header("Notion-version") == move.NOTION_VERSION
+        assert request.get_header("Authorization") == "Bearer " + TOKEN
+        assert request.get_method() == "GET" or path.endswith("/query"), "Notion is only read"
+        if self.fails:
+            status, headers = self.fails.pop(0)
+            raise urllib.error.HTTPError(request.full_url, status, "no", headers, io.BytesIO(b"{}"))
+        return Answer(json.dumps(self.answer(request, path, query, body)).encode("utf-8"))
+
+    def answer(self, request, path, query, body):
+        if path.startswith("databases/"):
+            return self.database
+        if path.endswith("/query"):
+            start, rows = int(body.get("start_cursor") or 0), self.query["results"]
+            more = start + self.size < len(rows)
+            return dict(self.query, results=rows[start:start + self.size], has_more=more,
+                        next_cursor=str(start + self.size) if more else None)
+        if path.startswith("data_sources/"):
+            return self.source
+        if path.endswith("/markdown"):
+            assert query == "markdown_version=v2"
+            wanted = path.split("/")[1].replace("-", "")        # Notion takes an id with and without its dashes
+            found = next((value for key, value in self.texts.items() if key.replace("-", "") == wanted), None)
+            if not found:
+                raise urllib.error.HTTPError(request.full_url, 404, "no", {}, io.BytesIO(b"{}"))
+            return found
+        if path == "comments":
+            page = re.search("block_id=([0-9a-f]+)", query).group(1)
+            return next((value for key, value in self.comments.items() if key.replace("-", "") == page),
+                        {"object": "list", "results": [], "next_cursor": None, "has_more": False})
+        raise AssertionError(path)
+
+    def page(self, number):
+        return next(page for page in self.query["results"] if page["id"] == pid(number))
+
+    def props(self, number):
+        return self.page(number)["properties"]
+
+    def status(self, number, name):
+        self.props(number)["Status"]["status"] = {"id": "o", "name": name, "color": "gray"}
+
+    def keep(self, *numbers):
+        self.query["results"] = [page for page in self.query["results"] if page["id"] in map(pid, numbers)]
+
+    def text(self, number, text=None, **more):
+        self.texts[pid(number)].update(dict(more, **({} if text is None else {"markdown": text})))
+
+
+class Base(stores.Base):
+    def setUp(self):
+        self.one = threading.RLock()
+        super().setUp()
+        self.notion = FakeNotion()
+        for name in ("AUTHOR", "COMMITTER"):
+            os.environ.update({"GIT_%s_NAME" % name: "Dana", "GIT_%s_EMAIL" % name: "dana@example.com"})
+        home = mock.patch.object(move, "token_path", lambda: self.folder / "home" / "notion-import.token")
+        home.start()
+        self.addCleanup(home.stop)
+        self.errors = io.StringIO()
+        quiet = mock.patch.object(sys, "stderr", self.errors)
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        self.brief = self.root / "knowledge/epic/SHOP-10-checkout.md"
+        self.brief.parent.mkdir(parents=True)
+        self.brief.write_bytes(BRIEF.encode("utf-8"))
+        (self.root / "README.md").write_text("Our tickets are in Notion.\n", encoding="utf-8")
+        (self.root / "tools.md").write_text("We use /notion-dev:work.\n", encoding="utf-8")
+        bare = self.folder / "github.com/dana/shop.git"         # a folder: nothing here reaches the network
+        self.git("init", "-q", "--bare", str(bare))
+        self.git("checkout", "-q", "-B", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+        self.git("remote", "add", "origin", bare.as_posix())
+        self.git("push", "-q", "-u", "origin", "main")
+
+    def run_gh(self, command, **more):
+        with self.one:      # the move asks from several threads, and the fake answers through this process's stdout
+            return super().run_gh(command, **more)
+
+    def git(self, *args):
+        return self.real_run(["git", "-C", str(self.root), *args], check=True, capture_output=True).stdout.decode("utf-8")
+
+    def configure(self, **old):
+        path = self.root / ".claude/notion-dev.config.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({
+            "project": {"key": "SHOP", "name": "shop"},
+            "ticketSystem": dict({"databaseId": "d0d0d0d0-0000-4000-8000-0000000000db", "scopeProperties": {"Project": "Shop"}}, **old),
+            "inputSources": ["prompt"], "git": {"baseBranch": "main"}, "verify": {"steps": []},
+            "knowledge": {"dir": "knowledge"}}), encoding="utf-8")
+
+    def client(self):
+        return move.Notion(TOKEN, self.notion)
+
+    def preview(self, given=None, **more):
+        return move.preview(self.root, given, notion=self.client(), **more)
+
+    def draft(self):
+        return json.loads((self.root / ".claude/notion-dev/import-draft.json").read_text(encoding="utf-8"))
+
+    def state(self):
+        return json.loads((self.root / ".claude/notion-dev/import.json").read_text(encoding="utf-8"))
+
+    def run_move(self, **more):
+        return move.Move(self.root, **more).run()
+
+    def moved(self):
+        self.preview()
+        return self.run_move()
+
+    def verify(self):
+        return move.Move(self.root).verify(self.client())
+
+    def board(self):
+        """{key: ticket}, as the ticket model reads GitHub."""
+        store = Store(self.root, tickets={"repo": "dana/shop", "owner": "dana", "delivers": True})
+        store.everything()
+        return {ticket["key"]: ticket for ticket in store.tickets}
+
+    def number(self, key):
+        found = [i for i in self.world.load()["issues"].values() if i["title"].startswith("[%s]" % key)]
+        self.assertEqual(len(found), 1, key)
+        return found[0]["number"]
+
+    def issue(self, key):
+        return self.world.issue(self.number(key))
+
+    def everything(self):
+        """All that was made, without what depends on the hour and on the order of the numbers."""
+        issues = self.world.load()["issues"]
+        name = lambda number: issues[str(number)]["title"]
+        kept = ("title", "body", "state", "reason", "labels", "created_at", "closed_at")
+        return {i["title"]: dict({n: i[n] for n in kept}, parent=i["parent"] and name(i["parent"]),
+                                 sub=[name(n) for n in i["sub_issues"]], waits=sorted(map(name, i["blocked_by"])),
+                                 comments=sorted(c["body"] for c in i["comments"])) for i in issues.values()} if len(
+            {i["title"] for i in issues.values()}) == len(issues) else self.fail("made twice")
+
+
+class StatusTests(Base):
+    def test_every_row_of_the_table(self):
+        self.moved()
+        board = self.board()
+        self.assertEqual({key: ticket["stage"] for key, ticket in board.items() if not ticket["is_epic"]}, {
+            "SHOP-1": "merged", "SHOP-2": "delivered", "SHOP-3": "on-hold", "SHOP-4": "dropped", "SHOP-5": "can-start",
+            "SHOP-6": "to-decide", "SHOP-7": "blocked", "SHOP-8": "delivered"})
+        self.assertIn("Work on it had begun", self.bodies(self.number("SHOP-5"), "import")[0])
+
+    def test_open_work_starts_in_an_epic_and_is_decided_without_one(self):
+        self.moved()
+        accepted = {key for key, ticket in self.board().items() if ticket["accepted"] == "yes"}
+        self.assertEqual(accepted, {"SHOP-%d" % n for n in (1, 2, 3, 4, 5, 7, 8, 10, 20)})
+
+    def test_the_map_changes_a_status_and_stays_for_the_next_preview(self):
+        said = self.preview({"Delivered": "merged", "Backlog": "ready"})
+        self.assertRegex(said, r"3  Backlog → can start\n")
+        self.preview()
+        self.run_move()
+        self.assertEqual([self.board()[key]["stage"] for key in ("SHOP-2", "SHOP-6")], ["merged", "needs-detail"])
+        with self.assertRaisesRegex(Refused, "Backlog"):
+            self.preview({"Backlog": "someday"})
+
+    def test_an_unknown_status_is_listed_and_stops_the_run(self):
+        self.notion.source["properties"]["Status"]["status"]["groups"] = []
+        self.notion.status(6, "Parking")
+        self.assertRegex(self.preview(), r"SETTLED FIRST\n.*Parking")
+        with self.assertRaisesRegex(Refused, "Parking"):
+            self.run_move()
+        self.assertEqual(self.world.writes, [])
+        self.preview({"Parking": "to-decide"})
+        self.run_move()
+        self.assertEqual(self.board()["SHOP-6"]["stage"], "to-decide")
+
+    def test_names_that_say_dropped(self):
+        for name in ("Won't do", "Duplicate", "Canceled"):
+            self.notion.status(4, name)
+            self.preview()
+            self.assertEqual(self.draft()["items"]["SHOP-4"]["to"], "dropped", name)
+
+    def test_a_project_without_a_delivered_status_does_not_deliver(self):
+        self.notion.status(2, "Done")
+        self.preview()
+        self.assertFalse(self.draft()["delivers"])
+        self.preview(delivers=True)
+        self.preview()
+        self.assertTrue(self.draft()["delivers"])
+
+
+class WhatIsMade(Base):
+    def test_the_order_of_the_numbers(self):
+        self.moved()
+        titles = [i["title"].split("]")[0][1:] for i in sorted(self.world.load()["issues"].values(), key=lambda i: i["number"])]
+        self.assertEqual(titles, ["SHOP-%d" % n for n in (10, 1, 2, 3, 4, 5, 6, 7, 20, 8)])
+
+    def test_dates_state_labels_and_the_link(self):
+        self.moved()
+        one, four = self.issue("SHOP-1"), self.issue("SHOP-4")
+        self.assertEqual((one["created_at"], one["closed_at"], one["labels"]),
+                         ("2026-03-02T00:00:00Z", "2026-05-02T10:00:00Z", ["type: feature"]))
+        self.assertEqual((four["reason"], four["closed_at"]), ("not_planned", "2026-05-20T09:30:00Z"))
+        self.assertIn("https://www.notion.so/Cart-00000001", self.bodies(one["number"], "import")[0])
+        self.assertIn("Customer: Corner shop", self.bodies(self.number("SHOP-5"), "import")[0])
+        self.assertIn("https://github.com/dana/shop/pull/7", self.bodies(one["number"], "pr")[0])
+
+    def test_comments_keep_their_date_and_author(self):
+        self.moved()
+        issue = self.issue("SHOP-6")
+        body, = [c for c in issue["comments"] if "Dana Reed" in c["body"]]
+        self.assertEqual(body["created_at"], "2026-04-03T11:00:00Z")
+        self.assertIn("Ask @\u200bsam about `card #4` and #\u200b4.", body["body"])
+        self.assertIn("2026-04-03", body["body"])
+
+    def test_epics_their_order_and_the_blockers(self):
+        self.moved()
+        board = self.board()
+        self.assertEqual({key: board[key]["epic"] for key in board}, {
+            "SHOP-10": "", "SHOP-1": "SHOP-10", "SHOP-2": "SHOP-10", "SHOP-3": "SHOP-10", "SHOP-4": "", "SHOP-5": "SHOP-10",
+            "SHOP-6": "", "SHOP-7": "SHOP-10", "SHOP-20": "", "SHOP-8": "SHOP-20"})
+        inside = [self.world.issue(n)["title"].split("]")[0][1:] for n in self.issue("SHOP-10")["sub_issues"]]
+        self.assertEqual(inside, ["SHOP-1", "SHOP-2", "SHOP-7", "SHOP-5", "SHOP-3"])      # done, then the brief's order
+        self.assertEqual([b["key"] for b in board["SHOP-7"]["waits_for"]], ["SHOP-3"])
+        self.assertNotIn("Blocked by", self.issue("SHOP-7")["body"])
+
+    def test_a_blocker_that_is_no_ticket_stays_in_the_text(self):
+        said = self.preview()
+        self.assertRegex(said, r"SHOP-3: a line under \"Blocked by\".*the bank's contract")
+        self.run_move()
+        self.assertIn("## Blocked by\n\n- the bank's contract", self.issue("SHOP-3")["body"])
+        self.assertNotIn("SHOP-2", self.issue("SHOP-3")["body"])
+
+    def test_two_that_wait_for_each_other(self):
+        self.notion.text(5, "## Blocked by\n\n- [SHOP-7] Receipt\n")
+        self.assertIn("wait for each other", self.preview())
+        self.run_move()
+        self.assertTrue(self.verify()[1])
+
+    def test_the_goal_comes_from_the_brief_and_the_log_from_the_page(self):
+        self.moved()
+        body = self.issue("SHOP-10")["body"]
+        self.assertTrue(body.startswith("## Goal\n\nCustomers pay in one place. Ask @\u200bdana.\n\nDone when:\n- [SHOP-1] resolved"))
+        self.assertIn("## Goal (from Notion)\n\nAn older sentence.", body)
+        for gone in ("## Tasks", "Resolution Log"):
+            self.assertNotIn(gone, body)
+        log = [c for c in self.issue("SHOP-10")["comments"] if model.marked(c["body"])[0] == "epic-log"]
+        self.assertEqual([c["created_at"] for c in log], ["2026-05-02T10:00:00Z", "2026-05-03T10:00:00Z"])
+        self.assertIn("### [SHOP-2] resolved", log[1]["body"])
+        epic = self.board()["SHOP-10"]
+        self.assertEqual(model.goal(self.issue("SHOP-10")["body"], [t for t in self.board().values() if t["epic"] == "SHOP-10"])["errors"], [])
+        self.assertTrue(epic["is_epic"])
+
+    def test_a_thread_of_the_brief_holds_its_ticket_only(self):
+        said = self.preview()
+        self.assertRegex(said, r"WHAT STOPS THEM\n  - SHOP-3: \*\*Waiting on the bank\*\*")
+        self.run_move()
+        held = {key: t["hold"] for key, t in self.board().items() if t["hold"]}
+        self.assertEqual(list(held), ["SHOP-3"])
+        self.assertEqual(self.board()["SHOP-3"]["accepted"], "yes")
+
+    def test_text_is_inert_and_reads_the_same(self):
+        self.moved()
+        body = self.issue("SHOP-5")["body"]
+        self.assertIn("Reported by @\u200bdana in #\u200b12, like `@cart #3`, see https://example.com/a#5.", body)
+        self.assertIn("by @dana in #12", body.replace("\u200b", ""))
+        self.assertIn("See SHOP-1.", self.issue("SHOP-3")["body"])      # a mention of a page is its ticket's key
+
+    def test_every_acceptance_fits_the_imported_text(self):
+        self.preview()
+        for item in self.draft()["items"].values():
+            for (kind, wanted), _, _ in move.comments_of(item):
+                if kind == "accept":
+                    self.assertEqual(wanted, model.fingerprint(move.titled(item), item["body"]))
+        self.run_move()
+        self.assertNotIn("changed", {t["accepted"] for t in self.board().values()})
+
+    def test_numbers_that_are_missing_or_double(self):
+        self.notion.props(6)["ID"]["unique_id"]["number"] = None
+        self.notion.props(6)["Name"]["title"][0]["plain_text"] = "Gift cards"
+        self.notion.props(4)["ID"]["unique_id"]["number"] = 1
+        said = self.preview()
+        self.assertRegex(said, r'"Gift cards" has no number in Notion: it becomes SHOP-2[12]')
+        self.assertRegex(said, "like another ticket")
+        self.run_move()
+        first = self.everything()
+        self.preview()
+        self.run_move()
+        self.assertEqual(self.everything(), first)
+
+    def test_a_page_without_a_title(self):
+        self.notion.props(6)["Name"]["title"] = []
+        self.assertIn("SHOP-6 has no title in Notion.", self.preview())
+        self.run_move()
+        self.assertEqual(self.issue("SHOP-6")["title"], "[SHOP-6] A ticket without a title")
+
+    def test_a_long_text_goes_on_in_comments(self):
+        self.notion.text(4, "## Requirements\n\n" + "A long line about fax.\n" * 4000 + "\nThe very end.")
+        self.assertIn("SHOP-4: its text is longer than GitHub takes", self.preview())
+        self.run_move()
+        self.assertTrue(any("The very end." in body for body in self.bodies(self.number("SHOP-4"), "import")))
+        self.assertTrue(self.verify()[1])
+
+
+class PreviewTests(Base):
+    def test_it_reads_like_a_summary_and_writes_nothing(self):
+        said = self.preview()
+        for part in ("8 tickets and 2 epics come from Notion", "dana/shop is private. Who can read the tickets: dana.",
+                     "1 page(s) of the database belong to other projects", "SHOP-10 Checkout: 2 of 5 done, goal from its brief, 3 lines under Done when",
+                     "SHOP-20 Old site: 1 of 1 done, no brief", "Implemented → merged"):
+            self.assertIn(part, said)
+        self.assertEqual(self.world.writes, [])
+        self.assertNotIn("SETTLED FIRST", said)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_done_when_line_that_does_not_parse_is_shown_and_can_be_corrected(self):
+        self.brief.write_bytes(BRIEF.replace("- [SHOP-3] resolved", "- the card payment is live").encode("utf-8"))
+        said = self.preview()
+        self.assertRegex(said, r"SHOP-10, \"Done when\" in SHOP-10-checkout.md: a line that cannot be read.*the card payment is live")
+        self.assertNotIn("SETTLED FIRST", said)         # it never blocks the whole move
+        fixed = self.root / ".claude/notion-dev/import/SHOP-10.md"
+        fixed.parent.mkdir()
+        fixed.write_text("Pay in one place.\n\nDone when:\n- [SHOP-3] resolved\n", encoding="utf-8")
+        said = self.preview()
+        self.assertNotIn("cannot be read", said)
+        self.assertIn("goal corrected by you", said)
+        self.run_move()
+        self.assertIn("Pay in one place.", self.issue("SHOP-10")["body"])
+
+    def test_a_done_when_line_about_a_ticket_elsewhere(self):
+        self.brief.write_bytes(BRIEF.replace("- [SHOP-3] resolved", "- [SHOP-6] resolved").encode("utf-8"))
+        self.assertIn("SHOP-6 is not a ticket of this epic", self.preview())
+
+    def test_a_short_text_and_parts_without_a_name_are_reported(self):
+        self.notion.text(5, truncated=True)
+        self.notion.text(6, "A\n\n<unknown url=\"https://www.notion.so/x#%s\" alt=\"form\"/>" % ("ab" * 16),
+                         unknown_block_ids=["abababab-abab-abab-abab-abababababab"], truncated=True)
+        self.notion.text(4, "![fax](https://prod-files-secure.s3.amazonaws.com/fax.png?X-Amz-Expires=3600)")
+        said = self.preview()
+        self.assertRegex(said, "SHOP-5: Notion did not hand over its whole text")
+        self.assertRegex(said, "SHOP-6: Notion did not hand over its whole text")
+        self.assertRegex(said, r"SHOP-6: Notion did not hand over 1 part")
+        self.assertRegex(said, r"SHOP-4: 1 file\(s\) or picture\(s\) stay in Notion")
+        body = self.draft()["items"]["SHOP-4"]["body"]
+        self.assertNotIn("X-Amz", body)
+        self.assertIn("[fax](https://www.notion.so/", body)
+
+    def test_a_part_that_was_left_out_is_asked_for(self):
+        part = "ab" * 16
+        self.notion.text(6, "A\n\n<unknown url=\"https://www.notion.so/x#%s\" alt=\"block\"/>" % part,
+                         unknown_block_ids=["abababab-abab-abab-abab-abababababab"], truncated=True)
+        self.notion.texts["abababab-abab-abab-abab-abababababab"] = {"markdown": "The rest.", "truncated": False, "unknown_block_ids": []}
+        self.assertNotIn("whole text", self.preview())
+        self.assertIn("The rest.", self.draft()["items"]["SHOP-6"]["body"])
+
+    def test_a_public_repository(self):
+        self.world.visibility = "public"
+        self.assertRegex(self.preview(), "PUBLIC: everybody on the internet")
+
+    def test_an_issue_with_the_same_key_stops_the_run(self):
+        self.world.add_issue("[SHOP-3] Something else")
+        self.assertRegex(self.preview(), r"SETTLED FIRST\n.*an issue \[SHOP-3\] already")
+        with self.assertRaisesRegex(Refused, "SHOP-3"):
+            self.run_move()
+        self.assertEqual(self.world.writes, [])
+
+    def test_a_full_epic_leaves_room(self):
+        pages, epic = self.notion.query["results"], pid(20)
+        for number in range(200, 320):
+            page = copy.deepcopy(self.notion.page(8))
+            page["id"] = pid(number)
+            page["properties"]["ID"]["unique_id"]["number"] = number
+            page["properties"]["Name"]["title"][0]["plain_text"] = "Old %d" % number
+            pages.append(page)
+            self.notion.texts[pid(number)] = {"markdown": "x", "truncated": False, "unknown_block_ids": []}
+        self.notion.size = 50
+        self.assertIn("SHOP-20 has 121 tickets and GitHub allows 100 in an epic: 21 of them stay outside", self.preview())
+        items = self.draft()["items"]
+        self.assertEqual(len(items["SHOP-20"]["order"]), 100)
+        self.assertIn("Epic: SHOP-20", next(i for k, i in items.items() if k == "SHOP-8")["comments"][0]["text"])
+        self.assertEqual(epic, pid(20))
+
+
+class RunTests(Base):
+    def small(self):
+        self.notion.keep(10, 1, 4, 7, 5)
+        self.notion.text(7, "A receipt.\n\n## Blocked by\n\n- [SHOP-5] Total\n")
+
+    def test_a_second_run_does_nothing(self):
+        self.moved()
+        made, writes = self.everything(), len(self.world.writes)
+        self.assertIn("already", self.run_move())
+        state = self.state()
+        state["done"] = ""
+        (self.root / ".claude/notion-dev/import.json").write_text(json.dumps(state), encoding="utf-8")
+        self.run_move()
+        (self.root / ".claude/notion-dev/import.json").unlink()     # GitHub knows what is made
+        self.run_move()
+        self.assertEqual((self.everything(), len(self.world.writes)), (made, writes))
+
+    def test_stopped_after_any_call(self):
+        self.small()
+        self.preview()
+        before = len(self.world.calls)
+        self.run_move()
+        calls, wanted = len(self.world.calls) - before, self.everything()
+        self.assertGreater(calls, 15)
+        for turn in range(1, calls + 1):
+            with self.subTest(turn=turn):
+                self.fresh()
+                (self.root / ".claude/notion-dev/import.json").unlink()
+                left = [turn]
+
+                def match(writes, method, path):
+                    left[0] -= 1
+                    return not left[0]
+
+                def stop():
+                    raise KeyboardInterrupt
+                self.around(match, stop, after=True)
+                with contextlib.suppress(KeyboardInterrupt):
+                    self.run_move()
+                    self.hooks.clear()      # this run needed fewer looks at its imports than the first
+                self.run_move()
+                self.assertEqual(self.everything(), wanted)
+
+    def test_an_answer_or_a_request_lost_at_any_write(self):
+        self.small()
+        self.preview()
+        self.run_move()
+        writes, wanted = len(self.world.writes), self.everything()
+        for turn in range(1, writes + 1):
+            for drop in ("asked", "reply"):
+                with self.subTest(turn=turn, drop=drop):
+                    self.fresh()
+                    (self.root / ".claude/notion-dev/import.json").unlink()
+                    self.around_write(turn, lambda: setattr(self, "drop", drop))
+                    self.run_move()
+                    self.assertEqual(self.everything(), wanted)
+
+    def test_a_pending_import_is_waited_for(self):
+        self.small()
+        self.world.import_pending = 60
+        self.moved()
+        self.assertEqual(len(self.everything()), 5)
+
+    def test_a_failed_import_names_the_ticket_and_goes_on(self):
+        self.world.import_fails = ["[SHOP-3] Card payment"]
+        self.preview()
+        with self.assertRaisesRegex(Refused, r"1 of 10 are not complete:\n  - SHOP-3: GitHub could not import it"):
+            self.run_move()
+        self.assertEqual(len(self.everything()), 9)
+        self.world.import_fails = []
+        self.run_move()
+        self.assertEqual(self.board()["SHOP-7"]["waits_for"][0]["key"], "SHOP-3")
+        self.assertTrue(self.verify()[1])
+
+    def test_without_the_import_call(self):
+        for status in (404, 415):
+            with self.subTest(status=status):
+                self.fresh()
+                (self.root / ".claude/notion-dev/import.json").unlink() if status == 415 else None
+                self.world.import_available = status
+                self.moved()
+                self.assertEqual(self.board()["SHOP-1"]["stage"], "merged")
+                self.assertIn("Created 2026-03-02", self.bodies(self.number("SHOP-1"), "import")[0])
+                self.assertEqual(self.issue("SHOP-4")["reason"], "not_planned")
+                self.assertTrue(self.verify()[1])
+
+    def test_the_pace(self):
+        clock = [0.0]
+        ticking = mock.Mock(monotonic=lambda: clock[0], sleep=lambda wait: clock.__setitem__(0, clock[0] + wait))
+        with mock.patch.object(move, "time", ticking):
+            pace, times = move.Pace(), []
+            for _ in range(1000):
+                pace()
+                times.append(clock[0])
+        for limit, span in ((80, 60), (500, 3600)):
+            self.assertTrue(all(times[i + limit] - times[i] >= span for i in range(len(times) - limit)), span)
+
+    def test_a_limit_is_waited_for(self):
+        self.preview()
+        self.around_write(3, lambda: self.world.refuse(403, "secondary rate limit", {"retry-after": "30"}))
+        self.run_move()
+        self.assertEqual(len(self.everything()), 10)
+
+    def test_what_must_be_so_before_the_first_write(self):
+        self.preview()
+        self.world.viewer = "sam"
+        self.refused(self.run_move, "sam", "dana")
+        self.world.viewer = "dana"
+        self.world.visibility = "public"
+        self.refused(self.run_move, "public")
+        live = [{"kind": "ticket-run", "ticket": "SHOP-5", "note": "running in shop-5", "resume": None}]
+        with mock.patch.object(card, "inflight", lambda *_: {"items": live}):
+            self.refused(lambda: self.run_move(public_ok=True), "SHOP-5")
+            with self.assertRaisesRegex(Refused, "SHOP-5"):
+                self.preview()
+        self.run_move(public_ok=True)
+        self.assertEqual(len(self.everything()), 10)
+
+    def test_no_run_without_a_preview(self):
+        self.refused(self.run_move, "preview")
+
+    def test_the_owners_change_after_the_move_is_kept(self):
+        self.moved()
+        self.change(self.number("SHOP-7"), title="[SHOP-7] A nicer receipt")
+        (self.root / ".claude/notion-dev/import.json").unlink()
+        self.run_move()
+        self.assertEqual(self.board()["SHOP-7"]["accepted"], "changed")
+
+
+class VerifyTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.moved()
+
+    def wrong(self, *parts):
+        lines, equal = self.verify()
+        self.assertFalse(equal)
+        for part in parts:
+            self.assertRegex("\n".join(lines), part)
+
+    def test_all_is_well(self):
+        self.assertEqual(self.verify(), (["Notion: 10. GitHub: 10.", "Every number, epic, link and acceptance is as it should be."], True))
+
+    def test_a_missing_ticket_and_the_count(self):
+        with self.world.edit() as state:
+            gone = state["issues"].pop(str(next(n for n, i in state["issues"].items() if "SHOP-4" in i["title"])))
+        self.assertIn("Fax", gone["title"])
+        self.wrong("Notion has 10 .* GitHub has 9", "SHOP-4 is missing")
+
+    def test_a_wrong_epic(self):
+        number, epic = self.number("SHOP-1"), self.number("SHOP-10")
+        with self.world.edit() as state:
+            state["issues"][str(number)]["parent"] = None
+            state["issues"][str(epic)]["sub_issues"].remove(number)
+        self.wrong("SHOP-1 is in no epic, not in SHOP-10")
+
+    def test_lost_links(self):
+        self.change(self.number("SHOP-7"), blocked_by=[], comments=[])
+        self.wrong("SHOP-7 does not wait for SHOP-3", "SHOP-7 has lost its link to Notion", "SHOP-7 is not accepted")
+
+    def test_made_twice(self):
+        issue = self.issue("SHOP-2")
+        self.world.add_issue(issue["title"], issue["body"])
+        self.wrong("SHOP-2 is there twice")
+
+    def test_changes_in_notion_since_the_preview(self):
+        self.notion.page(3)["last_edited_time"] = "2099-01-01T00:00:00.000Z"
+        new = copy.deepcopy(self.notion.page(6))
+        new["id"] = pid(77)
+        self.notion.query["results"].append(new)
+        self.wrong("SHOP-3 was changed in Notion", '"Gift cards" is new in Notion')
+
+
+    def test_a_second_preview_brings_what_is_new_and_names_what_changed(self):
+        new = copy.deepcopy(self.notion.page(6))
+        new["id"] = pid(77)
+        new["properties"]["ID"]["unique_id"]["number"] = 77
+        self.notion.query["results"].append(new)
+        self.notion.texts[pid(77)] = {"markdown": "New.", "truncated": False, "unknown_block_ids": []}
+        self.notion.text(3, "Pay in gold.")
+        said = self.preview()
+        self.assertRegex(said, "10 of them are there already")
+        self.assertRegex(said, "SHOP-3 is on GitHub already, with another text")
+        self.assertEqual(said.count("with another text"), 1)
+        self.run_move()
+        self.assertEqual(self.issue("SHOP-77")["body"][:4], "New.")
+        self.assertTrue(self.verify()[1])
+
+
+class FinishTests(Base):
+    def test_finish(self):
+        self.moved()
+        with self.assertRaisesRegex(Refused, "verify"):
+            move.finish(self.root)
+        self.verify()
+        move.token_path().parent.mkdir()
+        move.token_path().write_text(TOKEN + "\n", encoding="utf-8")
+        said = "\n".join(move.finish(self.root))
+        config = card.config(self.root)
+        self.assertEqual(config["tickets"], {"repo": "dana/shop", "owner": "dana", "delivers": True})
+        self.assertFalse({"ticketSystem", "inputSources"} & set(config))
+        self.assertEqual(setup_project.check(self.root), "")
+        brief = self.brief.read_text(encoding="utf-8")
+        self.assertNotIn("## Goal", brief)
+        self.assertNotIn(b"\r", self.brief.read_bytes())
+        self.assertFalse(move.token_path().exists())
+        self.assertIn("  - README.md", said)
+        self.assertNotIn("tools.md", said)
+        self.assertEqual(list(self.root.glob(".claude/notion-dev/import-draft.json")), [])
+        self.assertNotIn("goal and the plan", "\n".join(move.finish(self.root)))        # again: nothing left to do
+        self.assertEqual(Store(self.root).load()["tickets"][0]["key"][:4], "SHOP")
+
+    def test_finish_waits_for_the_move(self):
+        self.preview()
+        with self.assertRaisesRegex(Refused, "not finished"):
+            move.finish(self.root)
+
+    def test_a_stop_between_the_briefs_and_the_config(self):
+        self.moved()
+        self.verify()
+        with mock.patch.object(move, "moved_config", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            move.finish(self.root)
+        self.assertIn("ticketSystem", card.config(self.root))
+        move.finish(self.root)
+        self.assertIn("tickets", card.config(self.root))
+
+    def test_a_held_primary_changes_nothing(self):
+        import primary_sync
+        self.moved()
+        self.verify()
+        with mock.patch.object(primary_sync, "take", lambda *a, **k: {"taken": False, "cause": "somebody works there"}):
+            with self.assertRaisesRegex(Refused, "somebody works there"):
+                move.finish(self.root)
+        self.assertEqual(self.brief.read_bytes(), BRIEF.encode("utf-8"))
+
+
+class NotionTests(Base):
+    def test_a_limit_is_waited_out(self):
+        self.notion.fails = [(429, {"Retry-After": "7"}), (529, {}), (500, {})]
+        waits, client = [], self.client()
+        with mock.patch.object(move.time, "sleep", waits.append):
+            client.call("GET", "users/me".replace("users/me", "databases/x"))
+        self.assertEqual(len(self.notion.asked), 4)
+        self.assertTrue(any(6 < wait <= 7 for wait in waits), waits)
+
+    def test_three_requests_a_second_over_all_threads(self):
+        clock = [0.0]
+        ticking = mock.Mock(monotonic=lambda: clock[0], sleep=lambda wait: clock.__setitem__(0, clock[0] + wait))
+        with mock.patch.object(move, "time", ticking):
+            client = self.client()
+            for _ in range(31):
+                client.call("GET", "databases/x")
+        self.assertGreaterEqual(clock[0], 10)
+
+    def test_refusals_say_what_to_do(self):
+        for status, part in ((401, "set-token"), (403, "capabilities"), (404, "connection")):
+            self.notion.fails = [(status, {})]
+            with self.assertRaisesRegex(Refused, part) as caught:
+                self.client().call("GET", "databases/x")
+            self.assertNotIn(TOKEN, str(caught.exception))
+        self.notion.fails = [(503, {})] * 9
+        with self.assertRaises(Unavailable):
+            self.client().call("GET", "databases/x")
+
+    def test_more_than_one_page_of_results(self):
+        self.notion.size = 3
+        self.assertIn("8 tickets and 2 epics", self.preview())
+
+    def test_an_incomplete_list_is_refused(self):
+        self.notion.query["request_status"] = {"type": "incomplete", "incomplete_reason": "max_results"}
+        with self.assertRaisesRegex(Refused, "10,000"):
+            self.preview()
+
+
+class TokenTests(Base):
+    def store_it(self, typed):
+        with mock.patch.object(sys, "stdin", io.StringIO(typed)), mock.patch("slack_source.echoing_terminal", lambda: False), \
+                mock.patch.object(move.Notion, "call", lambda *a, **k: {}), contextlib.redirect_stdout(io.StringIO()) as out:
+            move.set_token()
+        return out.getvalue()
+
+    def test_it_is_stored_for_the_user_only_and_never_shown(self):
+        said = self.store_it(TOKEN + "\n")
+        self.assertEqual(move.read_token(), TOKEN)
+        self.assertNotIn(TOKEN, said + self.errors.getvalue())
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(move.token_path().stat().st_mode), 0o600)
+
+    def test_something_else_is_not_stored(self):
+        with self.assertRaises(Refused) as caught:
+            self.store_it("my password\n")
+        self.assertNotIn("password", str(caught.exception))
+        self.assertFalse(move.token_path().exists())
+
+    def test_a_terminal_that_would_show_it(self):
+        with mock.patch("slack_source.echoing_terminal", lambda: True), mock.patch.object(sys, "stdin", io.StringIO("")):
+            with self.assertRaisesRegex(Refused, "read -rs"):
+                move.set_token()
+
+    def test_no_token_yet(self):
+        with self.assertRaisesRegex(Refused, "set-token"):
+            move.preview(self.root)
+
+
+class TextTests(unittest.TestCase):
+    def same(self, text, wanted, **more):
+        self.assertEqual(notion_text.convert(text, "https://n/p", **more)[0], wanted)
+
+    def test_code_is_left_alone(self):
+        code = "```py\n@wraps #12 <b>x</b> <!-- y -->\n```"
+        self.same(code, code)
+        self.same("Use `@a #1 <b>` now", "Use `@a #1 <b>` now")
+
+    def test_signs(self):
+        self.same("@dana (#12) a@b.com GH-4 [x](https://a.b/#3)@sam", "@\u200bdana (#\u200b12) a@b.com GH-\u200b4 [x](https://a.b/#3)@\u200bsam")
+        self.same("a ` b @dana\n\n- c ` d @sam", "a ` b @\u200bdana\n\n- c ` d @\u200bsam")
+        self.same("<!-- notion-dev:accept x -->", "&lt;!-- notion-dev:accept x -->")
+
+    def test_blocks(self):
+        self.same('<todo checked="true" color="red">\nDone\n</todo>', "- [x] Done")
+        self.same("<table><tr><td>a|b</td><td>c</td></tr><tr><td>d</td></tr></table>", "| a\\|b | c |\n| --- | --- |\n| d |  |")
+        self.same("<columns><column>\n\nleft\n\n</column><column>\n\nright\n\n</column></columns>", "left\n\nright")
+        self.same('<toggle heading="h2">\nMore\n\ninside\n</toggle>', "## More\n\ninside")
+        self.same("\\<b> stays", "\\<b> stays")
+        self.same("a <strange> tag", "a <strange> tag")
+
+    def test_an_open_code_block_gets_an_end(self):
+        made = notion_text.convert("```\nx")[0]
+        self.assertIn("On hold", [name for name, _, _ in model._spans(model.with_section(made, "On hold", "y").split("\n"))])
+
+    def test_hidden_lines_from_notion_mean_nothing_here(self):
+        made = notion_text.convert("<!-- notion-dev:create notion-%s -->\n\ntext" % ("a" * 32))[0]
+        self.assertEqual(move.page_of({"body": made, "author": {"login": "dana"}}, "dana"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

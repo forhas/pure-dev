@@ -30,7 +30,7 @@ once here; the others cite it.
    dirty — `.claude/notion-dev.config.json`, `.mcp.json`, `.claude/settings.local.json`, the
    exhaustive list the preconditions exempt and the only tracked dirt that can legally be here —
    `git -C $REPO_ROOT stash push --include-untracked --quiet --` those paths first — untracked,
-   because init's commit step is optional and this operation must stay usable when it was
+   because setup's commit step is optional and this operation must stay usable when it was
    declined, and a plain `stash push -- <path>` errors on a path git does not know; then
    `git -C $REPO_ROOT reset --hard origin/<epicBranch>`; then
    `git -C $REPO_ROOT stash pop --index --quiet` when one was pushed.
