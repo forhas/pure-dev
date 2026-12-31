@@ -29,11 +29,11 @@ def pull(root, number, end):
     return gh_values(root, ["pr", "view", str(number), "--json", PULL_FIELDS], end)[0]
 
 
-def pulls(root, key, branch="", links=()):
+def pulls(root, key, branch="", links=(), end=None):
     """The ticket's pull requests: those of `branch`, and those its comments name when their branch carries its
     key. Anybody can write a comment, and a fork can name its branch as it likes."""
     from workflow import gh_values
-    end, found = time.monotonic() + 60, []
+    end, found = end or time.monotonic() + 60, []
     if branch:
         found += gh_values(root, ["pr", "list", "--state", "all", "--head", branch, "--limit", "20", "--json", PULL_FIELDS], end)[0]
     known = {row["number"] for row in found}
@@ -52,15 +52,42 @@ def latest(found, state, since=""):
     return max(found, key=lambda row: row["number"]) if found else None
 
 
+def current(found, since):
+    """The pull request that work begun at `since` has: the open one, else the newest that was merged after it."""
+    return latest(found, "OPEN") or latest(found, "MERGED", since)
+
+
+class Elsewhere(Invalid):
+    """The run was started from the other system of a checkout that WSL and Windows share."""
+
+
 def run_here(root, key):
-    """(the marker, the runtime, whether it is finished) of the ticket's run in this checkout. A finished one is ({}, {}, True)."""
+    """(the marker, the runtime, whether it is finished) of the ticket's run in this checkout. A finished one is ({}, {}, True).
+    Invalid: no version here can go on with it; an OSError can pass."""
+    from workflow import other_system
     path = Path(root) / ".claude/notion-dev/runs" / (key + ".json")
     marker = read_json(path) if path.is_file() else {}
     if marker.get("state") not in ("running", "stopped"):
         return {}, {}, bool(marker)
+    where = str(marker.get("runtime_state") or marker.get("worktree") or "")
+    if where and other_system(where):       # first: from here its files only look lost
+        raise Elsewhere("it was started from %s: finish it there" % other_system(where))
     require(marker.get("flow") == "lean", "the " + str(marker.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
-    require(Path(marker["runtime_state"]).is_file(), "the run of " + key + " has lost its runtime file " + marker["runtime_state"])
-    return dict(marker, path=str(path)), supported(read_json(marker["runtime_state"])), False
+    lost = "the run of %s has lost its runtime file %s" % (key, marker.get("runtime_state"))
+    require(marker.get("runtime_state"), lost)
+    try:
+        state = read_json(marker["runtime_state"])
+    except (FileNotFoundError, NotADirectoryError):
+        raise Invalid(lost)
+    except ValueError:
+        state = None
+    try:
+        began(supported(state))
+    except Invalid:
+        raise
+    except (AttributeError, LookupError, TypeError, ValueError, OverflowError):
+        raise Invalid("the runtime file of %s is damaged: %s" % (key, marker["runtime_state"]))
+    return dict(marker, path=str(path)), state, False
 
 
 def has_run(root, key):
@@ -139,8 +166,8 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
     own = [r for r in found if r["headRefName"] == branch] if marker else [named] if named else found
     since = began(state) if marker else claim.get("at", "")
     asked = named["number"] if named else None
-    request = latest([r for r in own if r["number"] == asked], "OPEN") or latest(own, "OPEN") or (
-        latest(own, "MERGED", since) if marker or claim or named else None)
+    request = latest([r for r in own if r["number"] == asked], "OPEN") or (
+        current(own, since) if marker or claim or named else latest(own, "OPEN"))
     others = [r for r in found if r is not request and (r["state"] == "OPEN" or marker and r["number"] == asked)]
     if request and request["number"] == asked:      # the owner said which one is meant
         settled = "; you named #%d, so %s is left alone" % (asked, numbers(others)) if others else ""

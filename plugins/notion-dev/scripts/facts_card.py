@@ -46,7 +46,7 @@ SHAPE = {
     "items": {"id": str, "source": str, "state": str, "time": str, "people": str, "subject": str, "text": str,
               "link": str},
 }
-OPTIONAL = {"tickets": {"text": str, "text_sha": str}}
+OPTIONAL = {"tickets": {"text": str, "text_sha": str}, "epics": {"goal_state": str}}
 
 
 def read_board(root):
@@ -77,7 +77,7 @@ def ticket_rows(board, texts):
         name = card.name_of(row)
         found.append({"id": "ticket:" + name, "key": name, "title": row["title"], "status": row["stage"],
                       "resolved": not row["open"], "epic": row["epic"], "url": row["url"],
-                      "claimed": row["open"] and (row["stage"] == "in-progress" or bool(row["claim"])),
+                      "claimed": row["under_way"],
                       "blocked": card.clean(card.why_not(row, board)) if row["open"] else "",
                       "text_sha": row["text_sha"]})
         if row["number"] in told:
@@ -109,11 +109,13 @@ def epic_rows(board, briefs):
         found.append({"id": "epic:" + row["key"], "key": row["key"], "title": row["title"], "open": row["open"],
                       "brief_date": date, "next": card.plan_of(plans[row["key"]], board) if row["open"] else [],
                       "threads": threads if row["open"] else []})
+        if plans[row["key"]].get("goal_state"):      # a list saved by an older version has none
+            found[-1]["goal_state"] = plans[row["key"]]["goal_state"]
     return found
 
 
 def pull_requests(root, items):
-    """(open PRs, {run key: its PR}); raises when `gh` cannot answer."""
+    """(open PRs, {run key: its PR or None}, what to warn about); raises when `gh` cannot answer."""
     from workflow import gh_values           # lazy: only this section needs it
     end = time.monotonic() + GH_SECONDS
 
@@ -125,15 +127,15 @@ def pull_requests(root, items):
             "state": str(p.get("state") or ""), "draft": bool(p.get("isDraft")),
             "branch": str(p.get("headRefName") or ""), "url": str(p.get("url") or "")}
            for p in ask("list", "--state", "open", "--limit", "50")]
-    of_run = {}
+    of_run, notes = {}, []
     for item in items:
         if item["kind"] != "ticket-run" or not item.get("resume"):
             continue
-        marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (item["ticket"] + ".json")) or {}
-        found = align.pull_of(root, marker.get("branch"), end)
-        if found:
-            of_run[item["ticket"]] = found
-    return prs, of_run
+        try:
+            of_run[item["ticket"]] = align.own_pull(root, item["ticket"], end)
+        except align.Refused as error:       # nobody can go on with it from here, or not now
+            notes.append("%s: %s." % (item["ticket"], error))
+    return prs, of_run, notes
 
 
 def run_rows(root, items, of_run, resolved_keys):
@@ -146,7 +148,7 @@ def run_rows(root, items, of_run, resolved_keys):
                      "phase": str(item.get("phase") or ""), "age_days": item.get("age_days") or 0,
                      "live": item["kind"] != "leftover-worktree" and not item.get("resume"),
                      "pr": pr.get("number") or 0, "pr_merged": merged,
-                     "clearable": item["kind"] == "ticket-run" and not align.left_of(root, key, merged, key in resolved_keys)})
+                     "clearable": key in of_run and not align.left_of(root, key, pr, key in resolved_keys)})
     return list({r["id"]: r for r in reversed(rows)}.values())[::-1]      # one row per key, the first kept
 
 
@@ -175,7 +177,7 @@ def facts(root, since, now=None):
         thread.join()
     if isinstance(slow["gh"], Exception):
         warnings.append("Pull requests could not be read (gh: %s)." % card.clean(str(slow["gh"]), 160))
-        slow["gh"] = ([], {})
+        slow["gh"] = [], {}, []
     if isinstance(slow["done"], Exception):
         warnings.append("Finished work could not be read (%s)." % type(slow["done"]).__name__)
         slow["done"] = []
@@ -190,7 +192,8 @@ def facts(root, since, now=None):
     warnings += notes + list(dict.fromkeys("%s: %s" % (card.name_of(r), r["problem"]) for r in board["tickets"]
                                            if r["problem"] and (r["is_epic"] or not r["open"])) if board else [])
     warnings += slow["sources"][1]
-    prs, of_run = slow["gh"]
+    prs, of_run, notes = slow["gh"]
+    warnings += notes
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     return {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,

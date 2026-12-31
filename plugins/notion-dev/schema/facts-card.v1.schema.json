@@ -138,6 +138,16 @@
               "type": "string"
             },
             "description": "The open threads of its brief."
+          },
+          "goal_state": {
+            "type": "string",
+            "enum": [
+              "met",
+              "open",
+              "undefined",
+              "invalid"
+            ],
+            "description": "Of its Done when list: every ticket line is met, one is still open, there is no ticket line, or it cannot be read. With `open` or `invalid` the epic must not be closed. An `external:` line never holds it open; `next` names one that is."
           }
         }
       }
@@ -185,11 +195,12 @@
             "type": "integer"
           },
           "pr_merged": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Merged after this run began: a merge of earlier work on the ticket is not its own."
           },
           "clearable": {
             "type": "boolean",
-            "description": "Its pull request is merged, its ticket closed and all of it recorded. With a merged pull request and false, `prompts.finish` goes on with it."
+            "description": "Nothing of it is left that `prompts.finish` could go on with: all of it is recorded, its ticket was closed without a merge of this run, or its state is lost. With a merged pull request and false, `prompts.finish` goes on with it. False for one started from the other system of a shared checkout; `warnings` names that."
           }
         }
       }

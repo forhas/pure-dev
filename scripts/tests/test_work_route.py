@@ -208,6 +208,19 @@ class RouteTests(Repo, Pulls):
         self.run_marker(flow="classic")
         self.assertIn("1.x", self.go()["why"])
 
+    def test_a_damaged_run_is_refused_and_one_of_the_other_system_names_its_place(self):
+        self.add("SHOP-1")
+        state = Path(self.run_marker())
+        for text in ("{", "[]", '{"schema": %d}' % runtime.SCHEMA):
+            write(state, text)
+            found = self.go()
+            self.assertEqual(found["action"], "refuse")
+            self.assertIn("damaged", found["why"])
+        self.run_marker(runtime_state="/mnt/c/shop/state.json" if sys.platform == "win32" else "C:\\shop\\state.json", flow="classic")
+        found = self.go()
+        self.assertEqual(found["action"], "refuse")
+        self.assertIn("finish it there", found["why"])
+
     # ---- pull requests
 
     def test_an_open_pull_request_is_reviewed(self):

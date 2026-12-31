@@ -185,6 +185,20 @@ class DismissTests(Repo):
                 self.assertIn("STO-5 can start", self.dismiss()["claim"])
                 self.assertEqual((claims(), self.state()), ([], before))
 
+    def test_a_run_without_a_merged_pull_request_keeps_its_worktree(self):
+        self.stopped()
+        before = self.state()
+        for free, message in ((align.Refused("STO-5 is still open"), "still open"), ([{"key": "STO-5", "pr": 7}], "#7")):
+            with mock.patch.object(align, "clearable", side_effect=free), self.assertRaisesRegex(ValueError, message):
+                workflow.dismiss_run(str(self.root), "STO-5", 0, "x")
+            self.assertEqual(self.state(), before)
+        with mock.patch.object(align, "clearable", return_value={"key": "STO-5", "pr": 0}) as rule:
+            for _ in range(2):          # the second try only gives the claim back
+                result = workflow.dismiss_run(str(self.root), "STO-5", 0, "x")
+                self.assertEqual((self.state()["state"], result["worktree_removed"], self.tree.exists()), ("dismissed", False, True))
+                self.assertIn("no merged PR", result["worktree_kept"])
+        self.assertEqual(rule.call_count, 1)
+
     def test_a_missing_run_is_refused(self):
         with self.assertRaises(workflow.Invalid):
             self.dismiss()

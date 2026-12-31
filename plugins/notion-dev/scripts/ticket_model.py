@@ -43,7 +43,7 @@ def look_query(numbers):
 
 
 FIELDS = ("key", "number", "title", "type", "epic", "is_epic", "stage", "open", "accepted", "pinned", "waits_for",
-          "hold", "questions", "release", "claim", "prs", "last_activity", "url", "created", "updated", "closed",
+          "hold", "questions", "release", "claim", "under_way", "prs", "last_activity", "url", "created", "updated", "closed",
           "text_sha", "problem")
 WITHDRAWN = "withdrawn"  # the id of an acceptance comment the ticket's move to To decide took back
 WORK_KINDS = ("claim", "pr", "implementation", "resolution", "delivery")  # comments that show work going on
@@ -491,6 +491,7 @@ def _read(node, claims, settings, me):
                   "mine": all(held[name] == me[name] for name in ("machine", "checkout"))} if held else None,
         "prs": list(dict.fromkeys(link for kind, c in comments if kind == "pr"
                                   for link in re.findall(pull, c["body"], re.I))),
+        "under_way": False,
         "last_activity": _newest(times), "url": node["url"], "created": node["createdAt"],
         "updated": node["updatedAt"], "closed": node["closedAt"] or "",
         "text_sha": fingerprint(node["title"], node["body"]), "problem": "",
@@ -498,6 +499,8 @@ def _read(node, claims, settings, me):
     if hold and "on hold" not in labels and ticket["accepted"] == "yes":
         ticket["accepted"] = "changed"  # the fingerprint does not cover that section
     ticket["stage"] = _stage(ticket, labels, node["stateReason"], settings["delivers"])
+    # A claim is work that has begun, also when the label is missing. The stage is the label's alone: a move sets it.
+    ticket["under_way"] = ticket["open"] and (ticket["stage"] == "in-progress" or bool(held))
     if ticket["open"] and "delivered" in labels:
         ticket["problem"] = "It is marked as delivered but still open."
     parent = node["parent"] and not _foreign(node["parent"], node) and node["parent"]["number"] or None
@@ -513,7 +516,7 @@ def _unreadable(node, settings, error):
     ticket = dict.fromkeys(FIELDS, "")
     ticket.update(key=key, title=title, number=node.get("number"), url=text("url"), is_epic=False,
                   open=node.get("state") != "CLOSED", accepted="no", pinned=False, waits_for=[], questions=[],
-                  claim=None, prs=[], id=node.get("databaseId"), body=text("body"), order=[],
+                  claim=None, under_way=False, prs=[], id=node.get("databaseId"), body=text("body"), order=[],
                   created=text("createdAt"), updated=text("updatedAt"), closed=text("closedAt"),
                   problem="This issue could not be read (%s)." % type(error).__name__)
     ticket["stage"] = "to-decide" if ticket["open"] else "done"
@@ -635,7 +638,7 @@ def _start_next(rows, epics):
         return (not row["pinned"], -waiting.get(row["key"], 0)) + place + (_number(row["key"]),)
 
     found, last = [], {}
-    for row in sorted((r for r in rows if r["stage"] == "can-start" and not r["problem"] and not r["claim"]),
+    for row in sorted((r for r in rows if r["stage"] == "can-start" and not r["problem"] and not r["under_way"]),
                       key=rank):
         epic, count = by_key.get(row["epic"]), waiting.get(row["key"], 0)
         if row["pinned"]:
@@ -665,7 +668,7 @@ def _nudges(rows, epics, complete, now):
     for row in rows:
         since = row["last_activity"] or row["updated"]
         moment = _when(since)
-        if row["stage"] == "in-progress" and moment and now - moment >= STALE:
+        if row["under_way"] and moment and now - moment >= STALE:
             text = "%s is in progress, but nothing has happened for %s." % (
                 row["key"], _plural((now - moment).days, "day"))
             stale.append((moment, ("stale", row["key"], text, since)))

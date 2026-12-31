@@ -103,6 +103,12 @@ def windows_path(path):
     return re.match(r"[A-Za-z]:[\\/]|\\\\", str(path)) is not None
 
 
+def other_system(path):
+    """"Windows" or "WSL" when this path is of the other system of a shared checkout, else ""."""
+    windows = windows_path(path)
+    return "" if windows == (os.name == "nt") else "Windows" if windows else "WSL"
+
+
 def require_same_platform(path, ticket):
     """A worktree's git links name the platform that created it.
 
@@ -110,9 +116,7 @@ def require_same_platform(path, ticket):
     `/mnt/c/...`. Neither git can follow the other's link, so a run claimed on one side
     cannot be resumed on the other even though both see the same checkout.
     """
-    here = os.name == "nt"
-    require(windows_path(path) == here,
-            "run " + ticket + " was claimed from " + ("Windows" if windows_path(path) else "WSL/Linux") +
+    require(not other_system(path), "run " + ticket + " was claimed from " + other_system(path).replace("WSL", "WSL/Linux") +
             " and its worktree's git links only resolve there; resume it from that platform")
 
 
@@ -1565,20 +1569,27 @@ def dismiss_run(project, ticket, pr, reason):
 
     It neither completes the run nor claims that its results were recorded: `complete` alone does
     that. The PR's merge is read here, live. The worktree goes only when it holds nothing the merged
-    PR did not have; `remove_worktree` refuses uncommitted work."""
+    PR did not have; `remove_worktree` refuses uncommitted work. `pr` 0: the run has no merged PR of its own.
+    Then the rule of `align.clearable` is asked here, and the worktree stays."""
+    import align
     import card                                  # card imports this module lazily, never at load
     root = primary(project)
     require(re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", ticket), "invalid ticket key")
     marker_path = local_dir(root) / "runs" / (ticket + ".json")
     require(marker_path.is_file(), "no run of " + ticket)
-    found = gh_values(root, ["pr", "view", str(pr), "--json", "state,headRefOid,headRefName"], time.monotonic() + 30)[0]
-    require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
+    found = {}
+    if pr:
+        found = gh_values(root, ["pr", "view", str(pr), "--json", "state,headRefOid,headRefName"], time.monotonic() + 30)[0]
+        require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
+    elif read_json(marker_path).get("state") != "dismissed":
+        own = align.clearable(root, ticket)["pr"]
+        require(not own, "PR #%s of this run is merged: name it" % own)
     with state_lock(marker_path.with_suffix(".claim.lock"), 5):
         marker = read_json(marker_path)
         # Again for a dismissed run: the claim may still be on GitHub.
         require(marker.get("state") in {"running", "stopped", "dismissed"}, "the run is already " + str(marker.get("state")))
         require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
-        require(marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
+        require(not pr or marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
         if marker["state"] != "dismissed":
             marker.update(state="dismissed", cause=reason, dismissed_at=now())
             atomic_json(marker_path, marker)
@@ -1586,6 +1597,7 @@ def dismiss_run(project, ticket, pr, reason):
     worktree = marker.get("worktree")
     if worktree and Path(worktree).is_dir():
         try:
+            require(pr, "the run has no merged PR")
             require(git(worktree, "rev-parse", "HEAD") == found.get("headRefOid"), "it holds commits the merged PR does not")
             remove_worktree(root, worktree)
             result["worktree_removed"] = True
@@ -2070,9 +2082,10 @@ def main():
     p.add_argument("--epic-root", help="warn when this commit pushes a document out of the epic root's retrieve")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
-    p = commands.add_parser("dismiss-run", help="take a stopped run whose PR is merged off the unfinished list")
+    p = commands.add_parser("dismiss-run", help="take a stopped run with nothing left to finish off the unfinished list")
     p.add_argument("--project", required=True); p.add_argument("--ticket", required=True)
-    p.add_argument("--pr", required=True, type=int); p.add_argument("--reason", required=True)
+    p.add_argument("--pr", required=True, type=int, help="0: it has none of its own")
+    p.add_argument("--reason", required=True)
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
     p = commands.add_parser("resume-view"); p.add_argument("--state", required=True); p.add_argument("--worktree")
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)

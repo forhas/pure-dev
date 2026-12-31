@@ -102,47 +102,55 @@ def result(path, ident, status, reason):
     atomic_json(path, body)
 
 
-def pull_of(root, branch, end):
-    """The newest pull request of a run's branch, or None. `end`: time.monotonic() when to give up."""
-    from workflow import gh_values           # lazy: reading the file needs none of it
-    if not isinstance(branch, str) or not branch:
-        return None
-    found = gh_values(root, ["pr", "list", "--state", "all", "--head", branch, "--limit", "1", "--json", "number,state"], end)
-    return found[0][0] if found and found[0] else None
+def own_pull(root, key, end):
+    """The pull request of the ticket's stopped run here, or None: the one `work` goes on with. Of a run it cannot
+    go on with, that of its branch. Refused when the run belongs to the other system or cannot be read now.
+    `end`: time.monotonic() when to give up."""
+    from route import Elsewhere, began, current, pulls, run_here     # lazy: reading the file needs none of it
+    from runtime import Invalid
+    try:
+        marker, state, _ = run_here(root, key)
+        since = began(state) if marker else ""
+    except (Elsewhere, OSError):
+        raise Refused(left_of(root, key, None, False))
+    except Invalid:
+        marker, since = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}, ""
+    return current(pulls(root, key, str(marker.get("branch") or ""), end=end), since)
 
 
-def left_of(root, key, merged, closed):
-    """Why the stopped run of a ticket may not be cleared yet, or "". The ticket closes at the beginning of the
-    recording, so a closed ticket alone does not say that the run is finished. What no version here can go on
-    with has nothing left to finish: clearing is its only way out."""
-    from route import run_here
+def left_of(root, key, own, closed):
+    """Why the stopped run of a ticket may not be cleared yet, or "". `own`: its `own_pull`. The answer is the other
+    side of the router's: what `work` cannot go on with has nothing left to finish, and clearing is its only way out.
+    The ticket closes at the beginning of the recording, so a closed ticket alone does not say that it is finished."""
+    from route import Elsewhere, run_here
     from runtime import Invalid
     from workflow import all_recorded
-    if not merged:
-        return "its pull request is not merged"
-    if not closed:
-        return "%s is still open" % key
     try:
         marker = run_here(root, key)[0]
+    except Elsewhere as error:
+        return str(error)
     except Invalid:
         return ""
-    except Exception as error:               # one damaged run never costs the other facts
+    except Exception as error:               # one that can pass, and it never costs the other facts
         return "the state of its run could not be read (%s)" % type(error).__name__
     if not marker:
         return "%s has no unfinished run here" % key
+    if not closed:
+        return "%s is still open" % key
+    if not own or own["state"] != "MERGED":
+        return ""
     return "" if all_recorded(marker["runtime_state"]) else (
         "its results are not all recorded: /notion-dev:work %s goes on with it" % key)
 
 
 def clearable(root, key):
-    """The same rule, asked live for one ticket."""
+    """The same rule, asked live for one ticket. `pr`: the merged pull request of the run, 0 if it has none."""
     from ticket_store import Store
     require(KEY.fullmatch(key), "not a ticket key: %r" % key)
-    marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}
-    found = pull_of(root, marker.get("branch"), time.monotonic() + 30) or {}
-    why = left_of(root, key, found.get("state") == "MERGED", not Store(root).show(key)["ticket"]["open"])
+    own = own_pull(root, key, time.monotonic() + 30)
+    why = left_of(root, key, own, not Store(root).show(key)["ticket"]["open"])
     require(not why, why)
-    return {"key": key, "pr": found["number"]}
+    return {"key": key, "pr": own["number"] if own and own["state"] == "MERGED" else 0}
 
 
 def main(argv=None):

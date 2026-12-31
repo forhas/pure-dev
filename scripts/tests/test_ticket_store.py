@@ -1537,6 +1537,20 @@ class ReadTest(Base):
         self.assertEqual((got["prs"], got["last_activity"]),
                          (["https://github.com/dana/shop/pull/%d" % ours], "2027-01-02T10:00:00Z"))
 
+    def test_activity_of_a_claim_without_the_label(self):
+        self.world.page_size = 2
+        number = self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        with self.world.edit() as state:
+            state["issues"][str(number)]["labels"] = []
+        self.world.add_branch("ticket/SHOP-1-cart", "2027-01-02T10:00:00Z")
+        self.world.add_comment(number, "Hello")
+        link = "https://github.com/dana/shop/pull/77"
+        self.store().comment("SHOP-1", "pr", "r1", link)
+        got = self.row("SHOP-1")
+        self.assertEqual((got["stage"], got["under_way"], got["prs"], got["last_activity"]),
+                         ("can-start", True, [link], "2027-01-02T10:00:00Z"))
+
     def test_work_beyond_the_first_page_of_comments(self):
         self.world.page_size = 2
         number = self.add(1)

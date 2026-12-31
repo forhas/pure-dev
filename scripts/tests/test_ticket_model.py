@@ -503,6 +503,22 @@ class Lists(Base):
         self.assertIn("SHOP-41", reasons["SHOP-31"])
         self.assertIn("SHOP-22", reasons["SHOP-21"])
 
+    def test_under_way_is_the_label_or_a_claim_of_any_machine(self):
+        self.add("[SHOP-1] Label", labels=["in progress"])
+        self.add("[SHOP-2] Here")
+        self.add("[SHOP-3] There", BODY + "\n## On hold\n\nDana is away", labels=["on hold"])
+        self.add("[SHOP-4] Free")
+        self.add("[SHOP-5] Closed", state="closed")
+        self.claims.update({"SHOP-2": dict(HERE, at="2026-12-20T00:00:00Z"), "SHOP-3": ELSEWHERE, "SHOP-5": HERE})
+        broken = self.nodes()
+        broken[3]["blockedBy"] = None
+        for nodes, free in ((None, ["SHOP-4"]), (broken, [])):
+            board = model.board(self.parse(nodes) if nodes else self.parse(), {}, NOW)
+            self.assertEqual({t["key"]: t["under_way"] for t in board["tickets"]},
+                             {"SHOP-1": True, "SHOP-2": True, "SHOP-3": True, "SHOP-4": False, "SHOP-5": False})
+            self.assertEqual([row["key"] for row in board["start_next"]], free)
+        self.assertIn(("stale", "SHOP-2"), [(n["kind"], n["key"]) for n in board["nudges"]])
+
     def test_nudges(self):
         self.assertEqual(self.board()["nudges"], [])
         done = "## Goal\n\nFast.\n\nDone when:\n- [SHOP-%d] resolved\n"

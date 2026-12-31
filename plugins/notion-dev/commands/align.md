@@ -33,9 +33,9 @@ a rule here. Never repeat them in a shell command.
 In file order, `add_fact` last. For each: **read the live target first**, act only when the
 fix is still true, then write its result. A failure never stops the next fix.
 
-- **`clear_run`** (`key`) — the first command checks live that the pull request is merged, the ticket is closed
-  and all of the run is recorded, and prints `pr`, the `<number>`. Exit 2 → `skipped` with its line; any other
-  failure → `failed` with its line. Then the second:
+- **`clear_run`** (`key`) — the first command checks live that nothing of the run is left to finish, and prints
+  `pr`, the `<number>`; `0`, which the second takes too, says that it has no merged pull request. Exit 2 →
+  `skipped` with its line; any other failure → `failed` with its line. Then the second:
   ```bash
   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/align.py" clearable --root <main> --key <key>
   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" dismiss-run --project <main> --ticket <key> --pr <number> --reason "closed by the owner in cs"

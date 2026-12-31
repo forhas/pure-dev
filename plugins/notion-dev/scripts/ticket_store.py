@@ -286,7 +286,7 @@ class Store:
         self._parse()
         while True:
             short = set(model.incomplete(self.all_nodes, self.settings)) | {
-                t["number"] for t in self.tickets if t["stage"] == "in-progress"
+                t["number"] for t in self.tickets if t["under_way"]
                 and self.nodes[t["number"]]["comments"]["pageInfo"]["hasNextPage"]}
             if not short:
                 return
@@ -322,7 +322,7 @@ class Store:
 
     def _activity(self):
         """Newest commit or pull request of each ticket in progress, whose pull requests are added to it."""
-        working = {t["key"]: t for t in self.tickets if t["stage"] == "in-progress"}
+        working = {t["key"]: t for t in self.tickets if t["under_way"]}
         times, cursor = {}, None
         while working:
             data = self._ask(ACTIVITY, cursor=cursor)["repository"]

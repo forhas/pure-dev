@@ -387,11 +387,11 @@ def why_not(row, board):
     running, claim = row["stage"] == "in-progress", row["claim"]
     fine = running and row["accepted"] == "yes" and not row["problem"]
     why = "" if fine else model._why_not(dict(row, claim=None))
-    if (running or claim) and not (fine and claim and claim["mine"]):
+    if row["under_way"] and not (fine and claim and claim["mine"]):
         why = "; ".join(filter(None, [why, "in progress%s %s" % ("" if claim else ", but", work_of(row))]))
     waits = {blocker["key"] for blocker in row["waits_for"] if blocker["open"]} if row["stage"] == "blocked" else ()
     return "; ".join(([why] if why else []) + ["%s is in progress %s" % (other["key"], work_of(other)) for other in board["tickets"]
-                              if other["key"] in waits and other["stage"] == "in-progress" and other["claim"]])
+                              if other["key"] in waits and other["under_way"] and other["claim"]])
 
 
 def unreadable(epic):
@@ -433,8 +433,8 @@ def ticket_sections(root, now):
 
     tickets = [r for r in rows if not r["is_epic"]]
     places = {key: place for place, key in enumerate(reasons)}
-    # A claim is work that has begun, also when the label is missing.
-    going = [r for r in tickets if r["stage"] == "in-progress" or r["stage"] == "can-start" and r["claim"] and not r["problem"]]
+    # One that is under way without the label stays with its reason where it has one.
+    going = [r for r in tickets if r["stage"] == "in-progress" or r["under_way"] and r["stage"] == "can-start" and not r["problem"]]
     asked = [r for r in tickets if r["stage"] == "to-decide"]
     ready = sorted((r for r in tickets if r["key"] in reasons), key=lambda r: places[r["key"]])
     held = [r for r in tickets if r not in going + asked + ready]
