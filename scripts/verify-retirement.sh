@@ -40,19 +40,21 @@ assert_has "finalize: a legacy marker or pre-schema-5 runtime stops with the ret
 assert_has "review-and-merge: a pre-schema-5 runtime stops with the retirement message" \
   "$ND/skills/review-and-merge/SKILL.md" "$RETIRED"
 assert_has "runtime.py: the refusal constant carries the retirement message" "$ND/scripts/runtime.py" "$RETIRED"
-assert_has "runtime.py: \`SCHEMAS\` accepts schema 5 only" "$ND/scripts/runtime.py" 'SCHEMAS = (SCHEMA,)'
+assert_has "runtime.py: a run that read its ticket from Notion is sent to 4.x" "$ND/scripts/runtime.py" \
+  '5: "removed in notion-dev 5.0.0; finish this run with notion-dev 4.x"'
+assert_has "runtime.py: \`SCHEMAS\` accepts the current schema only" "$ND/scripts/runtime.py" 'SCHEMAS = (SCHEMA,)'
 assert_lacks "runtime.py: \`init --legacy\` is gone" "$ND/scripts/runtime.py" '"--legacy"'
-# 2.0.0 also deleted the code only a schema 1-4 runtime could reach: every state the runtime
-# loads is schema 5, so no branch on its schema number may come back.
+# 2.0.0 also deleted the code only an older runtime could reach: every state the runtime
+# loads has the current schema, so no branch on its schema number may come back.
 assert_lacks "runtime.py: no branch reads a runtime's \`state[\"schema\"]\`" "$ND/scripts/runtime.py" 'state["schema"]'
 # workflow.py reads runtimes directly (`identity`, `read_json(state)`), so any spelling of a
 # comparison on a `["schema"]` value is the deleted mechanism; reporting the value is not.
 WF=$ND/scripts/workflow.py
 assert_absent "workflow.py: no branch compares a runtime's \`[\"schema\"]\` value" \
   "$WF" 1 "$(total_lines "$WF")" '\["schema"\][[:space:]]*(<|>|==|!=)'
-# One call per direct read: resume_pr, record_plan, record_children.
-assert_has_n "workflow.py: a runtime read directly is refused through \`supported(read_json(\`, at all 3 reads" \
-  "$WF" 'supported(read_json(' 3
+# One call per direct read: resume_pr, resume_view, record_plan, record_children.
+assert_has_n "workflow.py: a runtime read directly is refused through \`supported(read_json(\`, at all 4 reads" \
+  "$WF" 'supported(read_json(' 4
 assert_lacks "ticket: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/ticket.md" '--flow=lean|'
 assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/next-task.md" '--flow=lean|'
 

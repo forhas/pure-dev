@@ -1,7 +1,6 @@
 """Typed review inputs, generated from git and read-only provider observations.
 
-No provider writes. GitHub is queried through gh in the host's configured environment;
-Notion source snapshots come from the existing actual-host capture boundary.
+No provider writes. GitHub is queried through gh in the host's configured environment.
 """
 import hashlib
 import json
@@ -56,7 +55,7 @@ def attribution_only(frozen, live):
     return bool(lines) and all(SESSION_LINK.fullmatch(line) for line in lines)
 
 
-def prepare(state, worktree, pr, sources=None, specs=None):
+def prepare(state, worktree, pr, specs=None):
     identity = read_json(state)
     current = revision(worktree)
     require(current["clean"], "commit changes before preparing review inputs")
@@ -85,23 +84,9 @@ def prepare(state, worktree, pr, sources=None, specs=None):
         with os.fdopen(fd, "wb") as stream: stream.write(data)
         os.replace(temporary, str(frozen))
         marker.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
-    provenance, captures = {}, {}
-    for label, source in (sources or {}).items():
-        require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", label) and label not in {"diff", "pr_body", "review_inputs", "verification_receipts", "ticket", "inventory"}, "reserved/invalid source label")
-        path = str(Path(source).resolve())
-        binding = identity.get("record_captures", {}).get(path)
-        require(binding and binding["session"] == identity.get("host_session") and digest(path) == binding["sha256"],
-                "source must be an unchanged actual host page capture, not a relabelled log")
-        age = Runtime(state).clock.stamp()["wall"] - binding["fetched_at"]
-        require(0 <= age <= 300, "source capture stale; fetch the current source")
-        page = read_json(path)["page"]
-        # Provider exchange timestamps are provenance, not changed requirements.
-        # Equal page content keeps the same review input even after a fresh fetch.
-        files[label] = save(directory, {"kind": "notion-page", **page})
-        provenance[label] = {"kind": "notion-page", "page": page["page"], "url": page["url"]}
-        captures[label] = {"path": path, "sha256": binding["sha256"]}
+    provenance = {}
     ticket = identity.get("ticket_source")
-    require(ticket and digest(ticket["source"]) == ticket["source_sha256"], "capture authoritative ticket before preparing review inputs")
+    require(ticket and digest(ticket["source"]) == ticket["source_sha256"], "bind the ticket (runtime.py ticket) before preparing review inputs")
     files["ticket"] = ticket["source"]
     files["inventory"] = save(directory, identity["requirements"])
     cited = None
@@ -109,7 +94,7 @@ def prepare(state, worktree, pr, sources=None, specs=None):
         from specs import snapshot
         values, cited = snapshot(specs["sources"], Path(ticket["source"]).read_text(encoding="utf-8"), worktree, specs["python"])
         files.update({label: save(directory, value) for label, value in values.items()})
-        # Registered like a captured source, so a later delta that no longer produces one must say so
+        # Registered as a source, so a later delta that no longer produces one must say so
         # explicitly (workflow.review_prepare) instead of silently inheriting the obsolete sections.
         provenance.update({label: {"kind": "spec-source", "name": value["name"], "revision": value["revision"]}
                            for label, value in values.items()})
@@ -119,7 +104,7 @@ def prepare(state, worktree, pr, sources=None, specs=None):
     with Runtime(state).transaction() as data:
         require(data.get("host_session") == identity.get("host_session") and data["requirements"] == identity["requirements"], "owner/requirements changed during input capture")
         data["review_inputs"] = {"path": path, "sha256": digest(path), "revision": current,
-                                 "session": data.get("host_session"), "captures": captures}
+                                 "session": data.get("host_session")}
         data.pop("review_input_check", None)
     result = {"inputs": path, "files": sorted(files), "head": current["head"],
               "instruction": "Pass --inputs to review-prepare. Before any extra-review approval, prepare these inputs first; authorization binds this exact scope."}
@@ -134,8 +119,6 @@ def validate(state, worktree, path, live=False):
     require(binding and binding["path"] == str(Path(path).resolve()) and binding["sha256"] == digest(path)
             and binding["session"] == identity.get("host_session"), "review inputs not bound to this session")
     require(manifest["revision"] == revision(worktree), "review inputs describe a stale revision")
-    for value in binding.get("captures", {}).values():
-        require(digest(value["path"]) == value["sha256"], "review source changed")
     for value in manifest["files"].values():
         require(digest(value["path"]) == value["sha256"], "review source changed")
     require(read_json(manifest["files"]["inventory"]["path"]) == identity["requirements"], "review inventory changed")

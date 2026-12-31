@@ -169,10 +169,10 @@ def preflight(project, session, non_interactive=False):
 
 
 def legacy_runs(project):
-    """Run markers 2.0.0 cannot resume: a non-lean flow, or a runtime older than schema 5.
+    """Run markers this release cannot resume: a non-lean flow, or a runtime with a retired schema.
 
     Read-only, for the client move-over: only unfinished (running or stopped) runs are
-    listed, since each still needs notion-dev 1.x to finish. Unreadable files are skipped.
+    listed, since each still needs an older notion-dev to finish. Unreadable files are skipped.
     Only ticket run markers (`<KEY>-<id>.json`) are judged: a `preflight-*` marker and
     run-epic's `coordinator-*` marker share the directory, carry no `flow`, and are not
     ticket runs, so a missing `flow` means a pre-0.36 run only on a ticket marker.
@@ -249,8 +249,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         identity = read_json(runtime_path)
         require(identity["ticket"] == ticket, "runtime belongs to another ticket")
         require(not old or pending.get("claude_session"),
-                "schema-5 takeover needs the actual host session in preflight --session")
-        # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
+                "a takeover needs the actual host session in preflight --session")
+        # A resume is a takeover: the ticket may have been read by an earlier owner (read again after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
         submodules = ""
         citations = None
@@ -289,7 +289,6 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         with Runtime(runtime_path).transaction() as state:
             state["host_session"] = pending.get("claude_session") or state.get("host_session")
             state.pop("ticket_refresh", None)
-            state.pop("ticket_refresh_request", None)
             state.pop("record_recovery", None)
             if citations is not None: state["spec_citations"] = citations
         atomic_json(marker, body)
@@ -379,7 +378,7 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     runtime_path = Path(runtime_path).resolve()
     identity = supported(read_json(runtime_path))
     require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
-    require(pending.get("claude_session"), "schema-5 recovery needs the actual host session in preflight --session")
+    require(pending.get("claude_session"), "recovery needs the actual host session in preflight --session")
     with state_lock(marker.with_suffix(".claim.lock"), 5):
         old = read_json(marker) if marker.exists() else None
         if old:
@@ -396,7 +395,7 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
         if not merged:
             require(worktree != root and worktree.is_dir(), "OPEN PR requires its own worktree")
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
-            # Each phase is a new host session; an earlier owner's capture is expected here.
+            # Each phase is a new host session; a ticket read by an earlier owner is expected here.
             require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
@@ -404,7 +403,6 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
             state.pop("completed", None)  # Explicit verified PR recovery; budgets/journal unchanged.
             state["host_session"] = pending.get("claude_session") or None
             state.pop("ticket_refresh", None)
-            state.pop("ticket_refresh_request", None)
             state["record_recovery"] = merged
         atomic_json(marker, body)
         pending_path.unlink()
@@ -444,7 +442,7 @@ def resume_view(state, worktree=None):
     canonical archive; this view must be regenerated after adopting its ownership.
     """
     from runtime import digest, revision, findings_accounted
-    identity = read_json(state)
+    identity = supported(read_json(state))
     workers = list(identity["workers"].values())
     reviews = [w for w in workers if w["role"] == "completeness"]
     latest = next((w for w in reversed(reviews) if not w["terminated"]), None)
@@ -456,7 +454,7 @@ def resume_view(state, worktree=None):
             "stage": identity.get("stage"), "lane": identity.get("lane"), "completed": identity.get("completed", False),
             "revision": revision(worktree) if worktree else None,
             "requirements": {"count": len(inventory.get("items", [])), "source": inventory.get("source"),
-                             "provider_response": source.get("response"),
+                             "url": source.get("url"),
                              "source_sha256": inventory.get("source_sha256"),
                              "instruction": "Read the full current ticket and inventory before review/implementation; never infer AC from this index."},
             "context": str(directory / "context.md") if (directory / "context.md").exists() else None,
@@ -470,7 +468,7 @@ def resume_view(state, worktree=None):
             "record_plan": str(directory / "record/plan.json") if (directory / "record/plan.json").exists() else None,
             "record_outcomes": {v["operation"]: v["outcome"] for v in identity.get("record_journal", [])},
             "approval_transfer": False,
-            "instruction": "Reuse this invocation, not its conversation. Resolve workers/ownership, then use claim --resume or resume-pr. Re-capture current source under the new host session. Do not copy approval phrases or reset budgets. After verified merge use record-next, not a new review."}
+            "instruction": "Reuse this invocation, not its conversation. Resolve workers/ownership, then use claim --resume or resume-pr. Then read the ticket again with runtime.py ticket under the new host session. Do not copy approval phrases or reset budgets. After verified merge use record-next, not a new review."}
 
 
 def review_prepare(state, project, worktree, files, previous=None, depends=(), outputs=(), remove_inputs=(), inputs_file=None, corrections=None):
@@ -482,19 +480,16 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
         from review_inputs import validate
         managed = validate(state, worktree, inputs_file, live=True)
         require(not set(files) & set(managed) and not set(remove_inputs) & set(managed), "cannot override managed review inputs")
-        require("spec" not in files, "spec requires a typed captured --source, not --file")
         if previous:
             prior = read_json(state)["workers"][previous]["files"]
-            old_sources = {"spec"} & set(prior)
-            if "review_inputs" in prior:
-                old_sources.update(read_json(prior["review_inputs"]["path"])["sources"])
-            require(old_sources <= set(managed) | set(remove_inputs), "refresh or explicitly remove previous typed sources; never inherit stale source captures")
+            old_sources = set(read_json(prior["review_inputs"]["path"])["sources"]) if "review_inputs" in prior else set()
+            require(old_sources <= set(managed) | set(remove_inputs), "refresh or explicitly remove previous typed sources; never inherit stale ones")
         files = {**files, **managed}
     else:
         identity = read_json(state)
         require(not identity.get("review_inputs"), "bound review inputs require --inputs; do not fall back to stale files")
         # Caller-supplied diff/PR files would skip the merge gate's live-PR freshness check.
-        raise Invalid("schema 5 reviews require typed --inputs from review-inputs")
+        raise Invalid("reviews require typed --inputs from review-inputs")
     correction_preflight = None
     if previous:
         from corrections import batch
@@ -538,9 +533,8 @@ def record_plan(state, facts_file, review_worker=None):
     source = identity.get("ticket_source")
     if source:
         # A takeover clears refresh receipts but not this binding; never write from it.
-        capture = identity.get("host_captures", {}).get(source["response"])
-        require(capture and capture["session"] == identity.get("host_session"),
-                "ticket source predates this host session; capture-ticket again before recording")
+        require(source["session"] == identity.get("host_session"),
+                "ticket source predates this host session; run runtime.py ticket again before recording")
     reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
     require(not any(k in facts for k in ("requirements", "review", "verification")),
             "worker-bound recording derives requirements/review/verification; do not copy them into facts")
@@ -1747,7 +1741,7 @@ def main():
     p = commands.add_parser("preflight"); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--non-interactive", action="store_true")
     p.add_argument("--flow", help="retired in 2.0.0: any value is refused before a marker is written")
-    p = commands.add_parser("legacy-runs", help="unfinished runs only notion-dev 1.x can resume")
+    p = commands.add_parser("legacy-runs", help="unfinished runs only an older notion-dev can resume")
     p.add_argument("--project", required=True)
     p = commands.add_parser("marker"); p.add_argument("--path", required=True); p.add_argument("--phase", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
@@ -1784,7 +1778,7 @@ def main():
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
     p = commands.add_parser("resume-view"); p.add_argument("--state", required=True); p.add_argument("--worktree")
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)
-    p.add_argument("--pr", required=True); p.add_argument("--source", action="append", default=[])
+    p.add_argument("--pr", required=True)
     p = commands.add_parser("review-check"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--worker", required=True)
     p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output"); p.add_argument("--state"); p.add_argument("--config")
     p = commands.add_parser("followup-body"); p.add_argument("--packet", required=True)
@@ -1880,12 +1874,7 @@ def main():
     elif args.command == "resume-view": result = resume_view(args.state, args.worktree)
     elif args.command == "review-inputs":
         from review_inputs import prepare
-        sources = {}
-        for entry in args.source:
-            name, sep, path = entry.partition("=")
-            require(sep and name and path and name not in sources, "--source requires unique name=capture-path")
-            sources[name] = path
-        result = prepare(args.state, args.worktree, args.pr, sources, spec_config(args.worktree))
+        result = prepare(args.state, args.worktree, args.pr, spec_config(args.worktree))
     elif args.command == "review-check":
         from review_inputs import check
         result = check(args.state, args.worktree, args.worker)

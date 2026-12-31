@@ -39,10 +39,10 @@ class LeanTests(unittest.TestCase):
         runtime.atomic_json(directory / "notion-dev.config.json", value)
         return value
 
-    def test_new_run_uses_schema_five(self):
+    def test_new_run_uses_schema_six(self):
         state = self.root / "new/state.json"
         runtime.Runtime(state).init("new", "TEST-1")
-        self.assertEqual(runtime.read_json(state)["schema"], 5)
+        self.assertEqual(runtime.read_json(state)["schema"], 6)
 
     def test_generated_contract_covers_whole_inventory_and_code_review(self):
         key = self.prepare()
@@ -352,7 +352,7 @@ class LeanTests(unittest.TestCase):
         self.assertIn("marker", workflow.preflight(self.repo, "host", True))
 
     def test_legacy_refusals(self):
-        """2.0.0 retired the build flows and pre-schema-5 runtimes: each stops before any write."""
+        """A build flow or a runtime this release retired stops before any write, and names who can finish it."""
         retired = "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x"
         scripts = ROOT / "plugins/notion-dev/scripts"
         self.config()
@@ -371,14 +371,25 @@ class LeanTests(unittest.TestCase):
         self.assertEqual(refused.returncode, 2, refused.stderr)
         self.assertIn(retired, refused.stderr)
         self.assertEqual(old.read_bytes(), before)
-        # A lean marker over a schema-5 runtime is not legacy; a flow marker and a schema-4 lean one are.
+        # 5.0.0 retired the runs that read their ticket from Notion.
+        notion = self.root / "schema-5/state.json"
+        runtime.atomic_json(notion, {"schema": 5, "run": "notion", "ticket": "TEST-6", "events": [], "workers": {}})
+        for script, command in (("runtime.py", ["--state", str(notion), "stage", "review"]),
+                                ("workflow.py", ["resume-view", "--state", str(notion)])):
+            untouched = notion.read_bytes()
+            refused = subprocess.run([sys.executable, str(scripts / script), *command], capture_output=True, encoding="utf-8")
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("finish this run with notion-dev 4.x", refused.stderr)
+            self.assertEqual(notion.read_bytes(), untouched)
+        # A lean marker over a current runtime is not legacy; a flow marker and one with a retired schema are.
         runs.mkdir(parents=True, exist_ok=True)
-        current = self.root / "schema-5/state.json"
-        runtime.atomic_json(current, {"schema": 5, "run": "new", "ticket": "TEST-3"})
+        current = self.root / "schema-6/state.json"
+        runtime.atomic_json(current, {"schema": 6, "run": "new", "ticket": "TEST-3"})
         markers = {"TEST-1": {"flow": "superpowers", "state": "stopped", "runtime_state": str(current)},
                    "TEST-2": {"flow": "lean", "state": "running", "runtime_state": str(old)},
                    "TEST-3": {"flow": "lean", "state": "running", "runtime_state": str(current)},
                    "TEST-4": {"flow": "feature-dev", "state": "complete", "runtime_state": str(current)},
+                   "TEST-6": {"flow": "lean", "state": "stopped", "runtime_state": str(notion)},
                    # Not ticket runs, and neither carries `flow`: never listed (run-epic, intake).
                    "coordinator-TEST-10": {"run": "coordinator-TEST-10", "phase": "iterate", "state": "running",
                                            "state_path": str(self.root / "coordinator.json")},
@@ -388,7 +399,7 @@ class LeanTests(unittest.TestCase):
         listed = subprocess.run([sys.executable, str(scripts / "workflow.py"), "legacy-runs", "--project", str(self.repo)],
                                 capture_output=True, encoding="utf-8")
         self.assertEqual(listed.returncode, 0, listed.stderr)
-        self.assertEqual(sorted(Path(p).name for p in json.loads(listed.stdout)["runs"]), ["TEST-1.json", "TEST-2.json"])
+        self.assertEqual(sorted(Path(p).name for p in json.loads(listed.stdout)["runs"]), ["TEST-1.json", "TEST-2.json", "TEST-6.json"])
         # Claiming over a legacy flow marker refuses with the same message, before any Git side effect.
         pending = workflow.preflight(self.repo, "host", True)
         with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):

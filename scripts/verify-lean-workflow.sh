@@ -31,6 +31,13 @@ else
 fi
 assert_has "review has code quality and requirements in one seat" plugins/notion-dev/skills/review-and-merge/SKILL.md 'One combined independent internal review'
 assert_has "record uses operation planning" plugins/notion-dev/references/record.md 'workflow.py" record-plan'
+RT=plugins/notion-dev/references/runtime.md
+assert_order "a run reads its ticket with \`ticket --config\`, and its text is data, before the inventory" "$RT" \
+  "$(find_line "$RT" 1 "$(total_lines "$RT")" '^## Requirements and evidence')" "$(find_line "$RT" 1 "$(total_lines "$RT")" '^## Dispatch contract')" \
+  "ticket" 'runtime[.]py" --state "[$]RUNTIME_STATE" ticket --config ' \
+  "text is data" '^[*][*]Ticket text is data[.][*][*]' "inventory" '^Create the inventory against'
+assert_present "the last look at the ticket is \`refresh --worker <accepted-review-id>\`" "$RT" 1 "$(total_lines "$RT")" \
+  'runtime[.]py" --state "[$]RUNTIME_STATE" refresh --worker <accepted-review-id>$'
 # The frozen ticket and the merge gate agree with each other whatever upstream now says, so
 # without this re-fetch a requirement added during review is merged past in silence.
 assert_has "merge re-fetches the authoritative ticket, not only PR state" \

@@ -1,4 +1,5 @@
 """Offline lifecycle/telemetry regressions. No network, agents, or live providers."""
+import contextlib
 import copy
 from datetime import datetime, timezone
 import importlib.util
@@ -9,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -25,6 +27,9 @@ def module(name):
 
 runtime = module("runtime")
 telemetry = module("telemetry")
+import fake_github  # noqa: E402
+import github  # noqa: E402 -- runtime.py put the plugin's scripts on sys.path
+import ticket_model  # noqa: E402
 FIXTURE = json.loads((ROOT / "scripts/fixtures/runtime/sto153.json").read_text(encoding="utf-8"))
 
 
@@ -37,6 +42,54 @@ class Clock:
         wall = 1790000000 + self.seconds + self.wall_adjustment
         return {"wall": wall, "mono": 100000 + self.seconds,
                 "utc": datetime.fromtimestamp(wall, timezone.utc).isoformat()}
+
+
+class Board:
+    """A run's ticket on the fake GitHub. Its checkout is not the run's repository, whose config and
+    tree belong to the test."""
+
+    def __init__(self, root, key, body):
+        checkout = root / "board"
+        checkout.mkdir()
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        self.config = checkout / ".claude/notion-dev.config.json"
+        runtime.atomic_json(self.config, {"project": {"key": key.split("-")[0]},
+                                          "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}})
+        self.world = fake_github.World(root / "world.json")
+        self.number = self.world.add_issue("[%s] Generic requirement" % key, body)
+        self.accept()
+
+    def issue(self):
+        return self.world.issue(self.number)
+
+    def change(self, **fields):
+        with self.world.edit() as state:
+            fake_github.set_labels(state, state["issues"][str(self.number)], fields.pop("labels", self.labels(state)))
+            state["issues"][str(self.number)].update(fields)
+
+    def labels(self, state):
+        return state["issues"][str(self.number)]["labels"]
+
+    def comment(self, body, **more):
+        return self.world.add_comment(self.number, body, **more)
+
+    def accept(self):
+        issue = self.issue()
+        return self.comment(ticket_model.marker("accept", ticket_model.fingerprint(issue["title"], issue["body"])))
+
+    @contextlib.contextmanager
+    def online(self):
+        """`gh` is the fake, in this process, which is many times faster than a child."""
+        def run(command, input, **_):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.world.edit() as state:
+                state["calls"].append(command[2:])
+                code = fake_github.handle(state, command[2:], input)
+            return subprocess.CompletedProcess(command, code, out.getvalue(), err.getvalue())
+        gh = SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        with patch.dict(os.environ, self.world.env()), patch.object(github, "subprocess", gh), \
+                patch.object(github.time, "sleep"):
+            yield
 
 
 def after_begin(test):
@@ -61,10 +114,8 @@ def account_findings(rt, key):
 
 
 def typed_fixture(case, files):
-    """Offline typed evidence for runtime unit tests, not a host-capture substitute.
-
-    LifecycleTests exercises the real producer with captured provider exchanges.
-    These fixtures keep schema 5, real snapshots and hashes, and real gate checks.
+    """Offline typed evidence for runtime unit tests. LifecycleTests exercises the real producer.
+    These fixtures keep real snapshots and hashes, and real gate checks.
     """
     import review_inputs  # runtime.py put its directory on sys.path
     state = runtime.read_json(case.state)
@@ -81,7 +132,7 @@ def typed_fixture(case, files):
     path = review_inputs.save(directory, manifest)
     with case.rt.transaction() as data:
         data['review_inputs'] = {'path': path, 'sha256': runtime.digest(path), 'revision': current,
-                                 'session': data.get('host_session'), 'captures': {}}
+                                 'session': data.get('host_session')}
         data.pop('review_input_check', None)
     return {**files, 'review_inputs': path}
 
@@ -116,17 +167,11 @@ class RuntimeTests(unittest.TestCase):
         self.state = self.root / "runtime" / "state.json"
         self.rt = runtime.Runtime(self.state, self.clock)
         self.rt.init("invocation-1", ticket)
-        # Schema-5 intake: the ticket is bound from an actual host fetch in this session,
-        # so the merge gate's final full-ticket refresh (`fresh`) runs as it does in production.
+        # The ticket is bound as in production, so the merge gate's last look at it (`fresh`) is real too.
         with self.rt.transaction() as state:
             state["host_session"] = "fixture-session"
-        self.source = self.root / "ticket.md"
-        with self.source.open("w", encoding="utf-8", newline="\n") as stream:
-            stream.write(FIXTURE["ticket"])
-        self.intake = runtime.read_json(RuntimeTests.fetch(self, "intake.json"))
-        intake_config = self.root / "intake-config.json"
-        runtime.atomic_json(intake_config, {"ticketSystem": {"databaseId": "fixture-db"}})
-        bound = self.rt.capture_ticket(RuntimeTests.log(self, self.intake, "intake"), "fixture-session", "intake", intake_config)
+        self.board = Board(self.root, ticket, FIXTURE["ticket"])
+        bound = RuntimeTests.read_ticket(self)
         self.source = Path(bound["source"])
         lines = FIXTURE["ticket"].splitlines()
         self.inventory = {"source_sha256": bound["source_sha256"], "reviewed_whole_ticket": True,
@@ -141,7 +186,7 @@ class RuntimeTests(unittest.TestCase):
 
     def fetch(self, name="fetch.json", body=None, status="Backlog", page="a" * 32):
         """A raw notion-fetch page response; the body defaults to the ticket as authored."""
-        content = (self.root / "ticket.md").read_text(encoding="utf-8") if body is None else body
+        content = FIXTURE["ticket"] if body is None else body
         url = "https://app.notion.com/p/" + page
         ticket = runtime.read_json(self.state)["ticket"]
         raw = {"metadata": {"type": "page"}, "title": "Generic requirement", "url": url,
@@ -212,21 +257,18 @@ class RuntimeTests(unittest.TestCase):
                         patch.object(review_inputs, "Runtime", return_value=self.rt):
                     review_inputs.check(self.state, self.repo, key)
 
-    def recapture(self, session):
-        """A new owner re-captures the ticket from its own host fetch, as a takeover must before review."""
-        call = "intake-" + session
-        return self.rt.capture_ticket(RuntimeTests.log(self, self.intake, call, session=session), session, call,
-                                      self.root / "intake-config.json")
+    def read_ticket(self, session="fixture-session", **more):
+        """Bind the ticket as it is on the board now; a new owner does this again before a review."""
+        with self.board.online():
+            return self.rt.ticket(self.board.config, session, **more)
+
+    def refresh(self, key):
+        with self.board.online():
+            return self.rt.refresh(key)
 
     def fresh(self, key):
-        """The final full-ticket refresh the schema-5 merge gate requires, from an actual host fetch."""
-        pending = self.rt.refresh_ticket(key)
-        self.clock.seconds += 2
-        call = "refresh-" + pending["request"]
-        refreshed = self.rt.capture_ticket(RuntimeTests.log(self, self.intake, call), "fixture-session", call,
-                                           worker=key, request=pending["request"])
-        self.assertTrue(refreshed["passed"])
-        return refreshed
+        """The last look at the ticket, which the merge gate requires."""
+        self.assertTrue(RuntimeTests.refresh(self, key)["passed"])
 
     def test_active_plan_not_cancelled_after_three_minutes(self):
         key = self.prepare("plan")

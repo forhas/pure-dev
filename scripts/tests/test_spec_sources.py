@@ -30,7 +30,6 @@ class SpecSourceTests(unittest.TestCase):
     setUp = support.BoundaryTests.setUp
     config = support.BoundaryTests.config
     fetch = support.BoundaryTests.fetch
-    capture = support.BoundaryTests.capture
     log = support.BoundaryTests.log
     run_git = support.BoundaryTests.run_git
     prepare = support.BoundaryTests.prepare
@@ -41,7 +40,7 @@ class SpecSourceTests(unittest.TestCase):
 
     def opt_in(self, **changes):
         """Commit a spec folder, its resolver and a config that declares it, then return the PR."""
-        self.capture()
+        self.config()
         (self.repo / "spec").mkdir(exist_ok=True)
         (self.repo / "tools").mkdir(exist_ok=True)
         (self.repo / "spec/HMAC.md").write_text("HMAC: every request is signed.\n", encoding="utf-8")
@@ -62,7 +61,7 @@ class SpecSourceTests(unittest.TestCase):
     def prepared(self, observed, specs):
         with patch.object(review_inputs, "github", return_value=observed), \
                 patch.object(review_inputs, "Runtime", return_value=self.rt):
-            return review_inputs.prepare(self.state, self.repo, "example/project#7", None, specs)
+            return review_inputs.prepare(self.state, self.repo, "example/project#7", specs)
 
     def packet(self, result):
         files = review_inputs.validate(self.state, self.repo, result["inputs"])
@@ -306,7 +305,7 @@ class SpecSourceTests(unittest.TestCase):
         self.assertNotIn("spec_citations", runtime.read_json(self.state))
 
     def test_claim_without_the_key_records_nothing_and_loads_nothing(self):
-        self.config(); self.capture()
+        self.config()
         self.run_git("add", "."); self.run_git("commit", "-qm", "config"); self.run_git("branch", "-M", "main")
         remote = self.root / "plain-origin.git"
         subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
@@ -321,7 +320,7 @@ class SpecSourceTests(unittest.TestCase):
 
     def shape(self, name, specs=False):
         """Commit one fixture config as the project's, then return the PR the review inputs observe."""
-        self.capture()
+        self.config()
         value = json.loads((ROOT / "scripts/fixtures/configs" / (name + ".json")).read_text(encoding="utf-8"))
         if specs:
             value["specSources"] = [{"name": "tree", "path": "spec", "citation": CITES_HMAC_AND_HTTP,

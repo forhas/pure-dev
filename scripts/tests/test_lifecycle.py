@@ -16,6 +16,7 @@ from test_lean_workflow import runtime, workflow, ROOT
 import knowledge
 import recording
 import review_inputs
+import specs
 
 
 class RetrievalTests(unittest.TestCase):
@@ -105,7 +106,6 @@ class LifecycleTests(unittest.TestCase):
     setUp = support.BoundaryTests.setUp
     config = support.BoundaryTests.config
     fetch = support.BoundaryTests.fetch
-    capture = support.BoundaryTests.capture
     log = support.BoundaryTests.log
     run_git = support.BoundaryTests.run_git
     prepare = support.BoundaryTests.prepare
@@ -117,16 +117,22 @@ class LifecycleTests(unittest.TestCase):
     approval = repair.ReviewRepairTests.approval
 
     def project(self):
-        self.capture()
+        self.config()
         self.run_git('add', '.'); self.run_git('commit', '-qm', 'config')
         head = runtime.git(self.repo, 'rev-parse', 'HEAD')
         return {'number': 7, 'url': 'https://github.com/example/project/pull/7', 'state': 'OPEN',
                 'headRefOid': head, 'baseRefOid': head, 'body': 'Current reviewed facts'}
 
-    def inputs(self, observed=None, sources=None):
+    def inputs(self, observed=None, cited=()):
+        """`cited`: the specs the ticket cites, as specs.snapshot gives them."""
         observed = observed or self.project()
-        with patch.object(review_inputs, 'github', return_value=observed), patch.object(review_inputs, 'Runtime', return_value=self.rt):
-            return review_inputs.prepare(self.state, self.repo, 'example/project#7', sources)
+        values = {label: {'kind': 'spec-source', 'name': label, 'path': 'spec', 'revision': '0' * 40, 'citation': 'S',
+                          'sections': [{'id': 'S1', 'text': 'Retry once.'}]} for label in cited}
+        with patch.object(review_inputs, 'github', return_value=observed), \
+                patch.object(review_inputs, 'Runtime', return_value=self.rt), \
+                patch.object(specs, 'snapshot', return_value=(values, {})):
+            return review_inputs.prepare(self.state, self.repo, 'example/project#7',
+                                         {'sources': [], 'python': 'python3'} if cited else None)
 
     def test_resume_is_read_only_small_and_preserves_every_budget_and_outcome(self):
         with self.rt.transaction() as state:
@@ -149,7 +155,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(value['review']['worker'], key)
         self.assertEqual(value['revision']['head'], runtime.git(self.repo, 'rev-parse', 'HEAD'))
 
-    def test_generated_inputs_reject_head_body_and_arbitrary_spec(self):
+    def test_generated_inputs_reject_head_and_body(self):
         observed = self.project(); result = self.inputs(observed)
         with patch.object(review_inputs, 'github', return_value=observed):
             files = review_inputs.validate(self.state, self.repo, result['inputs'], live=True)
@@ -158,8 +164,6 @@ class LifecycleTests(unittest.TestCase):
         with patch.object(review_inputs, 'github', return_value={**observed, 'body': 'new requirement'}):
             with self.assertRaisesRegex(ValueError, 'live PR changed'):
                 review_inputs.validate(self.state, self.repo, result['inputs'], live=True)
-        with self.assertRaisesRegex(ValueError, 'actual host page capture'):
-            self.inputs(observed, {'spec': self.code})
         self.code.write_text('changed\n', encoding='utf-8')
         self.run_git('add', '.'); self.run_git('commit', '-qm', 'changed')
         with self.assertRaisesRegex(ValueError, 'stale revision'):
@@ -167,34 +171,14 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'HEAD/state'):
             self.inputs(observed)
 
-    def test_captured_spec_is_typed_and_immutable(self):
-        observed = self.project()
-        with patch.object(workflow, 'Runtime', return_value=self.rt):
-            capture = workflow.record_capture(self.state, self.log(runtime.read_json(self.fetch())), 'fixture-session', 'a' * 32)
-        prepared = self.inputs(observed, {'spec': capture['snapshot']})
-        manifest = runtime.read_json(prepared['inputs'])
-        self.assertEqual(manifest['sources']['spec']['kind'], 'notion-page')
-        Path(capture['snapshot']).write_text('changed', encoding='utf-8')
-        with self.assertRaisesRegex(ValueError, 'review source changed'):
-            review_inputs.validate(self.state, self.repo, prepared['inputs'])
-
-    def test_identical_source_refetch_does_not_manufacture_a_review_delta(self):
-        observed = self.project(); paths = []
-        for call_id in ('first-source', 'second-source'):
-            self.clock.seconds += 1
-            with patch.object(workflow, 'Runtime', return_value=self.rt):
-                capture = workflow.record_capture(self.state, self.log(runtime.read_json(self.fetch()), call_id), 'fixture-session', 'a' * 32)
-            paths.append(self.inputs(observed, {'spec': capture['snapshot']})['inputs'])
-        self.assertEqual(paths[0], paths[1])
-
-    def test_schema_five_review_without_typed_inputs_is_refused_before_verification(self):
+    def test_review_without_typed_inputs_is_refused_before_verification(self):
         self.project()
         with patch.object(workflow, 'verify_config', side_effect=AssertionError('verified untyped review')):
             with self.assertRaisesRegex(ValueError, 'typed --inputs'):
                 workflow.review_prepare(self.state, self.repo, self.repo, {'ticket': self.source})
         self.assertEqual(runtime.read_json(self.state)['workers'], {})
 
-    def test_raw_schema_five_prepare_cli_rejects_untyped_review_without_artifacts(self):
+    def test_raw_prepare_cli_rejects_untyped_review_without_artifacts(self):
         self.project()
         before = self.state.read_bytes()
         with self.assertRaisesRegex(ValueError, 'bound typed review inputs'):
@@ -207,22 +191,18 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.state.read_bytes(), before)
         self.assertEqual(list(self.state.parent.glob('worker-*')), [])
 
-    def test_merge_gate_rejects_preexisting_untyped_schema_five_worker(self):
-        # A worker issued before this repair remains readable, not merge-authorizing.
+    def test_merge_gate_rejects_untyped_worker(self):
         key = self.reviewed(); self.resolve(key); test_runtime.RuntimeTests.fresh(self, key)
         self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
-        # The same worker as a pre-repair 1.x release issued it: no typed review inputs.
         with self.rt.transaction() as state: del state['workers'][key]['files']['review_inputs']
         gate = self.rt.merge_gate(key, self.repo)
         self.assertFalse(gate['passed'])
-        self.assertIn('schema 5 review lacks typed inputs', ' '.join(gate['reasons']))
+        self.assertIn('the review lacks typed inputs', ' '.join(gate['reasons']))
         self.assertEqual(self.rt.summary()['full_completeness_attempts'], 1)
 
     def obsolete_source_review(self):
         observed = self.project()
-        with patch.object(workflow, 'Runtime', return_value=self.rt):
-            capture = workflow.record_capture(self.state, self.log(runtime.read_json(self.fetch())), 'fixture-session', 'a' * 32)
-        inputs = self.inputs(observed, {'spec': capture['snapshot'], 'old_notes': capture['snapshot']})
+        inputs = self.inputs(observed, ('spec', 'old_notes'))
         files = review_inputs.validate(self.state, self.repo, inputs['inputs'])
         prepared = self.rt.prepare('completeness', files, self.repo)
         key = prepared['worker']
@@ -278,9 +258,7 @@ class LifecycleTests(unittest.TestCase):
             with self.subTest(removed=removed), self.assertRaises(ValueError):
                 self.rt.budget_request(key, self.repo, 'reason', 'scope', removed)
         # Reintroducing the source into the current manifest invalidates its removal.
-        with patch.object(workflow, 'Runtime', return_value=self.rt):
-            capture = workflow.record_capture(self.state, self.log(runtime.read_json(self.fetch())), 'fixture-session', 'a' * 32)
-        self.inputs(observed, {'spec': capture['snapshot']})
+        self.inputs(observed, ('spec',))
         with self.assertRaisesRegex(ValueError, 'current managed'):
             self.rt.budget_request(key, self.repo, 'reason', 'scope', ['spec'])
 
@@ -299,8 +277,8 @@ class LifecycleTests(unittest.TestCase):
     def test_repairs_kill_guard_mutations_without_editing_files(self):
         require = runtime.require
         for test, message in [
-            ('test_raw_schema_five_prepare_cli_rejects_untyped_review_without_artifacts',
-             'schema 5 completeness requires bound typed review inputs'),
+            ('test_raw_prepare_cli_rejects_untyped_review_without_artifacts',
+             'completeness requires bound typed review inputs'),
             ('test_removal_outside_approved_scope_is_rejected_without_spending_grant',
              'authorized correction inputs changed'),
         ]:
@@ -317,7 +295,7 @@ class LifecycleTests(unittest.TestCase):
         exec(compile(source.replace(guard, 'if False:'), '<merge-gate mutation>', 'exec'), vars(runtime), mutated)
         outcome = unittest.TestResult()
         with patch.object(runtime.Runtime, 'merge_gate', mutated['merge_gate']):
-            LifecycleTests('test_merge_gate_rejects_preexisting_untyped_schema_five_worker').run(outcome)
+            LifecycleTests('test_merge_gate_rejects_untyped_worker').run(outcome)
         self.assertTrue(outcome.failures, 'merge-gate mutation survived: ' + str(outcome.errors))
 
     def test_budget_request_cli_exposes_exact_removal_scope(self):
@@ -387,7 +365,7 @@ class LifecycleTests(unittest.TestCase):
         self.rt.budget_extend(first['request'], old, 'fixture-session', None, self.repo)
         with self.rt.transaction() as state: state['host_session'] = 'new-owner'
         with self.assertRaises(ValueError): self.rt.prepare('completeness', {}, self.repo, previous=key)
-        test_runtime.RuntimeTests.recapture(self, 'new-owner')  # Recapture under the new owner before approval.
+        test_runtime.RuntimeTests.read_ticket(self, 'new-owner')  # The new owner reads the ticket before approval.
         support.typed_fixture(self, {'ticket': self.source})
         second = self.rt.budget_request(key, self.repo, 'same allowance, new owner', 'scope')
         with self.assertRaises(ValueError): self.rt.budget_extend(first['request'], old, 'fixture-session', None, self.repo)

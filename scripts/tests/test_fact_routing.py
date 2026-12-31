@@ -99,11 +99,11 @@ class FactRoutingTests(unittest.TestCase):
             self.rt.prepare("fact-check", {"facts": str(self.facts_file(duplicate, "dup.json"))})
 
     def test_an_older_schema_run_cannot_dispatch_a_fact_check(self):
-        # Since 2.0.0 the runtime refuses to load a pre-schema-5 state at all, before any write.
-        for schema in (2, 3, 4):
+        # The runtime refuses to load a state with a retired schema at all, before any write.
+        for schema in (2, 3, 4, 5):
             with self.rt.transaction() as state:
                 state["schema"] = schema
-            with self.assertRaisesRegex(ValueError, "removed in notion-dev 2.0.0"):
+            with self.assertRaisesRegex(ValueError, "finish this run with notion-dev (1|4).x"):
                 self.rt.prepare("fact-check", {"facts": str(self.facts_file())})
             current = runtime.read_json(self.state); current["schema"] = runtime.SCHEMA
             runtime.atomic_json(self.state, current)

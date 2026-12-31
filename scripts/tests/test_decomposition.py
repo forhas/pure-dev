@@ -408,7 +408,6 @@ class JudgmentTests(unittest.TestCase):
     resolve = repair.ReviewRepairTests.resolve
     run_git = repair.ReviewRepairTests.run_git
     log = repair.ReviewRepairTests.log
-    capture = repair.ReviewRepairTests.capture
     reviewed = repair.ReviewRepairTests.reviewed
     finding = staticmethod(repair.ReviewRepairTests.finding)
     published = repair.ReviewRepairTests.published

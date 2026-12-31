@@ -182,7 +182,7 @@ def await_worker(state, worker, seconds=60):
 
 
 GUIDES = {
-    "intake": {"runtime.md": ["Requirements and evidence"], "boundaries.md": ["Actual host captures"]},
+    "intake": {"runtime.md": ["Requirements and evidence"]},
     "dispatch": {"runtime.md": ["Dispatch contract", "Wait and questions", "Publication, acceptance and cancellation"]},
     "review": {"runtime.md": ["Independent review and deltas"],
                "boundaries.md": ["One factual owner; freeze author-written ticket narrative", "Compact delta publication"]},

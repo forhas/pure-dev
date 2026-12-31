@@ -1,6 +1,6 @@
 # Deterministic boundaries
 
-Runs use schema 5 / result contract 5. No new agent, scheduler or provider-authentication
+Runs use schema 6 / result contract 5. No new agent, scheduler or provider-authentication
 stack. Platform caveats: `references/runtime.md`, Platform.
 
 Review consumption uses `references/review-accounting.md`: bounded index, lossless finding pages,
@@ -14,27 +14,15 @@ payload. Restart Claude Code after updating. Custom Claude homes work without gu
 An explicit --transcript/--session may name the actual parent log when the hook lacks the path;
 never select another session or synthesize a log. Windows paths are decoded and shell-quoted.
 
-After notion-fetch completes, select its actual exchange by the known Notion page UUID:
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" capture-ticket --page <page-uuid> --config "$REPO_ROOT/.claude/notion-dev.config.json"
-```
-If the host exposes the tool ID, --call-id <actual-id> is also supported. Do not read the entire
-transcript into model context to discover it. The helper selects the last matching call, then
-requires its completed successful response; it never falls back past a failed/incomplete call.
-This extracts the complete provider object and generates ticket.md. Foreign/child sessions,
-conflicting IDs, failed responses, incomplete tails and unsupported shapes fail closed. If the
-exchange is not yet flushed, wait for the existing delivery and retry capture, not the fetch.
-No retyping, escaping, patching old captures, or replacing them with summaries.
+The transcript is evidence for two things: an approval the owner typed, and the tool call of a
+Skill hook. Foreign/child sessions, conflicting IDs, failed responses and incomplete tails fail
+closed. If a message or call is not yet flushed, wait and retry the capture, not the call. No
+retyping, escaping or summaries. The local host and its log are trusted, not attested: a forged log
+can forge local evidence. Missing evidence stops; no fabricated fallback.
 
-Final freshness: `refresh-ticket --worker <accepted-id>`, NEW full notion-fetch, then
-`capture-ticket --worker <accepted-id> --request <token>` (page comes from the challenge). The actual call
-must follow this challenge, in the bound session, for the bound page. The 5-minute gate and
-all-body comparison remain: human constraints under Implementation/Merged are never stripped.
-On an authorized takeover, claim/resume-pr first transfers session ownership and clears
-old freshness receipts. Refresh the source next, before implementation/review or any provider write.
-
-The local host/log is trusted, not cryptographic provider attestation. Forging that log can
-forge local evidence. Unsupported/missing host evidence stops explicitly; no fabricated fallback.
+The ticket itself is not captured: `runtime.py ticket` and `refresh` read it from GitHub.
+On an authorized takeover, claim/resume-pr first transfers session ownership and clears the old
+freshness receipt; run `ticket` next, before implementation, review or any write.
 
 ## One factual owner; freeze author-written ticket narrative
 
@@ -99,8 +87,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" review-prepare --project "$R
 ```
 The first helper reads the live PR with gh, verifies its HEAD, derives the actual base/head diff
 and snapshots the authoritative ticket/inventory. Fetch missing base commits through the host,
-then retry; never guess a base. For a Notion specification use live fetch → record-capture, then
-`review-inputs --source spec=<capture-path>`; arbitrary coverage/log files cannot become a spec.
+then retry; never guess a base. Specifications come from the project's `specSources`; arbitrary
+coverage/log files cannot become a spec.
 Do not dispatch with instructions to ignore stale inputs. Full/delta dispatches use this path.
 Extra immutable benchmark archives may use `--file <name>=<path>` under accurate labels.
 Once a run binds typed inputs it cannot downgrade.

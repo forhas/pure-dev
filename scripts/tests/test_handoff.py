@@ -153,7 +153,7 @@ class PhaseSessionTests(unittest.TestCase):
     run_git = support.RuntimeTests.run_git
     fetch = support.RuntimeTests.fetch
     log = support.RuntimeTests.log
-    recapture = support.RuntimeTests.recapture
+    read_ticket = support.RuntimeTests.read_ticket
     config = lean.LeanTests.config
     origin = lean.LeanTests.origin
 
@@ -162,7 +162,7 @@ class PhaseSessionTests(unittest.TestCase):
         self.config(); self.origin()
 
     def build_phase(self):
-        """The build session is the session that captured the ticket (the fixture's)."""
+        """The build session is the session that read the ticket (the fixture's)."""
         pending = workflow.preflight(self.repo, "fixture-session", True)
         claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         workflow.marker_update(claimed["marker"], "fixture-session", "build", "stopped", "phase-done: build")
@@ -179,9 +179,9 @@ class PhaseSessionTests(unittest.TestCase):
         marker = runtime.read_json(review["marker"])
         self.assertEqual((marker["claude_session"], marker["phase"], marker["session"]),
                          ("review-host", "review", "invocation-1"))
-        # Adoption moves ownership; the capture is still the build session's until re-captured.
-        self.assertIn("ticket source predates this host session; capture-ticket again", self.rt.ready()["reasons"])
-        self.recapture("review-host")
+        # Adoption moves ownership; the ticket is still the build session's until it is read again.
+        self.assertIn("ticket source predates this host session; run `ticket` again", self.rt.ready()["reasons"])
+        self.read_ticket("review-host")
         self.assertTrue(self.rt.ready()["passed"])
         with self.assertRaisesRegex(ValueError, "another session"):
             self.adopt("record-host", claimed, True)  # the review session is still live
@@ -192,21 +192,21 @@ class PhaseSessionTests(unittest.TestCase):
         self.assertEqual(runtime.read_json(self.state)["host_session"], "record-host")
         self.assertEqual(record["runtime"], str(self.state))
 
-    def test_a_replacement_review_session_adopts_after_one_that_never_recaptured(self):
+    def test_a_replacement_review_session_adopts_after_one_that_never_read_the_ticket(self):
         claimed = self.build_phase()
         first = self.adopt("review-host", claimed)
-        workflow.marker_update(first["marker"], "review-host", "review", "stopped", "crashed before capture")
+        workflow.marker_update(first["marker"], "review-host", "review", "stopped", "crashed before reading")
         second = self.adopt("review-host-2", claimed)
         self.assertEqual(runtime.read_json(second["marker"])["claude_session"], "review-host-2")
-        self.assertFalse(self.rt.ready()["passed"])  # the new owner still has to capture
-        self.recapture("review-host-2")
+        self.assertFalse(self.rt.ready()["passed"])  # the new owner still has to read the ticket
+        self.read_ticket("review-host-2")
         self.assertTrue(self.rt.ready()["passed"])
 
-    def test_a_replacement_build_session_resumes_after_one_that_never_recaptured(self):
+    def test_a_replacement_build_session_resumes_after_one_that_never_read_the_ticket(self):
         claimed = self.build_phase()
         first = workflow.claim(self.repo, workflow.preflight(self.repo, "build-host-2", True)["marker"],
                                "TEST-1", "A generic feature", self.state, True)
-        workflow.marker_update(first["marker"], "build-host-2", "implementation", "stopped", "crashed before capture")
+        workflow.marker_update(first["marker"], "build-host-2", "implementation", "stopped", "crashed before reading")
         again = workflow.claim(self.repo, workflow.preflight(self.repo, "build-host-3", True)["marker"],
                                "TEST-1", "A generic feature", self.state, True)
         self.assertEqual((again["branch"], runtime.read_json(again["marker"])["claude_session"]),
@@ -223,7 +223,7 @@ class PhaseSessionTests(unittest.TestCase):
                            "TEST-1", "A generic feature", self.state, True)
         with self.rt.transaction() as state:
             state["requirements"]["items"][0]["readiness"] = "ready"
-            state["host_captures"].clear()  # a takeover tolerates an earlier owner's capture, not none
+            state["requirements"]["source_sha256"] = "0" * 64  # an earlier owner's ticket, but not another text
         with self.assertRaisesRegex(ValueError, "readiness"):
             self.adopt("review-host", claimed)
 

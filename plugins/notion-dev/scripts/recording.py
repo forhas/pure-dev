@@ -3,11 +3,51 @@
 The adapter still establishes live scope/schema/authority. Exact old_str edits let
 the provider reject changed anchors; this is not a transactional page revision API.
 """
+import json
 import re
 import math
 
 from host_capture import page_response
-from runtime import notion_source, require
+from runtime import require
+
+
+def notion_source(response, ignored_properties):
+    """Canonicalize a complete notion-fetch response, never a query/status projection.
+
+    The MCP's `as of` value describes page editing, not the time of the network read.
+    Keep ALL body text and unknown properties. Only configured status/PR properties
+    are non-requirement metadata; never strip sections just because of their headings.
+    """
+    value = response
+    for _ in range(5):
+        require(not isinstance(value, dict) or not any(value.get(k) for k in ("isError", "truncated", "has_more")),
+                "failed or incomplete fetch cannot establish full-source freshness")
+        if isinstance(value, str):
+            value = json.loads(value)
+        elif isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict) and value[0].get("type") == "text":
+            value = value[0]["text"]
+        elif isinstance(value, dict) and "content" in value and not value.get("isError"):
+            value = value["content"]
+        else:
+            break
+    require(isinstance(value, dict) and isinstance(value.get("metadata"), dict) and value["metadata"].get("type") == "page"
+            and isinstance(value.get("title"), str) and isinstance(value.get("text"), str),
+            "requires the complete raw notion-fetch page response, not rows/status or a summary")
+    text = value["text"].replace("\r\n", "\n")
+    page = re.search(r'<page\s+url="([^"]+)"[^>]*>', text)
+    ids = lambda url: re.findall(r"[0-9a-f]{32}", str(url).lower().replace("-", ""))
+    require(page is not None and ids(page[1]) and ids(value.get("url")) == ids(page[1]),
+            "full page identity missing or inconsistent")
+    properties = re.findall(r"<properties>\s*(.*?)\s*</properties>", text, re.S)
+    bodies = re.findall(r"<content>\n?(.*?)</content>\s*</page>", text, re.S)
+    require(len(properties) == len(bodies) == 1 and "<truncated" not in text.lower(),
+            "full page properties/content required; incomplete fetch is not evidence")
+    props = json.loads(properties[0])
+    require(isinstance(props, dict), "page properties must be an object")
+    source = "# " + value["title"] + "\n\n" + json.dumps(
+        {k: v for k, v in props.items() if k not in ignored_properties and k != "url"},
+        ensure_ascii=False, sort_keys=True, indent=2) + "\n\n" + bodies[0]
+    return ids(page[1])[-1], source.encode("utf-8"), props
 
 
 def page_id(value):

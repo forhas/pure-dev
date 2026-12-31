@@ -31,6 +31,7 @@ class HandoffTests(unittest.TestCase):
     fetch = lean.LeanTests.fetch
     log = lean.LeanTests.log
     fresh = lean.LeanTests.fresh
+    refresh = lean.support.RuntimeTests.refresh
     complete = lean.LeanTests.complete
     plan = lean.LeanTests.plan
 
@@ -137,74 +138,31 @@ class HandoffTests(unittest.TestCase):
         worker["correction_dependencies"] = [{"path": str(self.code), "sha256": "old"}]
         self.assertFalse(runtime.Runtime.correction_reviewed(runtime.read_json(self.state), worker, worker["result"]))
 
-    def bind(self):
-        """The authored ticket body setUp bound at intake from an actual host fetch."""
-        return (self.root / "ticket.md").read_text(encoding="utf-8")
-
-    def refresh(self, key, capture, page="a" * 32):
-        """The final full refresh: a new host fetch of `capture`, after the challenge began."""
-        pending = self.rt.refresh_ticket(key)
-        self.clock.seconds += 2
-        call = "tool-" + pending["request"]
-        transcript = self.log(runtime.read_json(capture), call, args={"id": page})
-        return self.rt.capture_ticket(transcript, "fixture-session", call, worker=key, request=pending["request"])
-
-    def test_full_ticket_refresh_is_required_and_status_only_changes_are_ignored(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
+    def test_ticket_refresh_is_required_and_what_is_no_requirement_is_ignored(self):
+        key = self.reviewed(); self.resolve(key)
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        receipt = self.refresh(key, self.fetch("new.json", body, "In Progress"))
-        self.assertTrue(receipt["passed"])
+        body = self.board.issue()["body"]
+        self.board.change(labels=["in progress", "type: bug"], body=body + "\n")
+        self.board.comment("Looks good to me.", user="lee")
+        self.assertTrue(self.refresh(key)["passed"])
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
-        self.clock.seconds += 301
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+        self.clock.seconds += 300
+        self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
+        self.clock.seconds += 1
+        self.assertIn("look at the ticket again after the final review (refresh)", self.rt.merge_gate(key, self.repo)["reasons"])
 
-    def test_new_prerequisite_outside_acceptance_blocks_merge(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        receipt = self.refresh(key, self.fetch("changed.json", "## Prerequisite\nObtain customer approval.\n" + body))
-        self.assertFalse(receipt["passed"])
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-
-    def test_body_sections_never_hide_new_constraints(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        self.assertFalse(self.refresh(key, self.fetch("changed.json", body + "\n## Implementation\nMust also support offline mode.\n"))["passed"])
-
-    def test_status_projection_failed_read_wrong_page_and_old_capture_are_rejected(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        for value in ({"rows": [{"Status": "In Progress"}]}, {"isError": True, "content": "failed"}):
-            capture = self.root / "invalid.json"; runtime.atomic_json(capture, value)
-            with self.assertRaises((runtime.Invalid, ValueError)): self.refresh(key, capture)
-            self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        with self.assertRaisesRegex(runtime.Invalid, "foreign ticket page"):
-            self.refresh(key, self.fetch("foreign.json", body, page="b" * 32), page="b" * 32)
-        pending = self.rt.refresh_ticket(key)
-        intake = runtime.read_json(self.state)["ticket_source"]["response"]
-        with self.assertRaisesRegex(runtime.Invalid, "must follow this refresh challenge"):
-            self.rt.refresh_ticket(key, intake, pending["request"], "intake")
-        fresh = self.fetch("fresh.json", body)
-        with self.assertRaisesRegex(runtime.Invalid, "stale or foreign"):
-            self.rt.refresh_ticket(key, fresh, "foreign-request", "new-call")
-        self.clock.seconds += 301
-        with self.assertRaisesRegex(runtime.Invalid, "expired"):
-            self.rt.refresh_ticket(key, fresh, pending["request"], "new-call")
-
-    def test_complete_looking_failed_or_truncated_response_is_never_authoritative(self):
-        raw = runtime.read_json(self.fetch())
-        for marker in ("isError", "truncated", "has_more"):
-            for invalid in ({**raw, marker: True}, {marker: True, "content": [{"type": "text", "text": json.dumps(raw)}]}):
-                with self.assertRaisesRegex(runtime.Invalid, "incomplete fetch"):
-                    runtime.notion_source(invalid, ["Status"])
-        for malformed in ([None], {"metadata": None}, {"metadata": "page"}):
-            with self.assertRaises(runtime.Invalid): runtime.notion_source(malformed, [])
-
-    def test_receipt_replay_and_snapshot_tampering_are_rejected(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        capture = self.fetch("new.json", body); receipt = self.refresh(key, capture)["receipt"]
-        pending = self.rt.refresh_ticket(key)
-        with self.assertRaisesRegex(runtime.Invalid, "new actual provider"):
-            self.rt.refresh_ticket(key, capture, pending["request"], receipt["call_id"])
-        receipt = self.refresh(key, self.fetch("third.json", body))["receipt"]
-        Path(receipt["response"]).write_text("tampered", encoding="utf-8")
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+    def test_new_text_anywhere_in_the_ticket_blocks_merge(self):
+        key = self.reviewed(); self.resolve(key)
+        body, title = self.board.issue()["body"], self.board.issue()["title"]
+        for change in ({"body": "## Prerequisite\nObtain customer approval.\n" + body}, {"title": title + ", offline"},
+                       {"body": body + "\n## Implementation\nMust also support offline mode.\n"}):
+            with self.subTest(change=change):
+                self.board.change(**{"body": body, "title": title, **change})
+                self.board.accept()     # also accepted text is not the text that was reviewed
+                refreshed = self.refresh(key)
+                self.assertFalse(refreshed["passed"])
+                self.assertIn("changed since this run read it", refreshed["reasons"][0])
+                self.assertIn(refreshed["reasons"][0], self.rt.merge_gate(key, self.repo)["reasons"])
 
     def v3_plan(self, canonical=False):
         facts = self.facts(); data = runtime.read_json(facts)
@@ -363,12 +321,12 @@ class HandoffTests(unittest.TestCase):
             self.prepare("probe")
 
     def test_init_always_creates_schema_five_and_never_downgrades_a_resume(self):
-        # 2.0.0 removed `init --legacy`: every new invocation is schema 5; re-init resumes it.
+        # 2.0.0 removed `init --legacy`: every new invocation has the current schema; re-init resumes it.
         lean_path = self.root / "new-lean/state.json"
         lean_runtime = runtime.Runtime(lean_path)
         lean_runtime.init("lean-flow", "TEST-1")
         self.assertTrue(lean_runtime.init("lean-flow", "TEST-1")["resumed"])
-        self.assertEqual(runtime.read_json(lean_path)["schema"], 5)
+        self.assertEqual(runtime.read_json(lean_path)["schema"], 6)
         with self.assertRaises(TypeError):
             lean_runtime.init("lean-flow", "TEST-1", legacy=True)
 
@@ -462,7 +420,7 @@ class HandoffTests(unittest.TestCase):
 
         # Check each mutation trips the corresponding independent behavioral assertion.
         cases = [
-            ("test_full_ticket_refresh_is_required_and_status_only_changes_are_ignored",
+            ("test_ticket_refresh_is_required_and_what_is_no_requirement_is_ignored",
              runtime.Runtime, "ticket_freshness", lambda *a: []),
             ("test_delta_requires_evidence_handoff_and_retains_named_inputs",
              runtime.Runtime, "delta_baseline", skip_handoff),

@@ -238,4 +238,4 @@ if __name__ == "__main__":
             raise ValueError("only the SessionStart session-env bridge is a standalone command")
         session_env()
     except (OSError, ValueError, TypeError):
-        sys.exit(1)  # The hook is optional; capture-ticket itself fails closed.
+        sys.exit(1)  # The hook is optional; what needs the transcript fails closed without it.

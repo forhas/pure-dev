@@ -97,7 +97,7 @@ assert_present "ticket-system resolves its config through \`notion_config.py\` \
   'Resolve the configuration with `notion_config\.py resolve`'
 RT=$ND/scripts/runtime.py
 FE=$ND/skills/ticket-system/references/find-epics.md
-assert_present "ticket source binding refuses on \`scopeProperties\`" "$RT" 1 "$(total_lines "$RT")" 'settings\.get\("scopeProperties"'
+assert_present "a run reads its ticket only from its own project: \`Store\` of the \`config\`" "$RT" 1 "$(total_lines "$RT")" 'store = Store\(Path\(config\)\.resolve\(\)\.parent\)'
 assert_present "findEpics filters by \`scopeProperties\`" "$FE" 1 "$(total_lines "$FE")" 'When `scopeProperties` is configured, add each'
 assert_absent "findEpics never filters by \`staticProperties\`" "$FE" 1 "$(total_lines "$FE")" 'staticProperties'
 FT=$ND/skills/ticket-system/references/fetch-ticket.md
