@@ -144,8 +144,8 @@ def preflight(project, session, non_interactive=False):
     try:
         config = read_json(root / ".claude/notion-dev.config.json")
         require_current(config)
-        require(isinstance(config, dict) and config.get("ticketSystem", {}).get("databaseId"),
-                "Notion database config missing; run /notion-dev:init")
+        from ticket_store import NOT_SET_UP
+        require(isinstance(config, dict) and (config.get("tickets") or {}).get("repo"), NOT_SET_UP)
         status = subprocess.check_output(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "-z"], encoding="utf-8")
         exempt = {".claude/notion-dev.config.json", ".mcp.json", ".claude/settings.local.json"}
         dirty = [row for row in status.split("\0") if row and row[3:] not in exempt]
@@ -213,8 +213,67 @@ def marker_update(path, session, phase, state="running", cause=None):
     return marker
 
 
-def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
-    """Serialize ownership and Git worktree creation with a process-death-safe lock."""
+NOT_HERE = " Work on the other machine that was not committed or not pushed is not here."
+
+
+def exists(root, ref):
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref], capture_output=True).returncode == 0
+
+
+def holds(root, commit, other):
+    """Whether `commit` has everything that `other` has."""
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", other, commit], capture_output=True).returncode == 0
+
+
+def pushed_branch(root, ticket):
+    """(branch, commit) of the ticket's newest branch on the remote, or ("", ""). Moves no ref."""
+    found = {}
+    for line in git(root, "ls-remote", "--heads", "origin", "refs/heads/ticket/" + ticket, "refs/heads/ticket/" + ticket + "-*").splitlines():
+        commit, ref = line.split("\t", 1)
+        found[ref[len("refs/heads/"):]] = commit
+    if not found: return "", ""
+    git(root, "fetch", "--no-tags", "--refmap=", "origin", *("refs/heads/" + name for name in found))
+    return max(found.items(), key=lambda item: (int(git(root, "show", "-s", "--format=%ct", item[1])), item[0]))
+
+
+def keep_local(root, branch, commit):
+    """Stop where going on from `commit` would leave work behind that is on this machine only."""
+    if not exists(root, "refs/heads/" + branch): return
+    place = None
+    for line in git(root, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "): place = line[9:]
+        require(line != "branch refs/heads/" + branch, branch + " is checked out in " + str(place) + ": go on there")
+    require(holds(root, commit, "refs/heads/" + branch),
+            "the local branch " + branch + " has commits that were never pushed: push or rename it first")
+
+
+def catch_up_worktree(worktree, branch, pushed, commit):
+    """A resumed worktree gets the commits pushed elsewhere, when nothing here is in their way."""
+    if not pushed: return "There is no pushed branch of this ticket, so it goes on from this worktree." + NOT_HERE
+    if holds(worktree, "HEAD", commit): return "This worktree has all that was pushed to " + pushed + "." + NOT_HERE
+    if pushed == branch and holds(worktree, commit, "HEAD"):
+        try:
+            git(worktree, "merge", "--ff-only", commit)
+            return "Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." + NOT_HERE
+        except subprocess.CalledProcessError: pass
+    return (pushed + " has commits that are not in this worktree (up to " + commit[:9] + "), and work here is in their way: "
+            "nothing was changed, bring them together first." + NOT_HERE)
+
+
+def release_claim(project, ticket):
+    """Give the ticket's claim back. One sentence; never an error, since what the caller did stands."""
+    from ticket_store import Store
+    try:
+        return Store(project).release(ticket).message
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return ("The claim of %s may still be on GitHub: %s Run this command again, or, while the ticket is open, "
+                "`tickets move %s ready`." % (ticket, str(error).rstrip(". ") + ".", ticket))
+
+
+def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, take_over=False):
+    """One claim on GitHub, then the worktree, under a process-death-safe lock. A ticket that may not be
+    taken gives `passed: False`, before any Git change."""
+    from ticket_store import Refused, Store
     root = primary(project)
     directory = local_dir(root)
     config = read_json(root / ".claude/notion-dev.config.json")
@@ -252,10 +311,25 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                 "a takeover needs the actual host session in preflight --session")
         # A resume is a takeover: the ticket may have been read by an earlier owner (read again after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
-        submodules = ""
-        citations = None
-        if not old:
+        submodules, citations, taken, pushed, commit = "", None, "", "", ""
+        if old:
+            require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
+                    "resume worktree missing or on another branch; use finalize if a PR exists")
+        else:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
+        if take_over:
+            pushed, commit = pushed_branch(root, ticket)
+            if pushed and not old:
+                keep_local(root, pushed, commit)
+                branch = pushed
+        store = Store(root)
+        try:
+            claimed = store.claim(ticket, identity["run"], take_over).message
+        except Refused as error:
+            held = store.claims.get(ticket)
+            return {"passed": False, "reason": str(error),
+                    "claimed_elsewhere": bool(held) and (held["machine"], held["checkout"]) != (store.me["machine"], store.me["checkout"])}
+        if not old:
             # The branch the PR will actually target, which is what the implementation
             # must be written and tested against. Every other consumer in this plugin
             # already reads it this way -- `commands/ticket.md`, `epic-doc`, `knowledge`,
@@ -263,10 +337,19 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             # two differing, `baseBranch` alone "would misstate the PR's contents". The
             # lean flow has no unconditional pre-implementation sync to catch it later.
             base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
-            git(root, "fetch", "origin")
-            git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
-            submodules = init_submodules(worktree)
+            here = exists(root, "refs/heads/" + branch)
+            before = git(root, "rev-parse", "refs/heads/" + branch) if here else ""
             try:
+                git(root, "fetch", "origin")
+                if pushed and here:
+                    git(root, "worktree", "add", str(worktree), branch)
+                    git(worktree, "merge", "--ff-only", commit)
+                elif pushed: git(root, "worktree", "add", "--no-track", str(worktree), commit, "-b", branch)
+                else: git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
+                if take_over:
+                    taken = ("Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." if pushed else
+                             "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + ".") + NOT_HERE
+                submodules = init_submodules(worktree)
                 specs = spec_config(worktree)
                 if specs:    # opt-in only: a bad citation stops here, before anything is built
                     from specs import digests
@@ -276,14 +359,15 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                         citations = digests(specs["sources"], text, worktree, specs["python"])
                     except Uninitialised as error:    # init_submodules is never fatal; review still checks
                         submodules = "%s%scited spec IDs were not checked: %s" % (submodules, "; " if submodules else "", error)
-            except (Invalid, OSError):
+            except Exception as error:
                 # Nothing points at these yet (no marker), so a retry would refuse them as unowned.
-                git(root, "worktree", "remove", "--force", str(worktree))
-                git(root, "branch", "-D", branch)
-                raise
-        else:
-            require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
-                    "resume worktree missing or on another branch; use finalize if a PR exists")
+                left = undo_worktree(root, worktree, branch, before)
+                if (store.claims.get(ticket) or {}).get("sha") in store.own:
+                    said = release_claim(root, ticket)
+                    if "may still be on GitHub" in said: left.append(said)
+                if not left: raise
+                raise Invalid(" ".join([(getattr(error, "stderr", "") or str(error)).strip()] + left)) from error
+        elif take_over: taken = catch_up_worktree(worktree, branch, pushed, commit)
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}
         with Runtime(runtime_path).transaction() as state:
@@ -294,9 +378,24 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         atomic_json(marker, body)
         preflight_marker.unlink()
     result = {"marker": str(marker), "worktree": str(worktree), "branch": branch,
-              "runtime": str(runtime_path), "resumed": bool(old)}
+              "runtime": str(runtime_path), "resumed": bool(old), "claim": claimed}
+    if taken: result["take_over"] = taken
     if submodules: result["submodules"] = submodules
     return result
+
+
+def undo_worktree(root, worktree, branch, before):
+    """Take back what a failed claim made. `before` is the branch's commit if it was here already."""
+    left = []
+    def quietly(*args):
+        try: git(root, *args)
+        except (OSError, subprocess.SubprocessError) as error:
+            left.append("Still to undo: git " + " ".join(args) + " (" + (getattr(error, "stderr", "") or str(error)).strip() + ").")
+    if worktree.exists(): quietly("worktree", "remove", "--force", str(worktree))
+    if before:
+        if git(root, "rev-parse", "refs/heads/" + branch) != before: quietly("branch", "-f", branch, before)
+    elif exists(root, "refs/heads/" + branch): quietly("branch", "-D", branch)
+    return left
 
 
 def init_submodules(worktree):
@@ -1322,11 +1421,13 @@ def dismiss_run(project, ticket, pr, reason):
     require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
     with state_lock(marker_path.with_suffix(".claim.lock"), 5):
         marker = read_json(marker_path)
-        require(marker.get("state") in {"running", "stopped"}, "the run is already " + str(marker.get("state")))
+        # Again for a dismissed run: the claim may still be on GitHub.
+        require(marker.get("state") in {"running", "stopped", "dismissed"}, "the run is already " + str(marker.get("state")))
         require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
         require(marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
-        marker.update(state="dismissed", cause=reason, dismissed_at=now())
-        atomic_json(marker_path, marker)
+        if marker["state"] != "dismissed":
+            marker.update(state="dismissed", cause=reason, dismissed_at=now())
+            atomic_json(marker_path, marker)
     result = {"marker": str(marker_path), "state": "dismissed", "worktree_removed": False, "worktree_kept": ""}
     worktree = marker.get("worktree")
     if worktree and Path(worktree).is_dir():
@@ -1336,6 +1437,7 @@ def dismiss_run(project, ticket, pr, reason):
             result["worktree_removed"] = True
         except (Invalid, OSError, subprocess.SubprocessError) as error:
             result["worktree_kept"] = str(error)
+    result["claim"] = release_claim(root, ticket)
     return result
 
 
@@ -1372,7 +1474,8 @@ def complete(state, marker_path, session):
         # If this second atomic write fails, Stop still sees running. Retrying complete
         # repairs only the marker, never repeats provider work. Never the inverse order.
         atomic_json(marker_path, marker)
-    return {"passed": True, "phase": "complete", "state": "complete", "record": summary}
+    return {"passed": True, "phase": "complete", "state": "complete", "record": summary,
+            "claim": release_claim(marker_path.parents[3], marker["run"])}
 
 
 # ---------------------------------------------------------------- script waits (spec §5.5, waiting)
@@ -1778,6 +1881,7 @@ def main():
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
     p = commands.add_parser("claim"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
     p.add_argument("--ticket", required=True); p.add_argument("--title", required=True); p.add_argument("--state", required=True); p.add_argument("--resume", action="store_true")
+    p.add_argument("--take-over", action="store_true", help="also when another machine has the ticket: go on from its last pushed commit")
     p = commands.add_parser("resume-pr"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
     p.add_argument("--ticket", required=True); p.add_argument("--state", required=True)
     p.add_argument("--worktree", required=True); p.add_argument("--branch", required=True); p.add_argument("--merged", action="store_true")
@@ -1881,7 +1985,7 @@ def main():
         result = preflight(args.project, args.session, args.non_interactive)
     elif args.command == "legacy-runs": result = legacy_runs(args.project)
     elif args.command == "marker": result = marker_update(args.path, args.session, args.phase, args.status, args.cause)
-    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume)
+    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume, args.take_over)
     elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)
     elif args.command == "verify": result = verify_config(args.state, args.project, args.worktree, args.depends, args.output)
     elif args.command == "dismiss-run": result = dismiss_run(args.project, args.ticket, args.pr, args.reason)

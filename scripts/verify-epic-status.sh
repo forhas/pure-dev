@@ -35,9 +35,8 @@ assert_present "ticket-system routes \`startEpic\` to write-ops" "$TS/SKILL.md" 
   '^\| updateStatus / startEpic / .*\| `references/write-ops\.md`, '
 
 echo "== call sites =="
-L=$(total_lines "$INTAKE")
-assert_order "lean intake: ticket \`inProgress\`, then \`startEpic(id)\`" "$INTAKE" 1 "$L" \
-  ticket 'Through ticket-system `updateStatus` set `inProgress`' epic 'run `startEpic\(id\)`'
+# The claim marks the ticket as in progress on GitHub, where an epic has no state of its own before it closes.
+assert_absent "lean intake: no \`updateStatus\` or \`startEpic\` after the claim" "$INTAKE" 1 "$(total_lines "$INTAKE")" '`(updateStatus|startEpic)'
 assert_present "epic-update: an open epic is repaired with \`startEpic(<ticket id>)\`" "$EU" 1 "$(total_lines "$EU")" \
   '`startEpic\(<ticket id>\)`'
 L=$(total_lines "$WF")

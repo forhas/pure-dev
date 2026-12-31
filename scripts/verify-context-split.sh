@@ -248,8 +248,6 @@ assert_present "epic-update lists the children with ticket-system \`listEpicChil
   '^3[.] List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section$'
 assert_present "epic-update re-renders the Tasks section through ticket-system \`refreshEpicTasks\`, never itself" "$EU" 1 "$(total_lines "$EU")" \
   '^   through ticket-system `refreshEpicTasks`, which owns its format — never render it here'
-assert_present "epic-doc schedule lists the children with ticket-system \`listEpicChildren\`" \
-  "$ND/skills/epic-doc/references/schedule.md" 1 20 'list its children with ticket-system `listEpicChildren`$'
 assert_present "knowledge retrieve lists the children through ticket-system \`listEpicChildren\`" \
   "$ND/skills/knowledge/references/retrieve.md" 1 "$(total_lines "$ND/skills/knowledge/references/retrieve.md")" \
   'one call through ticket-system `listEpicChildren\(<epic-id>\)`'

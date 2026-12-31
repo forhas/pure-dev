@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 import test_boundaries as boundaries
 from test_lean_workflow import runtime, workflow
-import knowledge
 import review_inputs
 
 
@@ -146,22 +145,6 @@ class ConvergenceTests(unittest.TestCase):
         output = schema['properties']['verify']['properties']['steps']['items']['properties']['outputs']
         self.assertEqual(output['type'], 'array')
         self.assertEqual(output['items'], {'type': 'string', 'minLength': 1})
-
-    def test_progressive_schedule_does_not_claim_unknown_dependencies_are_ready(self):
-        children = [{'key': 'TEST-' + str(i), 'id': i, 'title': 'candidate', 'status_class': 'open',
-                     'blocked_by': [], 'dependencies_known': False} for i in (1, 2)]
-        state = {'epic': {'key': 'TEST-9', 'status_class': 'open'}, 'children': children}
-        knowledge._validate_state(state)
-        ip, blocked, numbered, first, resolved = knowledge.derive_next(state, [])
-        self.assertIsNone(first)
-        text = '\n'.join(knowledge.render_next(state, ip, blocked, numbered, first, resolved, [], {}, 'today'))
-        self.assertEqual(text.count('dependency check pending'), 2)
-        children[1]['dependencies_known'] = True
-        self.assertEqual(knowledge.derive_next(state, [])[3]['key'], 'TEST-2')
-        children[1]['blocked_by'] = ['OTHER-1']
-        self.assertIsNone(knowledge.derive_next(state, [])[3])
-        state['external_statuses'] = {'OTHER-1': 'resolved'}
-        self.assertEqual(knowledge.derive_next(state, [])[3]['key'], 'TEST-2')
 
 
 if __name__ == '__main__': unittest.main()

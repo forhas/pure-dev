@@ -175,7 +175,7 @@ launch acknowledgement alone is not completion, and does not certify unobserved 
 7. **epic-brief:** on both lanes, invoke epic-doc record with EPIC_REPORT, REVIEW_REPORT, completeness report,
    completion-closeout and a small facts-based DRAFT_REPORT, LOCK_HELD, base and merge SHA.
    Pass every required name explicitly, including absent/unknown signals. It owns the brief,
-   live child/dependency refresh, concurrency-safe commit/push and meaningful NEXT output.
+   and concurrency-safe commit/push. `EPIC-DOC-NEXT` is the line `tickets next <epic>` prints.
    Never copy the full review narrative into knowledge and then again into the brief.
 
 Before each provider write read the current target revision where needed. Preserve concurrent

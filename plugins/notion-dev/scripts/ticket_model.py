@@ -321,8 +321,7 @@ def done_when(lines):
 def goal_state(lines, state):
     """met | open | undefined (no ticket item) | invalid. Unknown is never met.
 
-    Only ticket items gate: the epic's status is the plugin's implemented mapping, and a merge
-    is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
+    Only ticket items gate: a merge is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
     outside) is reported in `external_open` and never holds the epic open. A list naming no
     ticket is `undefined`, which keeps the every-child-resolved rule."""
     items, errors = done_when(lines)
@@ -331,10 +330,8 @@ def goal_state(lines, state):
     by_key = {c["key"]: c["status_class"] for c in state["children"]}
     for item in items:
         if item["kind"] == "ticket":
-            # A verdict ticket resolves when its verdict is recorded; a dropped build-or-drop
-            # is resolved through the configured resolved set. Both read live status. Only a
-            # live CHILD can satisfy an item: `external_statuses` describe dependencies outside
-            # the epic, and a condition outside it is written as `external:`, never as a key.
+            # Only a finished ticket of this epic: a dropped one is not done, whoever dropped it takes
+            # its line out of the list, and a condition outside the epic is written as `external:`.
             item["status"] = by_key.get(item["key"], "unknown")
             item["satisfied"] = item["status"] == "resolved"
         else:
@@ -346,11 +343,22 @@ def goal_state(lines, state):
             "external_open": [i["condition"] for i in items if i["kind"] == "external" and not i["satisfied"]]}
 
 
+def goal_lines(body):
+    """The goal of an epic's issue, in the form `goal_state` reads."""
+    return ["## Goal"] + _lines(_shown(sections(body).get("Goal", "")))
+
+
+def status_class(ticket):
+    if ticket["open"]:
+        return "in_progress" if ticket.get("stage") == "in-progress" else "open"
+    return "dropped" if ticket.get("stage") == "dropped" else "resolved"
+
+
 def goal(body, tickets):
     """An epic's goal text and the state of its "Done when" list. `tickets` are the epic's own: no
     other ticket can satisfy a line."""
-    lines = ["## Goal"] + _lines(_shown(sections(body).get("Goal", "")))
-    children = [{"key": t["key"], "status_class": "open" if t["open"] else "resolved"}
+    lines = goal_lines(body)
+    children = [{"key": t["key"], "status_class": status_class(t)}
                 for t in sorted(tickets, key=lambda t: t["open"])]  # of two with one key, the open one counts
     found = goal_state(lines, {"children": children})
     text = []
@@ -528,6 +536,22 @@ def next_key(tickets, project_key):
     return "%s-%d" % (project_key, 1 + max([_number(t["key"]) for t in tickets if t["key"]], default=0))
 
 
+def surface(body):
+    """The files a ticket says it touches, as globs; [] when it does not say so in a way that can be read,
+    which makes it run alone."""
+    globs = []
+    for line in _lines(_shown(sections(body).get("Surface", ""))):
+        item = re.match(r"\s*" + BULLET + r"\s+(.*\S)", line)
+        quoted = re.findall(r"`([^`]+)`", item.group(1)) if item else []
+        if quoted:
+            globs += quoted
+        elif item and " " not in item.group(1):
+            globs.append(item.group(1))
+        elif line.strip():
+            return []
+    return globs
+
+
 # ---- the Board ----
 
 def _when(text):
@@ -655,18 +679,47 @@ def _why_not(row):
     return ""
 
 
-def next_in(board, epic):
-    """The ticket of `epic` to work on, and why each one before it in the epic's order was passed over."""
+def in_order(board, epic):
+    """The epic's tickets, in its order of work."""
+    order = next((e["order"] for e in board["epics"] if e["key"] == epic), [])
+    place = {key: index for index, key in enumerate(order)}
+    return sorted((t for t in board["tickets"] if t["epic"] == epic and not t["is_epic"]),
+                  key=lambda t: (place.get(t["key"], len(place)), _number(t["key"])))
+
+
+def closed_to_work(board, epic):
+    """Why no ticket of this epic may be taken; "" if they may."""
     row = next((e for e in board["epics"] if e["key"] == epic), None)
     if not row or row["stage"] != "open":
-        return {"key": "", "skipped": [], "reason": "%s is %s" % (epic, row["stage"] if row else "not an epic")}
-    problem = next((t["problem"] for t in board["tickets"] if t["key"] == epic and t["problem"]), "")
-    if problem:
-        return {"key": "", "skipped": [], "reason": problem}
-    place = {key: index for index, key in enumerate(row["order"])}
-    inside = sorted((t for t in board["tickets"] if t["epic"] == epic and t["open"] and not t["is_epic"]),
-                    key=lambda t: (place.get(t["key"], len(place)), _number(t["key"])))
-    skipped = []
+        return "%s is %s" % (epic, row["stage"] if row else "not an epic")
+    return next((t["problem"] for t in board["tickets"] if t["key"] == epic and t["problem"]), "")
+
+
+def together(board, epic):
+    """(the tickets of `epic` that may be started, or could once others of them are done, in order;
+    why each other open one may not)."""
+    if closed_to_work(board, epic):
+        return [], []
+    inside, taken, found = [t for t in in_order(board, epic) if t["open"]], set(), None
+
+    def why_not(row):
+        waits = [b["key"] for b in row["waits_for"] if b["open"]]
+        if row["stage"] == "blocked" and not row["questions"] and taken.issuperset(waits):
+            row = dict(row, stage="can-start")
+        return _why_not(row) or ("in progress on this machine" if row["stage"] == "in-progress" else "")
+    while found != len(taken):
+        found = len(taken)
+        taken.update(row["key"] for row in inside if not why_not(row))
+    return ([row for row in inside if row["key"] in taken],
+            [{"key": row["key"], "why": why_not(row)} for row in inside if row["key"] not in taken])
+
+
+def next_in(board, epic):
+    """The ticket of `epic` to work on, and why each one before it in the epic's order was passed over."""
+    closed = closed_to_work(board, epic)
+    if closed:
+        return {"key": "", "skipped": [], "reason": closed}
+    inside, skipped = [t for t in in_order(board, epic) if t["open"]], []
     for ticket in sorted(inside, key=lambda t: t["stage"] != "in-progress" or bool(_why_not(t))):
         why = _why_not(ticket)
         if not why:

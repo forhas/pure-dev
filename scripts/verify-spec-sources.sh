@@ -35,7 +35,7 @@ NI=$ND/commands/new-info.md; SD=$ND/references/spec-drift.md; NOTE=$ND/skills/ep
 
 echo "== claim checks citations (#120) =="
 assert_present "claim imports specs.py only when the worktree opted in" "$WF" 1 "$(total_lines "$WF")" '^                    from specs import digests$'
-assert_present "a claim that fails the check removes the worktree it created" "$WF" 1 "$(total_lines "$WF")" 'git[(]root, "worktree", "remove", "--force", str[(]worktree[)][)]'
+assert_present "a claim that fails takes back the worktree it created" "$WF" 1 "$(total_lines "$WF")" '^    if worktree[.]exists[(][)]: quietly[(]"worktree", "remove", "--force"'
 
 echo "== new-info --spec-drift (#121) =="
 assert_present "new-info names the flag and reads the reference" "$NI" 1 "$(total_lines "$NI")" '^- `--spec-drift`: .*references/spec-drift[.]md'

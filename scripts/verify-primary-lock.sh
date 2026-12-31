@@ -74,10 +74,7 @@ CU1=$(find_line "$KC" "$((CU0 + 1))" "$LKC" '^## Report$'); [ -n "$CU1" ] || CU1
 assert_order "knowledge curate: \`AskUserQuestion\` comes before the lock take" "$KC" "$CU0" "$CU1" \
   AskUserQuestion 'put it to the user with `AskUserQuestion`' take "${TAKE}curate"
 echo "== create-task.md =="
-section "create-task create" "$CT" '^### 3\.2 ' '^## Phase 4' create 600
-LC=$(total_lines "$CT"); C0=$(find_line "$CT" 1 "$LC" '^### 3\.2 '); C1=$(find_line "$CT" 1 "$LC" '^## Phase 4')
-assert_present "create-task 3.2: \`refresh(<epic-id>, create <key>)\` after the page has a parent" "$CT" "$C0" "$C1" 'operation `refresh\(<epic-id>, create <key>\)`'
-assert_present "create-task 3.2: skipped under \`LOCK_HELD\` (epic-update filing)" "$CT" "$C0" "$C1" 'skip.*invoked with `LOCK_HELD`'
+assert_absent "create-task commits nothing, so it never takes the lock (\`primary_sync.py\`)" "$CT" 1 "$(total_lines "$CT")" 'primary_sync[.]py'
 echo "== knowledge skill: capture commits through the write path =="
 LK=$(total_lines "$KS")
 assert_present "knowledge capture: commits and pushes through \`## The write path\`" "$KS" 1 "$LK" 'through `## The write path`'
@@ -86,7 +83,7 @@ echo "== signatures =="
 SIG=$ND/skills/issue-log/references/signatures.md; LS=$(total_lines "$SIG")
 assert_present "signature \`lock-stale:primary\`"   "$SIG" 1 "$LS" '^\| `lock-stale:primary` \| unexpected \|'
 assert_present "signature \`lock-timeout:primary\`" "$SIG" 1 "$LS" '^\| `lock-timeout:primary` \| degraded \|'
-assert_present "signature \`partial:epic-doc\` now covers \`refresh\` in \`next-task.md\` and \`create-task.md\`" "$SIG" 1 "$LS" '^\| `partial:epic-doc` \| degraded \| `ticket.md`, `finalize.md`, `next-task.md`, `create-task.md` \|.*refresh'
+assert_present "signature \`partial:epic-doc\` covers \`next-task.md\`" "$SIG" 1 "$LS" '^\| `partial:epic-doc` \| degraded \| `ticket.md`, `finalize.md`, `next-task.md` \|'
 
 if [ "$fails" -gt 0 ]; then echo "verify-primary-lock: $fails FAIL"; exit 1; fi
 echo "verify-primary-lock: all PASS"

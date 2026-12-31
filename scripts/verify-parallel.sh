@@ -48,7 +48,7 @@ for f in .claude/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== per-invocation run ids (#44) =="
-for f in plugins/notion-dev/commands/new-info.md plugins/notion-dev/commands/knowledge.md plugins/notion-dev/commands/create-task.md; do
+for f in plugins/notion-dev/commands/new-info.md plugins/notion-dev/commands/knowledge.md; do
   n=$(total_lines "$f")
   assert_present "$f: defines \`<run id>\` once as a per-invocation token with \`date -u +%Y%m%dT%H%M%SZ\`" "$f" 1 "$n" '<run id>.*\$\(date -u \+%Y%m%dT%H%M%SZ\)'
   assert_absent "$f: no bare per-command label remains as the run id" "$f" 1 "$n" '`<run id>` is `(new-info|knowledge|create-task|next-task <KEY>-<n>)`'
@@ -133,11 +133,12 @@ assert_present "merge-turn.md: a refused release is never retried; \`take\` agai
 RE=$ND/commands/run-epic.md; LE=$(total_lines "$RE")
 assert_present "run-epic argument hint offers \`--parallel\`" "$RE" 1 5 '^argument-hint: .*\[--serial[|]--parallel\]'
 assert_lacks "run-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
-assert_present "run-epic --parallel batches through \`compatible\` on stdin (\`--from -\`)" "$RE" 1 "$LE" \
-  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --from - <<.JSON.$'
+assert_present "run-epic --parallel batches through \`compatible --project . --epic <epic>\`" "$RE" 1 "$LE" \
+  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --epic <epic>$'
 assert_present "run-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
   'coordinator\.py" wait --state "\$STATE" --session <session> --session <session> --seconds 540$'
-assert_present "run-epic: a ticket with no declared \`surface\` runs alone" "$RE" 1 "$LE" '^`surface` .*none declared$'
+assert_present "run-epic: a ticket that was passed over is shown and never accepted" "$RE" 1 "$LE" '^lines and go on: never accept a ticket'
+assert_present "run-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
 assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops before any launch" "$RE" 1 "$LE" '\(§3a\); with `--ticket` it stops before anything is launched'
 assert_present "run-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
   '^   `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-ci --project \. --ref <sha> --seconds 540`$'

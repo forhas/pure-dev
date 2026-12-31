@@ -85,18 +85,6 @@ class GenericityRecheckTests(unittest.TestCase):
         self.assertEqual([r["relation"] for r in result], ["with", "before", "with"])
         self.assertEqual([r["conflicting"] for r in result], [False, False, True])
 
-    def test_pending_spec_change_suppresses_rehome_actions(self):
-        brief = base.BRIEF.replace("## Open threads\n", "## Open threads\n"
-            "- **Re-scope pending** — spec changed. Unblocked by: task-breakdown re-scope.\n")
-        path = self.root / "brief.md"; state = self.root / "state.json"
-        base.write_lf(path, brief); base.runtime.atomic_json(state, base.live_state())
-        proc = subprocess.run([sys.executable, str(base.KNOWLEDGE), "epic-goal", "--brief", str(path),
-                               "--state", str(state)], capture_output=True, encoding="utf-8", check=True)
-        result = json.loads(proc.stdout)
-        self.assertEqual(result["goal"], "met")
-        self.assertEqual(result["recommendation"], "rescope")
-        self.assertEqual(result["rehome"], [], "stale goal must not supply a closure batch")
-
 
 if __name__ == "__main__":
     unittest.main()

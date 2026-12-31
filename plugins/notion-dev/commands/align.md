@@ -34,15 +34,13 @@ fix is still true, then write its result. A failure never stops the next fix.
 - **`set_ticket_status`** (`key`, `status`) — `fetchTicket(key)` through
   `notion-dev:ticket-system`. Its status already is `status` → `skipped`, "already so". It moved to
   another resolved status → `skipped`, naming it. The page is an epic container → `skipped`, it
-  needs `close_epic`. Otherwise `updateStatus(key, status)`, read the status back, and for a
-  ticket with a parent epic run `notion-dev:epic-doc` `refresh(<epic>, drift)`.
+  needs `close_epic`. Otherwise `updateStatus(key, status)` and read the status back.
 - **`close_epic`** (`key`) — `fetchTicket(key)`: not an epic container → `failed`; already resolved
   → `skipped`. `listEpicChildren(key)`; a failed query is `failed`, never "no open children".
   With open children, show the owner the list and ask `AskUserQuestion`: **Close it, leave them
   open** / **Do not close**; the second is `skipped`. Then `refreshEpicTasks(key)`,
-  `updateStatus(key, "implemented")` and read it back, `appendToSection(key, "Resolution Log", …)`
-  with one dated line `closed by the owner — <n> of <m> tasks resolved`, and
-  `notion-dev:epic-doc` `refresh(key, drift)`, which writes `Status: closed`.
+  `updateStatus(key, "implemented")` and read it back, and `appendToSection(key, "Resolution Log", …)`
+  with one dated line `closed by the owner — <n> of <m> tasks resolved`.
 - **`clear_run`** (`key`) — confirm both live: `fetchTicket(key)` is in the resolved set, and
   `gh pr list --head <branch> --state merged --json number,headRefName` run in `<main>`, with the `branch` in
   `<main>/.claude/notion-dev/runs/<key>.json`, names its merged pull request. Either is not so →

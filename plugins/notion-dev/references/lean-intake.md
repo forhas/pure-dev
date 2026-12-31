@@ -41,7 +41,7 @@ Save the full ticket source and metadata under the invocation directory. A next-
 may be reused only after identity and revision/freshness checks; live status and ownership
 are still checked before a write. Requirements come from this ticket, not from a knowledge
 bundle or epic recommendation. Check `## Blocked by` references against live resolved statuses.
-An in-progress ticket without our worktree is held elsewhere; do not claim it.
+An in-progress ticket without our worktree is held elsewhere; the claim below says by whom.
 Already resolved tickets are not reopened implicitly. If a ticket already has an OPEN or
 MERGED PR, use finalize for that PR instead of opening another implementation branch.
 
@@ -120,10 +120,17 @@ MSYS_NO_PATHCONV=1 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --p
 
 `MSYS_NO_PATHCONV=1` keeps Git Bash from rewriting a title that starts with `/` into a path.
 On an explicitly resolved lean resume add `--resume`. The helper serializes the claim with a
-kernel lock, checks ownership again, creates the worktree on a fresh branch, writes
-the ticket marker and retires the preflight marker. Save its returned paths, especially the
-possibly resumed runtime. A failed claim creates no Notion status change. Report
-`OUTCOME: claimed-elsewhere` only when evidence actually establishes competing ownership.
+kernel lock, claims the ticket on GitHub (one claim per ticket, on all machines), then creates the
+worktree on a fresh branch, writes the ticket marker and retires the preflight marker. The claim also
+marks the ticket as in progress. Save its returned paths, especially the
+possibly resumed runtime. Never reset a resumed branch.
+
+- Exit 1, `passed: false`: the ticket may not be taken and nothing was changed. Give `reason` as it is.
+  `claimed_elsewhere: true` is `OUTCOME: claimed-elsewhere`; anything else is a stop for the owner.
+- Exit 2: GitHub or Git failed. Stop with the error; a claim this call made was given back.
+- `--take-over`, only on the user's word: also takes a ticket another machine has, and goes on from the
+  last pushed commit of its branch. Give the user the result's `take_over` line.
+
 If Git succeeded but marker publication failed, preserve the worktree and inspect the partial
 claim; do not overwrite it or assume the multi-step operation was transactional.
 
@@ -133,27 +140,17 @@ discard or sweep it into a commit. Initialize dependencies and local config from
 examples as needed; missing ignored config/services are environment gaps, not code regressions.
 Do not copy secrets into logs or commit runtime artifacts.
 
-Through ticket-system `updateStatus` set `inProgress` and the started/branch record; use configured mappings.
-Then run `startEpic(id)` so the epic leaves Backlog with its first started child; report a
-`resolved` or failed result rather than stopping.
-For an epic, refresh its start brief under the existing `knowledge.py lock` start section,
-passing `LOCK_HELD: true`; release afterwards. Resolve interactive choices before taking locks.
-Use the lifecycle retrieval planner inline; do not dispatch another epic/dependency agent.
-If that advances the base, fetch and fast-forward a clean fresh ticket branch before coding.
-Never reset a resumed branch. A brief refresh failure is reported without claiming it succeeded.
-
 ## Session placement
 
-After the claim's primary writes (status, `startEpic`, the start brief) and before coding, move
-this session into the claim's worktree: `EnterWorktree` with `path: "$WORKTREE"`. The tab then
-shows the ticket branch and every command defaults there. Inside, the harness refuses git aimed
+After the claim and before coding, move this session into the claim's worktree: `EnterWorktree`
+with `path: "$WORKTREE"`. The tab then shows the ticket branch and every command defaults there. Inside, the harness refuses git aimed
 at the primary and compound git it cannot verify: run plain git from the worktree; primary state
 stays in `workflow.py`/`knowledge.py` helpers.
 `EnterWorktree` unavailable or refused → stay put and prefix worktree commands with `cd "$WORKTREE" &&`;
 say so once in the report.
 
 Leave before the primary is written again, with `ExitWorktree` and `action: "keep"`:
-before `references/record.md` and before a stop writes the brief.
+before `references/record.md`.
 Never `remove`: cleanup deletes it with `workflow.py remove-worktree`, refused from inside it.
 A session launched inside the worktree has nothing to exit: run cleanup as
 `cd "$REPO_ROOT" && python3 ... remove-worktree`, then use absolute paths only.

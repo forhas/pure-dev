@@ -13,7 +13,13 @@ import test_runtime as support
 from test_runtime import runtime, telemetry, ROOT, account_findings  # noqa: F401 -- re-exported
 
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
+import github
+import ticket_store
 import workflow
+
+
+def claim_run(case, *args, **more):
+    with case.board.online(): return workflow.claim(*args, **more)
 
 
 class LeanTests(unittest.TestCase):
@@ -33,7 +39,7 @@ class LeanTests(unittest.TestCase):
         directory = self.repo / ".claude"
         directory.mkdir(exist_ok=True)
         value = {"project": {"key": "TEST", "name": "Example"},
-                 "ticketSystem": {"databaseId": "fixture-db"}, "git": {"baseBranch": "main"},
+                 "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}, "git": {"baseBranch": "main"},
                  "verify": {"steps": [{"name": "check", "cmd": "printf checked"}]}}
         runtime.atomic_json(directory / "notion-dev.config.json", value)
         return value
@@ -282,15 +288,15 @@ class LeanTests(unittest.TestCase):
         subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
         self.run_git("remote", "add", "origin", str(remote))
         pending = workflow.preflight(self.repo, "fixture-session", True)
-        claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        claimed = claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         self.assertTrue(Path(claimed["worktree"]).is_dir())
         self.assertFalse(Path(pending["marker"]).exists())
         self.assertEqual(runtime.read_json(claimed["marker"])["session"], "invocation-1")
         other = workflow.preflight(self.repo, "second-host", True)
         with self.assertRaisesRegex(ValueError, "owned"):
-            workflow.claim(self.repo, other["marker"], "TEST-1", "different title", self.state, True)
+            claim_run(self, self.repo, other["marker"], "TEST-1", "different title", self.state, True)
         workflow.marker_update(claimed["marker"], "fixture-session", "implementation", "stopped", "explicit handoff")
-        resumed = workflow.claim(self.repo, other["marker"], "TEST-1", "different title", self.state, True)
+        resumed = claim_run(self, self.repo, other["marker"], "TEST-1", "different title", self.state, True)
         self.assertEqual(resumed["branch"], claimed["branch"])
         marker = runtime.read_json(resumed["marker"])
         self.assertEqual(marker["session"], "invocation-1")
@@ -332,7 +338,7 @@ class LeanTests(unittest.TestCase):
                        check=True, capture_output=True)
         self.run_git("remote", "add", "origin", str(remote))
         pending = workflow.preflight(self.repo, "host", True)
-        claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "TEST-1", self.state)
+        claimed = claim_run(self, self.repo, pending["marker"], "TEST-1", "TEST-1", self.state)
         self.assertTrue((Path(claimed["worktree"]) / "target-only.txt").is_file())
 
     def origin(self):
@@ -402,12 +408,12 @@ class LeanTests(unittest.TestCase):
         # Claiming over a legacy flow marker refuses with the same message, before any Git side effect.
         pending = workflow.preflight(self.repo, "host", True)
         with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
-            workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state, True)
+            claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state, True)
         self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
         fresh = self.root / "schema-4-new/state.json"
         runtime.atomic_json(fresh, {"schema": 4, "run": "fresh", "ticket": "TEST-5", "events": [], "workers": {}})
         with self.assertRaisesRegex(ValueError, retired.replace(".", r"\.")):
-            workflow.claim(self.repo, pending["marker"], "TEST-5", "A generic feature", fresh)
+            claim_run(self, self.repo, pending["marker"], "TEST-5", "A generic feature", fresh)
         self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
         # workflow.py entry points that read a runtime directly refuse it with the same message,
         # before a marker, lock or record payload is written.
@@ -428,7 +434,7 @@ class LeanTests(unittest.TestCase):
     def test_remove_worktree_refuses_from_inside_and_over_unsaved_work(self):
         self.config(); self.origin()
         pending = workflow.preflight(self.repo, "host", True)
-        claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        claimed = claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         tree = Path(claimed["worktree"])
         before = Path.cwd()
         try:
@@ -463,7 +469,7 @@ class LeanTests(unittest.TestCase):
         self.run_git("commit", "-q", "-m", "add submodule")
         self.origin()
         pending = workflow.preflight(self.repo, "host", True)
-        tree = Path(workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)["worktree"])
+        tree = Path(claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)["worktree"])
         subprocess.run(["git", "-C", str(tree), *allow, "submodule", "update", "-q", "--init"],
                        check=True, capture_output=True)
         # A repo may hide submodule changes from status; the removal check must not.
@@ -495,21 +501,26 @@ class LeanTests(unittest.TestCase):
     def test_a_run_claimed_on_the_other_platform_is_not_resumed_here(self):
         self.config(); self.origin()
         pending = workflow.preflight(self.repo, "first-host", True)
-        claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        claimed = claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         marker = runtime.read_json(claimed["marker"])
         marker["state"] = "stopped"
         marker["worktree"] = "/mnt/c/Users/someone/repo-worktrees/x" if os.name == "nt" else "C:\\Users\\someone\\repo-worktrees\\x"
         runtime.atomic_json(claimed["marker"], marker)
         other = workflow.preflight(self.repo, "second-host", True)
         with self.assertRaisesRegex(ValueError, "resume it from that platform"):
-            workflow.claim(self.repo, other["marker"], "TEST-1", "A generic feature", self.state, True)
+            claim_run(self, self.repo, other["marker"], "TEST-1", "A generic feature", self.state, True)
         with self.assertRaisesRegex(ValueError, "resume it from that platform"):
             workflow.resume_pr(self.repo, other["marker"], "TEST-1", self.state, claimed["worktree"], claimed["branch"])
+
+    def test_preflight_names_the_setup_a_project_without_tickets_needs(self):
+        config = self.config(); del config["tickets"]
+        runtime.atomic_json(self.repo / ".claude/notion-dev.config.json", config)
+        with self.assertRaisesRegex(ValueError, "/notion-dev:setup --from-notion"): workflow.preflight(self.repo, "host", True)
 
     def test_claim_rejects_wrong_ticket_before_git_side_effects(self):
         self.config(); pending = workflow.preflight(self.repo, "host", True)
         with self.assertRaisesRegex(ValueError, "another ticket"):
-            workflow.claim(self.repo, pending["marker"], "TEST-2", "another ticket", self.state)
+            claim_run(self, self.repo, pending["marker"], "TEST-2", "another ticket", self.state)
         self.assertFalse((self.repo.parent / (self.repo.name + "-worktrees")).exists())
 
     def facts(self):
@@ -753,7 +764,7 @@ class LeanTests(unittest.TestCase):
         # default, and prove each check rejects its own missing mechanism in a copy.
         contracts = {
             "commands/ticket.md": ["workflow.py\" verify", "references/record.md", "combined"],
-            "commands/next-task.md": ["OUTCOME: resolved", "## Blocked by", "A stop/failure ends this run", "result-write"],
+            "commands/next-task.md": ["OUTCOME: resolved", "tickets.py\" next <epic> --json", "A stop/failure ends this run", "result-write"],
             "commands/finalize.md": ["resume-pr", "--merged", "Missing verdicts remain unknown", "references/record.md"],
             "references/lean-intake.md": ["requirements` and `ready", "live status and ownership", "knowledge.py lock", "Never reset a resumed branch"],
             "skills/review-and-merge/SKILL.md": ["--match-head-commit", "merge-gate", "code_review", "correction-needed", "pr_gate.py\" check --project", "`passed: false` blocks", "review-findings.md", "reviewer-recovery.md"],
@@ -818,6 +829,182 @@ class LeanTests(unittest.TestCase):
                         with self.assertRaises(AssertionError): getattr(case, name)()
                 finally:
                     case.doCleanups()
+
+
+class ClaimTests(unittest.TestCase):
+    """One claim on GitHub for one ticket, made before anything in Git."""
+    run_git = LeanTests.run_git
+    config = LeanTests.config
+    origin = LeanTests.origin
+
+    def setUp(self):
+        support.RuntimeTests.build(self, "TEST-1")
+        self.config(); self.origin()
+        self.pending = workflow.preflight(self.repo, "host", True)["marker"]
+
+    def claim(self, **more):
+        return claim_run(self, self.repo, self.pending, "TEST-1", "A feature", self.state, **more)
+
+    def laptop(self, run="r9", **more):
+        """Another machine takes the ticket."""
+        with self.board.online():
+            store = ticket_store.Store(self.repo)
+            store.me = {"machine": "laptop", "checkout": "/home/dana/shop"}
+            store.claim("TEST-1", run, **more)
+
+    def push(self, branch, name, date="2026-12-30T10:00:00Z", start="main"):
+        """A commit that another machine pushed."""
+        there = self.root / "elsewhere"
+        git = lambda *args: subprocess.run(["git", "-C", str(there), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                                           check=True, capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": date})
+        if not there.exists():
+            subprocess.run(["git", "clone", "-q", str(self.root / "placement-origin.git"), str(there)], check=True, capture_output=True)
+        git("fetch", "-q", "origin"); git("checkout", "-q", "-B", branch, "origin/" + start)
+        (there / name).write_text(name + "\n", encoding="utf-8")
+        git("add", "."); git("commit", "-qm", name); git("push", "-q", "origin", branch)
+        return runtime.git(there, "rev-parse", "HEAD")
+
+    def git(self, *args): return runtime.git(self.repo, *args)
+
+    def snapshot(self): return self.git("for-each-ref"), self.git("worktree", "list", "--porcelain")
+
+    def held(self):
+        """(machine, run) of the claim on GitHub, or None; and whether the ticket is marked as in progress."""
+        with self.board.online(): store = ticket_store.Store(self.repo); store.load()
+        claim = store.claims.get("TEST-1")
+        return claim and (claim["machine"], claim["run"]), "in progress" in self.board.issue()["labels"]
+
+    def here(self, run="invocation-1"): return ticket_store.platform.node() or "this machine", run
+
+    def test_the_claim_names_the_run(self):
+        got = self.claim()
+        self.assertEqual(self.held(), (self.here(), True))
+        self.assertIn("is in progress on", got["claim"])
+        self.assertEqual(self.git("-C", got["worktree"], "rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
+
+    def test_held_elsewhere_stops_before_git(self):
+        self.laptop(); before = self.snapshot()
+        got = self.claim()
+        self.assertEqual((got["passed"], got["claimed_elsewhere"]), (False, True))
+        self.assertRegex(got["reason"], r"TEST-1 is in progress on laptop since 2\d{3}-\d\d-\d\d \d\d:\d\d: go on there, or take it over")
+        self.assertEqual((self.snapshot(), self.held()), (before, (("laptop", "r9"), True)))
+        self.assertTrue(Path(self.pending).exists())
+        self.assertFalse((self.repo / ".claude/notion-dev/runs/TEST-1.json").exists())
+
+    def test_exit_codes_of_a_refusal_and_of_no_github(self):
+        self.laptop()
+        def cli():
+            return subprocess.run([sys.executable, workflow.__file__, "claim", "--project", str(self.repo), "--preflight", self.pending,
+                                   "--ticket", "TEST-1", "--title", "x", "--state", str(self.state)], capture_output=True,
+                                  encoding="utf-8", env={**os.environ, **self.board.world.env()})
+        refused = cli()
+        self.assertEqual((refused.returncode, json.loads(refused.stdout)["claimed_elsewhere"]), (1, True), refused.stderr)
+        self.board.world.signed_out, before = True, self.snapshot()
+        away = cli()
+        self.assertEqual((away.returncode, away.stdout), (2, ""))
+        self.assertIn("gh auth login", json.loads(away.stderr)["error"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_text_the_owner_did_not_accept_stops_before_git(self):
+        self.board.change(body="Something else"); before = self.snapshot()
+        got = self.claim()
+        self.assertEqual((got["passed"], got["claimed_elsewhere"]), (False, False))
+        self.assertIn("changed since it was accepted", got["reason"])
+        self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
+
+    def test_a_failed_worktree_gives_back_only_a_claim_of_this_call(self):
+        self.run_git("branch", "ticket/TEST-1-a-feature"); self.run_git("fetch", "-q", "origin"); before = self.snapshot()
+        with self.assertRaises(subprocess.CalledProcessError): self.claim()
+        self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
+        with self.board.online(): ticket_store.Store(self.repo).claim("TEST-1", "crashed")
+        with self.assertRaises(subprocess.CalledProcessError): self.claim()
+        self.assertEqual((self.snapshot(), self.held()), (before, (self.here("crashed"), True)))
+        self.run_git("branch", "-D", "ticket/TEST-1-a-feature")
+        self.assertFalse(self.claim()["resumed"])
+
+    def test_a_claim_that_cannot_be_given_back_is_named(self):
+        self.run_git("branch", "ticket/TEST-1-a-feature")
+        with patch.object(ticket_store.Store, "release", side_effect=github.Unavailable("no network")), \
+                self.assertRaisesRegex(ValueError, "already exists.*claim of TEST-1 may still be on GitHub.*no network"): self.claim()
+
+    def test_take_over_goes_on_from_the_last_pushed_commit(self):
+        self.push("ticket/TEST-1-first-try", "old", "2026-12-29T10:00:00Z")
+        head = self.push("ticket/TEST-1-cart", "new")
+        self.push("ticket/TEST-10-other", "ten", "2026-12-31T10:00:00Z")
+        self.laptop()
+        got = self.claim(take_over=True)
+        self.assertEqual((got["branch"], self.git("-C", got["worktree"], "rev-parse", "HEAD")), ("ticket/TEST-1-cart", head))
+        self.assertEqual(runtime.read_json(got["marker"])["branch"], "ticket/TEST-1-cart")
+        for part in ("ticket/TEST-1-cart", head[:9], "not pushed"): self.assertIn(part, got["take_over"])
+        self.assertEqual(self.held(), (self.here(), True))
+
+    def test_take_over_without_a_pushed_branch_starts_from_the_base(self):
+        self.laptop()
+        got = self.claim(take_over=True)
+        self.assertEqual(self.git("-C", got["worktree"], "rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
+        for part in ("no pushed branch", "origin/main", "not pushed"): self.assertIn(part, got["take_over"])
+
+    def test_take_over_keeps_what_is_here(self):
+        branch = "ticket/TEST-1-cart"
+        self.push(branch, "one"); self.run_git("fetch", "-q", "origin"); self.run_git("branch", "--no-track", branch, "origin/" + branch)
+        head = self.push(branch, "two", start=branch); self.laptop()
+        # Checked out here, or with commits nobody pushed: it stops while the claim is still the laptop's.
+        busy = self.root / "busy"; self.run_git("worktree", "add", "-q", str(busy), branch)
+        for part in ("checked out in", "never pushed"):
+            before = self.snapshot()
+            with self.assertRaisesRegex(ValueError, part): self.claim(take_over=True)
+            self.assertEqual((self.snapshot(), self.held()), (before, (("laptop", "r9"), True)))
+            if part == "checked out in":
+                (busy / "mine").write_text("mine", encoding="utf-8")
+                self.git("-C", str(busy), "add", "."); self.git("-C", str(busy), "commit", "-qm", "mine")
+                self.run_git("worktree", "remove", "--force", str(busy))
+        self.run_git("branch", "-f", branch, branch + "~1")
+        got = self.claim(take_over=True)
+        self.assertEqual((got["branch"], self.git("rev-parse", branch)), (branch, head))
+        self.assertTrue((Path(got["worktree"]) / "two").is_file())
+
+    def test_a_failure_after_the_worktree_leaves_the_branch_that_was_here(self):
+        branch = "ticket/TEST-1-cart"
+        self.push(branch, "one"); self.run_git("fetch", "-q", "origin")
+        for local in (False, True):
+            if local: self.run_git("branch", "--no-track", branch, "origin/" + branch)
+            before = self.snapshot()
+            with patch.object(workflow, "init_submodules", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+                self.claim(take_over=True)
+            self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
+
+    def test_a_run_whose_ticket_was_taken_over_is_not_resumed(self):
+        mine = self.claim(); tree = Path(mine["worktree"])
+        self.git("-C", str(tree), "push", "-q", "origin", mine["branch"])
+        self.laptop(take_over=True)
+        head = self.push(mine["branch"], "more", start=mine["branch"])
+        workflow.marker_update(mine["marker"], "host", "implementation", "stopped", "handoff")
+        self.pending = workflow.preflight(self.repo, "second", True)["marker"]
+        self.assertTrue(self.claim(resume=True)["claimed_elsewhere"])
+        self.assertEqual(runtime.read_json(mine["marker"])["state"], "stopped")
+        (tree / "more").write_text("mine\n", encoding="utf-8")     # in the way of the pushed commit
+        got = self.claim(resume=True, take_over=True)
+        self.assertEqual((tree / "more").read_text(encoding="utf-8"), "mine\n")
+        self.assertRegex(got["take_over"], "commits that are not in this worktree")
+        (tree / "more").unlink()
+        workflow.marker_update(mine["marker"], "second", "implementation", "stopped", "handoff")
+        self.pending = workflow.preflight(self.repo, "third", True)["marker"]
+        got = self.claim(resume=True, take_over=True)
+        self.assertEqual((got["resumed"], self.git("-C", str(tree), "rev-parse", "HEAD")), (True, head))
+        self.assertEqual(self.held(), (self.here(), True))
+
+    def test_giving_the_claim_back_never_stops_the_caller(self):
+        self.claim()
+        self.board.world.fail_next = 99
+        with self.board.online(): said = workflow.release_claim(self.repo, "TEST-1")
+        self.board.world.fail_next = 0
+        for part in ("claim of TEST-1 may still be on GitHub", "Run this command again", "tickets move TEST-1 ready"): self.assertIn(part, said)
+        for _ in range(2):
+            with self.board.online(): self.assertIn("TEST-1 can start", workflow.release_claim(self.repo, "TEST-1"))
+            self.assertEqual(self.held(), (None, False))
+        self.laptop()
+        with self.board.online(): self.assertIn("nothing was released", workflow.release_claim(self.repo, "TEST-1"))
+        self.assertEqual(self.held(), (("laptop", "r9"), True))
 
 
 if __name__ == "__main__":

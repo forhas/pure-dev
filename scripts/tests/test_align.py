@@ -5,11 +5,15 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from test_card import SCRIPTS, Repo, iso, run, write
 from test_facts_card import FAKE_GH
 import align
 import card
+import fake_github
+import ticket_model
+from ticket_store import Store
 import workflow
 
 NAME = "fix-0123456789.json"
@@ -134,6 +138,27 @@ class DismissTests(Repo):
                     self.dismiss()
                 self.assertEqual(self.state(), before)
                 self.assertTrue(self.tree.exists())
+
+    def test_the_claim_is_given_back_also_by_a_second_try(self):
+        found = {"state": "MERGED", "headRefOid": self.head, "headRefName": "ticket/STO-5-x"}
+        world = fake_github.World(Path(self.temp.name) / "github.json")
+        body = "Sell."
+        number = world.add_issue("[STO-5] Cart", body)
+        world.add_comment(number, ticket_model.marker("accept", ticket_model.fingerprint("[STO-5] Cart", body)))
+        write(self.root / ".claude/notion-dev.config.json", json.dumps(
+            {"project": {"key": "STO"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}}))
+        claims = lambda: [ref for ref in world.load()["refs"] if "claims" in ref]
+        with mock.patch.dict(os.environ, world.env()), mock.patch.object(workflow, "gh_values", return_value=[found]):
+            Store(self.root).claim("STO-5", "r1")
+            self.stopped()
+            world.signed_out = True
+            result = self.dismiss()
+            self.assertEqual((self.state()["state"], result["worktree_removed"], len(claims())), ("dismissed", True, 1))
+            self.assertIn("claim of STO-5 may still be on GitHub", result["claim"])
+            world.signed_out, before = False, self.state()
+            for _ in range(2):
+                self.assertIn("STO-5 can start", self.dismiss()["claim"])
+                self.assertEqual((claims(), self.state()), ([], before))
 
     def test_a_missing_run_is_refused(self):
         with self.assertRaises(workflow.Invalid):

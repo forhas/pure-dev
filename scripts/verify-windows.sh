@@ -28,7 +28,7 @@ assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe record
   "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
 assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
   "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
-for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md skills/epic-doc/references/refresh.md; do
+for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
   n=$(total_lines "$ND/$f")
   case "$f" in commands/ticket.md|commands/next-task.md|commands/finalize.md)
     assert_has "$f: interpreter comes from configuration" "$ND/$f" 'knowledge.python'
@@ -48,15 +48,8 @@ assert_present "knowledge.py: the iwe capture decodes the child's output as \`en
 assert_has "knowledge.py: a vanished lock directory has its own handler, never the retry" "$KPY" 'except FileNotFoundError:'
 assert_has "knowledge.py: only a \`PermissionError\` retries the release rename" "$KPY" 'except PermissionError:'
 assert_present "knowledge.py: the retry re-reads the owner before renaming again" "$KPY" "$KI0" "$KPYL" '_read_owner\(d\).get\("run"\) != a.run'
-# A line-based diff of the brief is a Windows defect, not a nicety. Git for Windows checks
-# the brief out CRLF while knowledge.py forces LF on stdout, so `diff` reports 100% changed
-# whatever the repair — measured as `1,137c1,137` in a client run, ~5k tokens to report a
-# two-line drift. The file is hard-wrapped, so each assertion matches inside one line.
-ED=$(instruction_view epic-doc); EDL=$(total_lines "$ED")
-assert_present "epic-doc: the brief's change list is the stderr listing, never a diff of the rendered brief" \
-  "$ED" 1 "$EDL" 'Never diff the rendered brief against the old one to see what changed'
-assert_present "epic-doc: a CRLF checkout against LF stdout is why a line diff reports every line" \
-  "$ED" 1 "$EDL" 'CRLF \(`core\.autocrlf=true`\) while `knowledge\.py` forces LF on its stdout'
+ED=$(instruction_view epic-doc)
+assert_present "knowledge.py: taking the plan out of a brief writes bytes (\`wb\`), so its line ends stay on Windows" "$KPY" "$(find_line "$KPY" 1 "$KPYL" '^def cmd_brief_plan_out')" "$(find_line "$KPY" 1 "$KPYL" '^def cmd_epic_goal')" 'open\(a[.]brief, "wb"\)'
 
 assert_has "gitattributes: LF everywhere" .gitattributes '* text=auto eol=lf'
 assert_has "workflow: a windows-latest job runs the harnesses under bash" "$WF" 'runs-on: windows-latest'

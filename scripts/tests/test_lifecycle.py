@@ -13,93 +13,9 @@ import test_boundaries as support
 import test_runtime
 import test_review_repair as repair
 from test_lean_workflow import runtime, workflow, ROOT
-import knowledge
 import recording
 import review_inputs
 import specs
-
-
-class RetrievalTests(unittest.TestCase):
-    def state(self):
-        return {"boundary": "live-1", "epic": {"key": "TEST-100", "status_class": "open"},
-                "children": [{"key": "TEST-" + str(i), "id": i, "title": "Task " + str(i),
-                              "status_class": "open", "blocked_by": []} for i in range(1, 26)]}
-
-    def test_lifecycle_never_requests_sibling_bodies_or_implies_readiness(self):
-        value = knowledge.retrieval_plan(self.state())
-        self.assertEqual(value['fetch'], [])
-        self.assertTrue(all(not c['dependencies_known'] for c in value['state']['children']))
-        self.assertIsNone(knowledge.derive_next(value['state'], set())[3])
-
-    def test_selection_requests_one_candidate_not_twenty_five(self):
-        result = knowledge.retrieval_plan(self.state(), 'select')
-        self.assertEqual([r['key'] for r in result['fetch']], ['TEST-1'])
-        self.assertIsNone(result['candidate'])
-
-    def test_revision_and_boundary_are_required_for_dependency_reuse(self):
-        state = self.state(); child = state['children'][0]
-        child.update(dependencies_known=True, content_revision='r2', dependency_revision='r1')
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['fetch'][0]['key'], 'TEST-1')
-        child['dependency_revision'] = 'r2'
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['candidate'], 'TEST-1')
-        child.pop('content_revision'); child['checked_boundary'] = 'live-1'
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['candidate'], 'TEST-1')
-        state['boundary'] = 'after-write'
-        self.assertIsNone(knowledge.retrieval_plan(state, 'select')['candidate'])
-
-    def test_blocked_external_dependency_and_claimed_children_are_not_eligible(self):
-        state = self.state(); child = state['children'][0]
-        child.update(dependencies_known=True, checked_boundary='live-1', blocked_by=['EXT-9'])
-        result = knowledge.retrieval_plan(state, 'select')
-        self.assertEqual(result['fetch'][0]['kind'], 'status')
-        state['external_statuses'] = {'EXT-9': 'open'}
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['fetch'][0]['key'], 'TEST-2')
-        state['external_statuses']['EXT-9'] = 'resolved'
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['candidate'], 'TEST-1')
-        child['status_class'] = 'in_progress'
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['fetch'][0]['key'], 'TEST-2')
-
-    def test_threads_stops_and_brief_order_survive_progressive_selection(self):
-        state = self.state(); state.update(thread_blocked=['TEST-3'], stopped_keys=['TEST-4'],
-                                         candidate_order=['TEST-3', 'TEST-4', 'TEST-8'])
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['fetch'][0]['key'], 'TEST-8')
-        state['epic']['status_class'] = 'resolved'
-        self.assertEqual(knowledge.retrieval_plan(state, 'select')['fetch'], [])
-
-    def test_unavailable_reads_do_not_create_an_infinite_fetch_loop(self):
-        state = self.state(); state['unavailable_keys'] = ['TEST-' + str(i) for i in range(1, 26)]
-        result = knowledge.retrieval_plan(state, 'select')
-        self.assertEqual(result['fetch'], [])
-        self.assertIsNone(result['candidate'])
-        self.assertEqual(result['state']['epic']['status_class'], 'open')
-
-    def test_malformed_optional_key_lists_are_malformed_state(self):
-        for field, value in (('candidate_order', None), ('stopped_keys', [['TEST-1']]), ('unavailable_keys', 'TEST-1'),
-                             ('thread_blocked', [['TEST-1']])):
-            state = self.state(); state[field] = value
-            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
-                knowledge.retrieval_plan(state, 'select')
-
-    def test_progressive_next_exits_two_on_duplicate_children(self):
-        state = self.state(); state['children'].append(dict(state['children'][0]))
-        import tempfile
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); root = Path(temp.name)
-        path = root / 'dup state.json'; path.write_text(json.dumps(state), encoding='utf-8')
-        brief = root / 'brief.md'; brief.write_text('# brief\n', encoding='utf-8')
-        proc = subprocess.run([sys.executable, str(ROOT / 'plugins/notion-dev/scripts/knowledge.py'), 'next',
-                               '--brief', str(brief), '--state', str(path), '--progressive'],
-                              capture_output=True, encoding='utf-8')
-        self.assertEqual(proc.returncode, 2, proc.stderr)
-        self.assertEqual(proc.stdout, '')
-
-    def test_cli_and_unknown_as_ready_mutation(self):
-        original = knowledge.retrieval_plan
-        def broken(*args, **kwargs):
-            value = original(*args, **kwargs)
-            for c in value['state']['children']: c['dependencies_known'] = True
-            return value
-        with patch.object(knowledge, 'retrieval_plan', side_effect=broken):
-            with self.assertRaises(AssertionError): self.test_lifecycle_never_requests_sibling_bodies_or_implies_readiness()
 
 
 class LifecycleTests(unittest.TestCase):
@@ -394,9 +310,6 @@ class LifecycleTests(unittest.TestCase):
         plugin = ROOT / 'plugins/notion-dev'
         for name, text in [('commands/finalize.md', 'workflow.py resume-view'),
                            ('references/boundaries.md', 'review-inputs --state'),
-                           ('skills/epic-doc/references/refresh.md', '--purpose lifecycle'),
-                           ('skills/epic-doc/references/schedule.md', '--purpose select'),
-                           ('skills/epic-doc/references/bootstrap.md', 'lifecycle retrieval planner'),
                            ('skills/epic-update/references/approved-followup.md', 'reconciles its\nexisting child journal'),
                            ('skills/epic-update/SKILL.md', 'references/approved-followup.md')]:
             source = (plugin / name).read_text(encoding='utf-8')
@@ -421,14 +334,11 @@ class LifecycleTests(unittest.TestCase):
         with patch.object(review_inputs, 'github', return_value={**observed, 'body': 'different'}):
             with self.assertRaisesRegex(ValueError, 'this session'): review_inputs.check(self.state, self.repo, key)
 
-    def test_cli_handoff_and_retrieval_are_utf8_and_read_only(self):
-        value = RetrievalTests().state(); value['children'][0]['title'] = 'café'
-        source = self.root / 'live state.json'; runtime.atomic_json(source, value)
-        for script, args in [('workflow', ['resume-view', '--state', str(self.state)]),
-                             ('knowledge', ['retrieval-plan', '--state', str(source)])]:
-            result = subprocess.run([sys.executable, str(ROOT / 'plugins/notion-dev/scripts' / (script + '.py'))] + args, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8'))
-            json.loads(result.stdout.decode('utf-8')); self.assertNotIn(b'\r\n', result.stdout)
+    def test_cli_handoff_is_utf8_with_lf(self):
+        script = str(ROOT / 'plugins/notion-dev/scripts/workflow.py')
+        result = subprocess.run([sys.executable, script, 'resume-view', '--state', str(self.state)], capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8'))
+        json.loads(result.stdout.decode('utf-8')); self.assertNotIn(b'\r\n', result.stdout)
 
 
 class FactTests(unittest.TestCase):

@@ -36,11 +36,10 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    updates only that section, preserving other content and concurrent edits.
    No child-list query error may be treated as an empty, completed epic.
 4. **The goal decides closure, not the child count.** Run (configured `knowledge.python`)
-   `knowledge.py epic-goal --brief <brief from origin/<epicBranch>> --state <live-state.json>
-   --log <epic body with this entry's lines> --window <convergence.rateWindow> --threshold
+   `knowledge.py epic-goal --epic <KEY>-<n> --brief <brief from origin/<epicBranch>> --window <convergence.rateWindow> --threshold
    <convergence.rateThreshold> --budget <convergence.briefBudget> --retrieve-budget
    <knowledge.retrieveBudget> --retrieve-share <convergence.briefRetrieveShare>` (omit a flag whose key
-   is unset) over the live child list from step 3. **Before evaluating closure**, apply any
+   is unset). It reads the goal, the tickets and the log from GitHub. **Before evaluating closure**, apply any
    spec/decision change from THIS resolution to an in-memory brief with `Re-scope pending`;
    epic-doc record persists that same thread in its existing commit. A
    `recommendation: rescope` vetoes closure and re-home, even with `goal: met` or all children
@@ -50,8 +49,7 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    holds the epic open. With an empty `rehome` list, close exactly as the fallback does, in
    either mode. With children to re-home, interactive runs propose closing the epic and
    the single re-home batch below; non-interactive runs do not close — they record `goal met`
-   in the resolution entry, and `## Next` renders the goal-met form so next-task stops
-   recommending this epic's children. `open`/`invalid` leave the epic open (report an
+   in the resolution entry, and next-task then selects none of this epic's children. `open`/`invalid` leave the epic open (report an
    `invalid` list as an open thread to repair). `undefined` (no `Done when:` list, or one
    naming no ticket) keeps the
    fallback: close only when every child is in the configured resolved set. In every case the

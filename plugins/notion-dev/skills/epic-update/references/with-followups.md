@@ -104,7 +104,7 @@ The mirror is refreshed only on resolution, so between resolutions it lags reali
 memory before evaluation. `recommendation: rescope` vetoes closure and re-home on this path
 too, even when all children resolved; the existing record commit persists the pending thread.
 
-**Goal first.** When the brief has a `Done when:` list, SKILL.md step 4's `knowledge.py
+**Goal first.** When the epic has a `Done when:` list, SKILL.md step 4's `knowledge.py
 epic-goal` decides instead of condition 1: `goal: met` replaces "every child resolved" (the
 open non-goal children are re-home candidates, closed over only after the user confirms the
 re-home batch; non-interactive records `goal met` and does not close; with no re-home

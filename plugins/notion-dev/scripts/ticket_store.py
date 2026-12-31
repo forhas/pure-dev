@@ -41,6 +41,8 @@ ACTIVITY = """query Activity($owner:String!,$name:String!,$cursor:String){reposi
 # Changes a reference only if it is still at beforeOid; NO_COMMIT as afterOid deletes it.
 UPDATE_REFS = """mutation UpdateRefs($repository:ID!,$refs:[RefUpdate!]!){
   updateRefs(input:{repositoryId:$repository,refUpdates:$refs}){clientMutationId}}"""
+NOT_SET_UP = ("This project does not keep its tickets on GitHub yet: run /notion-dev:setup, "
+              "or /notion-dev:setup --from-notion to move them there.")
 BRANCH_RE = re.compile(r"ticket/(" + model.KEY + r")(?:-|$)")
 TYPES = ("feature", "bug", "improvement", "research", "internal")
 MOVES = ("to-decide", "ready", "in-progress", "merged", "dropped")
@@ -117,8 +119,7 @@ class Store:
         settings = config(self.root)
         tickets, key = dictionary(settings.get("tickets")), dictionary(settings.get("project")).get("key")
         if not (key and tickets.get("owner") and re.match(r"[\w.-]+/[\w.-]+$", str(tickets.get("repo")))):
-            raise Refused("This project does not keep its tickets on GitHub yet: run /notion-dev:setup, "
-                          "or /notion-dev:setup --from-notion to move them there.")
+            raise Refused(NOT_SET_UP)
         self.settings = {"repo": tickets["repo"], "owner": tickets["owner"], "key": key,
                          "delivers": bool(tickets.get("delivers"))}
         # Git Bash and WSL share the machine's name but not the checkout's path.
@@ -155,6 +156,18 @@ class Store:
             self._compose()
         self._save()
         return {"ticket": self._row(ticket["number"]), "text": self._text(ticket)}
+
+    def epic(self, key):
+        """An epic as `knowledge.py epic-goal` reads it: its text, its tickets in order and its log."""
+        shown = self.show(key)
+        ticket = shown["ticket"]
+        if not ticket["is_epic"]:
+            raise Refused("%s is not an epic." % self._name(ticket))
+        inside = model.in_order(self.board, ticket["key"])
+        return {"epic": {"key": ticket["key"], "status_class": "open" if ticket["open"] else "resolved"},
+                "children": [{"key": t["key"], "title": t["title"], "status_class": model.status_class(t)}
+                             for t in inside], "body": self.by_number[ticket["number"]]["body"],
+                "log": "\n\n".join(c["text"] for c in shown["text"]["comments"] if c["kind"] == "epic-log")}
 
     def fresh(self, number):
         """One ticket as GitHub has it now, with its `body` and `on_hold` (by label or by text). One call,

@@ -18,6 +18,7 @@ from unittest.mock import patch
 import test_lean_workflow as lean
 from test_lean_workflow import runtime, workflow, ROOT
 from test_runtime import after_begin
+import ticket_store
 
 
 class HandoffTests(unittest.TestCase):
@@ -319,6 +320,21 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resume explicitly"):
             self.prepare("probe")
 
+    def test_completion_gives_the_claim_back_and_never_waits_for_github(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)       # the marker's checkout
+        runtime.atomic_json(self.root / ".claude/notion-dev.config.json", runtime.read_json(self.board.config))
+        marker, claims = self.completion_fixture(), lambda: [r for r in self.board.world.load()["refs"] if "claims" in r]
+        with self.board.online():
+            ticket_store.Store(self.root).claim("TEST-1", "invocation-1")
+            self.board.world.fail_next = 99
+            done = workflow.complete(self.state, marker, "host")
+            self.assertTrue(done["passed"]); self.assertIn("may still be on GitHub", done["claim"])
+            self.assertEqual((runtime.read_json(marker)["state"], len(claims())), ("complete", 1))
+            self.board.world.fail_next = 0
+            for _ in range(2):
+                self.assertNotIn("still", workflow.complete(self.state, marker, "host")["claim"])
+                self.assertEqual(claims(), [])
+
     def test_init_always_creates_schema_five_and_never_downgrades_a_resume(self):
         # 2.0.0 removed `init --legacy`: every new invocation has the current schema; re-init resumes it.
         lean_path = self.root / "new-lean/state.json"
@@ -362,23 +378,19 @@ class HandoffTests(unittest.TestCase):
         self.assertLess(size, 11000)
         mandatory = ["skills/knowledge/SKILL.md", "skills/knowledge/references/common.md",
                      "skills/knowledge/references/retrieve.md", "skills/epic-doc/SKILL.md",
-                     "skills/epic-doc/references/schedule.md", "skills/epic-doc/references/parse.md",
+                     "skills/epic-doc/references/parse.md",
                      "skills/ticket-system/SKILL.md", "skills/ticket-system/references/config.md",
                      "skills/ticket-system/references/query.md", "skills/ticket-system/references/fetch-ticket.md",
                      "skills/ticket-system/references/list-children.md"]
         self.assertLess(sum((plugin / p).stat().st_size for p in mandatory), 70000)
         next_task = (plugin / "commands/next-task.md").read_text(encoding="utf-8")
-        self.assertIn("schedule(<epic-id>)", next_task)
+        self.assertIn('/scripts/tickets.py" next <epic>', next_task)
         self.assertNotIn("retrieve(<epic-id>)", next_task)
         retrieve = (plugin / "skills/knowledge/references/retrieve.md").read_text(encoding="utf-8")
         self.assertIn('skills/epic-doc/references/parse.md', retrieve)
         self.assertIn('knowledge.py" retrieve --project', retrieve)
         self.assertNotIn('## `capture', retrieve)
         self.assertNotIn('## `migrate', retrieve)
-        schedule = (plugin / "skills/epic-doc/references/schedule.md").read_text(encoding="utf-8")
-        self.assertIn("full candidate ticket", schedule)
-        self.assertIn("live resolved statuses", schedule)
-        self.assertIn("dependency may be outside", schedule)
 
     @unittest.skipUnless(shutil.which("iwe"), "iwe integration is exercised in both full CI jobs")
     def test_targeted_retrieval_retains_sibling_history_and_release_constraints(self):
@@ -445,8 +457,7 @@ class HandoffTests(unittest.TestCase):
 
     def test_instruction_guards_reject_their_own_removal(self):
         guards = {
-            "skills/epic-doc/references/schedule.md": ["full candidate ticket", "live resolved statuses", "dependency may be outside", "Fetch candidates progressively"],
-            "skills/epic-doc/references/record.md": ["dependencies_known: false", "external_statuses"],
+            "commands/next-task.md": ["tickets.py\" next <epic> --json", "never accept one"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
             "commands/create-task.md": ["--reviewed-followup", "Every implementation-", "only the missing questions"],
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],

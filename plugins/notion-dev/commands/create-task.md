@@ -7,8 +7,7 @@ argument-hint: "[--non-interactive] [--context-file=<path>] [--reviewed-followup
 
 Already-approved lean recording follow-ups use epic-update's `references/approved-followup.md`
 directly, without loading this general elaboration workflow. General creation, incomplete
-findings and legacy recovery retain this command. Standalone brief refresh uses the progressive
-lifecycle planner, never a scan of every unresolved child body.
+findings and legacy recovery retain this command.
 
 Create or elaborate a ticket in the configured ticket system.
 
@@ -64,7 +63,7 @@ This is deliberate. When `/notion-dev:ticket` or `/notion-dev:finalize` files a 
 - `.claude/notion-dev.config.json` exists and has `ticketSystem` configured.
 - The source named in the arg is listed in `inputSources`; if not, abort and tell the user to add it via `/notion-dev:init`.
 - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" check --root <primary checkout>` fails → stop with its line.
-- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded), and in every `primary_sync.py` line.
+- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded).
 
 ---
 
@@ -271,7 +270,7 @@ Invoke `notion-dev:ticket-system`:
 
 Capture the returned `{ id, url }`.
 
-Then continue at `#### Both paths — mark the brief`.
+Then continue at Phase 4.
 
 #### Mission path (two-pass)
 
@@ -320,12 +319,6 @@ for task in mission.tasks:
 ```
 
 If Pass 1 fails partway, report what succeeded (with IDs/URLs) and stop before Pass 2 — leave the partial state for the user to investigate. Do not attempt rollback.
-
-#### Both paths — mark the brief
-
-**Mark the brief — the `create` section.** `<run id>` = `create-task-$(date -u +%Y%m%dT%H%M%SZ)-<4 hex>` (e.g. `create-task-20260915T101500Z-a3f9`; the hex from `head -c2 /dev/urandom | od -An -tx1 | tr -dc '0-9a-f'`), generated once at the start of this command for its take and release. Record `REPO_ROOT` (the first path of `git worktree list`); read `knowledge.dir` (default `knowledge`) and `<epicBranch>` (`git.prTargetBranch`, falling back to `git.baseBranch`) from `$REPO_ROOT/.claude/notion-dev.config.json`; `git -C $REPO_ROOT fetch origin <epicBranch>`. When `parent` was set: skip, saying why, when invoked with `LOCK_HELD` (it is `epic-update` filing follow-ups; the enclosing `record` recomputes `## Next` moments later), when `git -C $REPO_ROOT ls-tree -r --name-only origin/<epicBranch> -- <knowledge.dir>/epic/` lists no `<KEY>-<n>-*.md` for the epic (no brief yet — bootstrap will list this ticket), or when `git -C $REPO_ROOT status --porcelain` shows a tracked modification outside `/notion-dev:ticket`'s exempt paths. Otherwise: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section create --wait 600 --lock-only` (exit 1 → skip, record `lock-timeout:primary`), invoke the `notion-dev:epic-doc` skill, operation `refresh(<epic-id>, create <key>)`, passing `REPO_ROOT`, `<epicBranch>` and `LOCK_HELD`.
-
-Then `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`. Best-effort: `failed` → `partial:epic-doc`; the report's epic line gains ` · brief: refreshed | unchanged | skipped (<why>) | failed`. For a mission, one `refresh create <key>` per created task, inside one take/release.
 
 ---
 

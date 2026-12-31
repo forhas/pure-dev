@@ -102,7 +102,7 @@ failure-mode classes, figure units and spec citations, generated paths for filin
 label-based follow-up routing (so a launch-gating finding is not un-parented), meta-work off
 product epics, and a brief budget checked against the retrieve budget. Three generic efficiency
 gaps are addressed: declared fold targets are checked at intake, follow-ups carry their surface and
-dependencies into the next `## Next`, and a spec or decision change triggers the re-scope pass.
+dependencies into the next selection, and a spec or decision change triggers the re-scope pass.
 
 **Cost.** No review seat, round or base commit is added. `references/scope.md` grows ~3.1 KB and
 is loaded only at the stages that need it; the entry points are unchanged. The fold scan adds one
@@ -117,11 +117,11 @@ brief at the filing boundary instead.
 ## Epic convergence (0.44.0)
 
 **What changed.** `references/scope.md` lists each rule and the helper that enforces it:
-goal-based closure (`knowledge.py epic-goal`, the goal-met `## Next` form), `blocks_goal` on
+goal-based closure (`knowledge.py epic-goal`), `blocks_goal` on
 every filed follow-up with non-goal work routed off the epic, mandatory-absorb and size rules
 in `judge-findings`, verified-fact follow-ups and intake premise checks, artifact-bound PR
 figures and a prose-rewrite cap, the follow-up rate breaker, a release-obligation ledger, a
-brief budget and deferred claim-only refreshes. The evaluation fixture gains a sibling
+brief budget. The evaluation fixture gains a sibling
 defect that a one-site fix leaves behind.
 
 **What it does not change.** Review seats, golden tests, requirement coverage and the merge

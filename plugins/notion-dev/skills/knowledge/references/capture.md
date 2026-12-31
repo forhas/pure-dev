@@ -135,7 +135,7 @@ through `## The write path`, with the two subjects above and the pathspec `-- <k
 Load `skills/epic-doc/references/write-path.md` for
 steps 1 (lock), 2 (establish the base), 4 (push, converge on rejection, never `--force`) and 5
 (unlock) run around it exactly as the write path states them. `capture` re-derives on a rejected
-push exactly as `refresh` does, and under `--branch` there is no push. The caller's `LOCK_HELD` is
+push, and under `--branch` there is no push. The caller's `LOCK_HELD` is
 passed through.
 
 **Either failure of this step records `partial:knowledge-capture`** per `notion-dev:issue-log` —

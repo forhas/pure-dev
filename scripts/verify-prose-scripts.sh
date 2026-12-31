@@ -42,7 +42,7 @@ PS=$ND/scripts/primary_sync.py
 unit test_primary_sync "lock then fetch/checkout/ff-pull, release on a failed take, re-entrant and --held keep the lock, idempotent release, CLI"
 TAKE='scripts/primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section '
 REL='scripts/primary_sync\.py" release --project "\$REPO_ROOT" --session <run id>'
-for site in commands/knowledge.md:3 commands/new-info.md:1 commands/create-task.md:1 skills/epic-doc/references/write-path.md:1; do
+for site in commands/knowledge.md:3 commands/new-info.md:1 skills/epic-doc/references/write-path.md:1; do
   f=$ND/${site%%:*}; n=${site##*:}
   assert_count "$f: \`primary_sync.py\` \`take\` replaces lock, checkout and pull ($n)" "$f" 1 "$(total_lines "$f")" "$TAKE" "$n"
   assert_count "$f: \`primary_sync.py\` \`release\` ($n)" "$f" 1 "$(total_lines "$f")" "$REL" "$n"
@@ -158,7 +158,7 @@ assert_present "capture cites the PR only for a refused source, never \`--no-ver
 assert_present "create-ops: a bare file name ending in \`.md\` is written as inline code" "$DRY_ND/skills/ticket-system/references/create-ops.md" 1 "$(total_lines "$DRY_ND/skills/ticket-system/references/create-ops.md")" \
   'bare file name ending in `[.]md`'
 assert_present "claim initialises submodules through \`init_submodules\`" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
-  '^            submodules = init_submodules[(]worktree[)]$'
+  '^                submodules = init_submodules[(]worktree[)]$'
 assert_present "release-metrics takes \`--workflow\` for the catch-up script" "scripts/analysis/release-metrics.py" 1 "$(total_lines scripts/analysis/release-metrics.py)" \
   'add_argument[(]"--workflow"'
 assert_present "scope reads a block-tag heading (\`<h\`) as a section boundary through \`HEADING_LINE_RE\`" "$DRY_ND/scripts/scope.py" 1 "$(total_lines "$DRY_ND/scripts/scope.py")" \

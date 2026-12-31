@@ -18,6 +18,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "plugins/notion-dev/scripts"))
 import coordinator
+import fake_github
+import ticket_model
 from result import result_path
 from runtime import Invalid
 
@@ -1167,19 +1169,39 @@ class CliTests(ProjectBase):
     def test_cli_compatible_prints_batches(self):
         (self.project / ".claude").mkdir(exist_ok=True)
         (self.project / ".claude/notion-dev.config.json").write_text(json.dumps(
-            {"parallel": {"maxConcurrent": 2, "hotFiles": ["**/package.json"]}}), encoding="utf-8")
-        tickets = [{"key": "STO-1", "blocked_by": [], "surface": ["web/package.json"]},
-                   {"key": "STO-2", "blocked_by": [], "surface": ["api/package.json"]},
-                   {"key": "STO-3", "blocked_by": ["STO-1"], "surface": ["docs/**"]},
-                   {"key": "STO-4", "blocked_by": []}]
-        run = lambda text: subprocess.run([sys.executable, str(self.SCRIPT), "compatible", "--project", ".", "--from", "-"],
-                                          input=text, capture_output=True, encoding="utf-8", cwd=str(self.project))
-        done = run(json.dumps(tickets))
+            {"project": {"key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True},
+             "parallel": {"maxConcurrent": 2, "hotFiles": ["**/package.json"]}}), encoding="utf-8")
+        world = fake_github.World(self.dir / "github.json")
+        epic = world.add_issue("[SHOP-40] Export", labels=["epic"])
+
+        def add(key, surface, accept=True, **more):
+            title, body = "[%s] T" % key, "## Surface\n\n- %s" % surface if surface else "Sell."
+            number = world.add_issue(title, body, parent=epic, **more)
+            if accept:
+                world.add_comment(number, ticket_model.marker("accept", ticket_model.fingerprint(title, body)))
+            return number
+        first = add("SHOP-1", "web/package.json")
+        add("SHOP-2", "api/package.json")
+        # What it waits for is GitHub's "blocked by", whatever its text says.
+        add("SHOP-3", "docs/**\n\n## Blocked by\n\n- SHOP-2", blocked_by=[first])
+        add("SHOP-4", "")
+        add("SHOP-5", "lib/**", accept=False)
+        run = lambda epic: subprocess.run([sys.executable, str(self.SCRIPT), "compatible", "--project", ".", "--epic", epic],
+                                          capture_output=True, encoding="utf-8", cwd=str(self.project),
+                                          env={**os.environ, **world.env()})
+        done = run("shop-40")
         self.assertEqual(done.returncode, 0, done.stderr)
-        # `docs/**` can hold a package.json, so STO-3 and STO-2 both reach the hot file and split.
-        self.assertEqual(json.loads(done.stdout), {"batches": [["STO-1"], ["STO-2"], ["STO-3"], ["STO-4"]],
-                                                   "max_concurrent": 2})
-        self.assertEqual(run("[{]").returncode, 2)
+        # `docs/**` can hold a package.json, so SHOP-3 and SHOP-2 both reach the hot file and split.
+        self.assertEqual(json.loads(done.stdout), {"batches": [["SHOP-1"], ["SHOP-2"], ["SHOP-3"], ["SHOP-4"]],
+                                                   "max_concurrent": 2, "skipped": [{"key": "SHOP-5", "why": "not accepted yet"}],
+                                                   "reason": ""})
+        refused = run("SHOP-1")
+        self.assertEqual((refused.returncode, json.loads(refused.stderr)["error"]), (2, "SHOP-1 is not an epic."))
+        with world.edit() as state:
+            state["issues"][str(epic)].update(state="closed", reason="completed")
+        closed = json.loads(run("SHOP-40").stdout)
+        self.assertEqual((closed["batches"], closed["skipped"]), ([], []))
+        self.assertTrue(closed["reason"].startswith("SHOP-40 is "))
 
     def test_cli_wait_exits_one_while_pending(self):
         world = self.world(); world["settle_after"] = 1000; self.world(world)

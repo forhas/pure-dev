@@ -41,7 +41,7 @@ thread for each.
 ## 4. Record what was checked
 
 If `## Scope` step 2's `findEpics` returned `null`, record nothing and say why: open epics without a
-brief went unchecked. Otherwise record `revision` only when no affected epic failed: every one reads `updated`, `closed`,
+brief went unchecked. Otherwise record `revision` only when no affected epic failed: every one reads `updated`,
 `created+updated`, `skipped — epic closed`, `skipped — not an epic` or was skipped by the user at
 the gate. A lock timeout, a rejected push, a conflicting rebase or a `failed` apply leaves the
 stored commit unchanged, so the next run compares the same change again. A run started with

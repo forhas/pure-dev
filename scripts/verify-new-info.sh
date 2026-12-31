@@ -200,8 +200,8 @@ if [ -f "$ED" ]; then
     assert_present "note: propose \`Writes nothing\`" "$ED" "$N0" "$L" '^\*\*Writes nothing\.\*\*'
     assert_present "note: the four relevance tests start with \`Clears a thread\`" \
       "$ED" "$N0" "$L" '^1\. \*\*Clears a thread\.\*\*'
-    assert_present "note: test 4 is \`Changes what is runnable\`" \
-      "$ED" "$N0" "$L" '^4\. \*\*Changes what is runnable\.\*\*'
+    assert_present "note: test 4 is \`Changes what can be started\`" \
+      "$ED" "$N0" "$L" '^4\. \*\*Changes what can be started\.\*\*'
     assert_present "note: proposal block states \`NOTE: affected | unaffected\`" \
       "$ED" "$N0" "$L" '^NOTE: affected \| unaffected'
     assert_present "note: proposal block carries \`REPLACED:\`" "$ED" "$N0" "$L" '^REPLACED: '

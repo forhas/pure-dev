@@ -12,7 +12,7 @@ instruction_view() {
           "$root/knowledge/references/migrate.md" > "$out" ;;
     epic-doc)
       cat "$root/epic-doc/references/format.md" "$root/epic-doc/references/read.md" \
-          "$root/epic-doc/references/bootstrap.md" "$root/epic-doc/references/refresh.md" \
+          "$root/epic-doc/references/bootstrap.md" \
           "$root/epic-doc/references/write-path.md" "$root/epic-doc/references/record.md" \
           "$root/epic-doc/references/output.md" "$root/epic-doc/references/note.md" > "$out" ;;
     ticket-system)

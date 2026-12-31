@@ -22,7 +22,7 @@ else
 fi
 # Each rule is only as real as the helper call the instruction routes to.
 assert_has "epic-update decides closure from the goal helper" \
-  $ND/skills/epic-update/SKILL.md 'knowledge.py epic-goal --brief'
+  $ND/skills/epic-update/SKILL.md 'knowledge.py epic-goal --epic <KEY>-<n> --brief'
 assert_has "re-home needs the user's confirmation" \
   $ND/skills/epic-update/SKILL.md 'only after the user confirms'
 assert_has "an open external line is reported, not gating: only ticket items gate" \
@@ -45,12 +45,10 @@ assert_has "the create-task parent follows the computed destination" \
 assert_has "intake records premise checks before planning" $ND/references/lean-intake.md 'runtime.py premises'
 assert_has "ticket applies the scope rules to its plan" $ND/commands/ticket.md 'references/scope.md'
 assert_has "ticket renders the PR body with its config" $ND/commands/ticket.md '--config <config>'
-assert_has "next-task is bound by the goal recommendation" $ND/commands/next-task.md 'epic-goal `recommendation`'
-assert_has "schedule applies the configured follow-up window" $ND/skills/epic-doc/references/schedule.md '--window <convergence.rateWindow>'
-assert_has "schedule passes a met goal into the select plan" $ND/skills/epic-doc/references/schedule.md 'goal_met: true'
-assert_has "refresh honours a deferred commit" $ND/skills/epic-doc/references/refresh.md 'COMMIT: deferred'
+assert_has "next-task is bound by the goal recommendation" $ND/commands/next-task.md '`recommendation` binds this selection'
+assert_has "selection applies the configured follow-up window" $ND/references/scope.md '--window <convergence.rateWindow>'
+assert_has "next-task selects with \`tickets.py next\`" $ND/commands/next-task.md '/scripts/tickets.py" next <epic> --json'
 FMT=$ND/skills/epic-doc/references/format.md
-assert_present "the brief template carries a Done when list" "$FMT" 1 "$(total_lines "$FMT")" '^Done when:$'
 assert_present "the brief template carries the release ledger" "$FMT" 1 "$(total_lines "$FMT")" '^## Release obligations$'
 assert_has "task-breakdown has a re-scope mode" $ND/skills/task-breakdown/SKILL.md '## Re-scope mode'
 assert_has "the record stage guide loads the release ledger" \
@@ -63,7 +61,7 @@ assert_has "approved follow-ups compute their destination from config" \
   $ND/skills/epic-update/references/approved-followup.md '--config <primary-config>`'
 assert_has "a spec change writes the re-scope thread" $ND/skills/epic-doc/references/note.md '**Re-scope pending** —'
 assert_has "record prunes on the token overrun too" $ND/skills/epic-doc/references/record.md 'or over its retrieve-token share'
-assert_has "the brief budget follows the retrieve budget" $ND/skills/epic-doc/references/schedule.md '--retrieve-budget <knowledge.retrieveBudget>'
+assert_has "the brief budget follows the retrieve budget" $ND/references/scope.md '--retrieve-budget <knowledge.retrieveBudget>'
 assert_has "the config schema declares the convergence knobs" $ND/schema/notion-dev.config.schema.json '"nonGoalDestination"'
 assert_has "fold discovery does not mistake title search for body search" $ND/references/scope.md 'title/property search is NOT body'
 assert_has "folds retain scoped approval" $ND/references/scope.md 'obtain explicit scoped approval'

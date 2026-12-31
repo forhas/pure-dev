@@ -163,7 +163,7 @@ class PhaseSessionTests(unittest.TestCase):
     def build_phase(self):
         """The build session is the session that read the ticket (the fixture's)."""
         pending = workflow.preflight(self.repo, "fixture-session", True)
-        claimed = workflow.claim(self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        claimed = lean.claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
         workflow.marker_update(claimed["marker"], "fixture-session", "build", "stopped", "phase-done: build")
         return claimed
 
@@ -203,10 +203,10 @@ class PhaseSessionTests(unittest.TestCase):
 
     def test_a_replacement_build_session_resumes_after_one_that_never_read_the_ticket(self):
         claimed = self.build_phase()
-        first = workflow.claim(self.repo, workflow.preflight(self.repo, "build-host-2", True)["marker"],
+        first = lean.claim_run(self, self.repo, workflow.preflight(self.repo, "build-host-2", True)["marker"],
                                "TEST-1", "A generic feature", self.state, True)
         workflow.marker_update(first["marker"], "build-host-2", "implementation", "stopped", "crashed before reading")
-        again = workflow.claim(self.repo, workflow.preflight(self.repo, "build-host-3", True)["marker"],
+        again = lean.claim_run(self, self.repo, workflow.preflight(self.repo, "build-host-3", True)["marker"],
                                "TEST-1", "A generic feature", self.state, True)
         self.assertEqual((again["branch"], runtime.read_json(again["marker"])["claude_session"]),
                          (claimed["branch"], "build-host-3"))
@@ -218,7 +218,7 @@ class PhaseSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "readiness"):
             self.adopt("review-host", claimed)
         with self.assertRaisesRegex(ValueError, "readiness"):
-            workflow.claim(self.repo, workflow.preflight(self.repo, "build-host-2", True)["marker"],
+            lean.claim_run(self, self.repo, workflow.preflight(self.repo, "build-host-2", True)["marker"],
                            "TEST-1", "A generic feature", self.state, True)
         with self.rt.transaction() as state:
             state["requirements"]["items"][0]["readiness"] = "ready"

@@ -20,7 +20,7 @@ brief + live children → select + check full candidate → ticket-title-seeded 
 | Correction publication/gate | The result contract uses one structured verdict; header is rendered | Exact manifest/obligation, independent author, nonclean/blocking findings still gate |
 | Delta handoff | resolve-citations before prepare; named inputs inherited unless explicitly removed | Missing/stale evidence stays unknown; full inventory and two-full/two-delta budgets remain |
 | Correction reuse | Same revision, obligation, inventory and declared external evidence | Changed dependencies invalidate; never author a substitute verdict |
-| Intake | Operation routers, schedule before retrieve, title-seeded bounded knowledge | Full selected ticket, epic constraints/history, live status/ownership and dependency checks |
+| Intake | Operation routers, `tickets next` before retrieve, title-seeded bounded knowledge | Full selected ticket, epic constraints/history, live status/ownership and dependency checks |
 | Merge freshness | refresh-ticket challenge, captured full response, page/run/review identity, 5-minute boundary | New requirements outside AC stop merge; unknown/failed/status-only evidence fails closed |
 | Recording | The frozen payload deduplicates archives and exposes canonical complete provider views | Full evidence stays local; unknown fields remain; no recursive file collection or truncation |
 | Recovery | record-children and record-outcome use the existing journal | Unknown needs readback; confirmed children never replay; actual targets and frozen digests |

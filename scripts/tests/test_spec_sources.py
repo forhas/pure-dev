@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import test_boundaries as support
 import test_lifecycle as lifecycle
-from test_lean_workflow import runtime, workflow, ROOT
+from test_lean_workflow import claim_run, runtime, workflow, ROOT
 import review_inputs
 
 SHOW = """import sys
@@ -241,7 +241,7 @@ class SpecSourceTests(unittest.TestCase):
         return workflow.preflight(self.repo, "host", True)
 
     def claim(self, pending, resume=False):
-        return workflow.claim(self.repo, pending["marker"], "TEST-1", "A feature", self.state, resume)
+        return claim_run(self, self.repo, pending["marker"], "TEST-1", "A feature", self.state, resume)
 
     def test_claim_records_each_cited_id_and_the_revision(self):
         claimed = self.claim(self.claimable())
@@ -268,6 +268,7 @@ class SpecSourceTests(unittest.TestCase):
         self.assertEqual(runtime.git(self.repo, "branch", "--list", "ticket/*"), "")
         self.assertEqual(len(runtime.git(self.repo, "worktree", "list", "--porcelain").split("\n\n")), 1)
         self.assertNotIn("spec_citations", runtime.read_json(self.state))
+        self.assertNotIn("refs/notion-dev/claims/TEST-1", self.board.world.load()["refs"])
         (self.repo / "spec/HTTP.md").write_text("HTTP: back.\n", encoding="utf-8")
         self.run_git("add", "spec"); self.run_git("commit", "-qm", "fix"); self.run_git("push", "-q", "origin", "main")
         self.assertFalse(self.claim(pending)["resumed"])    # the same preflight retries cleanly

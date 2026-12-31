@@ -369,6 +369,9 @@ class Text(unittest.TestCase):
         self.assertEqual((broken["state"], len(broken["errors"])), ("invalid", 1))
         self.assertEqual(model.goal("## Goal\n\nSell more.", tickets)["state"], "undefined")
         self.assertEqual(model.goal("", tickets)["state"], "undefined")
+        dropped = [{"key": "SHOP-1", "open": False, "stage": "dropped"}]
+        for line in (text, text.replace("] resolved", "] verdict recorded")):
+            self.assertEqual(model.goal(line, dropped)["state"], "open")
 
     def test_no_done_when_line_is_lost(self):
         tickets = [{"key": "SHOP-1", "open": False}, {"key": "SHOP-2", "open": True}]
@@ -555,6 +558,37 @@ class Lists(Base):
             self.assertEqual(model.next_in(self.board(), wrong)["key"], "")
         self.change(epic, state="closed", reason="completed")
         self.assertEqual(model.next_in(self.board(), "SHOP-40")["key"], "")
+
+    def test_together(self):
+        epic = self.add("[SHOP-40] Export", labels=["epic"])
+        after = self.add("[SHOP-9] After both", parent=epic)
+        first = self.add("[SHOP-1] First", parent=epic)
+        second = self.add("[SHOP-2] Second", parent=epic, blocked_by=[first])
+        self.change(after, blocked_by=[second])
+        elsewhere = self.add("[SHOP-7] Not in the epic")
+        self.add("[SHOP-3] Waits outside", parent=epic, blocked_by=[elsewhere])
+        self.add("[SHOP-4] Unclear", BODY + "\n## Open questions\n\n- Which?\n", parent=epic, blocked_by=[first])
+        self.add("[SHOP-5] Undecided", parent=epic, accept=False)
+        self.change(self.add("[SHOP-6] Edited", parent=epic), body="Something else")
+        mine = self.add("[SHOP-8] Mine", parent=epic, labels=["in progress"])
+        self.add("[SHOP-10] Behind mine", parent=epic, blocked_by=[mine])
+        self.add("[SHOP-11] Done", parent=epic, state="closed")
+        self.claims["SHOP-8"] = HERE
+        found, skipped = model.together(self.board(), "SHOP-40")
+        self.assertEqual([row["key"] for row in found], ["SHOP-9", "SHOP-1", "SHOP-2"])
+        why = {row["key"]: row["why"] for row in skipped}
+        self.assertEqual(list(why), ["SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6", "SHOP-8", "SHOP-10"])
+        for key, part in (("SHOP-3", "SHOP-7"), ("SHOP-4", "SHOP-1"), ("SHOP-5", "accepted"), ("SHOP-6", "changed"),
+                          ("SHOP-8", "in progress"), ("SHOP-10", "SHOP-8")):
+            self.assertIn(part, why[key])
+        self.change(epic, state="closed", reason="completed")
+        self.assertEqual(model.together(self.board(), "SHOP-40"), ([], []))
+
+    def test_surface(self):
+        for text, want in (("- web/**\r\n- api/cart.py", ["web/**", "api/cart.py"]), ("* `web/**` and `api/x y.py`, both", ["web/**", "api/x y.py"]),
+                           ("- web/**\n- the cart", []), ("The cart", []), ("- web/**\nand more", []), ("<!-- x -->\n- a", ["a"]), ("", [])):
+            self.assertEqual(model.surface("## Surface\n\n" + text + "\n\n## Context\n\n- b"), want, text)
+        self.assertEqual(model.surface("## Context"), [])
 
     def test_next_skips_changed_text_in_progress_here(self):
         epic = self.add("[SHOP-40] Export", labels=["epic"])

@@ -49,7 +49,7 @@ while read -r phase cap needs; do
   # shellcheck disable=SC2086  # $needs is a word list on purpose
   budget "$phase" "$cap" $needs
 done <<CAPS
-build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH $WRITE
+build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH
 review  109568  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
 record  148480  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE $REFRESH
 status  28672   commands/status.md references/offer.md

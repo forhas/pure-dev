@@ -588,16 +588,12 @@ This marker exists because shape alone is ambiguous: on a database upgraded to u
 - **Most review findings never become tickets.** When a review turns up work the ticket did not plan for, the flow triages it: `absorb` (do it now, in this PR — the default), `file` (its own ticket, only for genuinely separate work meeting the documented filing criteria), or `drop` (recorded with a rationale, never built). Absorbed work is gated: `/notion-dev:ticket` will not merge while an `absorb` item is outstanding. Only `file` items become real tickets, and they land under the same Epic.
 - **A ticket closes against what it said it would do.** The `## Acceptance Criteria` you wrote are checked at merge, not assumed: each needs independent evidence, resolved against current source/test artifacts. Unmet mandatory criteria block merge; `file` or `drop` never waive them. Verified met criteria get their Notion to-do boxes ticked; unknown/unmet ones remain unticked. Reducing criteria requires an explicit authorized scope change. The same completeness gate reports any claim in the change that names something absent, and any stated caveat carrying no triage label.
 - **`/notion-dev:ticket` refuses to implement an Epic** and lists its children instead — a container is not implementable work.
-- **`/notion-dev:ticket` reads its Epic's brief before planning.** A starting ticket reads the brief at `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md` — the epic's root concept in the knowledge bundle — via the `notion-dev:knowledge` skill's `retrieve`, once per run: why the epic exists, where it stands, what is waiting on whom, what is next, and any linked concepts iwe expands in. This is context: background for its reasoning, never requirements; the ticket body stays the single source of truth for what to build. The Notion epic page is written on every resolution but no longer read. See "Knowledge bundle" below.
+- **`/notion-dev:ticket` reads its Epic's brief before planning.** A starting ticket reads the brief at `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md` — the epic's root concept in the knowledge bundle — via the `notion-dev:knowledge` skill's `retrieve`, once per run: why the epic exists, where it stands, what is waiting on whom, and any linked concepts iwe expands in. This is context: background for its reasoning, never requirements; the ticket body stays the single source of truth for what to build. The Notion epic page is written on every resolution but no longer read. See "Knowledge bundle" below.
 
-**`## Next` is kept true by the plugin, not by hand.** Its three lists partition the epic's
-unresolved children: the numbered list (item 1 is the next ticket a session can start), an
-`In progress:` line (claimed tickets, with the date each was claimed), and `Blocked:` (held by an
-open thread). A ticket run marks the brief when it starts (`docs(epic): … start`), when it stops
-with a worktree left behind (`… stop`, which also adds an open-thread bullet naming the worktree
-and how to resume), and when it resolves (`… after`); `/notion-dev:create-task` marks a new child
-(`… create`); and any read that finds the brief apart from Notion repairs it on the next write
-(`… refresh`). Nothing polls Notion.
+**GitHub says which ticket is next.** The epic's issue holds its goal, its tickets and their order; what
+a ticket waits for is the issue's "blocked by". `tickets next <epic>` gives the first ticket that is
+accepted, waits for nothing and is not in progress elsewhere, and says why it passed over the others.
+The brief holds the knowledge only. A thread in it stops no ticket: `tickets hold <KEY> --reason …` does.
 
 **One writer at a time on the primary checkout.** Every section that commits from the primary
 checkout takes a directory lock at `.claude/notion-dev/locks/primary/` (self-ignored). A stuck
@@ -605,15 +601,13 @@ lock older than 60 minutes is broken and reported. Run reports list any wait.
 
 **Running two sessions on one epic.** Open a second terminal in the same checkout and run
 `/notion-dev:next-task <epic>` in each. Each session claims its ticket by creating
-the worktree, records a run marker under `.claude/notion-dev/runs/`, and moves the ticket to
-the brief's `In progress:` line; the other session's next read excludes it. A ticket already
-`In Progress` with no worktree here is reported as held elsewhere; a worktree whose marker says
+one claim on GitHub, then the worktree and a run marker under `.claude/notion-dev/runs/`; other
+sessions, on this machine or another one, pass it over and name who has it. `claim --take-over`
+goes on from the last pushed commit of its branch; a worktree whose marker says
 `running` with a heartbeat under two hours is held by a live session; `stopped` or stale
 markers resume. Two sessions merging into the same base take the merge turn one at a time: the
 second is rebased onto the latest base inside its turn, re-verified and rechecked before it merges
-(`review-and-merge`'s `references/merge-turn.md`); a conflicting rebase stops instead of merging. A ticket left
-`In Progress` with no worktree here now aborts in non-interactive mode (`held elsewhere`)
-instead of proceeding. Same machine only.
+(`review-and-merge`'s `references/merge-turn.md`); a conflicting rebase stops instead of merging.
 
 **Each session works inside its own worktree.** After the claim, a run moves its session into
 the ticket worktree (Claude Code's `EnterWorktree`), so each tab shows its own ticket branch
@@ -642,9 +636,9 @@ When the last unresolved child resolves and no filing has failed, the Epic's own
 
 ### Knowledge bundle
 
-Every project keeps one shared knowledge bundle in the repo, rooted at `knowledge.dir` (default `knowledge`), owned by the `notion-dev:knowledge` skill and validated by `scripts/knowledge.py` and `iwe`. It holds OKF v0.2 concepts — one fact per markdown file, frontmatter validated against a shipped schema (`type`, `title`, `description`, `status`, `sources`, and more) — under canonical type directories (`ticket/`, `decision/`, `gotcha/`, `component/`, `spec/`, `domain/`, `release/`, plus any client directories declared in `knowledge.extraTypes`), an `index.md` catalog, and an append-only `log.md`. `scripts/knowledge.py` also carries the `next` subcommand (renders a brief's `## Next` region from live state) and `lock` (takes, releases, and reports on the primary-checkout lock).
+Every project keeps one shared knowledge bundle in the repo, rooted at `knowledge.dir` (default `knowledge`), owned by the `notion-dev:knowledge` skill and validated by `scripts/knowledge.py` and `iwe`. It holds OKF v0.2 concepts — one fact per markdown file, frontmatter validated against a shipped schema (`type`, `title`, `description`, `status`, `sources`, and more) — under canonical type directories (`ticket/`, `decision/`, `gotcha/`, `component/`, `spec/`, `domain/`, `release/`, plus any client directories declared in `knowledge.extraTypes`), an `index.md` catalog, and an append-only `log.md`. `scripts/knowledge.py` also carries `epic-goal` (whether the epic's goal is met) and `lock` (takes, releases, and reports on the primary-checkout lock).
 
-**The epic brief is the epic's root concept**, at `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md`. It carries the same six sections as before — `Why`, `Goal`, `Where we stand`, `Open threads`, `Decisions & constraints`, `Next` — and a soft budget of 120 lines, plus OKF frontmatter; bullets under `Decisions & constraints` and `Open threads` link to other concepts instead of restating them.
+**The epic brief is the epic's root concept**, at `<knowledge.dir>/epic/<KEY>-<n>-<slug>.md`. It carries four sections — `Why`, `Where we stand`, `Open threads`, `Decisions & constraints` — and a soft budget of 120 lines, plus OKF frontmatter; bullets under `Decisions & constraints` and `Open threads` link to other concepts instead of restating them.
 
 - **Two writers, one commit path.** Every resolution — `/notion-dev:ticket` and `/notion-dev:finalize` alike — writes the bundle twice, under the same git assertions and straight to the base branch. The record step's `notion-dev:epic-doc` `record` rewrites the **brief** and its catalog bullet (`docs(epic): <KEY>-<n> after <ticket key>`); the post-merge hook's `notion-dev:knowledge` `capture` writes the **concepts** a merge evidenced, plus the index and log entries for them (`docs(knowledge): capture <KEY>-<n>`). `/notion-dev:knowledge capture <ticket-id> <merge-sha>` re-runs the second by hand when the hook was skipped or failed.
 - **Valid until superseded.** No `stale_after`, no reconciled clock, no scheduled sweep. A concept stays `stable` until a later fact deprecates it (`status: deprecated`, `superseded_by: <new path>`); knowledge changes only when new information arrives — a merge (`capture`) or a fact (`/notion-dev:knowledge capture --fact`, driven by `/notion-dev:new-info`).

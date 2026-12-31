@@ -125,21 +125,19 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
 
 ## 3a. `--parallel` — compatible tickets together
 
-Only the scheduling changes; each ticket still runs §3's phase chain, judged by §5. Gather the
-epic's children next-task could select now (not done, not in progress, every `## Blocked by` key
-outside the set resolved), each with `blocked_by` (its body's `## Blocked by` keys) and
-`surface` (its body's `## Surface` bullets, the globs a follow-up packet declares; none declared
-means it runs alone), and batch them:
+Only the scheduling changes; each ticket still runs §3's phase chain, judged by §5:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" compatible --project . --from - <<'JSON'
-[{"key": "<key>", "blocked_by": ["<key>"], "surface": ["<glob>"]}]
-JSON
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" compatible --project . --epic <epic>
 ```
 
-It prints `batches` (tickets with no `Blocked by` relation and disjoint surfaces, `parallel.hotFiles`
-included, at most `max_concurrent` each) — never second-guess them. Launch every ticket of the
-first batch as step 3.1 does with `--ticket <key>`; `launch` refuses past `parallel.maxConcurrent`
+It reads the epic from GitHub and prints `batches` (tickets where none waits for another and whose
+`## Surface` lists are disjoint, `parallel.hotFiles` included, at most `max_concurrent` each; a ticket
+without a list runs alone) and `skipped` (`key`, `why`) — never second-guess them. Show the skipped
+lines and go on: never accept a ticket, that is the owner's decision. No batches → §7, with
+`reason` when there is one.
+
+Launch every ticket of the first batch as step 3.1 does with `--ticket <key>`; `launch` refuses past `parallel.maxConcurrent`
 live phase sessions (launched, neither judged nor retired). Wait on all of them in one call:
 
 ```bash
@@ -150,7 +148,7 @@ It returns the first to settle, named by `session` (exit 1: `{"outcome": "workin
 [...]}`, run it again). Take that one through steps 3.3–3.6, launching its next phase at once, and
 wait again on every session still open. Merges stay one at a time: each review session takes the
 merge turn and rebases onto the latest base before it merges (review-and-merge), never you. When
-every ticket of the batch is judged, gather and batch again; a merge may have unblocked others.
+every ticket of the batch is judged, run `compatible` again; a merge may have unblocked others.
 
 ## 4. Session outcomes
 

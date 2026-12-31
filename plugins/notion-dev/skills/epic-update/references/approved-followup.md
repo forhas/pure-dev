@@ -59,10 +59,8 @@ Use configured `knowledge.python` for `python3` below.
 5. Return FILED/ALREADY-FILED with verified URLs and each item's `blocks_goal`, explicit
    failed/unknown items and packet paths. Dedup for a non-goal item reads the destination's
    candidates (debt-epic children, or a title search) instead of this epic's children. Continue epic-update with a NEW child list after creates; it refreshes Tasks, checks
-   closure, logs resolution once. A created child's packet `dependencies` are known at this same
-   boundary, so the record's `## Next` state gives it `blocked_by` with `checked_boundary` set to
-   that boundary (`dependencies_known: true`) instead of `dependency check pending`. The enclosing epic brief uses the lifecycle retrieval planner:
-   no additional create-time refresh or sibling-body scan.
+   closure, logs resolution once. A created child's packet
+   `dependencies` become what it waits for. The next selection reads that from GitHub.
 
 This renderer saves elaboration work, not validation or provider authority. Unknown effects
 and conflicting human content retain the existing reconcile/failure behavior.

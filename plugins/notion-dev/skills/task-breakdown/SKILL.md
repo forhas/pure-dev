@@ -170,7 +170,7 @@ No `phase`, no `step`, no `dependsOn` — all three are independent bug fixes. E
 Invoked by `/notion-dev:next-task` when `knowledge.py epic-goal` recommends `rescope` (its
 FOLLOWUP_RATE exceeded `convergence.rateThreshold`, or the brief has a `Re-scope pending` thread
 after a spec or decision change), and for a same-surface bundle offer.
-Input: the brief's `## Goal` (with any `Done when:` list) and the open children — titles,
+Input: the `## Goal` of the epic's issue (with any `Done when:` list) and the open children — titles,
 bodies, `Follow-up-of:` provenance and each child's follow-up GENERATION. Still pure analysis:
 the caller performs every change, and only after the user confirms each one.
 
@@ -184,7 +184,7 @@ Output one proposal per open child, each with a one-line reason:
     { key: "<KEY>-<n>", action: "keep" | "merge-into" | "rehome" | "drop", into?: "<KEY>-<n>",
       blocks_goal: "yes" | "no", reason: "…" }
   ],
-  done_when?: [ "- [<KEY>-<n>] resolved", … ]   // only when the brief has none and the Overview states the outcome
+  done_when?: [ "- [<KEY>-<n>] resolved", … ]   // only when the epic has none and the Overview states the outcome
 }
 ```
 

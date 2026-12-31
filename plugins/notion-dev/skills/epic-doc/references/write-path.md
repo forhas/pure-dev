@@ -1,25 +1,13 @@
-## The write path` below with the subject
-`docs(epic): <KEY>-<n> start <key>`,
-`docs(epic): <KEY>-<n> stop <key>`,
-`docs(epic): <KEY>-<n> create <key>` or
-`docs(epic): <KEY>-<n> refresh`,
-by the pathspec `-- <brief path> <knowledge.dir>/index.md` (the catalog bullet rule of "The file"
-applies here too), and return `refreshed`.
-
-**Best-effort**, like every operation here: `failed` is recorded by the caller as
-`partial:epic-doc` and never stops a run — except that `/notion-dev:next-task` does not select
-from a brief whose drift refresh failed.
-
 ## The write path — every commit from the primary checkout
 
-`refresh`, `record`, `record --bootstrap`, `note --apply` and `notion-dev:knowledge` `capture`
+`record`, `record --bootstrap`, `note --apply` and `notion-dev:knowledge` `capture`
 (both forms) commit and push from `$REPO_ROOT` through these five steps and no others. Stated
 once here; the others cite it.
 
 1. **Lock and establish the base.** One call:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section <name> --wait <seconds>`, with `--held` when the caller passed `LOCK_HELD` (an enclosing section holds the lock; the call only syncs). Run ids: a ticket run uses `<KEY>-<id>`, finalize `finalize <pr>`, next-task `next-task <KEY>-<n>`; every other command generates a per-invocation token at its start (its preconditions or, for create-task, its `create` paragraph say how).
    It takes the primary lock (`knowledge.py lock`), fetches `<epicBranch>`, puts the primary on it
-   and fast-forwards it with `pull --ff-only`. `refresh` (all reasons) and `record --bootstrap` may
+   and fast-forwards it with `pull --ff-only`. `record --bootstrap` may
    check out, which the call does only when the primary is clean outside the exempt paths; the
    other operations pass `--checkout never`, which asserts the branch instead. Under
    `--branch <noteBranch>` (`/notion-dev:new-info --pr`) pass `--note-branch <noteBranch>`: HEAD's
@@ -31,7 +19,7 @@ once here; the others cite it.
 2. **Assert the base.** After step 1 the three ref assertions of the record routine's post-merge hooks (`references/record.md` step 6) hold
    by construction, and the porcelain check on the operation's pathspec must be empty, as before.
 3. **Derive and commit.** Write the files, `git add` them, then, if
-   `git diff --cached --quiet -- <pathspec>` succeeds → `unchanged`, `COMMIT: none`, go to 5.
+   `git diff --cached --quiet -- <pathspec>` succeeds → `COMMIT: none`, go to 5.
    Otherwise `git commit --only -m "<subject>" -- <pathspec>`.
 4. **Push, converge on rejection.** `git push origin <epicBranch>`. On a non-fast-forward
    rejection: `git -C $REPO_ROOT fetch origin <epicBranch>`, then assert
@@ -59,7 +47,7 @@ once here; the others cite it.
    — upstream changed an exempt file too — is `failed` with `CAUSE: <path> conflicts with
    <epicBranch>; your edits are in <stash ref>`, never a discard. **Three attempts.** `record` and `note --apply`
    re-apply their diff *semantically* — the bullets they add and remove, the sentence they
-   restate — to the fresh brief; `refresh` and `capture` simply re-derive. The third rejection
+   restate — to the fresh brief; `capture` simply re-derives. The third rejection
    is `failed` with the local commit left in place and the caller's `blocked:` closeout line, as
    before. Under `--branch <noteBranch>` there is no push and no retry.
 5. **Unlock.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" release --project "$REPO_ROOT" --session <run id>`, on every exit after step 1 — skipped when the caller passed `LOCK_HELD`. Report `ATTEMPTS: <n>`, the number of times step 3 ran.

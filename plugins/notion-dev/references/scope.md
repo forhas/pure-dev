@@ -82,13 +82,19 @@ one claim: replace it with an artifact reference or remove it.
 
 ## Selection
 
-epic-doc `schedule` runs `knowledge.py epic-goal` and returns its `recommendation`, which binds
-next-task before it selects anything (resuming owned unfinished work still comes first):
+next-task runs, before it selects anything (resuming owned unfinished work still comes first):
 
-- `close` — the brief's `Done when:` ticket items hold (an open `external:` line never gates)
+`knowledge.py epic-goal --epic <KEY>-<n> --brief <the brief at origin/<epicBranch>, saved to a file>
+--window <convergence.rateWindow> --threshold <convergence.rateThreshold> --budget <convergence.briefBudget>
+--retrieve-budget <knowledge.retrieveBudget> --retrieve-share <convergence.briefRetrieveShare>`
+
+Omit a flag whose key is unset, and `--brief` when there is no brief. The goal, the tickets and the
+resolution log come from GitHub; the threads, the release ledger and the budget from the brief. Exit 2
+is a failed read, never an answer. Its `recommendation` binds:
+
+- `close` — the epic's `Done when:` ticket items hold (an open `external:` line never gates)
   and no `Re-scope pending` thread exists (a
-  pending spec change is re-checked first, since it may change the goal). Select nothing: the select plan returns no
-  candidate once `goal_met: true` is passed. Interactive mode offers closing the epic plus the
+  pending spec change is re-checked first, since it may change the goal). Select nothing. Interactive mode offers closing the epic plus the
   one re-home batch (epic-update step 4); non-interactive reports `goal met` with the `rehome`
   list and stops.
 - `rescope` — either FOLLOWUP_RATE (goal-blocking follow-ups filed per resolution over the last
@@ -114,8 +120,7 @@ next-task before it selects anything (resuming owned unfinished work still comes
 
 ## Bookkeeping
 
-`knowledge.py next` prints `COMMIT: deferred` for a start or drift that only changes in-progress
-claim bookkeeping; epic-doc `refresh` then writes nothing. `record` folds every brief change of a
+Starting or stopping a ticket changes no brief. `record` folds every brief change of a
 resolution into one commit and prunes over budget, so a normal merged ticket costs at most two
 base commits: the brief record and the knowledge capture. The brief is the root of every
 `retrieve`, so its budget is both `briefBudget` [150] lines and `briefRetrieveShare` [0.5] of
@@ -123,5 +128,5 @@ base commits: the brief record and the knowledge capture. The brief is the root 
 <knowledge.retrieveBudget> --retrieve-share <briefRetrieveShare>` reports either overrun as
 `brief.over_budget`.
 `runtime.py summary` reports `scope` (dispositions, filed by `blocks_goal`, premise verdicts,
-start-to-record seconds); `epic-goal --log … --repo …` reports the follow-up rate, maximum
+start-to-record seconds); `epic-goal --brief … --repo …` reports the follow-up rate, maximum
 generation, children open after the goal was met and brief commits per resolution.

@@ -68,20 +68,20 @@ assert_order "record: \`record-run\` makes a ticket change; refused is not run a
 assert_present "record: \`record-build\` with \`--parent\` declares the merged status" "$RMD" 1 "$(total_lines "$RMD")" \
   '^1[.] [*][*]ticket-status:[*][*] `workflow[.]py record-build --state "[$]RUNTIME_STATE" --parent <id>`'
 
-# Session placement (0.51.0): a session enters its worktree after the claim's primary writes
+# Session placement (0.51.0): a session enters its worktree after the claim
 # and leaves it before anything writes the primary again; removal happens only from outside.
 LI=plugins/notion-dev/references/lean-intake.md
 LIL=$(total_lines "$LI")
 SP=$(find_line "$LI" 1 "$LIL" '^## Session placement')
 SB=$(find_line "$LI" 1 "$LIL" '^## Boundaries and stop')
-assert_order "placement: claim, then the start brief, then EnterWorktree on \`path: \"\$WORKTREE\"\`" "$LI" 1 "$SB" \
+assert_order "placement: claim, then its \`--take-over\` rule, then EnterWorktree on \`path: \"\$WORKTREE\"\`" "$LI" 1 "$SB" \
   claim 'workflow.py" claim --project' \
-  brief 'refresh its start brief under the existing `knowledge.py lock` start section' \
-  enter '`EnterWorktree` with `path: "\$WORKTREE"`'
+  takeover '^- `--take-over`, only on the user.s word:' \
+  enter '^with `path: "\$WORKTREE"`'
 assert_present "placement: fallback when \`EnterWorktree\` is unavailable keeps \`cd \"\$WORKTREE\" &&\`" "$LI" "$SP" "$SB" '^`EnterWorktree` unavailable or refused.*`cd "\$WORKTREE" &&`'
-assert_order "placement: leave with \`ExitWorktree\` and \`action: \"keep\"\`, before \`references/record.md\` and a stop" "$LI" "$SP" "$SB" \
+assert_order "placement: leave with \`ExitWorktree\` and \`action: \"keep\"\`, before \`references/record.md\`" "$LI" "$SP" "$SB" \
   leave 'with `ExitWorktree` and `action: "keep"`:$' \
-  record '^before `references/record.md` and before a stop writes the brief'
+  record '^before `references/record.md`'
 assert_present "placement: never \`remove\`; cleanup uses \`workflow.py remove-worktree\`" "$LI" "$SP" "$SB" '^Never `remove`: cleanup deletes it with `workflow.py remove-worktree`'
 assert_present "placement: a session launched inside runs cleanup from \`\$REPO_ROOT\`" "$LI" "$SP" "$SB" 'cd "\$REPO_ROOT" && python3 \.\.\. remove-worktree'
 assert_present "preflight: dirt cleared in the primary runs inside \`knowledge.py lock take --section preflight\`" "$LI" 1 "$SP" '`knowledge.py lock take --section preflight`'

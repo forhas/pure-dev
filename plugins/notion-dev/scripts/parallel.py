@@ -1,7 +1,7 @@
 """Which tickets may run together under `/notion-dev:run-epic --parallel` (spec §5.5, parallel).
 
-Deterministic and fail-closed. Two tickets share a batch only when neither is blocked by the
-other (`## Blocked by`) and their declared surfaces are disjoint. Two surface globs overlap when
+Deterministic and fail-closed. Two tickets share a batch only when neither waits for the
+other and their declared surfaces are disjoint. Two surface globs overlap when
 either matches the other's literal prefix (the part before its first wildcard) or one literal
 prefix starts with the other; two surfaces that both overlap the same `parallel.hotFiles` glob,
 by that same test, overlap too. A ticket with no declared surface
@@ -58,19 +58,19 @@ def compatible(one, other, hot_files=()):
 
 
 def checked(tickets):
-    require(isinstance(tickets, list), "tickets must be a JSON list of {key, blocked_by, surface}")
+    require(isinstance(tickets, list), "tickets must be a JSON list of {key, waits_for, surface}")
     seen, out = set(), []
     for item in tickets:
-        require(isinstance(item, dict), "each ticket is an object {key, blocked_by, surface}")
+        require(isinstance(item, dict), "each ticket is an object {key, waits_for, surface}")
         key = item.get("key")
         require(isinstance(key, str) and key.strip(), "each ticket names its key")
         require(key not in seen, "ticket " + key + " is listed twice")
         seen.add(key)
-        blocked, surface = item.get("blocked_by", []), item.get("surface", [])
-        for name, value in (("blocked_by", blocked), ("surface", surface)):
+        waits, surface = item.get("waits_for", []), item.get("surface", [])
+        for name, value in (("waits_for", waits), ("surface", surface)):
             require(isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value),
                     key + ": " + name + " must be a list of strings")
-        out.append({"key": key, "blocked_by": blocked, "surface": surface})
+        out.append({"key": key, "waits_for": waits, "surface": surface})
     return out
 
 
@@ -88,11 +88,11 @@ def batches(tickets, hot_files=(), limit=None):
     keys = {t["key"] for t in tickets}
     placed, out, pending = {}, [], list(tickets)
     while pending:
-        ready = next((t for t in pending if all(b in placed or b not in keys for b in t["blocked_by"])), None)
+        ready = next((t for t in pending if all(b in placed or b not in keys for b in t["waits_for"])), None)
         if ready is None:
-            raise Invalid("blocked-by cycle among " + ", ".join(t["key"] for t in pending))
+            raise Invalid("these tickets wait for each other: " + ", ".join(t["key"] for t in pending))
         pending.remove(ready)
-        index = max([placed[b] + 1 for b in ready["blocked_by"] if b in placed] or [0])
+        index = max([placed[b] + 1 for b in ready["waits_for"] if b in placed] or [0])
         while index < len(out) and not ((limit is None or len(out[index]) < limit)
                                         and all(compatible(ready, o, hot_files) for o in out[index])):
             index += 1

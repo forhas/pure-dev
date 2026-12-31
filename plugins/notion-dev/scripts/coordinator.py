@@ -765,18 +765,24 @@ def reported_block(launch, since):
     return reported.get("signature") if reported.get("since") == since else None
 
 
-def compatible(project, source):
-    """`--parallel`: `parallel.batches` over the gathered tickets, with the project's hotFiles and
-    maxConcurrent. `source` is a JSON file, or `-` for stdin."""
+def compatible(project, epic):
+    """`--parallel`: the epic's tickets that may be started, as `parallel.batches` with the project's
+    hotFiles and maxConcurrent, why the others may not,
+    and why none may when the epic itself is in the way."""
+    import ticket_model
+    from ticket_store import Refused, Store
     from workflow import primary
-    raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
-    try:
-        tickets = json.loads(raw.lstrip("\ufeff"))
-    except ValueError:
-        raise Invalid("compatible reads a JSON list of {key, blocked_by, surface}")
-    settings = parallel.settings(lanes.load_config(primary(project)))
+    settings, epic = parallel.settings(lanes.load_config(primary(project))), epic.strip().upper()
+    store = Store(project)
+    board = store.load()
+    if epic not in [row["key"] for row in board["epics"]]:
+        raise Refused(epic + " is not an epic.")
+    found, skipped = ticket_model.together(board, epic)
+    tickets = [{"key": row["key"], "waits_for": [b["key"] for b in row["waits_for"] if b["open"]],
+                "surface": ticket_model.surface(store.by_number[row["number"]]["body"])} for row in found]
     return {"batches": parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
-            "max_concurrent": settings["max_concurrent"]}
+            "max_concurrent": settings["max_concurrent"], "skipped": skipped,
+            "reason": ticket_model.closed_to_work(board, epic)}
 
 
 def workspace(project, ticket):
@@ -1112,8 +1118,7 @@ def main():
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
     p = commands.add_parser("result-view"); p.add_argument("--project", default="."); p.add_argument("--session", required=True)
     p = commands.add_parser("compatible", help="--parallel: the tickets that may run together, in batches")
-    p.add_argument("--project", default="."); p.add_argument("--from", dest="source", required=True,
-                                                             help="a JSON file, or - for stdin: [{key, blocked_by, surface}]")
+    p.add_argument("--project", default="."); p.add_argument("--epic", required=True)
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--relay", action="store_true", help="not a failure: keep the session's model tier")
@@ -1148,7 +1153,7 @@ def main():
         emit(result)
         return 1 if result["outcome"] == "working" else 0
     if args.command == "compatible":
-        return emit(compatible(args.project, args.source))
+        return emit(compatible(args.project, args.epic))
     if args.command == "result-view":
         return emit(result_view(args.project, args.session))
     if args.command == "workspace":
