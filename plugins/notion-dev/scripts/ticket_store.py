@@ -321,6 +321,10 @@ class Store:
             else:
                 why = "GitHub refused this: " + error.message
             raise Refused(_joined(why, self.hint if self.made else ""))
+        except Refused as error:
+            if self.made and self.hint != AGAIN:
+                raise Refused(_joined(str(error), self.hint), error.text)
+            raise
         except Unavailable as error:
             raise Unavailable(_joined(str(error), self.hint) if self.made else str(error), error.until)
 
@@ -347,7 +351,7 @@ class Store:
         after a lost reply, and after a refused write as long as it is not the same one again: another
         window may have made the same change."""
         with self._plainly():
-            self.first, self.own, self.unlabelled = None, None, set()
+            self.first, self.own, self.taking, self.unlabelled = None, None, None, set()
             lost, failed = False, set()
             while True:
                 try:
@@ -368,9 +372,8 @@ class Store:
                         raise
                     failed.add(what)
                 except Refused:
-                    for ticket in self.tickets:     # a claim made by this call does not outlive its refusal
-                        if self.own and self.claims.get(ticket["key"], {}).get("sha") == self.own:
-                            self._free(ticket)
+                    if self.own:
+                        self._give_up(self.taking)
                     raise
         trouble = self._save()
         rows = [self._row(number) for number in done.numbers]
@@ -629,9 +632,7 @@ class Store:
         got its key later (`moved`) gives a rival that is being created one chance to do so, then moves."""
         waited = False
         for _ in range(6):
-            ticket = self.by_number.get(number)
-            if not ticket:
-                raise Raced("GitHub does not show the new issue yet: run it again.")
+            ticket = self.by_number[number]
             rivals = [t["number"] for t in self.tickets if t["key"] == ticket["key"] and t["number"] != number]
             if not rivals or number < min(rivals) and not moved:
                 return
@@ -642,7 +643,7 @@ class Store:
                 self._number(ticket)
                 moved, waited = True, False
             self._look()
-        raise Raced("Other tickets are being created at the same moment: run it again.")
+        raise Refused(_joined("Other tickets are being created at the same moment", AGAIN if self.hint == AGAIN else ""))
 
     def _number(self, ticket):
         self._retext(ticket, "[%s] %s" % (model.next_key(self.tickets, self.settings["key"]), ticket["title"].strip()))
@@ -662,6 +663,8 @@ class Store:
     def _may_take(self, ticket, take_over=False):
         self._no_epic(ticket, "is not worked on itself: take one of its tickets")
         key, held = ticket["key"], self.claims.get(ticket["key"])
+        if self._was(ticket)["open"]:
+            self._open(ticket)      # closed during this call: that was somebody else
         if ticket["accepted"] != "yes":
             raise Refused(self._unaccepted(ticket))
         if held and ticket["claim"]["mine"]:
@@ -680,7 +683,7 @@ class Store:
             message = json.dumps(claim, ensure_ascii=False, sort_keys=True)
             sha = self._write("POST", "git/commits", {
                 "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
-            self.commits[sha], self.own, self.claims_stale = message, sha, True
+            self.commits[sha], self.own, self.taking, self.claims_stale = message, sha, ticket["number"], True
             try:
                 if held:
                     self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
@@ -707,6 +710,21 @@ class Store:
             raise Refused(self._unaccepted(ticket))
         raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over." if held else
                       "The claim of %s was given up meanwhile: run it again." % ticket["key"])
+
+    def _give_up(self, number):
+        """Neither the claim nor the label of this call outlives its refusal, also if the claim is gone by now."""
+        for last in (False, True):
+            try:
+                self._read()
+                self._free(self.by_number[number])
+                break
+            except (transport.Broken, Rejected):
+                if last:
+                    raise
+        if number in self.unlabelled:
+            self._read_claims()
+            if self.by_number[number]["key"] in self.claims:    # claimed while the label went
+                self._write("POST", "issues/%d/labels" % number, {"labels": ["in progress"]})
 
     def _free(self, ticket):
         """Give up the claim this call found or made, then the label; never a newer claim or its label."""
@@ -745,6 +763,8 @@ class Store:
         if was["stage"] == "in-progress":
             mine = not was["claim"] or was["claim"]["mine"]
             to = "in-progress" if mine and was["accepted"] == "yes" else ""
+        if to == "ready" and not was["is_epic"]:        # accepts, so only the text that was accepted before
+            return self._request("move", ticket, to=to, seen=was["text_sha"])
         return self._request("move", ticket, to=to) if to else None
 
     def _request(self, op, ticket, **args):
@@ -761,8 +781,15 @@ class Store:
         title, kind, text = self._title(title), self._type(type), self._body(body)
         text = self._fits("\n\n".join(part for part in (text, mark) if part))
 
+        sent = {}       # what this call knows of its issue, whatever GitHub shows
+
         def attempt():
-            number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))), default=None)
+            number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))),
+                         default=sent.get("number"))
+            if number and number not in self.nodes:
+                self._shown(number)
+            if sent.get("lost") and not number:
+                raise Unavailable("GitHub did not say whether %s was created" % sent["lost"])
             found = self._subject("#%d" % number, keyless=True) if number else None
             if found and (not found["open"] or [c for c in self.nodes[number]["comments"]["nodes"]
                                                 if model.marked(c["body"])[0] == "accept"]):
@@ -776,19 +803,26 @@ class Store:
                 name = model.next_key(self.tickets, self.settings["key"])
                 self._once(once, "Look at `tickets list` first: %s may be there already, and running this again could "
                                  "make a second ticket" % name)
-                made = self._write("POST", "issues", {
-                    "title": "[%s] %s" % (name, title), "body": text,
-                    "labels": ["epic" if kind == "epic" else "type: " + kind]})
+                try:
+                    made = self._write("POST", "issues", {
+                        "title": "[%s] %s" % (name, title), "body": text,
+                        "labels": ["epic" if kind == "epic" else "type: " + kind]})
+                except Unavailable:
+                    sent["lost"] = name
+                    raise
                 number, database_id = made["number"], made["id"]
+                sent["number"] = number
                 self.stale.add(number)
-            self._once(once, "%s was created but may not be finished: look at it with `tickets show %s`, and do not "
-                             "create it again" % (name, name))
+            made_as = lambda key: self._once(once, "%s was created but may not be finished: look at it with `tickets "
+                                                   "show %s`, and do not create it again" % (key, key))
+            made_as(name)
             if above:
                 self._join(number, database_id, self.by_number[above["number"]])
             self._wait({"number": number, "key": name}, blockers)
-            self._look()
+            self._shown(number)
             self._settle(number, False)
             ticket = self.by_number[number]
+            made_as(ticket["key"])
             undo = None if number in self.first[0] else self._request("move", ticket, to="dropped")
             if to_decide:
                 return Done([number], undo)
@@ -805,6 +839,16 @@ class Store:
                 self._parse()
             return Done([number], undo)
         return self._run(attempt)
+
+    def _shown(self, number):
+        """Ask for an issue that was just made by its number: a list may not have it yet."""
+        self.stale.add(number)
+        try:
+            self._look()
+        except Rejected as error:
+            if error.status != 404:
+                raise
+            raise Refused(_joined("GitHub does not show the new issue yet", AGAIN if self.hint == AGAIN else ""))
 
     def _once(self, once, hint):
         """Only a request with an id of its own is safe to run again."""

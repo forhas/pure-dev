@@ -307,6 +307,59 @@ class RepeatTest(Base):
             self.assertIn("SHOP-41", str(caught.exception))
             self.assertNotIn("nothing is done twice", str(caught.exception))
 
+    def lagging(self, number, times, alone=True):
+        """GitHub's next `times` answers leave this issue out; asked for by number it is there if `alone`."""
+        real, left = fake_github.graphql, [times]
+
+        def late(world, query, variables):
+            if left[0] and re.match(r"\s*query (Tickets|Look)\b", query) and str(number) in world["issues"]:
+                left[0] -= 1
+                hidden = dict(world, issues={n: i for n, i in world["issues"].items() if n != str(number)})
+                if "Look" not in query or not alone:
+                    return real(hidden, query, variables)
+            return real(world, query, variables)
+        return mock.patch.object(fake_github, "graphql", late)
+
+    def pays(self):
+        return [i["title"] for i in self.world.load()["issues"].values() if i["title"].endswith("Pay")]
+
+    def test_one_create_makes_one_issue_when_reads_lag(self):
+        make = lambda **more: self.store().create("Pay", "feature", BODY, epic="SHOP-40", **more)
+        for more in ({}, {"once": "op:1"}):
+            self.start()
+            self.world.lose_reply = 2       # of joining the epic
+            with self.lagging(10, 1):
+                self.assertEqual(make(**more).tickets[0]["stage"], "can-start")
+            self.assertEqual(self.pays(), ["[SHOP-41] Pay"])
+            self.start()
+            with self.lagging(10, 99, alone=False), self.assertRaises(Refused) as caught:
+                make(**more)
+            self.assertIn("run it again" if more else "tickets show SHOP-41", str(caught.exception))
+            self.assertNotIn("tickets show" if more else "run it again", str(caught.exception))
+            self.assertEqual(self.pays(), ["[SHOP-41] Pay"])
+            self.start()
+            self.world.lose_reply = 1       # of the issue itself, so its number is not known
+            with self.lagging(10, 99), self.assertRaises(github.Unavailable) as caught:
+                make(**more)
+            self.assertIn("run it again" if more else "tickets list", str(caught.exception))
+            self.assertEqual(self.pays(), ["[SHOP-41] Pay"])
+
+    def test_a_create_refused_after_the_issue_was_made_says_so(self):
+        self.start()
+        for _ in range(2):
+            self.around(lambda writes, method, path: writes and path.endswith("/blocked_by"),
+                        lambda: self.world.refuse(422, "too many"))
+        with self.assertRaises(Refused) as caught:
+            self.store().create("Pay", "feature", BODY, waits_for="SHOP-1")
+        self.assertIn("too many", str(caught.exception))
+        self.assertIn("tickets show SHOP-41", str(caught.exception))
+        self.start()
+        with mock.patch.object(model, "next_key", lambda tickets, key: "SHOP-1"), self.assertRaises(Refused) as caught:
+            self.store().create("Pay", "feature", BODY)
+        self.assertIn("same moment", str(caught.exception))
+        self.assertIn("tickets show", str(caught.exception))
+        self.assertNotIn("run it again", str(caught.exception))
+
     def test_calls_per_change(self):
         for name, wanted in (("create", 6), ("edit", 10), ("accept", 5), ("hold", 6), ("note", 4), ("pin", 4),
                              ("tick", 5), ("claim", 9)):
@@ -370,6 +423,12 @@ class CreateTest(Base):
             got = self.store().create("Pay", "bug", BODY).tickets[0]
         self.assertEqual((got["key"], got["number"], got["stage"]), ("SHOP-2", 2, "can-start"))
         self.assertEqual(self.world.issue(1)["title"], "[SHOP-1] Theirs")
+        self.fresh()
+        self.alive = 3      # the issue, its new key, the acceptance
+        with self.race("[SHOP-1] Theirs", before=True), self.assertRaises(github.Unavailable) as caught:
+            self.store().create("Pay", "bug", BODY)
+        self.alive = None
+        self.assertIn("tickets show SHOP-2", str(caught.exception))
         self.fresh()
         with self.race("[SHOP-1] Theirs", before=False):    # the higher number moves: that is theirs
             self.store().create("Pay", "bug", BODY)
@@ -716,6 +775,16 @@ class MoveTest(Base):
         self.assertEqual((got["stage"], got["release"], got["problem"], self.claims()),
                          ("in-progress", "", "", ["SHOP-1"]))
 
+    def test_undo_does_not_accept_text_that_changed_since(self):
+        for to in ("to-decide", "dropped", "merged", "in-progress"):
+            with self.subTest(to):
+                self.fresh()
+                number = self.add(1)
+                got = self.store().move("SHOP-1", to)
+                self.assertEqual((got.undo["args"]["to"], got.undo["args"]["seen"]), ("ready", got.tickets[0]["text_sha"]))
+                self.change(number, body="Theirs")
+                self.assertEqual(self.refused(lambda: self.undo(got), "changed").text["body"], "Theirs")
+
     def test_no_undo_that_would_not_restore_it(self):
         self.add(1)
         self.store("laptop").claim("SHOP-1", "r1")
@@ -1000,6 +1069,43 @@ class ClaimTest(Base):
                         self.assertEqual((row["claim"]["machine"], row["stage"]), ("laptop", "in-progress"))
                     else:
                         self.assertEqual((self.claims(), self.world.issue(1)["labels"]), ([], []))
+
+    def test_a_refused_claim_leaves_no_label(self):
+        """Another window takes the claim away just before this call posts the label."""
+        label = lambda writes, method, path: method == "POST" and path.endswith("/labels")
+        for name, theirs in (("to-decide", lambda s: s.move("SHOP-1", "to-decide")),
+                             ("release", lambda s: s.release("SHOP-1")),
+                             ("dropped", lambda s: s.move("SHOP-1", "dropped"))):
+            for start in (lambda s: s.claim("SHOP-1", "r1"), lambda s: s.move("SHOP-1", "in-progress")):
+                for lost in (0, 1, 2, 3):       # nothing; the label; the claim comment; what cleans up
+                    with self.subTest(name, lost=lost):
+                        self.fresh()
+                        self.add(1)
+                        self.around(label, lambda: (theirs(self.store()), setattr(self.world, "lose_reply", lost)))
+                        try:
+                            start(self.store())
+                        except Refused:
+                            self.assertEqual((self.claims(), self.world.issue(1)["labels"]), ([], []))
+                        else:               # looked again after the lost reply, and claimed it properly
+                            self.assertIn((name, lost), (("release", 1), ("release", 2)))
+                            self.assertEqual((self.claims(), self.stage("SHOP-1")), (["SHOP-1"], "in-progress"))
+
+    def test_a_refused_claim_leaves_the_label_of_a_newer_one(self):
+        for match, theirs in (
+                (lambda writes, method, path: method == "POST" and path.endswith("/labels"),
+                 lambda s: s.claim("SHOP-1", "r2", take_over=True)),
+                (self.moves("/labels/in%20progress"), lambda s: s.claim("SHOP-1", "r2"))):
+            self.fresh()
+            self.add(1)
+            if match("DELETE", "DELETE", "/labels/in%20progress"):
+                self.around(lambda writes, method, path: method == "POST" and path.endswith("/labels"),
+                            lambda: self.store().release("SHOP-1"))
+            self.around(match, lambda: theirs(self.store("laptop")))
+            with self.assertRaises(Refused):
+                self.store().claim("SHOP-1", "r1")
+            self.assertEqual(self.hooks, [])
+            row = self.row("SHOP-1")
+            self.assertEqual((row["stage"], row["claim"]["machine"]), ("in-progress", "laptop"))
 
     def test_a_claim_without_its_comment_is_completed(self):
         number = self.add(1)
