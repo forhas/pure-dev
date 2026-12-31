@@ -66,7 +66,12 @@ class Refused(ValueError):
 
 
 class Raced(Refused):
-    """Somebody else was faster, or so it seems: another look decides."""
+    """Somebody else was faster, or so it seems: another look decides. The advice is left out where running
+    it again is not safe."""
+
+    def __init__(self, message, advice=": run it again"):
+        super().__init__(message + advice)
+        self.message = message
 
 
 def _joined(*sentences):
@@ -269,7 +274,11 @@ class Store:
         return {key: model._newest(found) for key, found in times.items()}
 
     def _row(self, number):
-        return next(row for row in self.board["tickets"] if row["number"] == number)
+        for row in self.board["tickets"]:
+            if row["number"] == number:
+                return row
+        name = self._name(self.by_number.get(number, {"key": "", "number": number}))
+        raise Refused("GitHub's list does not show %s yet: look at it with `tickets show %s` in a moment." % (name, name))
 
     def _save(self):
         """Write the list for the window; "" or why it could not be saved.
@@ -323,7 +332,7 @@ class Store:
             raise Refused(_joined(why, self.hint if self.made else ""))
         except Refused as error:
             if self.made and self.hint != AGAIN:
-                raise Refused(_joined(str(error), self.hint), error.text)
+                raise Refused(_joined(getattr(error, "message", str(error)), self.hint), error.text)
             raise
         except Unavailable as error:
             raise Unavailable(_joined(str(error), self.hint) if self.made else str(error), error.until)
@@ -351,7 +360,7 @@ class Store:
         after a lost reply, and after a refused write as long as it is not the same one again: another
         window may have made the same change."""
         with self._plainly():
-            self.first, self.own, self.taking, self.unlabelled = None, None, None, set()
+            self.first, self.own, self.taking, self.unlabelled = None, set(), None, set()
             lost, failed = False, set()
             while True:
                 try:
@@ -369,14 +378,14 @@ class Store:
                     raced = isinstance(error, Raced)
                     what = str(error) if raced else self.last if self.wrote else None
                     if what is None or what in failed or not raced and error.status not in (404, 409, 422):
+                        self._give_up()
                         raise
                     failed.add(what)
                 except Refused:
-                    if self.own:
-                        self._give_up(self.taking)
+                    self._give_up()
                     raise
-        trouble = self._save()
-        rows = [self._row(number) for number in done.numbers]
+            rows = [self._row(number) for number in done.numbers]
+        trouble = self._save()      # may read again, and a list can lag behind what was read back
         message = _joined(done.say or self._stage(rows[0]), done.extra, trouble)
         return Result(True, message, rows, done.undo)
 
@@ -389,10 +398,14 @@ class Store:
                 self._label(ticket, "in progress")
         for number in done.numbers:
             self._single(number)
-        if done.check:
-            done.check()
-        if self.stale or self.claims_stale:
-            self._look()
+        for _ in range(3):
+            if done.check:
+                done.check()
+            if not self.stale and not self.claims_stale:
+                break
+            self._look()        # the check wrote, so it has to hold for what is there now
+        else:
+            raise Raced("%s is being changed by somebody else" % self._name(self.by_number[done.numbers[0]]))
         self._compose()
 
     def _single(self, number):
@@ -537,7 +550,7 @@ class Store:
         if fields:
             live = self.github.rest("GET", path)
             if any(_exact(live[name]) != _exact(node[name]) for name in ("title", "body")):
-                raise Raced("The text of %s is being changed by somebody else: run it again." % self._name(ticket))
+                raise Raced("The text of %s is being changed by somebody else" % self._name(ticket))
             self._write("PATCH", path, fields)
 
     def _has(self, ticket, name):
@@ -617,7 +630,7 @@ class Store:
                     if error.status != 422:
                         raise
                     raise Raced("%s cannot wait for %s: GitHub says %s" % (
-                        ticket["key"], self._name(blocker), error.message))
+                        ticket["key"], self._name(blocker), error.message), advice="")
 
     def _blockers(self, number):
         """What an issue waits for, as far as it is in this repository."""
@@ -677,13 +690,15 @@ class Store:
         """Claim the ticket and mark it as in progress; a closed one is opened again."""
         self._may_take(ticket, take_over)
         key, held = ticket["key"], self.claims.get(ticket["key"])
+        self.taking, self.claims_stale = (ticket["number"], str(run)), True     # `_taken` needs the claims as they are then
         if not (held and ticket["claim"]["mine"]):
             claim = dict(self.me, run=str(run), at=model._stamp(self.now()))
             # The former claim as parent makes GitHub refuse the update if that claim was replaced meanwhile.
             message = json.dumps(claim, ensure_ascii=False, sort_keys=True)
             sha = self._write("POST", "git/commits", {
                 "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
-            self.commits[sha], self.own, self.taking, self.claims_stale = message, sha, ticket["number"], True
+            self.commits[sha] = message
+            self.own.add(sha)
             try:
                 if held:
                     self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
@@ -692,7 +707,7 @@ class Store:
             except Rejected as error:
                 if error.status != 422:
                     raise
-                raise Raced("%s was taken by another machine at the same moment: run it again." % key)
+                raise Raced("%s was taken by another machine at the same moment" % key)
             held = dict(claim, sha=sha)
         self._patch(ticket, **self._opening(ticket))
         self._unlabel(ticket, "delivered")
@@ -704,33 +719,49 @@ class Store:
         ticket = self.by_number[number]
         held = self.claims.get(ticket["key"])
         if ticket["open"] and ticket["accepted"] == "yes" and held and ticket["claim"]["mine"]:
-            return self._label(ticket, "in progress")
+            if not self._has(ticket, "in progress"):
+                self._label(ticket, "in progress")
+                self.claims_stale = True
+            return
         self._open(ticket)
         if ticket["accepted"] != "yes":
             raise Refused(self._unaccepted(ticket))
         raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over." if held else
                       "The claim of %s was given up meanwhile: run it again." % ticket["key"])
 
-    def _give_up(self, number):
-        """Neither the claim nor the label of this call outlives its refusal, also if the claim is gone by now."""
+    def _give_up(self):
+        """The one rule after a refusal, once this call began to take the ticket (one refused at the first
+        check changes nothing). What the reference holds now decides: another claim, and neither it nor the label is ours to touch. No claim, and the label goes.
+        A claim this call made goes, with the label. One this checkout held before for the same run stays,
+        unless the ticket is closed or not accepted: then nobody may work on it."""
+        if not self.taking:
+            return
+        number, run = self.taking
         for last in (False, True):
             try:
                 self._read()
-                self._free(self.by_number[number])
-                break
+                ticket = self.by_number[number]
+                key, held = ticket["key"], self.claims.get(ticket["key"])
+                if held and held["sha"] not in self.own:
+                    before = ticket["claim"]["mine"] and held["run"] == run and held == self.first[2].get(key)
+                    if not before or ticket["open"] and ticket["accepted"] == "yes":
+                        return
+                if held and not self._unclaim(key, held["sha"]) or not self._has(ticket, "in progress"):
+                    return
+                self._unlabel(ticket, "in progress")
+                self._read_claims()
+                if key in self.claims:      # claimed while the label went
+                    self._write("POST", "issues/%d/labels" % number, {"labels": ["in progress"]})
+                return
             except (transport.Broken, Rejected):
                 if last:
                     raise
-        if number in self.unlabelled:
-            self._read_claims()
-            if self.by_number[number]["key"] in self.claims:    # claimed while the label went
-                self._write("POST", "issues/%d/labels" % number, {"labels": ["in progress"]})
 
     def _free(self, ticket):
-        """Give up the claim this call found or made, then the label; never a newer claim or its label."""
+        """Give up the claim this call found, then the label; never a newer claim or its label."""
         key, now = ticket["key"], self.claims.get(ticket["key"])
         if now:
-            if now["sha"] not in (self.own, self.first[2].get(key, {}).get("sha")) or not self._unclaim(key, now["sha"]):
+            if now["sha"] != self.first[2].get(key, {}).get("sha") or not self._unclaim(key, now["sha"]):
                 return
         if self._has(ticket, "in progress"):
             self.unlabelled.add(ticket["number"])

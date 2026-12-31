@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts/tests"))
 import fake_github  # noqa: E402
 import github  # noqa: E402
 import ticket_model as model  # noqa: E402
-from ticket_store import Refused, Store  # noqa: E402
+from ticket_store import Raced, Refused, Store  # noqa: E402
 
 NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
 BODY = "## Requirements\n\nA cart.\n\n## Acceptance criteria\n\n- [ ] It adds\n- [ ] It removes"
@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         self.configure()
         self.worlds, self.folder, self.alive = 0, Path(folder.name), None
-        self.ticks, self.hooks = 0, []
+        self.ticks, self.hooks, self.drop = 0, [], ""
         self.fresh()
         self.addCleanup(lambda: self.env.stop())
         self.real_run = subprocess.run
@@ -66,7 +66,8 @@ class Base(unittest.TestCase):
         body = json.loads(more["input"] or "{}")
         writes = method != "GET" and (path != "graphql" or body["query"].startswith("mutation"))
         self.meet(False, writes, method, path)
-        if self.alive == 0:
+        drop, self.drop = self.drop, ""     # "asked": this request never arrives; "reply": only its answer is lost
+        if self.alive == 0 or drop == "asked":
             return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.world.edit() as state:
@@ -76,6 +77,8 @@ class Base(unittest.TestCase):
             code = fake_github.handle(state, command[2:], more["input"])
             wrote = len(state["writes"]) > before
         self.meet(True, writes, method, path)
+        if drop:
+            return subprocess.CompletedProcess(command, 1, "", "error connecting to api.github.com")
         if wrote and self.alive:
             self.alive -= 1
             if not self.alive:
@@ -344,7 +347,24 @@ class RepeatTest(Base):
             self.assertIn("run it again" if more else "tickets list", str(caught.exception))
             self.assertEqual(self.pays(), ["[SHOP-41] Pay"])
 
+    def test_a_list_that_lags_after_a_create(self):
+        """Another change was saved meanwhile, so all is read again, and the new issue is not in it yet."""
+        self.start()
+        self.around_write(1, lambda: self.store().note("SHOP-1", "Hello"), after=True)
+        looks = lambda writes, method, path: writes and path.endswith("/comments")
+        with contextlib.ExitStack() as late:
+            self.around(looks, lambda: late.enter_context(self.lagging(10, 99)), after=True)
+            got = self.store().create("Pay", "feature", BODY)
+        self.assertEqual(got.tickets[0]["key"], "SHOP-41")
+
     def test_a_create_refused_after_the_issue_was_made_says_so(self):
+        self.start()
+        raced = Raced("The text is being changed by somebody else")
+        with mock.patch.object(Store, "_settle", side_effect=raced), self.assertRaises(Refused) as caught:
+            self.store().create("Pay", "feature", BODY)
+        self.assertIn("somebody else", str(caught.exception))
+        self.assertIn("tickets show SHOP-41", str(caught.exception))
+        self.assertNotIn("run it again", str(caught.exception).lower())
         self.start()
         for _ in range(2):
             self.around(lambda writes, method, path: writes and path.endswith("/blocked_by"),
@@ -1106,6 +1126,124 @@ class ClaimTest(Base):
             self.assertEqual(self.hooks, [])
             row = self.row("SHOP-1")
             self.assertEqual((row["stage"], row["claim"]["machine"]), ("in-progress", "laptop"))
+
+    def test_every_way_a_claim_can_meet_another_window(self):
+        """Starting state x what the other window does x when x what is lost. Whatever comes of it: the label
+        is there exactly when a claim is and the ticket is open, another machine's claim is only ever replaced
+        by taking over, and ok means that the claim is ours, on an open and accepted ticket."""
+        def nothing_there():
+            pass
+
+        def ours():
+            self.store().claim("SHOP-1", "r1")
+
+        def ours_without_label():
+            self.alive = 2      # stopped after the reference
+            with self.assertRaises(github.Unavailable):
+                ours()
+            self.alive = None
+
+        def theirs():
+            self.store("laptop").claim("SHOP-1", "r2")
+
+        starts = ((nothing_there, False), (ours, False), (ours_without_label, False), (theirs, False), (theirs, True))
+        windows = {
+            "nothing": lambda: None,
+            "release": lambda: self.store().release("SHOP-1"),
+            "to-decide": lambda: self.store().move("SHOP-1", "to-decide"),
+            "dropped": lambda: self.store().move("SHOP-1", "dropped"),
+            "take-over": lambda: self.store("tower").claim("SHOP-1", "r3", take_over=True),
+            "text": lambda: self.change(1, body="Theirs")}
+        self.add(1)
+        clean = self.world.load()
+        machine = lambda state, sha: json.loads(state["commits"][sha]["message"])["machine"]
+        self.cases = 0
+        for prepare, take_over in starts:
+            self.world.save(clean)
+            prepare()
+            start = self.world.load()
+            claim = lambda: self.store().claim("SHOP-1", "r1", take_over=take_over)
+            writes = 0
+            if prepare is not theirs or take_over:
+                claim()
+                writes = len(self.world.writes) - len(start["writes"])
+            moments = [("first look", "")] + [(turn, drop) for turn in range(1, writes + 1)
+                                              for drop in ("", "reply", "asked")] + [("last write", "")] * bool(writes)
+            for window, act in windows.items():
+                for moment, drop in moments:
+                    self.cases += 1
+                    with self.subTest(start=prepare.__name__, take_over=take_over, window=window, moment=moment,
+                                      lost=drop):
+                        self.world.save(start)
+                        self.hooks, theirs_wrote = [], []
+
+                        def meet():
+                            before = len(self.world.writes)
+                            act()
+                            theirs_wrote.extend(range(before, len(self.world.writes)))
+                            self.drop = drop
+                        if moment == "first look":
+                            self.around(lambda writes, method, path: "matching-refs" in path, meet, after=True)
+                        elif moment == "last write":
+                            self.around_write(writes, meet, after=True)
+                        else:
+                            self.around_write(moment, meet)
+                        try:
+                            ok = claim().ok
+                        except Refused:
+                            ok = False
+                        self.assertEqual(self.hooks, [])
+                        state = self.world.load()
+                        issue, sha = state["issues"]["1"], state["refs"].get(CLAIMS + "SHOP-1")
+                        self.assertEqual("in progress" in issue["labels"], bool(sha) and issue["state"] == "open")
+                        for index in range(len(start["writes"]), len(state["writes"])):
+                            body = state["writes"][index][2]
+                            if index not in theirs_wrote and state["writes"][index][1] == "graphql":
+                                self.assertEqual(machine(state, body["variables"]["refs"][0]["beforeOid"]), "desk")
+                        if prepare is theirs and not take_over and window in ("nothing", "release", "text"):
+                            self.assertEqual(sha, start["refs"][CLAIMS + "SHOP-1"])
+                        if ok:
+                            self.assertEqual((machine(state, sha), issue["state"], issue["body"],
+                                              model.WITHDRAWN in self.bodies(1, "accept")[0]),
+                                             ("desk", "open", BODY, False))
+                        else:
+                            self.assertTrue(not sha or machine(state, sha) != "desk")
+                            if window == "nothing":
+                                self.assertEqual((prepare, take_over), (theirs, False))
+        self.assertEqual(self.cases, 210)
+
+    def test_a_refusal_spares_the_claim_of_another_run_here(self):
+        label = lambda writes, method, path: method == "POST" and path.endswith("/labels")
+        again = lambda: (self.store().release("SHOP-1"), self.store().claim("SHOP-1", "r1"))
+        for first, theirs in (("r9", lambda: None), ("r1", again)):     # another run; a newer claim of this one
+            with self.subTest(first):
+                self.fresh()
+                self.add(1)
+                self.store().claim("SHOP-1", first)
+                self.change(1, labels=[])
+                self.around(label, lambda: (theirs(), self.change(1, body="Theirs")))
+                with self.assertRaises(Refused):
+                    self.store().claim("SHOP-1", "r1")
+                self.assertEqual((self.claims(), self.world.issue(1)["labels"]), (["SHOP-1"], ["in progress"]))
+
+    def test_github_refuses_the_label_of_a_claim(self):
+        self.add(1)
+        label = lambda writes, method, path: method == "POST" and path.endswith("/labels")
+        self.around(label, lambda: self.world.refuse(403, "no"))
+        with self.assertRaises(Refused):
+            self.store().claim("SHOP-1", "r1")
+        self.assertEqual((self.claims(), self.world.issue(1)["labels"]), ([], []))
+
+    def test_a_label_taken_off_by_hand_during_the_claim(self):
+        self.add(1)
+        self.around(self.moves("/comments"), lambda: self.change(1, labels=[]))
+        seen = []
+        self.around(lambda writes, method, path: method == "POST" and path.endswith("/labels"), lambda: self.around(
+            lambda writes, method, path: method == "POST" and path.endswith("/labels"),
+            lambda: seen.append(self.store().release("SHOP-1"))), after=True)
+        with self.assertRaises(Refused):
+            self.store().claim("SHOP-1", "r1")
+        self.assertEqual((len(seen), self.claims(), self.world.issue(1)["labels"]), (1, [], []))
 
     def test_a_claim_without_its_comment_is_completed(self):
         number = self.add(1)
