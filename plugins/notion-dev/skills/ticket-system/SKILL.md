@@ -33,8 +33,8 @@ When an operation queries a data source, read `references/query.md` before its f
 a direct page fetch does not need it. The write rows name the write-only property rules and,
 where page content is rendered, the styling conventions; a fetch or query needs neither.
 The complete source comes from fetchTicket, never a status query.
-After a merge `workflow.py record-build` owns the ticket's status, criteria and resolution
-(`references/record.md`); a run links its pull request with `workflow.py ticket-pr`.
+After a merge the record routine (`workflow.py record-build`) owns the ticket's status, criteria
+and resolution; a run links its pull request with `workflow.py ticket-pr`.
 For shared title-prefix/marker rules, read only the `Title prefix` and `Marker usability rule`
 sections in `references/create-ops.md` when needed; do not load its unrelated creation procedures.
 

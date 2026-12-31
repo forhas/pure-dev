@@ -296,6 +296,13 @@ class TicketWriteTests(unittest.TestCase):
         with self.board.online(): self.assertIn('TEST-2 is in To decide. https://', workflow.record_run(self.state, operation)['receipt'])
         self.assertEqual(len(self.board.world.load()['issues']), 2)
 
+    def test_two_runs_of_one_change_never_overlap(self):
+        operation = self.child(self.record()['epic-record'], 'close_epic', {'key': 'TEST-9'})
+        lock = workflow.state_lock
+        with lock(self.state.with_suffix('.tickets.lock'), 1), patch.object(workflow, 'state_lock', lambda path, _: lock(path, 0.1)):
+            with self.assertRaisesRegex(ValueError, 'held by another process'): workflow.record_run(self.state, operation)
+        self.assertEqual(self.journal(operation), ['planned'])
+
     def test_github_away_leaves_the_child_as_it_was(self):
         ops = self.record(); operation = workflow.record_build(self.state, ops['ticket-status'])['children'][0]['operation']
         before = workflow.record_input(self.state, operation)
