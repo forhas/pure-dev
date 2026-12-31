@@ -184,7 +184,7 @@ cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
 - In the terminal list it sits under **Waiting** until its date, then under **Needs you**, marked due,
   and later overdue.
 - **Add note** on a matter's page puts the note in that matter, and reviews leave it there. A note from
-  **Add note** at the top, or from `cs add`, goes where the next review thinks it fits. **Move to...** beside a note
+  **Add note** at the top, or from `cs add`, goes where the next review thinks it fits. **Move to** beside a note
   puts it in another matter, for good.
 - From 7 days before its date the matter shows the date, and on
   the day the matter becomes your move.

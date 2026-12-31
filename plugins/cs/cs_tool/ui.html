@@ -48,7 +48,7 @@ summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 9p
 .b:hover:not(:disabled){background:var(--wash);border-color:var(--mut)} .b:active:not(:disabled){background:var(--line)}
 .b.p{background:var(--act);color:var(--actink);border-color:var(--act)} .b.p:hover:not(:disabled){background:var(--acthover);border-color:var(--acthover)}
 .link{font-size:14px;font-weight:600;color:var(--mut);padding:7px 9px;border-radius:7px} .link:hover{color:var(--ink);background:var(--wash)}
-select.quiet{width:106px;padding:6px 4px;border-color:transparent;background:transparent;color:var(--mut);font-size:14px;font-weight:600} select.quiet:hover{color:var(--ink);background:var(--wash)} .quiet option{color:var(--ink);background:var(--bg)}
+select.quiet{width:96px;padding:6px 4px;border-color:transparent;background:transparent;color:var(--mut);font-size:14px;font-weight:600} select.quiet:hover{color:var(--ink);background:var(--wash)} .quiet option{color:var(--ink);background:var(--bg)}
 .mut{color:var(--mut)} .sm{font-size:14px} .red{color:var(--red)}
 
 /* the frame */
@@ -100,7 +100,7 @@ kbd{font:600 12px/1 "Segoe UI",system-ui,sans-serif;padding:4px 7px;border-radiu
 .hd h3{display:flex;align-items:center;gap:10px;flex:1;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-.012em} .hd h3[data-n]::after{margin-left:0;background:color-mix(in oklch,currentColor 13%,transparent);font-weight:650}
 .hd.you{background:var(--youwash)} .hd.you .i{color:var(--youtext)}
 .hd .link:hover{background:var(--line)}
-.row,.fix,.go{padding:15px 18px} .row+.row,.row+.form,.form+.row,.fix+.fix,.go+.go{border-top:1px solid var(--line)} .block>.form{padding:0 18px}
+.row,.fix,.go{padding:15px 18px} .row+.row,.row+.form,.form+.row,.fix+.fix,.go+.go{border-top:1px solid var(--line)} .block>.form{padding:16px 18px;margin:0}
 .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;align-items:start}
 .line p,.fix p,.tk p{color:var(--mut);font-size:14.5px;max-width:68ch;margin-top:2px} .line p.red,.fix p.red{color:var(--red)}
 .line .acts{justify-content:flex-end}
@@ -465,7 +465,7 @@ function noteRow(r, m) {
   return h("div", {class: "row"}, h("div", {class: "line"},
     h("div", {}, h("div", {dir: "auto"}, t.context || t.title), t.due_mark && h("p", {class: t.group === "you" ? "red" : ""}, t.due_mark), r.reason && h("p", {}, (closing ? "Can go: " : "") + r.reason), r.reason && why(t.id, r.evidence)),
     h("div", {class: "acts"}, button("Edit", "ne" + t.id, () => { form = {kind: "note", id: t.id, text: t.context || t.title, due: t.due}; draw(true, "ntext"); }, "link"),
-      moveTo(t, m, "Move to...", "quiet"), button("Done", "nd" + t.id, () => closeOne(t.id)))));
+      moveTo(t, m, "Move to", "quiet"), button("Done", "nd" + t.id, () => closeOne(t.id)))));
 }
 
 function matterPage(m) {
