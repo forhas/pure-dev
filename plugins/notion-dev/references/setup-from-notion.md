@@ -81,8 +81,9 @@ About a hundred tickets take a few minutes. Where GitHub's import is not availab
 an hour, and it says so. What is there is never made twice, so after any stop the answer is to run it again:
 
 - exit 2 → GitHub or Notion did not answer. Wait a few minutes and run it again.
-- "The move is running on <machine>" → it runs there, or it stopped there. Ask the owner. Only when they say that it is
-  dead, add `--take-over`. A run that died in this folder needs nothing: it just goes on.
+- "The move is held by <machine>, folder <folder>" → it runs there, or it stopped there. Best is to run it again in that
+  folder: it goes on at once. Not possible → show the owner the time in the message. After it, and only when they say that
+  the other run is dead, add `--take-over`. A run that stopped in this folder needs nothing: it just goes on.
 - exit 1 with a list → those tickets are not complete, all others are. Run it once more. The same again →
   show the list and settle it with the owner.
 

@@ -1,6 +1,7 @@
 """import_notion.py: a project's tickets from Notion to GitHub, against recorded shapes and fake_github."""
 import contextlib
 import copy
+from datetime import timedelta
 import io
 import json
 import os
@@ -412,6 +413,16 @@ class WhatIsMade(Base):
             self.assertIn(kept, look)
         self.assertNotIn("Total is wrong", item["body"])
 
+    def test_a_blocker_that_was_struck_out_is_none(self):
+        self.notion.text(6, "x\n\n## Blocked by\n\n- ~~SHOP-5~~\n- ~~[SHOP-7] Receipt~~ SHOP-1\n")
+        look = self.preview().split("PLEASE LOOK AT")[1]
+        item = self.draft()["items"]["SHOP-6"]
+        self.assertEqual(item["waits_for"], ["SHOP-1"])
+        for line in ("- ~~SHOP-5~~", "- ~~[SHOP-7] Receipt~~ SHOP-1"):
+            self.assertIn(line, item["body"])
+            self.assertIn(line, look)
+        self.assertIn("struck out", look)
+
     def test_a_line_under_tasks_that_is_no_ticket_stays(self):
         self.notion.text(10, "## Tasks\n\n- [SHOP-1] Cart\n- [SHOP-99] Never written down\n- [CART-2] Elsewhere\n")
         self.preview()
@@ -461,6 +472,7 @@ class LeftBehindTests(Base):
         self.notion.give(6, "Seal", "verification", {"state": "verified"})
         self.notion.give(6, "Rolled", "rollup", {"type": "array", "function": "show_original", "array": [{"type": "files", "files": [{"name": "a"}]}]})
         self.notion.give(6, "Empty", "files", [])
+        self.notion.give(6, "Unsealed", "verification", {"state": "unverified", "verified_by": None, "date": None})
         said = self.preview()
         about, (different, look) = self.about("SHOP-6"), said.split("PLEASE LOOK AT")
         self.assertRegex(different, r'Files under "Contract" stay in Notion: SHOP-4 \(1\), SHOP-6 \(2\)')
@@ -469,6 +481,7 @@ class LeftBehindTests(Base):
         self.assertRegex(look, r'"Seal".*verification.*SHOP-6')
         self.assertRegex(look, r'"Rolled".*SHOP-6')
         self.assertNotIn("Empty", said)
+        self.assertNotIn("Unsealed", said)
         for part in ("offer.pdf", "plan.pdf", "Relates to: SHOP-1, a page in Notion", "Depends on: SHOP-3", "Seal"):
             self.assertIn(part, about)
 
@@ -620,6 +633,8 @@ class RunTests(Base):
         import shutil
         shutil.rmtree(str(self.folder / "other"), ignore_errors=True)
         shutil.copytree(str(self.root), str(self.folder / "other"))
+        with contextlib.suppress(FileNotFoundError):
+            (self.folder / "other/.claude/notion-dev/import.json").unlink()
         other = move.Move(self.folder / "other")
         other.store.me = {"machine": "laptop", "checkout": "/other"}
         return other
@@ -660,63 +675,184 @@ class RunTests(Base):
         self.assertEqual(self.world.load()["issues"], {})
         self.assertIn("refs/notion-dev/import", self.world.load()["refs"])      # the other's: not ours to remove
 
-    def test_a_dead_run_is_taken_over_and_would_notice(self):
-        """What it sent last shows on GitHub only later, and the folder over there knows nothing of it."""
+    def watch(self, during=lambda: None):
+        """A clock that every sleep moves on; `during` is called after each. The reference has to stay fresh."""
+        self.later, start, real, inside = 0.0, move.now(), move.time.monotonic, []
+
+        def sleep(wait):
+            self.later += wait
+            if not inside:
+                inside.append(True)
+                with self.world.edit() as state:        # GitHub's break is meant for the run that waits
+                    kept, state["refusals"] = state["refusals"], []
+                try:
+                    during()
+                finally:
+                    inside.pop()
+                    with self.world.edit() as state:
+                        state["refusals"] = kept
+        for patch in (mock.patch.object(move, "now", lambda: start + timedelta(seconds=self.later)),
+                      mock.patch.object(move.time, "monotonic", lambda: real() + self.later), mock.patch.object(move.time, "sleep", sleep)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def refused_elsewhere(self, other):
+        """Another folder gets nowhere, whatever its owner says, and hears where and from when it goes on."""
+        for other.take_over in (False, True):
+            with self.assertRaisesRegex(Refused, r"(?s)possible at once.*From \d{4}-\d\d-\d\d \d\d:\d\d on") as caught:
+                other.run()
+            self.assertIn(str(self.root), str(caught.exception))
+
+    def long_waits(self):
+        """What makes a run sleep for most of an hour, with an import on its way."""
+        def limit(times):
+            return lambda: self.around(lambda writes, method, path: path.endswith("import/issues") and self.sent() == 3,
+                                       lambda: self.world.refuse(403, "secondary rate limit", {"retry-after": "3500"}, times=times))
+        yield "limit", limit(1), move.AN_HOUR
+        yield "limit for the stamp too", limit(2), move.AN_HOUR
+        yield "pace", lambda: None, 6
+
+    def begin(self, prepare):
+        self.fresh()
+        with contextlib.suppress(FileNotFoundError):
+            (self.root / ".claude/notion-dev/import.json").unlink()
+        self.preview()
+        prepare()
+        return self.second()
+
+    def test_nobody_takes_over_from_a_run_that_waits(self):
+        for name, prepare, hourly in self.long_waits():
+            with self.subTest(name), mock.patch.object(move, "AN_HOUR", hourly):
+                other, tried = self.begin(prepare), []
+
+                def during():
+                    if self.sent() < 3 or not self.world.load()["refs"].get(move.RUNNING):
+                        return
+                    self.refused_elsewhere(other)
+                    age = (move.now() - model._when(other.holder()[1]["at"])).total_seconds()
+                    self.assertLessEqual(age, 3600 if "stamp" in name else 1800)
+                    tried.append(self.later)
+                self.watch(during)
+                self.run_move()
+                self.assertGreater(len(tried), 1)
+                self.assertGreater(self.later, 3000)
+                self.assertEqual(len(self.everything()), 10)
+
+    def test_a_run_that_wakes_after_a_take_over_sends_nothing(self):
+        for name, prepare, hourly in self.long_waits():
+            for halfway in (False, True):
+                with self.subTest(name, halfway=halfway), mock.patch.object(move, "AN_HOUR", hourly):
+                    other, writes = self.begin(prepare), []
+
+                    def during():
+                        if self.sent() >= 3 and not writes:
+                            self.later += 3 * 3600      # the computer slept
+                            other.take_over = True
+                            if halfway:
+                                self.around(lambda *_: self.sent() == 7, mock.Mock(side_effect=KeyboardInterrupt))
+                            with contextlib.suppress(KeyboardInterrupt), mock.patch.object(move, "AN_HOUR", 480):
+                                other.run()
+                            writes.append(len(self.world.writes))
+                    self.watch(during)
+                    with self.assertRaisesRegex(Refused, "this one stops"):
+                        self.run_move()
+                    self.assertEqual(len(self.world.writes), writes[0])
+                    other.run()
+                    self.assertEqual(len(self.everything()), 10)
+
+    def test_a_clock_that_is_ahead_makes_no_ticket_twice(self):
+        """The other computer thinks that two hours are over; this run is only in a short wait, and no stamp is due."""
+        for name in ("limit", "pace"):
+            with self.subTest(name), mock.patch.object(move, "A_MINUTE", 6 if name == "pace" else 75):
+                other, writes = self.begin(lambda: name == "limit" and self.around(
+                    lambda writes, method, path: path.endswith("import/issues") and self.sent() == 3,
+                    lambda: self.world.refuse(403, "secondary rate limit", {"retry-after": "30"}))), []
+
+                def during():
+                    if self.sent() >= 3 and not writes:
+                        other.take_over, ahead = True, move.now() + timedelta(hours=3)
+                        with mock.patch.object(move, "now", lambda: ahead), mock.patch.object(move, "A_MINUTE", 75):
+                            other.run()
+                        writes.append(len(self.world.writes))
+                self.watch(during)
+                with self.assertRaisesRegex(Refused, "this one stops"):
+                    self.run_move()
+                self.assertEqual((len(self.world.writes), len(self.everything())), (writes[0], 10))
+
+    def stopped(self):
+        """A run that ended with four imports sent and nothing of them to see yet."""
         self.preview()
         other = self.second()
-        other.take_over = True
-        move.LOST_LOOKS, self.world.import_pending = self.looks, 40
-        asked = []
-
-        def sixth(writes, method, path):
-            asked.append("matching-refs" in path)
-            return asked[-1] and sum(asked) == 6
-        self.around(sixth, other.run)
-        with self.assertRaisesRegex(Refused, "given up"):
+        self.world.import_pending = 10 ** 6
+        self.around(lambda *_: self.sent() == 4, mock.Mock(side_effect=KeyboardInterrupt))
+        with self.assertRaises(KeyboardInterrupt):
             self.run_move()
+        return other
+
+    def land(self):
+        with self.world.edit() as state:
+            state["import_pending"] = 1
+            for one in state["imports"].values():
+                one["wait"] = 0
+
+    def test_a_take_over_after_two_hours(self):
+        """Also when the answer to it is lost."""
+        other = self.stopped()
+        self.watch()
+        self.later = 7000
+        self.refused_elsewhere(other)
+        self.land()
+        self.later = 7300
+        other.take_over = False
+        with self.assertRaisesRegex(Refused, "--take-over"):
+            other.run()
+        other.take_over = True
+        self.around(lambda writes, method, path: method == "PATCH" and "git/refs" in path, lambda: setattr(self, "drop", "reply"))
+        other.run()
         self.assertEqual(len(self.everything()), 10)
+        self.run_move()         # the first folder has nothing left to do
+        self.assertEqual(len(self.everything()), 10)
+        self.assertNotIn(move.RUNNING, self.world.load()["refs"])
 
-    def test_a_take_over_with_a_bad_line_waits_too(self):
-        """The answer to the take-over is lost, or the line drops in the middle of the waiting."""
-        real = move.Move.still_ours
-        broken = []
+    def test_a_run_that_is_not_complete_keeps_the_reference(self):
+        self.preview()
+        other = self.second()
+        self.world.import_pending = 10 ** 6
+        with self.assertRaisesRegex(Refused, "not complete"):
+            self.run_move()
+        self.refused_elsewhere(other)
+        self.land()
+        self.run_move()
+        self.assertEqual(len(self.everything()), 10)
+        self.assertNotIn(move.RUNNING, self.world.load()["refs"])
 
-        def breaks(this):
-            if this.unseen and not broken:
-                broken.append(True)
-                raise move.transport.Broken("the line dropped")
-            return real(this)
-        for where in ("answer", "waiting"):
-            with self.subTest(where):
-                self.fresh()
-                if where == "waiting":
-                    (self.root / ".claude/notion-dev/import.json").unlink()     # what the case before knew
-                self.preview()
-                other = self.second()
-                other.take_over = True
-                move.LOST_LOOKS, self.world.import_pending = self.looks, 40
-                with mock.patch.object(move.Move, "let_go", lambda *_: None):
-                    self.around(lambda *_: self.sent() == 4, mock.Mock(side_effect=KeyboardInterrupt))
-                    with self.assertRaises(KeyboardInterrupt):
-                        self.run_move()
-                if where == "answer":
-                    self.around(lambda writes, method, path: method == "PATCH" and "git/refs" in path, lambda: setattr(self, "drop", "reply"))
-                    other.run()
-                else:
-                    with mock.patch.object(move.Move, "still_ours", breaks):
-                        other.run()
-                    self.assertTrue(broken)
+    def test_a_stamp_whose_answer_is_lost(self):
+        for drop in ("asked", "reply"):
+            with self.subTest(drop):
+                self.begin(lambda: self.around(lambda *_: self.sent() == 3, lambda: self.world.refuse(
+                    403, "secondary rate limit", {"retry-after": "3500"})))
+                self.watch()
+                self.around(lambda writes, method, path: method == "PATCH" and "git/refs" in path, lambda: setattr(self, "drop", drop))
+                self.run_move()
+                self.assertEqual(self.drop, "")
                 self.assertEqual(len(self.everything()), 10)
+
+    def test_a_reference_that_was_not_released_goes_at_the_next_run(self):
+        self.preview()
+        self.around(lambda writes, method, path: writes and path == "graphql", lambda: setattr(self, "drop", "asked"))
+        self.assertIn("`run`", self.run_move())
+        self.assertIn(move.RUNNING, self.world.load()["refs"])
+        self.assertIn("already", self.run_move())
+        self.assertNotIn(move.RUNNING, self.world.load()["refs"])
 
     def sent(self):
         return sum(write[1].endswith("import/issues") for write in self.world.writes)
 
     def test_a_run_that_died_here_goes_on_without_a_question(self):
         self.preview()
-        with mock.patch.object(move.Move, "let_go", lambda *_: None):
-            self.around_write(6, mock.Mock(side_effect=KeyboardInterrupt))
-            with self.assertRaises(KeyboardInterrupt):
-                self.run_move()
+        self.around_write(6, mock.Mock(side_effect=KeyboardInterrupt))
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_move()
         self.assertIn("refs/notion-dev/import", self.world.load()["refs"])
         self.run_move()
         self.assertEqual(len(self.everything()), 10)
@@ -760,6 +896,7 @@ class RunTests(Base):
         self.run_move()
         calls, wanted = len(self.world.calls) - before, self.everything()
         self.assertGreater(calls, 15)
+        other = self.second()
         for turn in range(1, calls + 1):
             with self.subTest(turn=turn):
                 self.fresh()
@@ -776,8 +913,11 @@ class RunTests(Base):
                 with contextlib.suppress(KeyboardInterrupt):
                     self.run_move()
                     self.hooks.clear()      # this run needed fewer looks at its imports than the first
+                if move.RUNNING in self.world.load()["refs"]:
+                    self.refused_elsewhere(other)
                 self.run_move()
                 self.assertEqual(self.everything(), wanted)
+                self.assertNotIn(move.RUNNING, self.world.load()["refs"])
 
     def test_an_answer_or_a_request_lost_at_any_write(self):
         self.small()
@@ -932,6 +1072,25 @@ class VerifyTests(Base):
         self.change(self.number("SHOP-6"), body=mark)
         self.change(self.number("SHOP-4"), title="[SHOP-4] Letters")
         self.wrong("SHOP-6 has another text", "SHOP-4 has another title")
+
+    def test_labels_that_were_there_in_another_spelling(self):
+        self.fresh()
+        (self.root / ".claude/notion-dev/import.json").unlink()
+        with self.world.edit() as state:
+            for name in ("Epic", "Type: Bug", "On hold", "Delivered"):
+                state["labels"][name] = {"color": "ededed", "description": None}
+        self.moved()
+        self.assertIn("Epic", self.issue("SHOP-10")["labels"])
+        lines, equal = self.verify()
+        self.assertTrue(equal, lines)
+        self.change(self.number("SHOP-5"), labels=["Type: Bug", "On hold"])
+        self.wrong("SHOP-5 has the label On hold")
+
+    def test_a_page_deleted_in_notion_names_its_issue(self):
+        self.notion.keep(10, 1, 2, 3, 4, 5, 6, 20, 8)
+        self.preview()
+        self.run_move()
+        self.wrong(r"SHOP-7.* is on GitHub, but not in the preview: https://github.com/dana/shop/issues/\d+")
 
     def test_the_order_of_an_epic(self):
         with self.world.edit() as state:

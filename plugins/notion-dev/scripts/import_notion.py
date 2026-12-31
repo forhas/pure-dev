@@ -5,7 +5,7 @@
   import_notion.py preview --root <main>     reads Notion and says what will be made; writes nothing outside
                     [--map <file>]           this computer. The file: {"<Notion status>": "<one of TARGETS>"}
   import_notion.py run --root <main>         makes the issues; stop and repeat it at any point
-                    [--take-over]            the owner said that the run on another machine is dead
+                    [--take-over]            the owner said that the run elsewhere is dead; two hours after its last sign
   import_notion.py verify --root <main>      compares GitHub with Notion
   import_notion.py finish --root <main>      the new config, the plan out of the briefs, the token deleted
 
@@ -15,7 +15,7 @@ every comment begins with one, so `run` looks first and writes what is missing. 
 does not show yet: the imports it is still working on, and a request whose answer was lost.
 
 One run at a time: a lock in this folder, and the reference refs/notion-dev/import on GitHub, whose commit names
-the machine, for all others.
+the machine and the folder, for all others. It is there until the move is done.
 
 Text from Notion reaches GitHub only as request bodies, through notion_text.
 """
@@ -23,7 +23,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import getpass
 import hashlib
 import json
@@ -75,6 +75,8 @@ PACKET_LIMIT = 900000   # bytes: an import request may have one megabyte
 LOST_LOOKS, LOST_PAUSE = 60, 2  # an import shows within 3 seconds, or later on a bad day
 DRAFT = 2               # the shape of import-draft.json
 RUNNING = "refs/notion-dev/import"
+STAMP_EVERY = 25 * 60   # seconds; a run that waits longer than this says in between that it lives
+DEAD_AFTER = timedelta(hours=2)     # longer than any wait of a live run (65 minutes at most) and than any late import
 OURS = ("epic", "on hold", "delivered", "in progress")          # labels that mean something, with "type: …"
 WAITS = 300             # looks at an import that is still pending
 HOLDS = re.compile(r"\b(?:block(?:s|ing)?|hold(?:s|ing)?|stop(?:s|ping)?)\b[^.;]*", re.I)
@@ -276,7 +278,7 @@ def left_of(prop):
     """[(what, how many)] of a property that text cannot hold: files, or a kind this script does not know."""
     kind = prop.get("type")
     given = prop.get(kind)
-    if kind in KNOWN or kind == "relation" or not given:
+    if kind in KNOWN or kind == "relation" or not given or kind == "verification" and given.get("state") == "unverified":
         return []
     if kind == "files":
         return [("files", len(given))]
@@ -743,13 +745,15 @@ class Draft:
                 continue
             kept = []
             for line in filter(str.strip, text.split("\n")):
-                there = [k for k in dict.fromkeys(re.findall(r"\b%s-[0-9]+\b" % re.escape(self.key), line)) if k in self.items and k != key]
+                valid = re.sub(r"~~.+?~~", "", line)
+                there = [k for k in dict.fromkeys(re.findall(r"\b%s-[0-9]+\b" % re.escape(self.key), valid)) if k in self.items and k != key]
                 item["waits_for"] += [k for k in there if k not in item["waits_for"]]
-                if not line.strip(" -*>") or there and self.only_tickets(line):
+                if not line.strip(" -*>") or there and valid == line and self.only_tickets(line):
                     continue
                 kept.append(line)
                 self.problems.append('%s: a line under "Blocked by" %s and stays in the text: "%s"' % (
-                    key, "says more than its ticket (it waits for %s)" % ", ".join(there) if there else "names no ticket here",
+                    key, "says more than its ticket (it waits for %s)" % ", ".join(there) if there else
+                    "is struck out, so it blocks nothing," if valid != line else "names no ticket here",
                     " ".join(line.split())))
             item["body"] = with_rest(body, "## Blocked by\n\n" + "\n".join(kept)) if kept else body
         for key in sorted(self.items, key=model._number):
@@ -1070,11 +1074,19 @@ def summary(draft, seen, visibility, others, made):
 
 # ---- run ----
 
+def now():
+    return datetime.now(timezone.utc)
+
+
+def shown(moment):
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 class Pace:
     """Keeps under GitHub's limits for requests that make content."""
 
-    def __init__(self):
-        self.times = []
+    def __init__(self, nap=lambda wait: time.sleep(wait)):
+        self.times, self.nap = [], nap
 
     def __call__(self):
         for count, span in ((A_MINUTE, 60), (AN_HOUR, 3600)):
@@ -1083,13 +1095,14 @@ class Pace:
                 if wait > 0:
                     if wait > 90:
                         say("GitHub takes about 500 of these an hour: going on in %d minutes." % (wait / 60 + 1))
-                    time.sleep(wait)
+                    self.nap(wait)
         self.times.append(time.monotonic())
 
 
 class Move:
     def __init__(self, root, public_ok=False, take_over=False):
-        self.root, self.take_over, self.held, self.unseen = Path(root), take_over, None, False
+        self.root, self.take_over = Path(root), take_over
+        self.stamps, self.next_stamp = set(), None      # commits of this run; one whose answer was lost may be the reference
         self.draft_path, self.state_path, self.fixes = paths(root)
         self.settings = old_config(root)
         self.draft = card.read_object(self.draft_path)
@@ -1103,7 +1116,7 @@ class Move:
         self.state = card.read_object(self.state_path) or {}
         if self.state.get("repo") != self.draft["repo"]:
             self.state = {"version": 1, "repo": self.draft["repo"], "pages": {}, "plain": False, "done": "", "verified": "", "compared": None}
-        self.pages, self.pace, self.failed = self.state["pages"], Pace(), {}
+        self.pages, self.pace, self.failed = self.state["pages"], Pace(self.nap), {}
 
     def save(self):
         save(self.state_path, self.state)
@@ -1129,13 +1142,27 @@ class Move:
         while True:
             self.pace()
             try:
+                if now() >= self.next_stamp:
+                    self.stamp()
+                self.still_ours()       # last, after every wait
                 return self.github.rest(method, path, body)
             except Unavailable as error:
                 left = (error.until - datetime.now(timezone.utc)).total_seconds() + 2 if error.until else 0
                 if not 0 < left < 3900:
                     raise
                 say("GitHub asks for a break until %s; going on then." % error.until.astimezone().strftime("%H:%M"))
-                time.sleep(left)
+                self.nap(left)
+
+    def nap(self, wait):
+        while wait > 0:
+            part = min(wait, max(1, (self.next_stamp - now()).total_seconds()))
+            time.sleep(part)
+            wait -= part
+            if now() >= self.next_stamp:
+                try:
+                    self.stamp()
+                except Unavailable:     # GitHub may refuse this too while it asks for a break
+                    self.next_stamp = now() + timedelta(minutes=5)
 
     # -- one run at a time, over all machines --
 
@@ -1149,80 +1176,89 @@ class Move:
         sha = self.running()
         if not sha:
             return None, None
+        commit = self.github.rest("GET", "git/commits/" + sha)
         try:
-            who = json.loads(self.github.rest("GET", "git/commits/" + sha)["message"])
+            who = json.loads(commit["message"])
             return sha, {name: str(who[name]) for name in ("machine", "checkout", "at")}
         except (KeyError, TypeError, ValueError):
-            return sha, {"machine": "an unknown machine", "checkout": "", "at": "an unknown time"}
+            return sha, {"machine": "an unknown machine", "checkout": "", "at": (commit.get("committer") or {}).get("date") or ""}
+
+    def here(self, who):
+        return (who["machine"], who["checkout"]) == (self.store.me["machine"], self.store.me["checkout"])
 
     def hold(self):
-        """Take the reference. A run that died in this folder is no obstacle: the lock here says that it is over."""
+        """Take the reference, or go on with it: a run that ended in this folder is over, or its lock would be held."""
         sha, who = self.holder()
-        me = self.store.me
-        if sha and not self.take_over and (who["machine"], who["checkout"]) != (me["machine"], me["checkout"]):
-            raise Refused(self.elsewhere(who) + " Let it finish. If that computer is off or the run is dead, run it here with --take-over.")
-        mine = self.write("POST", "git/commits", {"tree": EMPTY_TREE, "parents": [sha] if sha else [], "message": json.dumps(
-            dict(me, run=os.urandom(4).hex(), at=model._stamp(datetime.now(timezone.utc))), ensure_ascii=False, sort_keys=True)})["sha"]
-        self.unseen |= bool(sha) and (who["machine"], who["checkout"]) != (me["machine"], me["checkout"])
+        if sha and not self.here(who):
+            seen = model._when(who["at"])
+            dead = seen and now() - seen >= DEAD_AFTER
+            if not (dead and self.take_over):
+                raise Refused("%s Going on there is possible at once: `run` in that folder. %s" % (self.elsewhere(who), (
+                    "If the owner says that it is dead, run it here with --take-over." if dead else
+                    "From %s on it can be taken over here with --take-over." % shown(seen + DEAD_AFTER) if seen else
+                    "It does not say when it began, so it cannot be taken over here.")))
+        self.stamp(sha)
+        self.take_over = False
+
+    def stamp(self, held=""):
+        """Put a commit with the time now on the reference. `held` is where it is, None when there is none yet."""
+        held = self.still_ours() if held == "" else held
+        mine = self.github.rest("POST", "git/commits", {"tree": EMPTY_TREE, "parents": [held] if held else [], "message": json.dumps(
+            dict(self.store.me, run=os.urandom(4).hex(), at=model._stamp(now())), ensure_ascii=False, sort_keys=True)})["sha"]
+        self.stamps.add(mine)
         try:
-            if sha:                 # the former commit as parent: refused if another run was quicker
-                self.write("PATCH", "git/" + RUNNING, {"sha": mine, "force": False})
+            if held:                # the former commit as parent: refused if another run was quicker
+                self.github.rest("PATCH", "git/" + RUNNING, {"sha": mine, "force": False})
             else:
-                self.write("POST", "git/refs", {"ref": RUNNING, "sha": mine})
+                self.github.rest("POST", "git/refs", {"ref": RUNNING, "sha": mine})
         except Rejected as error:
             if error.status != 422:
                 raise
-            raise Refused(self.elsewhere(self.holder()[1]) + " It began at the same moment.")
-        self.held, self.take_over = mine, False     # after a lost answer the next try finds this folder's own commit
-        if self.unseen:     # what the other run sent last shows late, and only its own folder knows of it
-            say("Taken over. Waiting two minutes for what the other run sent last")
-            for _ in range(LOST_LOOKS):
-                time.sleep(LOST_PAUSE)
-                self.still_ours()
-            self.unseen = False
+            who = self.holder()[1]
+            raise Refused((self.elsewhere(who) if who else "Another run was quicker.") + " So this one stops.")
+        self.next_stamp = now() + timedelta(seconds=STAMP_EVERY)
 
     @staticmethod
     def elsewhere(who):
-        return "The move is running on %s%s since %s." % (
-            who["machine"], " in " + who["checkout"] if who["checkout"] else "", who["at"]) if who else "Another run of the move was quicker."
+        seen = model._when(who["at"])
+        return "The move is held by %s%s%s." % (who["machine"], ", folder " + who["checkout"] if who["checkout"] else "",
+                                                ", last sign of life " + shown(seen) if seen else "")
 
     def still_ours(self):
-        if self.running() != self.held:
-            self.held, who = None, self.holder()[1]
-            raise Refused((self.elsewhere(who) if who else "This run was given up from another machine.") + " So this one stops.")
+        """The commit the reference is at. Not one of this run's: it stops."""
+        sha = self.running()
+        if not sha or sha not in self.stamps:
+            who = self.holder()[1]
+            raise Refused((self.elsewhere(who) if who else "The move was taken over from elsewhere.") + " So this one stops.")
+        return sha
 
     def let_go(self):
-        """Remove the reference if it is still this run's. A failure is no harm: the next run here takes it over."""
-        if not self.held:
-            return
+        """Remove the reference of this folder, once the move is done. Returns what to say when that failed."""
         try:
-            self.github.graphql(UPDATE_REFS, {"repository": self.store.repository, "refs": [
-                {"name": RUNNING, "beforeOid": self.held, "afterOid": NO_COMMIT}]})
+            sha, who = self.holder()
+            if sha and self.here(who):
+                if not getattr(self.store, "repository", None):
+                    self.look()
+                self.github.graphql(UPDATE_REFS, {"repository": self.store.repository, "refs": [
+                    {"name": RUNNING, "beforeOid": sha, "afterOid": NO_COMMIT}]})
         except (Rejected, Unavailable):
-            pass
-        self.held = None
+            return " Its mark on GitHub (%s) could not be removed: `run` once more does that." % RUNNING
+        return ""
 
     def run(self):
         with alone(self.root):
             self.state = card.read_object(self.state_path) or self.state
             self.pages = self.state["pages"]
             self.check()
-            if self.state["done"]:
-                return "All %d tickets and epics are there already." % len(self.items)
-            try:
-                return self._run()
-            finally:
-                self.let_go()
+            said = "All %d tickets and epics are there already." % len(self.items) if self.state["done"] else self._run()
+            return said + self.let_go()
 
     def _run(self):
         for attempt in range(3):        # every pass looks first, so it is safe after a lost answer
             try:
                 self.failed = {}
+                self.hold()
                 self.look()
-                if not self.held or self.unseen:
-                    self.hold()
-                    self.look()     # what the run before this one made at the end
-                self.still_ours()
                 foreign = [t for t in self.tickets if t["key"] in self.items and page_of(
                     self.nodes[t["number"]], self.viewer) != self.items[t["key"]]["page"]]
                 if foreign:
@@ -1283,7 +1319,6 @@ class Move:
         return False
 
     def ask(self, item, page):
-        self.still_ours()
         page.clear()
         page["asked"] = model._stamp(datetime.now(timezone.utc))
         self.save()
@@ -1303,9 +1338,9 @@ class Move:
         except Rejected as error:
             page.clear()
             self.failed[item["key"]] = "GitHub refused it: " + error.message
-        except Unavailable as error:
+        except (Refused, Unavailable) as error:
             if not isinstance(error, transport.Broken):
-                page.clear()        # refused before it was read
+                page.clear()        # not sent, or refused before it was read
             raise
         finally:
             self.save()
@@ -1370,8 +1405,6 @@ class Move:
             self.failed[item["key"]] = "GitHub made it but does not show it yet"
         order = [key for key in creation_order(self.items) if self.items[key]["page"] in self.made]
         for count, key in enumerate(order, 1):
-            if count % 10 == 0:
-                self.still_ours()
             page = self.pages.setdefault(self.items[key]["page"], {})
             # Text, labels and state are given once. After that they are the owner's, also when a new preview reads them otherwise.
             for part in ((self.comments, self.children, self.blockers) if page.get("settled") else
@@ -1399,9 +1432,9 @@ class Move:
         done.append(what)
 
     def labels(self, item, node):
-        there = {label["name"] for label in node["labels"]["nodes"]}
+        there = labels_of(node)
         for name in item["labels"]:
-            self.once(item, "label " + name, name in there, lambda: self.write(
+            self.once(item, "label " + name, name.lower() in there, lambda: self.write(
                 "POST", "issues/%d/labels" % node["number"], {"labels": [name]}))
 
     def comments(self, item, node):
@@ -1463,6 +1496,9 @@ class Move:
         if len(ours) != len(rows):
             wrong.append("Notion has %d tickets and epics, GitHub has %d of them." % (len(rows), len(ours)))
         wrong += self.notion_since(source, rows, nameless)
+        drafted = {item["page"] for item in self.items.values()}
+        wrong += ['"%s" is on GitHub, but not in the preview: %s' % (card.clean(node["title"], 80), node["url"])
+                  for node in self.nodes.values() if page_of(node, self.viewer) not in drafted | {None, ""}]
         for key in creation_order(self.items):
             item = self.items[key]
             if ours.count(item["page"]) > 1:
@@ -1511,7 +1547,7 @@ class Move:
         waits, there = {blocker["key"] for blocker in ticket["waits_for"]}, marks_of(node, self.viewer)
         lost = [key for key in item["waits_for"] if key not in waits]
         gone = [mark for mark, _, _ in comments_of(item) if mark[0] != "accept" and mark not in there]
-        labels = {label["name"] for label in node["labels"]["nodes"]}
+        labels, given = labels_of(node), {name.lower() for name in item["labels"]}
         wanted = [self.number(key) for key in item["order"]]
         order = [child["number"] for child in node["subIssues"]["nodes"] if child["number"] in wanted]
         found = [
@@ -1526,10 +1562,15 @@ class Move:
             (state_of(node) != state_of(item), "is %s on GitHub, not %s" % (state_of(node), state_of(item))),
             (item["accepted"] and ticket["accepted"] != "yes", "is not accepted as it stands"),
             (ticket["stage"] != item["stage"], "stands at %s, not %s" % (stage_name(ticket["stage"]), stage_name(item["stage"])))]
-        found += [(True, "has no label %s" % name) for name in item["labels"] if name not in labels]
-        found += [(True, "has the label %s, which it did not get here" % name) for name in sorted(labels - set(item["labels"]))
+        found += [(True, "has no label %s" % name) for name in item["labels"] if name.lower() not in labels]
+        found += [(True, "has the label %s, which it did not get here" % labels[name]) for name in sorted(set(labels) - given)
                   if name in OURS or name.startswith("type: ")]
         return [text for bad, text in found if bad]
+
+
+def labels_of(node):
+    """{in small letters: as GitHub spells it}: it keeps the spelling of a label that was there before."""
+    return {label["name"].lower(): label["name"] for label in node["labels"]["nodes"]}
 
 
 def stage_name(stage):
