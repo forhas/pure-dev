@@ -345,6 +345,7 @@ class FactsTests(FactsRepo):
         self.world(prs=listed[::-1])
         with mock.patch.object(facts_card, "GH_SECONDS", 300):
             body = self.facts()
+        self.assertNotIn("unread", body)            # a run of the other system is known, and stays so
         rows, warned = {r["key"]: r for r in body["runs"]}, "\n".join(body["warnings"])
         for n, (_, prs, _, _, action, (finishable, clearable)) in enumerate(cases, 1):
             key = "STO-%d" % n
@@ -384,6 +385,7 @@ class FactsTests(FactsRepo):
             body = self.facts()
             self.assertRaises(align.Refused, align.clearable, self.root, "STO-1")
         self.assertEqual([(r["pr_merged"], r["clearable"]) for r in body["runs"]], [(False, False)])
+        self.assertEqual(body["unread"], ["runs"])
         self.assertTrue([w for w in body["warnings"] if "STO-1" in w and "PermissionError" in w])
 
     def test_a_run_is_not_cleared_when_its_pull_requests_could_not_be_read(self):
@@ -391,6 +393,41 @@ class FactsTests(FactsRepo):
         self.recording("STO-1", None)
         self.world(fail_next=9)
         self.assertEqual([r["clearable"] for r in self.facts()["runs"]], [False])
+
+    def test_what_could_not_be_read_is_named_by_its_section(self):
+        unread = lambda: self.facts().get("unread")
+        self.add("STO-1", state="closed", reason="completed")
+        self.assertNotIn("unread", self.facts())
+        self.world(fail_next=9)
+        self.assertEqual(unread(), ["prs"])                      # there is no run whose pull request is unknown
+        self.recording("STO-1", None)
+        self.world(fail_next=9)
+        body = self.facts()                                      # `gh` answers for the tickets only
+        self.assertEqual((body["unread"], [t["key"] for t in body["tickets"]]), (["runs", "prs"], ["STO-1"]))
+        self.world()
+        self.github.signed_out = True                            # the saved list, and what a run's state takes from it
+        body = self.facts()
+        self.assertEqual((body["unread"], [t["key"] for t in body["tickets"]]), (["tickets", "epics", "runs", "done"], ["STO-1"]))
+        with mock.patch.dict(os.environ, {"NOTION_DEV_GH_FAKE": str(self.root / "none")}):
+            self.assertEqual(unread(), ["tickets", "epics", "runs", "prs", "done"])
+        self.github.signed_out = False
+        self.assertNotIn("unread", self.facts())
+
+    def test_the_rest_that_could_not_be_read_is_named_too(self):
+        self.config(sources=[{"name": "Bad", "rank": 1, "read": "true", "review": "exit 1"}])
+        self.assertEqual(self.facts()["unread"], ["items"])
+        self.config(sources=[])
+        with mock.patch.object(card, "inflight", side_effect=OSError("busy")):
+            self.assertEqual(self.facts()["unread"], ["runs"])
+        write(self.root / "knowledge/epic/STO-61-x.md", BRIEF)
+        with mock.patch.object(card, "brief_rows", side_effect=OSError("busy")):
+            self.assertEqual(self.facts()["unread"], ["epics"])
+        run("remote", "set-url", "origin", str(self.bare) + "-gone", cwd=self.root)
+        self.assertEqual(self.facts()["unread"], ["done"])
+        for spoiled in ("prs", ["prs", 1], ["warnings"]):
+            self.assertNotEqual(facts_card.validate(dict(self.facts(), unread=spoiled)), [])
+        schema = json.loads((ROOT / "plugins/notion-dev/schema/facts-card.v1.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(tuple(schema["properties"]["unread"]["items"]["enum"]), facts_card.SECTIONS)
 
     def test_open_prs_are_listed(self):
         self.world(prs=[{"number": 193, "title": "Lock", "state": "OPEN", "isDraft": True, "headRefName": "b", "url": "https://x/193"},

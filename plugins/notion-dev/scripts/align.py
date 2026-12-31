@@ -33,6 +33,10 @@ class Refused(ValueError):
     pass
 
 
+class Locked(Refused):
+    """The state of a run could not be read, now."""
+
+
 def require(condition, message):
     if not condition:
         raise Refused(message)
@@ -111,8 +115,8 @@ def own_pull(root, key, end):
     try:
         marker, state, _ = run_here(root, key)
         since = began(state) if marker else ""
-    except (Elsewhere, OSError):
-        raise Refused(left_of(root, key, None, False))
+    except (Elsewhere, OSError) as error:
+        raise (Refused if isinstance(error, Elsewhere) else Locked)(left_of(root, key, None, False))
     except Invalid:
         marker, since = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}, ""
     return current(pulls(root, key, str(marker.get("branch") or ""), end=end), since)

@@ -304,6 +304,21 @@
         "type": "string"
       }
     },
+    "unread": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "tickets",
+          "epics",
+          "runs",
+          "prs",
+          "items",
+          "done"
+        ]
+      },
+      "description": "The sections that are missing, partial or from an earlier look, because something could not be read now: a difference in them may be no change. Absent when all was read. `warnings` says why. What a size limit leaves out is not named here."
+    },
     "prompts": {
       "type": "object",
       "required": [
