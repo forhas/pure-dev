@@ -174,7 +174,7 @@ def legacy_runs(project):
     Read-only, for the client move-over: only unfinished (running or stopped) runs are
     listed, since each still needs an older notion-dev to finish. Unreadable files are skipped.
     Only ticket run markers (`<KEY>-<id>.json`) are judged: a `preflight-*` marker and
-    run-epic's `coordinator-*` marker share the directory, carry no `flow`, and are not
+    an epic run's `coordinator-*` marker share the directory, carry no `flow`, and are not
     ticket runs, so a missing `flow` means a pre-0.36 run only on a ticket marker.
     """
     runs = primary(project) / ".claude/notion-dev/runs"
@@ -314,7 +314,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
         submodules, citations, taken, pushed, commit = "", None, "", "", ""
         if old:
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
-                    "resume worktree missing or on another branch; use finalize if a PR exists")
+                    "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
         if take_over:
@@ -332,7 +332,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
         if not old:
             # The branch the PR will actually target, which is what the implementation
             # must be written and tested against. Every other consumer in this plugin
-            # already reads it this way -- `commands/ticket.md`, `epic-doc`, `knowledge`,
+            # already reads it this way -- `run-ticket.md`, `epic-doc`, `knowledge`,
             # `create-task` -- and the legacy flow states the reason outright: with the
             # two differing, `baseBranch` alone "would misstate the PR's contents". The
             # lean flow has no unconditional pre-implementation sync to catch it later.
@@ -460,13 +460,16 @@ def remove_worktree(project, worktree):
     return {"removed": str(target), "container_removed": container_removed}
 
 
-def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch, merged=False):
-    """Bind a verified PR to its original invocation, including post-cleanup recovery.
+def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch, merged=False, take_over=False):
+    """Bind the ticket's pull request to its original invocation, including post-cleanup recovery.
 
-    The host verifies PR state/head with GitHub first. This helper neither merges nor
-    infers provider state from a missing worktree. A running foreign owner is never stolen.
+    `merged` is looked up on GitHub, never taken from the caller. An open one needs the ticket's claim: one held
+    elsewhere gives `passed: False`, none is made here. A running foreign owner is never stolen.
     """
+    from route import latest, pulls
+    from ticket_store import Refused, Store
     root = primary(project)
+    recorded = {}
     marker = local_dir(root) / "runs" / (ticket + ".json")
     require(re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", ticket), "invalid ticket key")
     pending_path = Path(preflight_marker).resolve()
@@ -478,6 +481,13 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     identity = supported(read_json(runtime_path))
     require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
     require(pending.get("claude_session"), "recovery needs the actual host session in preflight --session")
+    if merged:
+        found = pulls(root, ticket, branch)
+        request = latest(found, "MERGED")
+        if latest(found, "OPEN") or not request:
+            return {"passed": False, "reason": "%s has no merged pull request from the branch %s%s" % (
+                ticket, branch, ": #%d is still open" % latest(found, "OPEN")["number"] if latest(found, "OPEN") else "")}
+        recorded = {"pr": request["number"], "merge_sha": (request.get("mergeCommit") or {}).get("oid")}
     with state_lock(marker.with_suffix(".claim.lock"), 5):
         old = read_json(marker) if marker.exists() else None
         if old:
@@ -496,6 +506,14 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
             # Each phase is a new host session; a ticket read by an earlier owner is expected here.
             require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
+            store = Store(root)
+            try:
+                store.claim(ticket, identity["run"], take_over)
+            except Refused as error:
+                held = store.claims.get(ticket)
+                elsewhere = bool(held) and (held["machine"], held["checkout"]) != (store.me["machine"], store.me["checkout"])
+                return {"passed": False, "claimed_elsewhere": elsewhere, "reason": str(error) + (
+                    " `/notion-dev:work %s` offers that." % ticket if elsewhere else "")}
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:
@@ -505,7 +523,7 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
             state["record_recovery"] = merged
         atomic_json(marker, body)
         pending_path.unlink()
-    return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch}
+    return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch, **recorded}
 
 
 def verify_config(state, project, worktree, depends=(), outputs=()):
@@ -1276,7 +1294,7 @@ def record_summary(state):
     # `OUTCOME: resolved`; best-effort knowledge/brief failures remain explicit in their
     # outcome fields, never hidden by that label." Counting every operation uniformly made
     # a persistent optional-hook failure exit 1 forever, blocking the ticket and the
-    # next-task loop over work the contract calls best-effort. Visible, not blocking --
+    # epic's loop over work the contract calls best-effort. Visible, not blocking --
     # both halves matter, so they stay in `unresolved` and in ISSUES and only lose their
     # vote on `passed`. Only explicitly named parents and their well-formed children
     # inherit policy; unknown identities remain REQUIRED.
@@ -1389,6 +1407,17 @@ def lane_store(state, lane):
             data["lane"] = lane
             rt.event(data, "lane_recorded", lane=lane, previous=recorded)
     return lane
+
+
+def bound_title(state):
+    """The ticket's title as this run read it, so that nobody has to put it on a command line."""
+    source = (read_json(state).get("ticket_source") or {}).get("source") if Path(state).is_file() else None
+    return Path(source).read_text(encoding="utf-8").partition("\n")[0][2:] if source and Path(source).is_file() else ""
+
+
+def ticket_type(project, ticket):
+    from ticket_store import Store
+    return Store(project).show(ticket)["ticket"]["type"]
 
 
 def lane(project, ticket_type, paths=(), override=None, state=None):
@@ -1879,16 +1908,25 @@ def main():
     p = commands.add_parser("preflight"); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--non-interactive", action="store_true")
     p.add_argument("--flow", help="retired in 2.0.0: any value is refused before a marker is written")
+    p = commands.add_parser("route", help="where /notion-dev:work goes on with a ticket, an epic or a pull request")
+    p.add_argument("--project", default="."); p.add_argument("--target", default="", help="default: the current branch's ticket")
+    p.add_argument("--phase", choices=("all", "build", "review", "record"), default="all")
+    p.add_argument("--all", action="store_true"); p.add_argument("--parallel", action="store_true")
+    p.add_argument("--unattended", action="store_true", help="nobody is there to ask: skip what the owner would have to decide")
+    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("legacy-runs", help="unfinished runs only an older notion-dev can resume")
     p.add_argument("--project", required=True)
     p = commands.add_parser("marker"); p.add_argument("--path", required=True); p.add_argument("--phase", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
     p = commands.add_parser("claim"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
-    p.add_argument("--ticket", required=True); p.add_argument("--title", required=True); p.add_argument("--state", required=True); p.add_argument("--resume", action="store_true")
+    p.add_argument("--ticket", required=True); p.add_argument("--state", required=True); p.add_argument("--resume", action="store_true")
+    p.add_argument("--title", help="default: the title the run read with the ticket")
     p.add_argument("--take-over", action="store_true", help="also when another machine has the ticket: go on from its last pushed commit")
     p = commands.add_parser("resume-pr"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
     p.add_argument("--ticket", required=True); p.add_argument("--state", required=True)
-    p.add_argument("--worktree", required=True); p.add_argument("--branch", required=True); p.add_argument("--merged", action="store_true")
+    p.add_argument("--worktree", required=True); p.add_argument("--branch", required=True)
+    p.add_argument("--merged", action="store_true", help="record a pull request that GitHub says is merged")
+    p.add_argument("--take-over", action="store_true", help="also when another machine has the ticket")
     p = commands.add_parser("verify"); p.add_argument("--project", required=True); p.add_argument("--state", required=True)
     p.add_argument("--worktree", required=True); p.add_argument("--depends", action="append", default=[])
     p.add_argument("--output", action="append", default=[], help="STEP=PATH generated evidence to archive")
@@ -1953,11 +1991,13 @@ def main():
     p = commands.add_parser("fact-route"); p.add_argument("--state", required=True); p.add_argument("--worker", required=True)
     p.add_argument("--own-epic", required=True); p.add_argument("--output", required=True); p.add_argument("--non-interactive", action="store_true")
     p = commands.add_parser("route-view"); p.add_argument("--route", required=True)
-    p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for run-epic")
+    p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for the epic's coordinator")
     p.add_argument("--project", required=True); p.add_argument("--from", dest="source", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("lane", help="classify a ticket into the product or internal lane")
-    p.add_argument("--project", required=True); p.add_argument("--type", required=True); p.add_argument("--path", action="append", default=[])
+    p.add_argument("--project", required=True); p.add_argument("--path", action="append", default=[])
+    kind = p.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--ticket", help="its type is read from GitHub"); kind.add_argument("--type")
     p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="record the lane in this runtime")
     p = commands.add_parser("lane-recheck", help="re-check the recorded lane against the actual diff")
     p.add_argument("--project", required=True); p.add_argument("--base", required=True); p.add_argument("--head", required=True)
@@ -1987,10 +2027,13 @@ def main():
     if args.command == "preflight":
         require(args.flow is None, "--flow " + str(args.flow) + ": the build-flow override was " + RETIRED)
         result = preflight(args.project, args.session, args.non_interactive)
+    elif args.command == "route":
+        from route import route
+        result = route(args.project, args.target, args.phase, args.all, args.parallel, args.unattended, args.session)
     elif args.command == "legacy-runs": result = legacy_runs(args.project)
     elif args.command == "marker": result = marker_update(args.path, args.session, args.phase, args.status, args.cause)
-    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume, args.take_over)
-    elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)
+    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title or bound_title(args.state), args.state, args.resume, args.take_over)
+    elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged, args.take_over)
     elif args.command == "verify": result = verify_config(args.state, args.project, args.worktree, args.depends, args.output)
     elif args.command == "dismiss-run": result = dismiss_run(args.project, args.ticket, args.pr, args.reason)
     elif args.command == "remove-worktree": result = remove_worktree(args.project, args.worktree)
@@ -2069,7 +2112,7 @@ def main():
     elif args.command == "catch-up":
         import catchup
         result = catchup.catch_up(args.project, args.base)
-    elif args.command == "lane": result = lane(args.project, args.type, args.path, args.lane, args.state)
+    elif args.command == "lane": result = lane(args.project, args.type or ticket_type(args.project, args.ticket), args.path, args.lane, args.state)
     elif args.command == "lane-recheck": result = lane_recheck(args.project, args.base, args.head, args.lane, args.state)
     elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)
     elif args.command == "route-view": result = route_view(args.route)

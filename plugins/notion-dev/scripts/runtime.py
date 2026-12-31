@@ -627,9 +627,9 @@ class Runtime:
         """Bind this run and session to the ticket as GitHub has it now: its title and `requirements`.
 
         Only text the owner accepted, of a ticket somebody may work on, is bound. A session that records a
-        merged pull request (`resume-pr --merged`) builds nothing, so it binds the merged ticket as it is.
+        merged pull request (`resume-pr --merged`) binds the ticket as it is, open, held or edited too: the
+        code is merged already. Nothing may be built from such a binding (`readiness`).
         GitHub is asked outside the state's lock, so nothing is written when it fails."""
-        import ticket_model as model
         from ticket_store import Refused, Store
         with self.transaction() as state:
             key = self.may_bind(state, session)
@@ -640,12 +640,12 @@ class Runtime:
             return {"passed": False, "key": key, "reasons": [str(error)]}
         if row["is_epic"]:
             return {"passed": False, "key": key, "reasons": [key + " is an epic: a run works on one of its tickets"]}
-        content = ("# " + row["title"] + "\n\n" + model.requirements(row["body"]) + "\n").encode("utf-8", "replace")
+        content = self.ticket_content(row)
         with self.transaction() as state:
             self.may_bind(state, session)
             old = state.get("ticket_source") or {}
             require(not old or old["number"] == row["number"], "cannot change the invocation's ticket")
-            recording = state.get("record_recovery") and row["stage"] in model.DONE
+            recording = bool(state.get("record_recovery"))
             reasons = [] if recording else not_workable(row)
             if reasons:
                 return {"passed": False, "key": key, "reasons": reasons,
@@ -655,17 +655,22 @@ class Runtime:
             source = self.path.parent / "ticket.md"
             intact = bool(old) and source.is_file() and digest(source) == old["source_sha256"]
             if row["accepted"] != "yes" and not recording:
-                return self.ticket_question(row, source if intact else None, content)
+                return self.ticket_question(row, source if intact and not old.get("recording") else None, content)
             # A box ticked meanwhile is no new source: the inventory and its review stay valid.
             if not (intact and old["text_sha"] == row["text_sha"]):
                 source.write_bytes(content)
             state["host_session"] = session
             state["ticket_source"] = {"key": key, "number": row["number"], "url": row["url"], "project": str(store.root),
                                       "text_sha": row["text_sha"], "session": session, "source": str(source),
-                                      "source_sha256": digest(source)}
+                                      "source_sha256": digest(source), **({"recording": True} if recording else {})}
             state.pop("ticket_refresh", None)
             self.event(state, "ticket_source_bound", key=key, source_sha256=digest(source))
             return {"source": str(source), "source_sha256": digest(source), "key": key, "stage": row["stage"]}
+
+    @staticmethod
+    def ticket_content(row):
+        from ticket_model import requirements
+        return ("# " + row["title"] + "\n\n" + requirements(row["body"]) + "\n").encode("utf-8", "replace")
 
     @staticmethod
     def ticket_question(row, bound, content):
@@ -780,6 +785,8 @@ class Runtime:
             # A takeover transfers host_session but keeps this binding; read the ticket again first.
             if source["session"] != state.get("host_session") and not takeover:
                 return ["ticket source predates this host session; run `ticket` again"]
+            if source.get("recording") and not state.get("record_recovery") and not takeover:
+                return ["the ticket was read only to record its merged pull request; run `ticket` again"]
         from scope import premise_problems
         premises = state.get("premises") or {}
         checks = premises.get("checks") if premises.get("source_sha256") == inventory["source_sha256"] else None
@@ -1273,7 +1280,7 @@ class Runtime:
                 "removed_inputs": binding.get("removed_inputs", {}),
                 "head": current["head"], "approval_phrase": request["approval_phrase"],
                 "resume": {"runtime": str(self.path.resolve()),
-                           "command": "/notion-dev:finalize <existing-pr>",
+                           "command": "/notion-dev:work " + state["ticket"],
                            "prompt": "In a fresh conversation, resume the existing PR with runtime " + str(self.path.resolve()) +
                                      ". Start with workflow.py resume-view, preserve evidence/history/budgets, adopt ownership safely, "
                                      "and issue a NEW approval challenge for this session. Do not replay the phrase below."},

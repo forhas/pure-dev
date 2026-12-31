@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The mechanics behind /notion-dev:run-epic: background ticket sessions, judged between tickets.
+"""The mechanics behind /notion-dev:work <epic> --all: background ticket sessions, judged between tickets.
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
@@ -46,7 +46,7 @@ APPEAR_WAIT = 15    # printed id -> listed with its sessionId
 STALE_MINUTES = 120  # = hooks/stop-guard.sh STALE_MINUTES: an older marker is abandoned
 REMEDIATION_BOUND = 2
 VERDICTS = {"accepted", "remediate", "escalate", "declined"}
-KINDS = {"next-task", "followup", "new-info", "phase"}
+KINDS = {"next-task", "followup", "new-info", "phase"}     # next-task: only in states from before 5.0.0
 PHASES = ("build", "review", "record")
 ESCALATION_BOUND = 2    # build-session questions per ticket; then the owner decides
 
@@ -60,7 +60,7 @@ def claude_command():
     if fake:
         return [sys.executable, fake]
     found = shutil.which("claude")
-    require(found, "claude is not on PATH; run-epic launches each ticket with `claude --bg` "
+    require(found, "claude is not on PATH; `--all` launches each ticket with `claude --bg` "
             "(Claude Code 2.1.317 or later)")
     if found.lower().endswith((".cmd", ".bat")):
         return shim_target(found)
@@ -113,7 +113,7 @@ def agents():
     except ValueError:
         value = None
     require(isinstance(value, list), "`claude agents --json --all` did not print a JSON list "
-            "(exit " + str(done.returncode) + "); run-epic needs Claude Code 2.1.317 or later")
+            "(exit " + str(done.returncode) + "); `/notion-dev:work --all` needs Claude Code 2.1.317 or later")
     return [e for e in value if isinstance(e, dict)]
 
 
@@ -448,7 +448,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
 
     A `phase` launch is one phase of one ticket (spec §5.5) and names its role, which picks
     the session's model and effort (roles.py, over the project's `models.<role>`). Only the
-    build may start without a ticket key: next-task selects it, and `wait` records the key
+    build may start without a ticket key: `/notion-dev:work <epic>` selects it, and `wait` records the key
     from the run marker.
     """
     require(kind in KINDS, "launch kind must be one of " + ", ".join(sorted(KINDS)))
@@ -816,7 +816,7 @@ def workspace(project, ticket):
 
 # ---------------------------------------------------------------- phase chain
 
-PHASE_PROMPT = "/notion-dev:finalize {pr} --non-interactive --phase {phase}"
+PHASE_PROMPT = "/notion-dev:work {key} --non-interactive --phase {phase}"
 BUILD_QUESTION = ("A review of this ticket's PR disputes a choice this build made. Answer only this, as the "
                   "Escalation section of notion-dev's references/review-phase.md says: {questions}")
 REVIEW_ANSWER = ("The build session answers your question, as the Escalation section of notion-dev's "
@@ -868,10 +868,13 @@ def next_phase(state, result, config=None):
         return reply("resume", reason="outcome " + str(outcome) + ": continue this phase, never the next")
     if pr is None:
         return reply("resume", reason="phase-done without a PR number")
-    record = lambda: reply("launch", "record", PHASE_PROMPT.format(pr=pr, phase="record"), "record")
+    if not result.get("ticket"):
+        return reply("resume", reason="phase-done without a ticket key")
+    then = lambda phase, role: reply("launch", phase, PHASE_PROMPT.format(key=result["ticket"], phase=phase), role)
+    record = lambda: then("record", "record")
     if phase == "build":
         if lane != "internal" and split_review(config):
-            return reply("launch", "review", PHASE_PROMPT.format(pr=pr, phase="review"), "review-product")
+            return then("review", "review-product")
         if merged:
             return record()
         return reply("resume", reason="this build reviews and merges in its own session (lane " + str(lane) +
@@ -918,7 +921,8 @@ def phase_after(state_path, session):
         if view.get("ticket") and not found.get("ticket"):
             found["ticket"] = view["ticket"]
     update(state_path, change)
-    return dict(next_phase(state, view), session=session, ticket=view.get("ticket") or launch.get("ticket"),
+    view = dict(view, ticket=view.get("ticket") or launch.get("ticket"))
+    return dict(next_phase(state, view), session=session, ticket=view["ticket"],
                 pr=view.get("pr"), session_tier=base["session_tier"], remediation_tier=base["remediation_tier"])
 
 

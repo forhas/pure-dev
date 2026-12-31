@@ -68,20 +68,20 @@ class CoordinatorBase(unittest.TestCase):
 
 class SessionLayerTests(CoordinatorBase):
     def test_launch_returns_short_id_and_full_session(self):
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1 --non-interactive")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1 --non-interactive")
         self.assertRegex(launched["id"], r"^[0-9a-f]{8}$")
         self.assertTrue(launched["session"].startswith(launched["id"]))
-        self.assertEqual(self.calls()[0], ["--bg", *MARK, "/notion-dev:next-task STO-1 --non-interactive"])
+        self.assertEqual(self.calls()[0], ["--bg", *MARK, "/notion-dev:work STO-1 --non-interactive"])
 
     def test_launch_parses_id_after_warning_lines(self):
         self.world({"prefix_lines": [
             "Warning: ANTHROPIC_API_KEY is set and takes precedence over your claude.ai login",
             "\x1b[2m\x1b[33m● starting\x1b[0m"]})
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1")
         self.assertRegex(launched["id"], r"^[0-9a-f]{8}$")
 
     def test_resume_keeps_identity_after_stop_and_rm(self):
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1")
         resumed = coordinator.resume(self.dir, launched["session"], "continue from the runtime")
         self.assertEqual(resumed["session"], launched["session"])
         tail = [c[0] if c[0] != "--bg" else " ".join(c[:2]) for c in self.calls() if c[0] != "agents"][1:]
@@ -90,7 +90,7 @@ class SessionLayerTests(CoordinatorBase):
         self.assertEqual(resumed_call[2:], [launched["session"], *MARK, "continue from the runtime"])
 
     def test_resume_that_forks_is_refused(self):
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1")
         world = self.world(); world["fork_resume"] = True; self.world(world)
         with self.assertRaisesRegex(Invalid, "forked"):
             coordinator.resume(self.dir, launched["session"], "continue")
@@ -104,7 +104,7 @@ class SessionLayerTests(CoordinatorBase):
             self.assertIn(short, removed)
 
     def test_a_session_still_listed_after_rm_is_an_error(self):
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1")
         world = self.world(); world["rm_noop"] = True; self.world(world)
         with self.assertRaisesRegex(Invalid, "still listed"):
             coordinator.remove(launched["id"])
@@ -170,7 +170,7 @@ class SessionLayerTests(CoordinatorBase):
     def test_an_unlisted_launch_is_stopped_and_removed(self):
         self.world({"unlisted": True})
         with self.assertRaisesRegex(Invalid, "not listed"):
-            coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+            coordinator.launch(self.dir, "/notion-dev:work STO-1")
         short = [c for c in self.calls() if c[0] == "--bg"]
         self.assertTrue(short)
         self.assertTrue([c for c in self.calls() if c[0] == "stop"] and [c for c in self.calls() if c[0] == "rm"])
@@ -187,7 +187,7 @@ class SessionLayerTests(CoordinatorBase):
         self.assertEqual(coordinator.entry("58b815db-host")["kind"], "interactive")
 
     def test_no_permission_bypass_flags_are_ever_passed(self):
-        launched = coordinator.launch(self.dir, "/notion-dev:next-task STO-1")
+        launched = coordinator.launch(self.dir, "/notion-dev:work STO-1")
         coordinator.resume(self.dir, launched["session"], "continue")
         for call in self.calls():
             self.assertFalse(BYPASS & set(call), call)
@@ -270,13 +270,13 @@ class StateTests(ProjectBase):
 
     def test_an_adopted_run_refuses_its_old_owner(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", None, None)
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", None, None)
         self.host("b")
         with patch.dict(os.environ, {"NOTION_DEV_SESSION_ID": "b"}):
             coordinator.start(self.project, "STO-1", "b", False)
         launches = len([c for c in self.calls() if c[:1] == ["--bg"]])
         for act in (lambda: coordinator.judge(started["state"], launched["session"], "accepted", ""),
-                    lambda: coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", None, None),
+                    lambda: coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", None, None),
                     lambda: coordinator.remediate(started["state"], launched["session"], "x"),
                     lambda: coordinator.retire(started["state"], launched["session"]),
                     lambda: coordinator.wait(started["state"], launched["session"], seconds=0, interval=0),
@@ -296,7 +296,7 @@ class StateTests(ProjectBase):
 
     def test_start_resumes_unfinished_state(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1 --non-interactive", None, None)
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1 --non-interactive", None, None)
         again = coordinator.start(self.project, "STO-1", "a", False)
         self.assertTrue(again["resumed"])
         self.assertEqual(again["state"], started["state"])
@@ -305,8 +305,8 @@ class StateTests(ProjectBase):
 
     def test_remediation_bound_is_two_per_ticket(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
-        coordinator.remediate(started["state"], launched["session"], "run /notion-dev:finalize 12")
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
+        coordinator.remediate(started["state"], launched["session"], "run /notion-dev:work STO-7")
         coordinator.remediate(started["state"], launched["session"], "resolve or record the tail")
         with self.assertRaisesRegex(Invalid, "escalate"):
             coordinator.remediate(started["state"], launched["session"], "third")
@@ -314,16 +314,16 @@ class StateTests(ProjectBase):
 
     def test_followup_launch_counts_toward_the_parent_ticket(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
-        coordinator.record_launch(started["state"], "followup", "/notion-dev:ticket STO-9 --non-interactive", "STO-9", launched["session"])
-        coordinator.record_launch(started["state"], "followup", "/notion-dev:ticket STO-10 --non-interactive", "STO-10", launched["session"])
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
+        coordinator.record_launch(started["state"], "followup", "/notion-dev:work STO-9 --non-interactive", "STO-9", launched["session"])
+        coordinator.record_launch(started["state"], "followup", "/notion-dev:work STO-10 --non-interactive", "STO-10", launched["session"])
         with self.assertRaisesRegex(Invalid, "escalate"):
             coordinator.remediate(started["state"], launched["session"], "third")
 
     def test_finish_removes_retired_sessions_and_terminates_marker(self):
         started = coordinator.start(self.project, "STO-1", "a", True)
-        one = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
-        two = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-8", None)
+        one = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
+        two = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-8", None)
         coordinator.judge(started["state"], one["session"], "accepted", "all six checks pass")
         coordinator.retire(started["state"], one["session"])
         coordinator.retire(started["state"], two["session"])
@@ -339,7 +339,7 @@ class StateTests(ProjectBase):
 
     def test_a_fact_decision_leaves_the_ticket_verdict_alone(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
         coordinator.judge(started["state"], launched["session"], "accepted", "six checks pass")
         coordinator.judge(started["state"], launched["session"], "declined", "user said no", fact="The list ships next.")
         launch = json.loads(Path(started["state"]).read_text(encoding="utf-8"))["launches"][0]
@@ -349,7 +349,7 @@ class StateTests(ProjectBase):
 
     def test_an_accepted_fact_survives_a_restart_until_its_launch(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        ticket = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
+        ticket = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
         run = '/notion-dev:new-info "The list ships next." --epic STO-1'
         coordinator.judge(started["state"], ticket["session"], "accepted", "user said yes", fact="The list ships next.", run=run)
         again = coordinator.start(self.project, "STO-1", "a", False)
@@ -360,7 +360,7 @@ class StateTests(ProjectBase):
 
     def test_judge_rejects_unknown_verdicts_and_sessions(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", None, None)
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", None, None)
         with self.assertRaisesRegex(Invalid, "verdict"):
             coordinator.judge(started["state"], launched["session"], "fine", "")
         with self.assertRaisesRegex(Invalid, "not a launch"):
@@ -371,7 +371,7 @@ class OutcomeTests(ProjectBase):
     def started(self, **world):
         current = self.world(); current.update(world); self.world(current)
         started = coordinator.start(self.project, "STO-1", "a", False)
-        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", None, None)
+        launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", None, None)
         return started["state"], launched
 
     def runs(self):
@@ -405,7 +405,7 @@ class OutcomeTests(ProjectBase):
 
     def test_wait_on_several_returns_the_first_to_settle(self):
         state, first = self.started(settle_after=1000)
-        second = coordinator.record_launch(state, "next-task", "/notion-dev:next-task STO-1", None, None)
+        second = coordinator.record_launch(state, "next-task", "/notion-dev:work STO-1", None, None)
         sessions = [first["session"], second["session"]]
         self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0),
                          {"outcome": "working", "sessions": sessions})
@@ -448,7 +448,7 @@ class OutcomeTests(ProjectBase):
 
     def test_a_reported_block_never_starves_the_others(self):
         state, first = self.started(settle_after=1000)
-        second = coordinator.record_launch(state, "next-task", "/notion-dev:next-task STO-1", None, None)
+        second = coordinator.record_launch(state, "next-task", "/notion-dev:work STO-1", None, None)
         sessions = [first["session"], second["session"]]
 
         def entry(launch, **change):
@@ -520,7 +520,7 @@ class OutcomeTests(ProjectBase):
 
     def test_a_new_info_session_is_done_with_its_result_and_no_run_marker(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
-        ticket = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
+        ticket = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
         fact = coordinator.record_launch(started["state"], "new-info", '/notion-dev:new-info "x" --non-interactive', None, ticket["session"])
         self.assertEqual(coordinator.wait(started["state"], fact["session"], seconds=5, interval=0)["outcome"], "handback")
         self.result(fact["session"])
@@ -536,7 +536,7 @@ class OutcomeTests(ProjectBase):
             time.sleep(2.5)
             return launched
         with patch.object(coordinator, "launch", side_effect=slow_launch):
-            launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:next-task STO-1", None, None)
+            launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", None, None)
         self.assertEqual(coordinator.wait(started["state"], launched["session"], seconds=5, interval=0)["outcome"], "done")
 
     def test_wait_records_the_ticket_key_and_keeps_the_count(self):
@@ -600,7 +600,7 @@ class RelayTests(ProjectBase):
         self.transcript.write_text("", encoding="utf-8")
         started = coordinator.start(self.project, "STO-1", "a", False)
         self.state = started["state"]
-        self.launched = coordinator.record_launch(self.state, "next-task", "/notion-dev:next-task STO-1", "STO-7", None)
+        self.launched = coordinator.record_launch(self.state, "next-task", "/notion-dev:work STO-1", "STO-7", None)
         self.asked = time.time() - 5
 
     def row(self, text, kind="user", session="a", when=None, **extra):
@@ -662,7 +662,7 @@ class RelayTests(ProjectBase):
 
 class PhaseTests(ProjectBase):
     """One fresh session per phase (spec §5.5), its model by role (§5.6), escalation, owner questions."""
-    BUILD = "/notion-dev:ticket STO-7 --non-interactive --phase build"
+    BUILD = "/notion-dev:work STO-7 --non-interactive --phase build"
     BUILD_DONE = dict(command="ticket", phase="build", outcome="phase-done", merge_sha=None, ci="pending")
 
     def setUp(self):
@@ -735,7 +735,7 @@ class PhaseTests(ProjectBase):
         # #112: a follow-up is a whole ticket run that records itself in the primary checkout.
         self.begin()
         parent = self.phase("build", "build-product")
-        follow = coordinator.record_launch(self.state, "followup", "/notion-dev:ticket STO-9 --non-interactive",
+        follow = coordinator.record_launch(self.state, "followup", "/notion-dev:work STO-9 --non-interactive",
                                            "STO-9", parent["session"], role="build-product")
         coordinator.remediate(self.state, follow["session"], "continue this run from its runtime", relay=True)
         for call in (self.fresh_launches()[-1], self.resumes()[-1]):
@@ -756,64 +756,64 @@ class PhaseTests(ProjectBase):
                                               "high", "continue this run from its runtime"])
         coordinator.judge(self.state, build["session"], "accepted", "phase-done")   # frees its slot (maxConcurrent)
         self.config({"models": {"record": {"model": "haiku", "effort": "low"}}})
-        coordinator.record_launch(self.state, "phase", "/notion-dev:finalize 41 --non-interactive --phase record",
+        coordinator.record_launch(self.state, "phase", "/notion-dev:work STO-7 --non-interactive --phase record",
                                   "STO-7", build["session"], phase="record", role="record")
         self.assertEqual(self.fresh_launches()[-1][3:7], ["--model", "haiku", "--effort", "low"])   # after --settings
         self.config({"models": {"scout": {"model": "haiku"}}})
-        coordinator.record_launch(self.state, "phase", "/notion-dev:ticket STO-8 --non-interactive --phase build",
+        coordinator.record_launch(self.state, "phase", "/notion-dev:work STO-8 --non-interactive --phase build",
                                   "STO-8", None, phase="build", role="scout")
         self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "--model", "haiku",
-                                                     "/notion-dev:ticket STO-8 --non-interactive --phase build"])
+                                                     "/notion-dev:work STO-8 --non-interactive --phase build"])
         before = len(self.fresh_launches())
         for phase, role, ticket in (("build", None, "STO-7"), ("build", "no-such-role", "STO-7"), ("deploy", "record", "STO-7"),
                                     ("review", "review-product", None)):
             with self.assertRaises(Invalid):
                 coordinator.record_launch(self.state, "phase", self.BUILD, ticket, None, phase=phase, role=role)
         self.assertEqual(len(self.fresh_launches()), before)          # refused before anything starts
-        coordinator.record_launch(self.state, "next-task", "/notion-dev:next-task STO-1", None, None)
-        self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "/notion-dev:next-task STO-1"])
+        coordinator.record_launch(self.state, "next-task", "/notion-dev:work STO-1", None, None)
+        self.assertEqual(self.fresh_launches()[-1], ["--bg", *MARK, "/notion-dev:work STO-1"])
 
     def test_launch_refuses_over_concurrency(self):
         self.begin()
         first = self.phase("build", "build-product")
         second = self.phase("build", "build-product", ticket="STO-8",
-                            prompt="/notion-dev:ticket STO-8 --non-interactive --phase build")
+                            prompt="/notion-dev:work STO-8 --non-interactive --phase build")
         before = len(self.fresh_launches())
         with self.assertRaisesRegex(Invalid, "maxConcurrent"):
             self.phase("build", "build-product", ticket="STO-9",
-                       prompt="/notion-dev:ticket STO-9 --non-interactive --phase build")
+                       prompt="/notion-dev:work STO-9 --non-interactive --phase build")
         self.assertEqual(len(self.fresh_launches()), before)          # refused before anything started
         coordinator.record_launch(self.state, "new-info", '/notion-dev:new-info "x" --non-interactive', None,
                                   first["session"])                   # only phase sessions count
         coordinator.judge(self.state, first["session"], "accepted", "phase-done")
         coordinator.retire(self.state, first["session"])
         third = self.phase("build", "build-product", ticket="STO-9",
-                           prompt="/notion-dev:ticket STO-9 --non-interactive --phase build")
+                           prompt="/notion-dev:work STO-9 --non-interactive --phase build")
         self.assertEqual(len(self.fresh_launches()), before + 2)
         coordinator.retire(self.state, second["session"])              # retired without a verdict frees it too
-        self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+        self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review",
                    parent=third["session"])
         self.assertEqual(len(self.fresh_launches()), before + 3)
         self.config({"parallel": {"maxConcurrent": 3}})
-        self.phase("build", "build-product", ticket="STO-11", prompt="/notion-dev:ticket STO-11 --non-interactive --phase build")
+        self.phase("build", "build-product", ticket="STO-11", prompt="/notion-dev:work STO-11 --non-interactive --phase build")
         with self.assertRaisesRegex(Invalid, "maxConcurrent is 3 and 3"):
             self.phase("build", "build-product", ticket="STO-12",
-                       prompt="/notion-dev:ticket STO-12 --non-interactive --phase build")
+                       prompt="/notion-dev:work STO-12 --non-interactive --phase build")
         self.config({"parallel": {"maxConcurrent": 0}})
         with self.assertRaisesRegex(Invalid, "maxConcurrent"):
             self.phase("build", "build-product", ticket="STO-10",
-                       prompt="/notion-dev:ticket STO-10 --non-interactive --phase build")
+                       prompt="/notion-dev:work STO-10 --non-interactive --phase build")
 
     def test_next_phase_product_chain(self):
         state = {"root": str(self.project)}
         built = coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))
         self.assertEqual((built["phase"], built["prompt"], built["role"], built["action"]),
-                         ("review", "/notion-dev:finalize 41 --non-interactive --phase review", "review-product", "launch"))
+                         ("review", "/notion-dev:work STO-7 --non-interactive --phase review", "review-product", "launch"))
         self.assertFalse(built["escalate"])
         reviewed = coordinator.next_phase(state, sample_result("s", command="finalize", phase="review",
                                                                outcome="phase-done"))
         self.assertEqual((reviewed["phase"], reviewed["prompt"], reviewed["role"]),
-                         ("record", "/notion-dev:finalize 41 --non-interactive --phase record", "record"))
+                         ("record", "/notion-dev:work STO-7 --non-interactive --phase record", "record"))
         recorded = coordinator.next_phase(state, sample_result("s", command="finalize", phase="record"))
         self.assertEqual((recorded["phase"], recorded["prompt"], recorded["action"]), (None, None, "judge"))
         unmerged = coordinator.next_phase(state, sample_result("s", command="finalize", phase="review",
@@ -821,13 +821,15 @@ class PhaseTests(ProjectBase):
         self.assertEqual((unmerged["phase"], unmerged["action"]), (None, "resume"))
         no_pr = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, pr=None)))
         self.assertEqual((no_pr["phase"], no_pr["action"]), (None, "resume"))
+        no_key = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, ticket=None)))
+        self.assertEqual((no_key["phase"], no_key["action"]), (None, "resume"))
 
     def test_next_phase_internal_skips_review(self):
         state = {"root": str(self.project)}
         merged = coordinator.next_phase(state, sample_result("s", command="ticket", phase="review", lane="internal",
                                                              outcome="phase-done"))
         self.assertEqual((merged["phase"], merged["prompt"], merged["role"]),
-                         ("record", "/notion-dev:finalize 41 --non-interactive --phase record", "record"))
+                         ("record", "/notion-dev:work STO-7 --non-interactive --phase record", "record"))
         early = coordinator.next_phase(state, sample_result("s", **dict(self.BUILD_DONE, lane="internal")))
         self.assertEqual((early["phase"], early["action"]), (None, "resume"))
         upgraded = coordinator.next_phase(state, sample_result("s", **self.BUILD_DONE))   # recheck → product
@@ -908,7 +910,7 @@ class PhaseTests(ProjectBase):
         self.begin()
         build = self.phase("build", "build-product")
         self.result(build["session"], **self.BUILD_DONE)
-        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+        review = self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review",
                             parent=build["session"])
         question = "Why does the cache key include the tenant? A shared key halves misses."
         self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
@@ -957,7 +959,7 @@ class PhaseTests(ProjectBase):
     def chain(self):
         self.begin()
         build = self.phase("build", "build-product")
-        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review",
+        review = self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review",
                             parent=build["session"])
         return build, review
 
@@ -979,7 +981,7 @@ class PhaseTests(ProjectBase):
         self.config({"parallel": {"maxConcurrent": 3}})
         build, review = self.chain()
         other = self.phase("build", "build-product", ticket="STO-8",
-                           prompt="/notion-dev:ticket STO-8 --non-interactive --phase build")
+                           prompt="/notion-dev:work STO-8 --non-interactive --phase build")
         self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
                     questions=[{"to": "build", "text": "Why?"}])
         with self.assertRaisesRegex(Invalid, "same ticket"):
@@ -999,7 +1001,7 @@ class PhaseTests(ProjectBase):
     def test_build_session_kept_until_record_accepted(self):
         self.begin()
         build = self.phase("build", "build-product")
-        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        review = self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review")
         for launch in (build, review):
             coordinator.judge(self.state, launch["session"], "accepted", "phase-done, no problems")
             coordinator.retire(self.state, launch["session"])
@@ -1010,7 +1012,7 @@ class PhaseTests(ProjectBase):
         self.assertNotIn(build["id"], [c[1] for c in self.calls() if c[0] == "rm"])
         self.assertTrue(any(s.get("id") == build["id"] for s in self.world()["sessions"]))
         self.begin()                                                  # the stopped run resumes
-        record = self.phase("record", "record", prompt="/notion-dev:finalize 41 --non-interactive --phase record")
+        record = self.phase("record", "record", prompt="/notion-dev:work STO-7 --non-interactive --phase record")
         self.assertTrue(coordinator.retire(self.state, record["session"])["retired"])
         self.assertEqual(coordinator.finish(self.state, "stopped", "x")["removed"], [record["id"]])  # not yet accepted
         self.begin()
@@ -1029,7 +1031,7 @@ class PhaseTests(ProjectBase):
 
     def test_a_ticketless_build_that_selected_nothing_is_not_held(self):
         self.begin()
-        build = coordinator.record_launch(self.state, "phase", "/notion-dev:next-task STO-1 --non-interactive --phase build",
+        build = coordinator.record_launch(self.state, "phase", "/notion-dev:work STO-1 --non-interactive --phase build",
                                           None, None, phase="build", role="build-product")
         self.result(build["session"], command="next-task", phase="none", outcome="none-selected", ticket=None, pr=None,
                     merge_sha=None)
@@ -1046,7 +1048,7 @@ class PhaseTests(ProjectBase):
 
     def test_owner_question_relayed(self):
         self.begin()
-        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        review = self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review")
         question = "Ship the date as ISO 8601 or as the locale's format?"
         self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
                     questions=[{"to": "owner", "text": question}],
@@ -1085,7 +1087,7 @@ class PhaseTests(ProjectBase):
 
     def test_the_owners_answer_is_the_first_typed_message_after_the_question(self):
         self.begin()
-        review = self.phase("review", "review-product", prompt="/notion-dev:finalize 41 --non-interactive --phase review")
+        review = self.phase("review", "review-product", prompt="/notion-dev:work STO-7 --non-interactive --phase review")
         question = "Ship the date as ISO 8601 or as the locale's format?"
         self.result(review["session"], command="finalize", phase="review", outcome="stopped", merge_sha=None,
                     questions=[{"to": "owner", "text": question}])
@@ -1126,7 +1128,7 @@ class CliTests(ProjectBase):
         started = self.cli("start", "--project", ".", "--epic", "STO-1", "--non-interactive")
         state = started["state"]
         launched = self.cli("launch", "--state", state, "--kind", "next-task",
-                            "--prompt", "/notion-dev:next-task STO-1 --non-interactive")
+                            "--prompt", "/notion-dev:work STO-1 --non-interactive")
         self.cli("wait", "--state", state, "--session", launched["session"], "--seconds", "0", "--interval", "0")
         saved = result_path(self.project, launched["session"])
         saved.parent.mkdir(parents=True, exist_ok=True)
@@ -1146,7 +1148,7 @@ class CliTests(ProjectBase):
     def test_cli_chains_phases_and_escalates(self):
         state = self.cli("start", "--project", ".", "--epic", "STO-1")["state"]
         build = self.cli("launch", "--state", state, "--kind", "phase", "--phase", "build", "--ticket", "STO-7",
-                         "--role", "build-product", "--prompt", "/notion-dev:ticket STO-7 --non-interactive --phase build")
+                         "--role", "build-product", "--prompt", "/notion-dev:work STO-7 --non-interactive --phase build")
         self.assertEqual((build["phase"], build["model"], build["effort"]), ("build", "opus", "high"))
         saved = result_path(self.project, build["session"])
         saved.parent.mkdir(parents=True, exist_ok=True)
@@ -1206,7 +1208,7 @@ class CliTests(ProjectBase):
     def test_cli_wait_exits_one_while_pending(self):
         world = self.world(); world["settle_after"] = 1000; self.world(world)
         state = self.cli("start", "--project", ".", "--epic", "STO-1")["state"]
-        launched = self.cli("launch", "--state", state, "--kind", "next-task", "--prompt", "/notion-dev:next-task STO-1")
+        launched = self.cli("launch", "--state", state, "--kind", "next-task", "--prompt", "/notion-dev:work STO-1")
         pending = self.cli("wait", "--state", state, "--session", launched["session"], "--seconds", "0", code=1)
         self.assertEqual(pending["outcome"], "working")
 

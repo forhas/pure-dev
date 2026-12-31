@@ -19,7 +19,7 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 from runtime import Invalid, require
 
 SCHEMA = 1
-COMMANDS = ("ticket", "finalize", "next-task", "new-info", "run-epic")
+COMMANDS = ("work", "new-info", "ticket", "finalize", "next-task", "run-epic")   # the last four: only in results from before 5.0.0
 PHASES = ("build", "review", "record", "all", "none")
 LANES = ("product", "internal", "exploration", "runbook", None)
 OUTCOMES = ("resolved", "phase-done", "stopped", "blocked", "failed", "none-selected", "epic-complete")

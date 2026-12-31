@@ -124,6 +124,7 @@ class Store:
         self.settings = {"repo": tickets["repo"], "owner": tickets["owner"], "key": key,
                          "delivers": bool(tickets.get("delivers"))}
         # Git Bash and WSL share the machine's name but not the checkout's path.
+        self.claims = {}
         self.me = {"machine": platform.node() or "this machine", "checkout": os.path.normcase(str(self.root))}
         self.github = github or transport.GitHub(tickets["repo"], self.root)
         self.now, self.path = now, self.root / ".claude/notion-dev/tickets.json"
@@ -183,6 +184,10 @@ class Store:
         ticket = self.tickets[0]
         return dict(ticket, on_hold=bool(ticket["text_sha"]) and (
             self._has(ticket, "on hold") or bool(model.sections(ticket["body"]).get("On hold"))))
+
+    def whereabouts(self, ticket):
+        """Where a ticket of the last full reading is in progress, for people."""
+        return self._elsewhere(ticket, self.claims[ticket["key"]])
 
     def _text(self, ticket):
         comments = []

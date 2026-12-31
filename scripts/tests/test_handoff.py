@@ -169,7 +169,7 @@ class PhaseSessionTests(unittest.TestCase):
 
     def adopt(self, session, claimed, merged=False):
         pending = workflow.preflight(self.repo, session, True)
-        return workflow.resume_pr(self.repo, pending["marker"], "TEST-1", self.state,
+        return lean.resume_run(self, self.repo, pending["marker"], "TEST-1", self.state,
                                   claimed["worktree"], claimed["branch"], merged)
 
     def test_review_then_record_sessions_adopt_a_build_done_by_another_session(self):

@@ -90,18 +90,8 @@ def slashed(path):
     return str(path).replace("\\", "/")
 
 
-def latest_pr(local, ticket):
-    """The PR of the newest result file for a ticket, or None."""
-    found = []
-    for path in (local / "results").glob("*.json") if (local / "results").is_dir() else []:
-        body = read_object(path)
-        if body and body.get("ticket") == ticket and isinstance(body.get("pr"), int):
-            found.append((path.stat().st_mtime, body["pr"]))
-    return max(found)[1] if found else None
-
-
 def epic_runs(local, markers, now):
-    """Unfinished run-epic coordinators: (items, tickets they launched)."""
+    """Unfinished coordinators of whole epics: (items, tickets they launched)."""
     items, launched = [], set()
     for name, marker in markers.items():
         if not name.startswith("coordinator-"):
@@ -126,7 +116,7 @@ def epic_run(epic, marker, now):
                       if isinstance(l, dict) and l.get("ticket")})
     item = {"kind": "epic-run", "epic": epic, "label": epic + " epic run", "state": marker.get("state"),
             "age_days": days(marker, now), "tickets": tickets,
-            "resume": "/notion-dev:run-epic " + epic, "note": None}
+            "resume": "/notion-dev:work " + epic + " --all", "note": None}
     if is_live(marker, now):
         session = str(marker.get("claude_session") or "?")[:8]
         item.update(resume=None, note="running in session " + session
@@ -134,20 +124,13 @@ def epic_run(epic, marker, now):
     return item, tickets
 
 
-def ticket_item(ticket, marker, local, now):
+def ticket_item(ticket, marker, now):
     item = {"kind": "ticket-run", "ticket": ticket, "state": marker.get("state"), "phase": marker.get("phase"),
             "age_days": days(marker, now), "label": ticket + " " + str(marker.get("state")), "note": None}
-    pr = None if is_live(marker, now) else latest_pr(local, ticket)
     if is_live(marker, now):
         item.update(resume=None, note="running in another session")
-    elif pr is not None:                # a PR is open, whatever phase the marker stopped at
-        item["resume"] = "/notion-dev:finalize " + str(pr)
-    elif marker.get("phase") in ("review", "record"):
-        item.update(resume="/notion-dev:finalize",
-                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --state all --head "
-                         + str(marker.get("branch")))
     else:
-        item["resume"] = "/notion-dev:ticket " + ticket
+        item["resume"] = "/notion-dev:work " + ticket
     return item
 
 
@@ -175,7 +158,7 @@ def worktree_items(root, markers):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
                         note="merged; worktree left behind")
         else:
-            item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:ticket " + ticket, note=None)
+            item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:work " + ticket, note=None)
         items.append(item)
     return items
 
@@ -183,7 +166,7 @@ def worktree_items(root, markers):
 def inflight(root, now=None):
     """What is in flight in this checkout, each item with the command that resumes it.
 
-    Offline and read-only: run markers under `.claude/notion-dev/runs/`, run-epic state, and
+    Offline and read-only: run markers under `.claude/notion-dev/runs/`, the state of epic runs, and
     `git worktree list`. No `gh`, no Notion, no network, nothing created."""
     root = Path(root)
     now = now or datetime.now(timezone.utc)
@@ -199,7 +182,7 @@ def inflight(root, now=None):
         if (TICKET_MARKER.fullmatch(ticket) and not ticket.startswith("coordinator-")
                 and marker.get("state") in ("running", "stopped") and ticket not in launched):
             try:
-                items.append(ticket_item(ticket, marker, local, now))
+                items.append(ticket_item(ticket, marker, now))
             except MARKER_ERRORS:
                 continue
     items += [i for i in worktree_items(root, markers) if i["ticket"] not in launched]

@@ -150,7 +150,7 @@ class StartTest(FixesCase):
             ok, message, command = self.start(kind, target)
             self.assertTrue(ok, message)
             self.assertIn(self.opened[-1], command)
-        self.assertEqual(self.opened, ["/notion-dev:ticket SHOP-20", "/notion-dev:finalize 216", "/notion-dev:status"])
+        self.assertEqual(self.opened, ["/notion-dev:work SHOP-20", "/notion-dev:work 216", "/notion-dev:status"])
 
     def test_start_refuses(self):
         for kind, target in (("start", "SHOP-999"), ("start", "SHOP-44"), ("start", "SHOP-13"), ("finish", "SHOP-31"),

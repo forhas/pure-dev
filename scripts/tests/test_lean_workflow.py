@@ -22,6 +22,14 @@ def claim_run(case, *args, **more):
     with case.board.online(): return workflow.claim(*args, **more)
 
 
+def resume_run(case, repo, marker, ticket, state, worktree, branch, merged=False):
+    """`resume_pr` with the pull request of `branch` on GitHub, merged as asked."""
+    pull = {"number": 7, "state": "MERGED" if merged else "OPEN", "headRefName": branch, "isCrossRepository": False,
+            "mergedAt": "2026-12-31T00:00:00Z" if merged else None, "mergeCommit": {"oid": "a" * 40} if merged else None}
+    with case.board.online(), patch.object(workflow, "gh_values", return_value=[[pull]]):
+        return workflow.resume_pr(repo, marker, ticket, state, worktree, branch, merged)
+
+
 class LeanTests(unittest.TestCase):
     run_git = support.RuntimeTests.run_git
     prepare = support.RuntimeTests.prepare
@@ -306,17 +314,17 @@ class LeanTests(unittest.TestCase):
         self.config(); pending = workflow.preflight(self.repo, "first-host", True)
         missing = self.root / "already-cleaned"
         with self.assertRaisesRegex(ValueError, "own worktree"):
-            workflow.resume_pr(self.repo, pending["marker"], "TEST-1", self.state, missing, "ticket/TEST-1")
-        bound = workflow.resume_pr(self.repo, pending["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
+            resume_run(self, self.repo, pending["marker"], "TEST-1", self.state, missing, "ticket/TEST-1")
+        bound = resume_run(self, self.repo, pending["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
         other = workflow.preflight(self.repo, "second-host", True)
         with self.assertRaisesRegex(ValueError, "another session"):
-            workflow.resume_pr(self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
+            resume_run(self, self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
         workflow.marker_update(bound["marker"], "first-host", "record", "stopped", "handoff")
         key = self.prepare("record")
         with self.assertRaisesRegex(ValueError, "outstanding"):
-            workflow.resume_pr(self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
+            resume_run(self, self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
         self.rt.end_worker(key, "host confirmed stop", confirmed=True, user_requested=True)
-        resumed = workflow.resume_pr(self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
+        resumed = resume_run(self, self.repo, other["marker"], "TEST-1", self.state, missing, "ticket/TEST-1", True)
         self.assertEqual(resumed["runtime"], str(self.state))
         self.assertEqual(runtime.read_json(resumed["marker"])["phase"], "record")
 

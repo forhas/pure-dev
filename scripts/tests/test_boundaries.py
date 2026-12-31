@@ -113,18 +113,33 @@ class TicketTests(unittest.TestCase):
                     self.assertEqual('tickets resume' in found['instruction'], 'on hold' in reason)
                     self.assertEqual(self.state.read_bytes(), state)
 
-    def test_only_a_recording_session_binds_a_ticket_that_is_merged(self):
+    def test_only_a_recording_session_binds_a_ticket_nobody_may_work_on(self):
         for stage, reason, labels in self.CLOSED:
             for recording in (False, True):
                 with self.subTest(stage=stage, recording=recording):
                     with self.rt.transaction() as state: state['record_recovery'] = recording
                     self.board.change(state='closed', reason=reason, labels=labels)
-                    found = self.read_ticket()
-                    self.assertEqual(found.get('stage'), stage if recording and stage != 'dropped' else None)
+                    self.assertEqual(self.read_ticket().get('stage'), stage if recording else None)
         self.edit('\n\nA note after the merge.')      # nobody can accept a closed ticket, and nothing is built from it
         self.assertEqual(self.read_ticket()['stage'], 'delivered')
         self.board.change(state='open', reason=None, labels=['on hold'])
-        self.assertIn('is on hold', self.read_ticket()['reasons'][0])
+        self.assertEqual(self.read_ticket()['stage'], 'to-decide')
+
+    def test_nothing_is_built_from_a_ticket_that_was_read_to_record(self):
+        self.board.change(labels=['on hold'])
+        with self.rt.transaction() as state: state['record_recovery'] = True
+        self.read_ticket()
+        self.assertTrue(self.rt.ready()['passed'])
+        with self.rt.transaction() as state: state['record_recovery'] = False
+        self.assertIn('read only to record', self.rt.ready()['reasons'][0])
+        self.board.change(labels=[]); self.read_ticket()
+        self.assertTrue(self.rt.ready()['passed'])
+
+    def test_text_that_was_read_to_record_is_not_compared_with(self):
+        with self.rt.transaction() as state: state['record_recovery'] = True
+        self.edit('\n\nNew text.'); self.read_ticket()
+        with self.rt.transaction() as state: state['record_recovery'] = False
+        self.assertIn('New text.', self.read_ticket()['text'])      # nobody accepted it, so all of it is shown
 
     def overlapping(self, key, first, second):
         """Two looks at once: `first` begins, `second` begins and ends, then `first` ends."""
@@ -387,7 +402,7 @@ class BoundaryTests(unittest.TestCase):
         pending = workflow.preflight(self.repo, 'new-host', True)
         with self.rt.transaction() as state: state['ticket_refresh'] = {'old': True}
         before = runtime.read_json(self.state)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         after = runtime.read_json(self.state)
         self.assertEqual(after['host_session'], 'new-host')
         self.assertEqual(after['workers'], before['workers'])
@@ -398,7 +413,7 @@ class BoundaryTests(unittest.TestCase):
         self.config(); facts = self.facts()
         with self.assertRaisesRegex(workflow.Invalid, 'final accepted'): workflow.record_plan(self.state, facts)
         pending = workflow.preflight(self.repo, 'fixture-session', True)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         workflow.record_plan(self.state, facts)
         self.assertEqual(workflow.record_view(self.state, 'review')['data']['status'], 'unknown')
         self.assertIn('Unknown:', workflow.record_view(self.state, 'release_obligations')['data'][0])
@@ -411,7 +426,7 @@ class BoundaryTests(unittest.TestCase):
     def test_takeover_cannot_record_from_the_previous_sessions_ticket(self):
         self.config(); facts = self.facts()
         pending = workflow.preflight(self.repo, 'new-host', True)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         with self.assertRaisesRegex(workflow.Invalid, 'predates this host session'):
             workflow.record_plan(self.state, facts)
         with self.assertRaisesRegex(runtime.Invalid, 'foreign host session'): self.read_ticket()

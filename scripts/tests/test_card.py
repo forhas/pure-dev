@@ -263,7 +263,7 @@ class InflightTests(Repo):
         self.marker("STO-43", state="stopped", phase="implementation", heartbeat=iso(60 * 24 * 9))
         lines = self.section(self.cli(), "In flight")["lines"]
         self.assertEqual([(l["ref"], l["tag"]) for l in lines], [("STO-42", "fact"), ("STO-43", "stale")])
-        self.assertIn("/notion-dev:ticket STO-42", lines[0]["text"])
+        self.assertIn("/notion-dev:work STO-42", lines[0]["text"])
 
     def test_waiting_only_for_an_epic_run_stopped_on_an_approval_or_question(self):
         state = self.root / ".claude/notion-dev/coordinator/x.json"
@@ -293,10 +293,10 @@ class InflightItemTests(Repo):
         self.assertEqual(len(items), 1, items)
         return items[0]
 
-    def test_stopped_ticket_resumes_with_ticket(self):
+    def test_stopped_ticket_resumes(self):
         self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(30 * 60))
         item = self.only()
-        self.assertEqual((item["kind"], item["resume"]), ("ticket-run", "/notion-dev:ticket STO-42"))
+        self.assertEqual((item["kind"], item["resume"]), ("ticket-run", "/notion-dev:work STO-42"))
 
     def test_live_running_ticket_has_no_command(self):
         self.marker("STO-42", state="running", phase="implementation", heartbeat=iso(6))
@@ -306,20 +306,12 @@ class InflightItemTests(Repo):
 
     def test_stale_running_ticket_resumes(self):
         self.marker("STO-42", state="running", phase="implementation", heartbeat=iso(3 * 60))
-        self.assertEqual(self.only()["resume"], "/notion-dev:ticket STO-42")
+        self.assertEqual(self.only()["resume"], "/notion-dev:work STO-42")
 
-    def test_review_phase_resumes_with_finalize_and_pr(self):
-        self.marker("STO-42", state="stopped", phase="review", heartbeat=iso(5 * 60), branch="ticket/STO-42-x")
-        results = self.root / ".claude/notion-dev/results"
-        results.mkdir(parents=True)
-        (results / "s1.json").write_text(json.dumps({"ticket": "STO-42", "pr": 17}), encoding="utf-8")
-        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
-
-    def test_review_phase_without_result_points_at_branch(self):
-        self.marker("STO-42", state="stopped", phase="record", heartbeat=iso(5 * 60), branch="ticket/STO-42-x")
-        item = self.only()
-        self.assertEqual(item["resume"], "/notion-dev:finalize")
-        self.assertIn("gh pr list --state all --head ticket/STO-42-x", item["note"])
+    def test_every_phase_resumes_with_the_same_command(self):
+        for phase in ("build", "review", "record"):       # `work` finds the pull request itself
+            self.marker("STO-42", state="stopped", phase=phase, heartbeat=iso(5 * 60), branch="ticket/STO-42-x")
+            self.assertEqual(self.only()["resume"], "/notion-dev:work STO-42")
 
     def test_ticket_launched_by_epic_run_folds_under_it(self):
         state = self.root / ".claude/notion-dev/coordinator/STO-67-x.json"
@@ -330,7 +322,7 @@ class InflightItemTests(Repo):
                     claude_session="abc", state_path=str(state))
         self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5 * 60))
         item = self.only()
-        self.assertEqual((item["kind"], item["resume"]), ("epic-run", "/notion-dev:run-epic STO-67"))
+        self.assertEqual((item["kind"], item["resume"]), ("epic-run", "/notion-dev:work STO-67 --all"))
         self.assertEqual(item["tickets"], ["STO-42"])
 
     def test_live_epic_run_names_its_session_without_promising_attach(self):
@@ -340,21 +332,6 @@ class InflightItemTests(Repo):
         self.assertIsNone(item["resume"])
         self.assertIn("running in session abc12345", item["note"])
         self.assertIn("if it is a background session", item["note"])
-
-    def test_a_build_that_opened_its_pr_resumes_with_finalize(self):
-        # A product build ends at the open PR with its marker at phase `build` (references/phases.md).
-        self.marker("STO-42", state="stopped", phase="build", heartbeat=iso(5 * 60), branch="ticket/STO-42-x")
-        results = self.root / ".claude/notion-dev/results"
-        results.mkdir(parents=True)
-        (results / "s1.json").write_text(json.dumps({"ticket": "STO-42", "pr": 17}), encoding="utf-8")
-        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
-
-    def test_a_result_with_a_bom_still_gives_its_pr(self):
-        self.marker("STO-42", state="stopped", phase="review", heartbeat=iso(5 * 60), branch="ticket/STO-42-x")
-        results = self.root / ".claude/notion-dev/results"
-        results.mkdir(parents=True)
-        (results / "s1.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"ticket": "STO-42", "pr": 17}).encode())
-        self.assertEqual(self.only()["resume"], "/notion-dev:finalize 17")
 
     def test_a_mistyped_field_skips_only_that_marker(self):
         self.marker("coordinator-STO-67", state="complete", heartbeat=iso(5 * 60), state_path=5)
@@ -370,7 +347,7 @@ class InflightItemTests(Repo):
         path = self.root.parent / "repo-worktrees" / "repo-BTC-GW-12"
         run("worktree", "add", "-q", "-b", "ticket/BTC-GW-12-thing", str(path), cwd=self.root)
         item = self.only()
-        self.assertEqual((item["ticket"], item["resume"]), ("BTC-GW-12", "/notion-dev:ticket BTC-GW-12"))
+        self.assertEqual((item["ticket"], item["resume"]), ("BTC-GW-12", "/notion-dev:work BTC-GW-12"))
 
     def test_finished_epic_run_is_not_in_flight(self):
         state = self.root / ".claude/notion-dev/coordinator/STO-67-x.json"
@@ -390,7 +367,7 @@ class InflightItemTests(Repo):
     def test_markerless_ticket_worktree_resumes(self):
         self.worktree("STO-50")
         item = self.only()
-        self.assertEqual((item["kind"], item["resume"]), ("worktree", "/notion-dev:ticket STO-50"))
+        self.assertEqual((item["kind"], item["resume"]), ("worktree", "/notion-dev:work STO-50"))
 
     def test_a_worktree_with_a_live_marker_is_listed_once(self):
         self.marker("STO-50", state="stopped", phase="implementation", heartbeat=iso(5 * 60))
@@ -408,7 +385,7 @@ class InflightItemTests(Repo):
         (runs / "STO-1.json").write_text("{half", encoding="utf-8")
         (runs / "STO-2.json").write_text("[1, 2]", encoding="utf-8")
         self.marker("STO-42", state="stopped", phase="implementation", heartbeat="not a time")
-        self.assertEqual(self.only()["resume"], "/notion-dev:ticket STO-42")
+        self.assertEqual(self.only()["resume"], "/notion-dev:work STO-42")
 
     def test_no_runs_directory_is_empty(self):
         self.assertEqual(card.inflight(self.root), {"items": []})

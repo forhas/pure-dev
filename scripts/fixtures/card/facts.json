@@ -183,8 +183,8 @@
  ],
  "warnings": [],
  "prompts": {
-  "start": "/notion-dev:ticket {key}",
-  "finish": "/notion-dev:finalize {pr}",
+  "start": "/notion-dev:work {key}",
+  "finish": "/notion-dev:work {pr}",
   "talk": "/notion-dev:status"
  },
  "apply": {

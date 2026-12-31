@@ -1,4 +1,4 @@
-"""Which tickets may run together under `/notion-dev:run-epic --parallel` (spec §5.5, parallel).
+"""Which tickets may run together under `/notion-dev:work <epic> --all --parallel` (spec §5.5, parallel).
 
 Deterministic and fail-closed. Two tickets share a batch only when neither waits for the
 other and their declared surfaces are disjoint. Two surface globs overlap when

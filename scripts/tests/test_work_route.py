@@ -1,0 +1,360 @@
+"""`/notion-dev:work`: where a run goes on (`workflow.py route`), and what `resume-pr` checks before it binds a pull request."""
+import json
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import test_lean_workflow as lean
+from test_card import Repo, iso, write
+from test_lean_workflow import runtime, workflow
+from test_runtime import Board
+import coordinator
+import fake_github
+import result
+import route
+import ticket_model
+from ticket_store import Store
+
+OPEN, MERGED = "OPEN", "MERGED"
+
+
+class Pulls:
+    """`gh pr list --head` and `gh pr view`, answered from `self.prs`."""
+
+    def pr(self, number, key="SHOP-1", state=OPEN, **more):
+        row = {"number": number, "state": state, "isDraft": False, "headRefName": "ticket/%s-cart" % key,
+               "isCrossRepository": False, "mergedAt": iso() if state == MERGED else None,
+               "mergeCommit": {"oid": "a" * 40} if state == MERGED else None, **more}
+        self.prs = [pr for pr in self.prs if pr["number"] != number] + [row]
+        return row
+
+    def gh(self, project, args, end):
+        if self.down:
+            raise workflow.Invalid("gh pr failed (exit 1): error connecting to api.github.com")
+        if args[:2] == ["pr", "list"]:
+            return [[pr for pr in self.prs if pr["headRefName"] == args[args.index("--head") + 1]]]
+        found = [pr for pr in self.prs if str(pr["number"]) == args[2]]
+        if not found:
+            raise workflow.Invalid("gh pr view failed (exit 1): GraphQL: Could not resolve to a PullRequest with the number of " + args[2])
+        return found
+
+    def online(self):
+        self.prs, self.down = [], False
+        for context in (Board.online(self), mock.patch.object(workflow, "gh_values", self.gh)):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+
+
+class RouteTests(Repo, Pulls):
+    def setUp(self):
+        super().setUp()
+        write(self.root / ".claude/notion-dev.config.json", json.dumps(
+            {"project": {"key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}}))
+        self.world = fake_github.World(Path(self.temp.name) / "github.json")
+        self.online()
+
+    def add(self, key, body="## Requirements\n\nSell.\n", accepted=True, **more):
+        number = self.world.add_issue("[%s] Cart" % key, body, **more)
+        if accepted:
+            self.world.add_comment(number, ticket_model.marker("accept", ticket_model.fingerprint("[%s] Cart" % key, body)))
+        return number
+
+    def change(self, number, **fields):
+        with self.world.edit() as state:
+            state["issues"][str(number)].update(fields)
+
+    def run_marker(self, key="SHOP-1", state="stopped", session="old-session", **more):
+        path = self.root / ".claude/notion-dev/runtime" / key / "state.json"
+        write(path, json.dumps({"schema": runtime.SCHEMA, "run": "r1", "ticket": key, "ticket_source": None,
+                                "events": [{"seq": 1, "kind": "run_started", "wall": 1767000000.0}]}))
+        self.marker(key, **{"run": key, "session": "r1", "flow": "lean", "state": state, "phase": "implementation",
+                            "runtime_state": str(path), "branch": "ticket/%s-cart" % key, "claude_session": session,
+                            "heartbeat": iso(), **more})
+        return str(path)
+
+    def elsewhere(self, key="SHOP-1"):
+        store = Store(self.root)
+        store.me = {"machine": "other-machine", "checkout": "/x"}
+        store.claim(key, "r9")
+
+    def go(self, target="SHOP-1", **more):
+        found = route.route(self.root, target, **more)
+        for name in ("action", "key", "why", "pr", "state"):
+            self.assertIn(name, found)
+        self.assertTrue(found["why"])
+        if found["action"] in ("skip", "refuse"):
+            self.assertIn(found["outcome"], result.OUTCOMES)
+        return found
+
+    def both(self, target="SHOP-1", **more):
+        """What the owner gets, then what an unattended run gets."""
+        found, alone = self.go(target, **more), self.go(target, unattended=True, **more)
+        return found, alone["action"]
+
+    # ---- the table "What may start"
+
+    def test_can_start(self):
+        self.add("SHOP-1")
+        found, alone = self.both("shop-1")
+        self.assertEqual((found["action"], found["key"], found["state"], alone), ("start", "SHOP-1", "", "start"))
+
+    def test_open_questions_are_asked_first(self):
+        self.add("SHOP-1", "## Requirements\n\nSell.\n\n## Open questions\n\n- Which currency?\n")
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["then"], len(found["questions"]), alone), ("ask", "start", 1, "skip"))
+
+    def test_blocked(self):
+        first = self.add("SHOP-2")
+        self.add("SHOP-1", blocked_by=[first])
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["then"], alone), ("ask", "start", "skip"))
+        self.assertIn("waits for SHOP-2", found["why"])
+
+    def test_on_hold_quotes_the_reason_and_a_yes_resumes(self):
+        self.add("SHOP-1", "## Requirements\n\nSell.\n\n## On hold\n\nDana is away.\n", labels=["on hold"])
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["on_yes"], alone), ("ask", ["tickets resume SHOP-1"], "skip"))
+        self.assertIn("Dana is away", found["why"])
+
+    def test_not_accepted_shows_the_text_and_a_yes_accepts_it(self):
+        self.add("SHOP-1", accepted=False)
+        found, alone = self.both()
+        self.assertEqual((found["action"], alone), ("ask", "skip"))
+        self.assertIn("Sell.", found["text"])
+        self.assertEqual(found["on_yes"], ["tickets accept SHOP-1 --seen " + found["seen"]])
+
+    def test_a_changed_ticket_is_asked_about_with_its_seen(self):
+        number = self.add("SHOP-1")
+        self.change(number, body="## Requirements\n\nSell more.\n")
+        found, alone = self.both()
+        self.assertEqual((found["action"], alone), ("ask", "skip"))
+        self.assertTrue(found["seen"])
+        self.assertIn("Sell more.", found.get("text") or found.get("changes"))
+
+    def test_all_reasons_make_one_question(self):
+        number = self.add("SHOP-1", labels=["on hold"])
+        self.change(number, body="## Requirements\n\nSell more.\n\n## On hold\n\nDana is away.\n")
+        found = self.go()
+        self.assertEqual([c.split()[1] for c in found["on_yes"]], ["accept", "resume"])
+
+    def test_in_progress_on_this_machine_goes_on(self):
+        self.add("SHOP-1", labels=["in progress"])
+        state = self.run_marker()
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["state"], alone), ("continue", state, "continue"))
+
+    def test_in_progress_elsewhere_offers_to_take_it_over(self):
+        self.add("SHOP-1")
+        self.elsewhere()
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["then"], alone), ("take-over", "start", "skip"))
+        self.assertIn("other-machine since", found["why"])
+
+    def test_in_progress_without_a_machine_is_asked_about(self):
+        self.add("SHOP-1", labels=["in progress"])
+        found, alone = self.both()
+        self.assertEqual((found["action"], alone), ("ask", "skip"))
+
+    def test_closed_is_refused(self):
+        self.add("SHOP-1", state="closed", reason="completed")
+        found, alone = self.both()
+        self.assertEqual((found["action"], alone), ("refuse", "refuse"))
+
+    def test_a_ticket_with_a_problem_is_refused(self):
+        self.add("SHOP-1", labels=["delivered"])
+        self.assertIn("still open", self.go()["why"])
+
+    # ---- the run in this checkout
+
+    def test_a_live_run_of_another_session_is_asked_about_and_a_yes_stops_it(self):
+        self.add("SHOP-1", labels=["in progress"])
+        self.run_marker(state="running")
+        found, alone = self.both(session="new-session")
+        self.assertEqual((found["action"], found["then"], alone), ("ask", "continue", "skip"))
+        self.assertIn("--session old-session", found["on_yes"][0])
+        self.assertEqual(self.go(session="old-session")["action"], "continue")
+
+    def test_an_old_build_flow_is_refused(self):
+        self.add("SHOP-1")
+        self.run_marker(flow="classic")
+        self.assertIn("1.x", self.go()["why"])
+
+    # ---- pull requests
+
+    def test_an_open_pull_request_is_reviewed(self):
+        self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.pr(7)
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["pr"], alone), ("review", 7, "review"))
+        self.assertEqual(self.go("7")["action"], "review")
+        self.assertEqual(self.go(phase="build")["action"], "continue")
+        self.assertEqual(self.go(phase="record")["action"], "refuse")
+        self.pr(7, isDraft=True)
+        self.assertEqual(self.go()["action"], "refuse")
+
+    def test_a_merged_one_with_an_unfinished_record_is_recorded_in_every_state_of_the_ticket(self):
+        number = self.add("SHOP-1", labels=["in progress"])
+        state = self.run_marker()
+        self.pr(7, state=MERGED)
+        for fields in ({}, {"body": "Other."}, {"state": "closed", "state_reason": "completed"}):
+            self.change(number, **fields)
+            found, alone = self.both()
+            self.assertEqual((found["action"], found["pr"], found["state"], alone), ("record", 7, state, "record"))
+        self.assertEqual(self.go(phase="review")["action"], "review")
+
+    def test_a_finished_run_is_not_recorded_again(self):
+        self.add("SHOP-1", state="closed", reason="completed")
+        self.run_marker(state="complete")
+        self.pr(7, state=MERGED)
+        self.assertEqual((self.go()["action"], self.go("7")["action"]), ("refuse", "refuse"))
+
+    def test_a_merged_pull_request_of_earlier_work_does_not_count(self):
+        number = self.add("SHOP-1")
+        self.world.add_comment(number, "Pull request: https://github.com/dana/shop/pull/7\n\n" + ticket_model.marker("pr", "x"))
+        self.pr(7, state=MERGED, mergedAt="2020-01-01T00:00:00Z")
+        self.assertEqual(self.go()["action"], "start")
+
+    def test_a_pull_request_of_a_fork_or_of_another_ticket_does_not_count(self):
+        self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.pr(7, isCrossRepository=True)
+        self.assertEqual(self.go()["action"], "continue")
+        self.pr(8, headRefName="dana/fix")
+        self.assertIn("belongs to no ticket", self.go("8")["why"])
+
+    def test_a_number_that_is_no_pull_request_names_the_key(self):
+        self.assertIn("SHOP-9", self.go("9")["why"])
+
+    def test_github_away_is_an_error_and_not_an_answer(self):
+        self.add("SHOP-1")
+        self.run_marker()
+        self.down = True
+        with self.assertRaises(ValueError):
+            route.route(self.root, "SHOP-1")
+
+    # ---- epics
+
+    def epic(self):
+        parent = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"])
+        self.add("SHOP-1", accepted=False, parent=parent)
+        self.add("SHOP-2", parent=parent)
+        return parent
+
+    def test_an_epic_picks_its_next_ticket(self):
+        self.epic()
+        found, alone = self.both("SHOP-5")
+        self.assertEqual((found["action"], found["key"], found["epic"], found["then"], alone),
+                         ("pick", "SHOP-2", "SHOP-5", "start", "pick"))
+        self.assertEqual([s["key"] for s in found["skipped"]], ["SHOP-1"])
+
+    def test_an_epic_passes_over_a_ticket_another_session_works_on(self):
+        parent = self.epic()
+        self.add("SHOP-3", parent=parent)
+        self.run_marker("SHOP-2", state="running")
+        found = self.go("SHOP-5", session="new-session")
+        self.assertEqual((found["key"], {s["key"] for s in found["skipped"]}), ("SHOP-3", {"SHOP-1", "SHOP-2"}))
+
+    def test_an_epic_with_nothing_to_start_says_so(self):
+        parent = self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"])
+        self.add("SHOP-1", accepted=False, parent=parent)
+        found = self.go("SHOP-5")
+        self.assertEqual((found["key"], found["outcome"], len(found["skipped"])), ("", "none-selected", 1))
+
+    def test_all_drives_the_epic(self):
+        self.epic()
+        self.assertEqual(self.go("SHOP-5", everything=True)["action"], "drive")
+        self.assertEqual(self.go("SHOP-5", everything=True, parallel=True)["action"], "drive")
+
+    def test_what_does_not_go_together_is_refused(self):
+        self.epic()
+        for target, more in (("SHOP-5", {"parallel": True}), ("SHOP-2", {"parallel": True}),
+                             ("SHOP-2", {"everything": True}), ("SHOP-2", {"everything": True, "parallel": True}),
+                             ("SHOP-5", {"everything": True, "phase": "build"}), ("SHOP-5", {"phase": "review"}),
+                             ("", {}), ("SHOP-99", {}), ("nonsense", {})):
+            with self.subTest(target=target, **more):
+                self.assertEqual(self.go(target, **more)["action"], "refuse")
+
+    def test_a_closed_epic_is_complete(self):
+        self.add("SHOP-5", "## Goal\n\nSell.\n", labels=["epic"], state="closed", reason="completed")
+        self.assertEqual(self.go("SHOP-5", everything=True)["outcome"], "epic-complete")
+
+    # ---- it only looks
+
+    def test_it_changes_nothing_on_github(self):
+        self.epic()
+        before = {k: v for k, v in self.world.load().items() if k != "calls"}
+        for target in ("SHOP-1", "SHOP-2", "SHOP-5"):
+            self.go(target)
+        self.assertEqual({k: v for k, v in self.world.load().items() if k != "calls"}, before)
+
+    def test_an_old_command_name_in_a_result_or_a_run_still_reads(self):
+        for name in ("ticket", "finalize", "next-task", "run-epic", "work"):
+            self.assertIn(name, result.COMMANDS)
+        self.assertIn("next-task", coordinator.KINDS)
+        self.add("SHOP-1", labels=["in progress"])
+        self.run_marker(command="ticket")
+        self.assertEqual(self.go()["action"], "continue")
+
+
+class ResumeTests(unittest.TestCase, Pulls):
+    """The run's repository is also the ticket's checkout here: `resume-pr` reads the claim itself."""
+    config = lean.LeanTests.config
+    run_git = lean.LeanTests.run_git
+
+    def setUp(self):
+        lean.LeanTests.setUp(self)
+        self.config()
+        self.world = self.board.world
+        self.online()
+        self.branch = "ticket/TEST-1"
+        self.tree = self.root / "tree"
+
+    def resume(self, merged=False, take_over=False, host="host-2"):
+        pending = workflow.preflight(self.repo, host, True)
+        return workflow.resume_pr(self.repo, pending["marker"], "TEST-1", self.state, self.tree, self.branch, merged, take_over)
+
+    def ready(self):
+        self.run_git("worktree", "add", "-q", "-b", self.branch, str(self.tree))
+
+    def claims(self):
+        return [ref for ref in self.world.load()["refs"] if "/claims/" in ref]
+
+    def test_merged_is_looked_up(self):
+        before = self.state.read_bytes()
+        self.assertFalse(self.resume(True)["passed"])
+        self.pr(3, "TEST-1", headRefName=self.branch)
+        self.assertIn("#3 is still open", self.resume(True)["reason"])
+        self.pr(3, "TEST-2", MERGED)
+        self.assertFalse(self.resume(True)["passed"])
+        self.assertEqual(self.state.read_bytes(), before)
+        self.pr(3, "TEST-1", MERGED, headRefName=self.branch)
+        self.assertEqual((self.resume(True)["pr"], runtime.read_json(self.state)["record_recovery"]), (3, True))
+
+    def test_github_away_stops_a_merged_resume(self):
+        self.down, before = True, self.state.read_bytes()
+        with self.assertRaises(ValueError):
+            self.resume(True)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_an_open_one_takes_the_claim_nobody_has(self):
+        self.ready()
+        self.assertTrue(self.resume()["marker"])
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_an_open_one_held_elsewhere_is_refused_until_it_is_taken_over(self):
+        self.ready()
+        other = Store(self.repo)
+        other.me = {"machine": "other-machine", "checkout": "/x"}
+        other.claim("TEST-1", "r9")
+        owner = runtime.read_json(self.state)["host_session"]
+        found = self.resume()
+        self.assertEqual((found["passed"], found["claimed_elsewhere"]), (False, True))
+        self.assertIn("/notion-dev:work TEST-1", found["reason"])
+        self.assertEqual(runtime.read_json(self.state)["host_session"], owner)
+        self.assertFalse((self.repo / ".claude/notion-dev/runs/TEST-1.json").exists())
+        self.assertTrue(self.resume(take_over=True)["marker"])
+
+
+if __name__ == "__main__":
+    unittest.main()

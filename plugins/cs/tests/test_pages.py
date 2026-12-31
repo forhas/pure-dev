@@ -248,7 +248,7 @@ class ActionTest(PagesCase):
         self.assertTrue(opener.new_terminal.call_args[0][0]["prompt"].startswith("/notion-dev:align cs-"))
         code, body = self.post("start", kind="start", target="SHOP-20")
         self.assertEqual((code, body["ok"]), (200, True))
-        self.assertIn("/notion-dev:ticket SHOP-20", body["command"])
+        self.assertIn("/notion-dev:work SHOP-20", body["command"])
         self.post("dismiss", id=one["id"])
         self.assertEqual(self.wait(lambda p: p["dismissed"])["fixes"], [])
         self.post("dismiss", id=one["id"], back=True)

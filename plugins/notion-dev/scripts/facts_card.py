@@ -28,7 +28,7 @@ STATES = ("sent", "received", "draft", "unknown")
 KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
 # The entries of an "In progress:" line; a key inside a title is not one.
 IN_PROGRESS = re.compile(r"^\[?([A-Z][A-Z0-9]{1,9}-\d+)\]?|, \[([A-Z][A-Z0-9]{1,9}-\d+)\] ")
-PROMPTS = {"start": "/notion-dev:ticket {key}", "finish": "/notion-dev:finalize {pr}", "talk": "/notion-dev:status"}
+PROMPTS = {"start": "/notion-dev:work {key}", "finish": "/notion-dev:work {pr}", "talk": "/notion-dev:status"}
 APPLY = {"prompt": "/notion-dev:align {file}", "dir": ".claude/notion-dev/align", "kinds": list(KINDS)}
 SHAPE = {
     "tickets": {"id": str, "key": str, "title": str, "status": str, "resolved": bool, "epic": str, "url": str,
