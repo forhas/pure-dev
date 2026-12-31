@@ -48,6 +48,7 @@ TYPES = ("feature", "bug", "improvement", "research", "internal")
 MOVES = ("to-decide", "ready", "in-progress", "merged", "dropped")
 KINDS = ("claim", "pr", "implementation", "resolution", "delivery", "epic-log", "note", "import")
 VERDICTS = ("met", "not-met", "unverified")
+NOT_TICKED = "Not ticked, because the text changed: "
 TEXT_LIMIT = 65536
 MARKER_ROOM = 100       # for the marker line of a comment whose text is checked before the first write
 CHILD_LIMIT = 100
@@ -511,6 +512,10 @@ class Store:
     def _only_owner(self):
         return "Only %s can accept a ticket, and `gh` is signed in as %s." % (self.settings["owner"], self.viewer)
 
+    def _ours(self, node):
+        """Written by the login `gh` is signed in with: a marker in anybody else's text is no mark of ours."""
+        return ((node.get("author") or {}).get("login") or "").lower() == self.viewer.lower()
+
     def _must_own(self):
         if not self._is_owner():
             raise Refused(self._only_owner())
@@ -600,7 +605,7 @@ class Store:
             raise Refused("%s cannot be the id of a comment: use letters, digits and : . _ - only." % (ident or '""'))
         body = self._fits(line + "\n" + _exact(text))
         for comment in self.nodes[ticket["number"]]["comments"]["nodes"]:
-            if model.marked(comment["body"]) == (kind, ident):
+            if model.marked(comment["body"]) == (kind, ident) and self._ours(comment):
                 if _exact(comment["body"]) != body:
                     self._write("PATCH", "issues/comments/%d" % comment["databaseId"], {"body": body}, ticket["number"])
                 return
@@ -842,15 +847,14 @@ class Store:
         sent = {}       # what this call knows of its issue, whatever GitHub shows
 
         def attempt():
-            number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))),
-                         default=sent.get("number"))
+            number = min((n for n, node in self.nodes.items() if mark in model._lines(node.get("body"))
+                          and self._ours(node)), default=sent.get("number"))
             if number and number not in self.nodes:
                 self._shown(number)
             if sent.get("lost") and not number:
                 raise Unavailable("GitHub did not say whether %s was created" % sent["lost"])
             found = self._subject("#%d" % number, keyless=True) if number else None
-            if found and (not found["open"] or [c for c in self.nodes[number]["comments"]["nodes"]
-                                                if model.marked(c["body"])[0] == "accept"]):
+            if found and (not found["open"] or model.acceptances(self.nodes[number], self.settings["owner"])):
                 # Finished before. What was changed or withdrawn since is the owner's.
                 return Done([number], None if number in self.first[0] else self._request("move", found, to="dropped"))
             above = self._epic(epic, found, kind == "epic") if epic else None
@@ -1029,13 +1033,22 @@ class Store:
                         self._request("move", ticket, to="to-decide"), check=lambda: self._accepted(number))
         return self._run(attempt)
 
-    def move(self, key, to, reason="", seen=""):
-        """`ready`, `to-decide` and `in-progress` also open a closed ticket again. `merged` leaves a delivered one as it is."""
+    def move(self, key, to, reason="", seen="", leave_closed=False):
+        """`ready`, `to-decide` and `in-progress` also open a closed ticket again. `merged` leaves a delivered one as it is.
+        `leave_closed`, for a run: a ticket that is dropped or delivered stays so, and no merged one is dropped."""
+        def stays(ticket):
+            if not leave_closed or ticket["open"] or to == ticket["stage"] == "dropped":
+                return False        # one that is dropped already may still have a claim to give up
+            return to == "dropped" or ticket["stage"] in ("dropped", "delivered")
+
         def attempt():
             if to not in MOVES:
                 raise Refused("There is no move to %s: use %s." % (to, ", ".join(MOVES)))
             ticket = self._subject(key, keyless=to in ("to-decide", "dropped"))
             stage, name, number, check = ticket["stage"], self._name(ticket), ticket["number"], None
+            if stays(ticket):
+                self._give_up()
+                return Done([number], say="No change: %s, so it stays as it is" % self._stage(ticket))
             if seen:
                 self._same_text(ticket, seen)
             if to not in ("ready", "dropped"):
@@ -1066,11 +1079,17 @@ class Store:
                     self._same_text(ticket, seen)
                     check = lambda: self._accepted(number)
                 change = lambda: self._reopen(ticket, to, accepts)
-            if reason and reason.strip():
+            if reason and reason.strip() and not (leave_closed and stage == "dropped"):
                 self._note(ticket, "%s: %s" % (to.capitalize(), reason.strip()))
             change()
             return Done([number], self._moved(ticket, to), check=check)
-        return self._run(attempt)
+        try:
+            return self._run(attempt)
+        except Refused:
+            # Refused because somebody closed it during this call: then it stays as they left it.
+            if leave_closed and any(stays(t) for t in self.tickets if t["key"] == str(key).strip().upper()):
+                return self._run(attempt)
+            raise
 
     def _moved(self, ticket, to):
         was = self._was(ticket)
@@ -1280,19 +1299,28 @@ class Store:
             return Done([ticket["number"]], say="The %s comment is on %s." % (kind, ticket["key"]))
         return self._run(attempt)
 
-    def tick(self, key, verdicts):
-        """`verdicts`: criterion text -> met, not-met or unverified, which changes nothing."""
+    def tick(self, key, verdicts, leave_changed=False):
+        """`verdicts`: criterion text -> met, not-met or unverified, which changes nothing. `leave_changed`,
+        for a run: criteria that are no longer there are named, and the others ticked."""
         def attempt():
             ticket = self._subject(key)
             wrong = [str(verdict) for verdict in verdicts.values() if verdict not in VERDICTS]
             if wrong:
                 raise Refused("There is no verdict %s: use %s." % (wrong[0], ", ".join(VERDICTS)))
+            there, gone = dict(verdicts), []
+            for text in verdicts if leave_changed else ():
+                try:
+                    model.tick(ticket["body"], {text: verdicts[text]})
+                except ValueError:
+                    if there.pop(text) != "unverified":
+                        gone.append(text)
             try:
-                body = model.tick(ticket["body"], verdicts)
+                body = model.tick(ticket["body"], there)
             except ValueError as error:
                 raise Refused("%s has %s: use its exact text." % (ticket["key"], error))
             self._retext(ticket, body=body)
-            return Done([ticket["number"]], say="The acceptance criteria of %s are up to date." % ticket["key"])
+            return Done([ticket["number"]], say="The acceptance criteria of %s are up to date." % ticket["key"],
+                        extra=NOT_TICKED + "; ".join(gone) if gone else "")
         return self._run(attempt)
 
     def claim(self, key, run, take_over=False):

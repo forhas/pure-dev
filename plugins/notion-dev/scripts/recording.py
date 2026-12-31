@@ -146,12 +146,22 @@ def line(text):
     return " ".join(text.split()).replace("<!--", "&lt;!--")
 
 
+# Code spans are left out: GitHub neither mentions nor links in them.
+SIGNS = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|((?<![A-Za-z0-9_])@(?=[A-Za-z0-9])|#(?=[0-9])|\bGH-(?=[0-9]))", re.S)
+
+
+def quiet(row):
+    """`@name` and `#12` as plain text, by an invisible character after the sign: a review mentions nobody
+    and links no other issue."""
+    return SIGNS.sub(lambda found: found.group() + ("\u200b" if found.group(2) else ""), row)
+
+
 def resolution_comment(facts, inventory, review):
     """The one comment, for people, on what this run delivered: from the accepted review, never an author's recap.
     `review` without a `recording` is a merge whose review did not survive."""
     parts = ["Merged into `%s` with %s (%s), %s." % (facts["base"], facts["pr_url"], facts["strategy"], facts["merged_at"])]
     def add(title, rows):
-        if rows: parts.append("**" + title + "**\n\n" + "\n".join("- " + row for row in rows))
+        if rows: parts.append("**" + title + "**\n\n" + "\n".join("- " + quiet(row) for row in rows))
     def proven(entry):
         return line(entry["fact"]) + "\n  Evidence: " + line(entry["evidence"]) if isinstance(entry, dict) else line(entry)
     recording = review.get("recording")

@@ -158,12 +158,12 @@ Declare children with record-children. A change to a ticket is a `ticket_call`:
 | `create` | `title`, `type`, `body`; optional `epic`, `waits_for` (list), `to_decide` (true/false) |
 | `comment` | `key`, `kind` (`epic-log`, `note`, …), `text`: what was done, checks, decisions, open points; no hashes, internal ids or operation names |
 | `tick` | `key`, `verdicts`: criterion text to `met`, `not-met` or `unverified` |
-| `move` | `key`, `to`; optional `reason` |
-| `accept` | `key` of a ticket this run created for the owner, never the run's own; optional `epic` |
+| `move` | `key`, `to`; optional `reason`; `ready` needs `seen`. A dropped or delivered ticket stays so; a merged one is not dropped |
+| `accept` | `key` of a ticket this run created for the owner, never its own; `seen`, which `tickets show` prints with the text; optional `epic` |
 | `close_epic` | `key`; optional `open_tickets` (`keep` or `drop`) |
 
-`record-run` makes it (`references/record.md` step 2). Do not make it with `tickets` or `gh`. The journal
-gives it an id, so it is made once, however often it is run.
+`record-run` makes it (`references/record.md` step 2), once, however often it is run. Do not make it with
+`tickets` or `gh`.
 
 A configured Skill hook is a `host_call`, `{"name":"Skill","input":{"skill":"<name>","args":"<text>"}}`:
 `record-next --begin`, then invoke that exact tool/input once.

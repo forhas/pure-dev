@@ -101,11 +101,13 @@ confirmed or repeated; report it.
 **A ticket change is made by the script, never by you.** `record-next` returns it with `executor:
 record-run`: run `workflow.py record-run --state "$RUNTIME_STATE" --operation <id>`, which begins it,
 makes it on GitHub and records the outcome.
-- **Exit 0:** confirmed. "No change" in the receipt means it was so already, or the ticket was dropped.
+- **Exit 0:** confirmed. "No change": it was so already, or somebody closed the ticket and it stays so.
+  "Not ticked": the owner reworded these criteria; tell them.
 - **Exit 1:** refused, with the `reason`. Never run it again by yourself; go on with `record-next`, which
-  names it again at the end as `refused`. Report the reason. Once its cause is gone, `record-run`.
-- **Exit 2:** GitHub is not available, or its reply was lost. Run the same command again, after the time
-  it names for a rate limit; nothing is made twice. Still away: stop the run with its journal as it is.
+  names it at the end as `refused`. Report the reason and what is not on the ticket. `record-run` once
+  its cause is gone; if it never will be, the owner ends the run with `dismiss-run`.
+- **Exit 2:** the `error` names GitHub or a lock? Run the same command again, for a rate limit after the
+  time it names; nothing is made twice. Still so: stop the run, journal as it is. Any other: report it.
 
 An unresolved `<KEY>:<run>:pr:<n>` is the pull request's link: repeat `workflow.py ticket-pr`.
 Never pipe provider input through head/tail or a character limit. If the view is too large,

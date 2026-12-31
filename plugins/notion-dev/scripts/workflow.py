@@ -757,7 +757,8 @@ def record_next(state, begin=False):
         return record_input(state, parent["operation"], begin=begin)
     if refused:
         return {"action": "refused", "operations": refused,
-                "instruction": "Report each reason. record-run --operation makes the change once its cause is gone."}
+                "instruction": "Report each reason and that this change is not on the ticket. record-run --operation makes "
+                               "it once its cause is gone. If that never happens, the owner ends the run with dismiss-run."}
     return {"action": "complete", "instruction": "Run record-summary and validated completion."}
 
 
@@ -857,16 +858,17 @@ def ticket_call(state, operation, call):
             "ticket_call needs op and an args object")
     op, args = call["op"], dict(call["args"])
     require(op in TICKET_OPS, "there is no ticket_call op %s: use %s" % (json.dumps(op), ", ".join(TICKET_OPS)))
-    named = {"create": "once", "comment": "ident"}.get(op)
+    named, value = {"create": ("once", marker_id(operation)), "comment": ("ident", marker_id(operation)),
+                    "move": ("leave_closed", True), "tick": ("leave_changed", True)}.get(op, ("", None))
     if named:
         require(named not in args, op + ": the journal gives " + named)
-        args[named] = marker_id(operation)
+        args[named] = value
     try:
         inspect.signature(getattr(Store, op)).bind(None, **args)
     except TypeError as error:
         raise Invalid("ticket_call %s: %s" % (op, error))
     for name, value in args.items():
-        if name == "to_decide": fits = isinstance(value, bool)
+        if name in {"to_decide", "leave_closed", "leave_changed"}: fits = isinstance(value, bool)
         elif name == "waits_for": fits = isinstance(value, list) and all(isinstance(key, str) for key in value)
         elif name == "verdicts": fits = isinstance(value, dict) and all(v in VERDICTS for v in value.values())
         else: fits = isinstance(value, str) and value in {"kind": KINDS, "to": MOVES, "type": TYPES + ("epic",)}.get(name, (value,))
@@ -875,6 +877,7 @@ def ticket_call(state, operation, call):
         key = args["key"].strip().upper()
         require(re.fullmatch(KEY, key) and key != read_json(state)["ticket"].upper(),
                 "a run never accepts the ticket it works on, and names another one by its key")
+        require(args.get("seen", "").strip(), op + " needs `seen`, the text_sha of the text to accept")
     return op, args
 
 
@@ -885,12 +888,18 @@ def change_ticket(state, operation, target, sha, op, args):
     from ticket_store import Refused, Store
     state = Path(state).resolve()
     runtime = Runtime(state)
+    def entries(data): return [e for e in data["record_journal"] if e["operation"] == operation]
+    def refused(reason): return {"operation": operation, "passed": False, "reason": reason,
+                                 "instruction": "Report it. Run it again only after its cause is gone."}
+    known = len(entries(read_json(state)))
     # One at a time: two that create the same ticket at once could both miss the other's.
     with state_lock(state.with_suffix(".tickets.lock"), 60):
         data = read_json(state)
-        before = [e for e in data["record_journal"] if e["operation"] == operation][-1]
+        before = entries(data)[-1]
         if before["outcome"] == "confirmed":
             return {"operation": operation, "action": "skip", "receipt": before["provider_id"]}
+        if before["outcome"] == "failed" and len(entries(data)) > known:    # refused while this one waited
+            return refused(before["provider_id"])
         began = before["outcome"] in {"planned", "failed"}
         if began: runtime.record_op(operation, target, "attempted", data_sha256=sha)
         store = None
@@ -899,8 +908,7 @@ def change_ticket(state, operation, target, sha, op, args):
             receipt = made_change(store, op, args)
         except Refused as error:
             runtime.record_op(operation, target, "failed", str(error), sha)
-            return {"operation": operation, "passed": False, "reason": str(error),
-                    "instruction": "Report it. Run it again only after its cause is gone."}
+            return refused(str(error))
         except Unavailable as error:
             if getattr(store, "made", False):
                 runtime.record_op(operation, target, "unknown-outcome", str(error), sha)
@@ -913,16 +921,8 @@ def change_ticket(state, operation, target, sha, op, args):
 
 def made_change(store, op, args):
     """The receipt: what the ticket is now, and its address."""
-    from ticket_store import Refused
-    try:
-        done = getattr(store, op)(**args)
-    except Refused:
-        if op == "move" and args["to"] == "merged":
-            ticket = store.show(args["key"])["ticket"]
-            if ticket["stage"] == "dropped":        # the owner's decision stands
-                return "No change: %s is dropped. %s" % (ticket["key"], ticket["url"])
-        raise
-    return ("" if store.made else "No change: ") + done.message + " " + done.tickets[0]["url"]
+    done, same = getattr(store, op)(**args), "No change: "
+    return ("" if store.made or done.message.startswith(same) else same) + done.message + " " + done.tickets[0]["url"]
 
 
 def ticket_pr(state, url):
@@ -1250,6 +1250,7 @@ BEST_EFFORT_RECORD = frozenset({"knowledge-delta", "epic-brief"})
 
 
 def record_summary(state):
+    from ticket_store import NOT_TICKED
     path = Path(state).resolve()
     plan = read_json(path.parent / "record/plan.json")
     require(isinstance(plan, list) and plan, "record operation plan missing")
@@ -1268,6 +1269,9 @@ def record_summary(state):
               "CLEANUP": outcomes["cleanup"], "CLEANUP-STEPS": outcomes["cleanup"],
               "HOOKS": outcomes["post-merge-hooks"], "EPIC-DOC-RECORD": outcomes["epic-brief"],
               "EPIC-DOC-NEXT": outcomes["epic-brief"], "ISSUES": "see unresolved operations"}
+    left = [e["provider_id"] for k, e in latest.items() if CHILD_SEPARATOR in k and e["outcome"] == "confirmed"
+            and NOT_TICKED in str(e.get("provider_id"))]
+    fields["TICKET-RECORD"] += "".join("; " + receipt for receipt in left)
     # `references/record.md`: "Only fully reconciled REQUIRED record operations permit
     # `OUTCOME: resolved`; best-effort knowledge/brief failures remain explicit in their
     # outcome fields, never hidden by that label." Counting every operation uniformly made

@@ -65,6 +65,8 @@ assert_present "record_next begins through record_input, the reason for the rule
 assert_order "record: \`record-run\` makes a ticket change; refused is not run again, unavailable is" "$RMD" 1 "$(total_lines "$RMD")" \
   "record-run" 'record-run --state "[$]RUNTIME_STATE" --operation <id>' "Exit 1" '^- [*][*]Exit 1:[*][*].*Never run it again by yourself' \
   "Exit 2" '^- [*][*]Exit 2:[*][*].*Run the same command again'
+assert_present "record: another exit 2 than GitHub or the lock is reported" "$RMD" 1 "$(total_lines "$RMD")" 'Any other: report it'
+assert_present "record: a change refused for good names \`dismiss-run\`" "$RMD" 1 "$(total_lines "$RMD")" 'the owner ends the run with `dismiss-run`'
 assert_present "record: \`record-build\` with \`--parent\` declares the merged status" "$RMD" 1 "$(total_lines "$RMD")" \
   '^1[.] [*][*]ticket-status:[*][*] `workflow[.]py record-build --state "[$]RUNTIME_STATE" --parent <id>`'
 

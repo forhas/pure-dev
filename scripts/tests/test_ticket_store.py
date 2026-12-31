@@ -961,6 +961,79 @@ class LinkTest(Base):
         self.assertEqual(got.tickets[0]["accepted"], "yes")
         self.assertIn("- [x] It adds\n- [ ] It removes", self.world.issue(number)["body"])
 
+    def test_a_tick_that_leaves_changed_criteria_alone(self):
+        number = self.add(1)
+        got = self.store().tick("SHOP-1", {"It adds": "met", "It sings": "met", "It hums": "unverified"}, leave_changed=True)
+        self.assertIn("- [x] It adds\n- [ ] It removes", self.world.issue(number)["body"])
+        self.assertTrue(got.message.endswith("Not ticked, because the text changed: It sings."), got.message)
+        self.refused(lambda: self.store().tick("SHOP-1", {"It sings": "met"}), "It sings")
+
+    def test_markers_of_others_are_not_ours(self):
+        number, line = self.add(1), model.marker("pr", "run:pr")
+        theirs = self.world.add_comment(number, line + "\nLook here", user="mila")
+        for text in ("One", "Two"):
+            self.store().comment("SHOP-1", "pr", "run:pr", text)
+        found = [c for c in self.world.issue(number)["comments"] if c["body"].startswith(line)]
+        self.assertEqual([c["body"].split("\n")[1] for c in found], ["Look here", "Two"])
+        self.assertEqual(found[0]["id"], theirs)
+        self.world.viewer = "Dana"      # the same login, written otherwise
+        self.store().comment("SHOP-1", "pr", "run:pr", "Three")
+        self.assertEqual([c["body"].split("\n")[1] for c in self.world.issue(number)["comments"]
+                          if c["body"].startswith(line)], ["Look here", "Three"])
+
+    def test_an_issue_or_acceptance_of_others_is_not_what_create_made(self):
+        theirs = self.world.add_issue("[SHOP-1] Pay", BODY + "\n\n" + model.marker("create", "op:1"), user="mila")
+        make = lambda: self.store().create("Pay", "bug", BODY, once="op:1")
+        # The connection goes before the acceptance is written, and a comment by Mila looks like one.
+        self.around(lambda writes, method, path: writes and "comments" in path, lambda: (self.world.add_comment(
+            theirs + 1, model.marker("accept", "0" * 64) + "\nAccepted.", user="mila"), setattr(self, "alive", 0)))
+        with self.assertRaises(github.Unavailable):
+            make()
+        self.alive = None
+        self.assertEqual((make().tickets[0]["key"], self.row("SHOP-2")["accepted"]), ("SHOP-2", "yes"))
+        self.assertEqual(len(self.world.load()["issues"]), 2)
+
+    def test_a_move_that_leaves_closed_tickets_as_they_are(self):
+        for to in ("merged", "in-progress", "dropped"):
+            for state, labels in ("not_planned", []), ("completed", ["delivered"]):
+                with self.subTest(to=to, state=state):
+                    self.fresh()
+                    number = self.add(1)
+
+                    def closes():
+                        with self.world.edit() as world:
+                            issue = world["issues"][str(number)]
+                            issue.update(state="closed", reason=state)
+                            fake_github.set_labels(world, issue, labels)
+                    # Dropped while this call is under way: its first write is lost, and it looks again.
+                    self.around_write(1, lambda: (closes(), setattr(self, "drop", "asked")))
+                    got = self.store().move("SHOP-1", to, "why", leave_closed=True)
+                    self.assertIn("SHOP-1 is " + ("dropped" if state == "not_planned" else "delivered"), got.message)
+                    self.assertEqual((self.world.issue(number)["state"], self.world.issue(number)["reason"],
+                                      self.world.issue(number)["labels"]), ("closed", state, labels))
+                    self.assertEqual(self.row("SHOP-1")["claim"], None)
+
+    def test_a_drop_during_a_claim_is_left_and_the_claim_goes(self):
+        number = self.add(1)
+        def drops():
+            with self.world.edit() as world:
+                world["issues"][str(number)].update(state="closed", reason="not_planned")
+        self.around(lambda writes, method, path: writes and path.endswith("/comments"), drops, after=True)
+        got = self.store().move("SHOP-1", "in-progress", leave_closed=True)
+        self.assertIn("No change: SHOP-1 is dropped", got.message)
+        self.assertEqual((self.row("SHOP-1")["stage"], self.row("SHOP-1")["claim"]), ("dropped", None))
+        self.assertEqual(self.world.issue(number)["labels"], [])
+
+    def test_an_own_drop_whose_reply_was_lost_still_gives_up_the_claim(self):
+        self.add(1)
+        self.store().claim("SHOP-1", "run")
+        self.around(lambda writes, method, path: method == "PATCH", lambda: setattr(self, "alive", 1))
+        with self.assertRaises(github.Unavailable):
+            self.store().move("SHOP-1", "dropped", leave_closed=True)
+        self.alive = None
+        self.store().move("SHOP-1", "dropped", leave_closed=True)
+        self.assertEqual((self.row("SHOP-1")["stage"], self.row("SHOP-1")["claim"]), ("dropped", None))
+
     def test_comment(self):
         number = self.add(1)
         self.store().comment("SHOP-1", "epic-log", "r1", "One")
