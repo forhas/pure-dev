@@ -115,9 +115,8 @@ It saves the plan, makes the epic, its tickets and the "Done when" list, and pri
 stop or a lost reply run the `--finish` line it prints: nothing is made twice. A refusal: say its reason and what was
 already made. Do not work around it.
 
-After a stop, never give a changed plan as a new one, as that would make everything twice: correct the file and run
-`tickets make --finish <id> --plan <file>`. What is made stays as it is, and the rest follows the file. The same helps
-when a ticket is refused for good halfway.
+When the wish changed after a stop, finish the plan as agreed, then change its tickets (section 5). When a ticket is
+refused for good, drop the plan, make the rest with `"epic": "<key>"`, and correct the "Done when" list with `tickets edit`.
 
 When all is made, delete the file. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
 open questions to answer first. The owner's own yes accepts a ticket. When the command says it waits for a

@@ -218,10 +218,8 @@ def parser():
     body(one, required=True)
 
     one = command("make", "Make the tickets of a plan that was agreed on, or finish a plan that was stopped. Without an "
-                          "option: the unfinished plans.")
-    one.add_argument("--plan", type=text_of, metavar="<file|->", help="JSON, see scripts/drafts.py; - is stdin. With "
-                     "--finish: the corrected plan, for the tickets that are not made yet")
-    one = one.add_mutually_exclusive_group()
+                          "option: the unfinished plans.").add_mutually_exclusive_group()
+    one.add_argument("--plan", type=text_of, metavar="<file|->", help="JSON, see scripts/drafts.py; - is stdin")
     one.add_argument("--finish", metavar="<id>")
     one.add_argument("--drop", metavar="<id>", help="forget the plan; its tickets that were made stay")
 

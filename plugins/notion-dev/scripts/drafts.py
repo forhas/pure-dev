@@ -132,14 +132,12 @@ def check_ticket(store, ticket, at, epic):
          "before is a key, for a ticket of an epic that is there")
 
 
-def check_board(store, plan, done=()):
-    """`done`: the steps that need no look any more."""
-    board, epic = store.load(), plan.get("epic")
-    left = {str(at): ticket for at, ticket in enumerate(plan["tickets"], 1) if str(at) not in done}
-    if left and isinstance(epic, str):
-        store.check(epic=epic.strip(), more=len(left))
-    for step, ticket in left.items():
-        with about(called(plan, step)):
+def check_board(store, board, plan):
+    epic = plan.get("epic")
+    if isinstance(epic, str):
+        store.check(epic=epic.strip(), more=len(plan["tickets"]))
+    for at, ticket in enumerate(plan["tickets"], 1):
+        with about(called(plan, at)):
             store.check([one for one in ticket.get("waits_for", []) if not number(one)])
             key = ticket.get("before", "").strip().upper()
             need(not key or key in [row["key"] for row in board["tickets"] if row["epic"] == epic.strip().upper()],
@@ -165,30 +163,14 @@ class Draft:
         return _joined("Made so far: " + (", ".join(row["key"] for row in self.made.values()) or "nothing"),
                        "One more may be there, %s: look at `tickets list`" % self.maybe() if self.maybe() else "")
 
+    def ways(self):
+        return "`tickets make --finish %s` makes the rest as agreed, `tickets make --drop %s` forgets it" % (self.id, self.id)
+
     def summary(self):
         new = isinstance(self.plan.get("epic"), dict)
         return {"id": self.id, "title": (self.plan["epic"] if new else self.plan["tickets"][0])["title"],
                 "of": len(self.plan["tickets"]) + new, "made": [row["key"] for row in self.made.values()],
                 "maybe": self.maybe(), "saved": self.held["saved"]}
-
-    def replace(self, store, plan):
-        """A corrected plan. What was made, or may have been, is not changed by it."""
-        started = set(self.made) | ({self.held["begun"]} if self.held["begun"] else set())
-        old, new = self.plan.get("epic"), plan.get("epic")
-        if started:
-            told = lambda epic: [epic["title"], epic["text"]] if isinstance(epic, dict) else epic
-            need(told(old) == told(new), "%s may be made already, so it has to stay as it was: change it with `tickets edit`" % (
-                "The epic" + (' "%s"' % old["title"] if isinstance(old, dict) else "")))
-        for step in sorted(started - {"epic"}, key=int):
-            same = lambda one: [one[part] for part in ("title", "type", "text")] + [one.get("waits_for", [])]
-            with about(called(self.plan, step)):
-                need(int(step) <= len(plan["tickets"])
-                     and same(plan["tickets"][int(step) - 1]) == same(self.plan["tickets"][int(step) - 1]),
-                     "it may be made already, so it has to stay as it was: change it with `tickets edit`")
-        check_board(store, plan, started)
-        self.plan = self.held["plan"] = plan
-        self.held["checked"] = True
-        self.save()
 
     def create(self, store, step, before=None, **args):
         """The ticket, once, and put in its place, once."""
@@ -203,7 +185,8 @@ class Draft:
                     self.save()
                 raise
             row = done.tickets[0]
-            self.made[step] = {"key": row["key"], "url": row["url"], "say": done.message, "placed": False}
+            self.made[step] = {"key": row["key"], "url": row["url"], "say": done.message,
+                               "placed": not (again or store.made)}      # found as it was finished before
             self.held["begun"] = ""
             self.save()
         if not self.made[step]["placed"]:
@@ -215,7 +198,10 @@ class Draft:
     def go_on(self, store):
         plan, epic, key = self.plan, self.plan.get("epic"), lambda one: self.made[str(one)]["key"]
         if not self.held["checked"]:
-            check_board(store, plan)
+            board = store.load()
+            # The same plan again after it was finished: its tickets are there, and what became of them is the owner's.
+            if not store.answered("%s-%s" % (self.id, "epic" if isinstance(epic, dict) else 1)):
+                check_board(store, board, plan)
             self.held["checked"] = True
             self.save()
         new = isinstance(epic, dict)
@@ -246,11 +232,9 @@ class Draft:
             if fresh and not self.made and not self.held["begun"]:
                 self.path.unlink()
                 raise Refused(_joined(str(error), NOTHING))
-            raise Refused(_joined(str(error), self.there(), "The plan is kept: `tickets make --finish %s` goes on, with "
-                                  "`--plan <file>` after a correction, and `tickets make --drop %s` forgets it" % (self.id, self.id)))
+            raise Refused(_joined(str(error), self.there(), "The plan is kept", self.ways()))
         except Unavailable as error:
-            raise Unavailable(_joined(str(error), self.there(), "The plan is kept: `tickets make --finish %s` goes on, "
-                                      "`tickets make --drop %s` forgets it" % (self.id, self.id)), error.until)
+            raise Unavailable(_joined(str(error), self.there(), "The plan is kept", self.ways()), error.until)
         rows = list(self.made.values())
         return " ".join(row["say"] for row in rows), [{"key": row["key"], "url": row["url"]} for row in rows]
 
@@ -290,14 +274,13 @@ def start(home, plan):
     """The Draft of a new plan; of the same one again, the Draft it had."""
     # Named after what it says: the same plan again is the same request.
     ident = hashlib.sha256(json.dumps(plan, sort_keys=True).encode("utf-8")).hexdigest()[:12]
-    for other in kept(home)[0]:
-        if other.plan == plan:
-            return other
-        if other.id == ident or titles(other.plan) & titles(plan):
-            raise Refused(_joined(
-                'The unfinished plan %s, "%s", has a title of this one' % (other.id, other.summary()["title"]), other.there(),
-                "`tickets make --finish %s --plan <file>` makes the rest of it as this plan says, `tickets make --drop %s` "
-                "forgets it" % (other.id, other.id)))
+    others = {one.id: one for one in kept(home)[0]}
+    if ident in others:
+        return others[ident]
+    alike = [one for one in others.values() if titles(one.plan) & titles(plan)]
+    if alike:
+        raise Refused(_joined(*[part for one in alike for part in (
+            'The unfinished plan %s, "%s", has a title of this one' % (one.id, one.summary()["title"]), one.there(), one.ways())]))
     return Draft(home / (ident + ".json"), {
         "saved": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "checked": False, "begun": "", "plan": plan,
         "made": {}})
@@ -307,16 +290,14 @@ def make(store, plan=None, finish=None, drop=None):
     """(message, the tickets that were made, the plans that are not finished)."""
     home = folder(store.root)
     message, made, draft = "", [], None
-    if plan is not None and drop is not None:
-        raise Refused("--drop forgets a plan and takes no --plan.")
     if plan is not None:
         try:
             plan = read(store, plan)
         except Refused as error:
-            raise Refused(_joined(str(error), NOTHING if finish is None else ""))
+            raise Refused(_joined(str(error), NOTHING))
     if (plan, finish, drop) != (None, None, None):
         with alone(home):
-            if finish is None and drop is None:
+            if plan is not None:
                 draft = start(home, plan)
                 draft.save()
                 message, made = draft.finish(store, fresh=True)
@@ -328,8 +309,6 @@ def make(store, plan=None, finish=None, drop=None):
                     draft.path.unlink()
                     message = _joined("The plan %s is dropped" % ident, draft.there())
                 else:
-                    if plan is not None:
-                        draft.replace(store, plan)
                     message, made = draft.finish(store)
     drafts, broken = kept(home)
     if broken:

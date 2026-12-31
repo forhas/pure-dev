@@ -874,6 +874,11 @@ class Store:
 
     # ---- the changes ----
 
+    def answered(self, once):
+        """Whether the request of that name made an issue. Needs `load`."""
+        mark = model.marker("create", once)
+        return any(mark in model._lines(node.get("body")) and self._ours(node) for node in self.nodes.values())
+
     def worded(self, title, type, body):
         """Refused if a new ticket could not have these."""
         self._title(title), self._type(type), self._fits(self._body(body) + " " * MARKER_ROOM)

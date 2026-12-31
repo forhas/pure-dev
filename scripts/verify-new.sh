@@ -32,8 +32,10 @@ assert_present "new: it is finished with its own id (\`--finish <id>\`) or dropp
 assert_present "new: titles and texts reach the command in a file (\`--plan\`)" "$NEW" "$S4" "$S5" \
   '^tickets make --plan [.]claude/notion-dev/new-<name>[.]json$'
 assert_present "new: a stop is continued with \`--finish\`, not by making it again" "$NEW" "$S4" "$S5" 'run the `--finish` line it prints'
-assert_present "new: a changed plan goes into the one that was stopped (\`--finish <id> --plan <file>\`)" "$NEW" "$S4" "$S5" \
-  '^`tickets make --finish <id> --plan <file>`'
+assert_present "new: a changed wish after a stop: finish as agreed, then change the tickets" "$NEW" "$S4" "$S5" \
+  'finish the plan as agreed, then change its tickets'
+assert_present "new: refused for good: the rest goes into the epic that is there (\`\"epic\": \"<key>\"\`)" "$NEW" "$S4" "$S5" \
+  'drop the plan, make the rest with `"epic": "<key>"`'
 assert_absent "new: no ticket is made by hand with \`tickets create\`" "$NEW" 1 "$LN" 'tickets create'
 assert_present "new: an edit carries the \`--seen\` id" "$NEW" "$S5" "$LN" '^tickets edit <key> .*--seen <text[.]seen>'
 assert_present "new: an edit of a ticket that was not accepted asks before \`tickets accept <key> --seen <id>\`" "$NEW" "$S5" "$LN" \

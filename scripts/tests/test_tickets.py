@@ -369,8 +369,15 @@ class MakeTests(Shop):
         self.add(1)
         self.make(self.plan())
         before = self.world.load()["writes"]
+        self.assertEqual(len(self.make(self.plan())["tickets"]), 4)
+        self.assertEqual(self.world.load()["writes"], before)
+        self.fresh()
+        self.stopped()
+        self.json("make", "--finish", self.waiting()[0]["id"])      # finished by another session
+        before = self.world.load()["writes"]
         self.make(self.plan())
         self.assertEqual(self.world.load()["writes"], before)
+        self.assertEqual(self.waiting(), [])
 
     def test_without_a_connection_the_plan_is_kept(self):
         self.add(1)
@@ -404,6 +411,11 @@ class MakeTests(Shop):
         plan = {"epic": "SHOP-1", "tickets": [dict(ticket, waits_for=[], before="SHOP-3") for ticket in self.plan()["tickets"][:2]]}
         self.make(plan)
         self.assertEqual(self.world.issue(epic)["sub_issues"], [2, 4, 5, 3])
+        self.json("order", "SHOP-5", "--after", "SHOP-3")
+        self.change(epic, state="closed", state_reason="completed")
+        before = self.world.load()["writes"]
+        self.assertEqual([row["key"] for row in self.make(plan)["tickets"]], ["SHOP-4", "SHOP-5"])      # finished long ago
+        self.assertEqual(self.world.load()["writes"], before)
         self.make({"tickets": [{"title": "Alone", "type": "bug", "text": "It breaks."}]})
         self.assertEqual(self.world.issue(6)["title"], "[SHOP-6] Alone")
 
@@ -472,40 +484,30 @@ class MakeTests(Shop):
         self.make({"tickets": [{"title": "Alone", "type": "bug", "text": "It breaks."}]})      # other work goes on
         self.assertEqual([one["id"] for one in self.waiting()], [held["id"]])
 
-    def finish(self, held, plan, code=0):
-        return self.json("make", "--finish", held["id"], "--plan", "-", stdin=json.dumps(plan).encode("utf-8"), code=code)
-
-    def test_finish_takes_over_what_is_not_made_yet(self):
-        held = self.stopped()
-        plan = self.plan()
-        plan["tickets"][2:] = [dict(plan["tickets"][2], title="Choose a printer")]
-        plan["epic"]["done_when"] = [3]
-        self.finish(held, plan)
-        issues = self.world.load()["issues"]
-        self.assertEqual([i["title"] for i in issues.values()][2:], ['[SHOP-3] Print "$(id)" `x`', "[SHOP-4] Try printers", "[SHOP-5] Choose a printer"])
-        self.assertTrue(self.world.issue(2)["body"].split("Done when:")[1].startswith("\n- [SHOP-5] verdict recorded\n\n"))
-        self.assertEqual(self.waiting(), [])
-        self.assertIn("--drop", self.json("make", "--drop", "x", "--plan", "-", stdin=b"{}", code=1)["message"])
-
-    def test_finish_does_not_change_what_is_there(self):
-        held = self.stopped()
+    def test_a_new_plan_is_compared_with_every_unfinished_one(self):
+        self.stopped()
+        self.alive = 1
+        self.make({"tickets": [{"title": "Alone", "type": "bug", "text": "It breaks."}]}, code=2)
+        self.alive = None
+        ids = [one["id"] for one in self.waiting()]
+        self.assertEqual(len(ids), 2)
         before = self.world.load()["writes"]
-        for changes, part in (({"epic": dict(self.plan()["epic"], title="Bills")}, 'The epic "Receipts"'), ({"epic": None}, "The epic"),
-                              ({"tickets": [dict(self.plan()["tickets"][0], waits_for=["SHOP-9"])] * 3}, 'Ticket 1 "Print')):
-            self.assertIn(part, self.finish(held, self.plan(**changes), code=1)["message"])
+        both = {"tickets": [{"title": title, "type": "bug", "text": "Again."} for title in ("Try printers", "Alone")]}
+        message = self.make(both, code=1)["message"]
+        for ident in ids: self.assertIn("--finish " + ident, message)
         self.assertEqual(self.world.load()["writes"], before)
-        self.finish(held, self.plan())
-        self.check_shop(2)
+
+    def test_only_one_way_at_a_time(self):
+        self.assertEqual(run("make", "--finish", "x", "--plan", "-", stdin=b"{}")[0], 1)
 
     def test_a_ticket_that_is_refused_halfway(self):
         held = self.stopped()
         self.change(1, title="Cart")        # SHOP-1, which ticket 2 waits for, is gone
         message = self.json("make", "--finish", held["id"], code=1)["message"]
-        for part in ('Ticket 2 "Try printers"', "SHOP-1", "Made so far: SHOP-2, SHOP-3.", "--plan <file>", "--drop"): self.assertIn(part, message)
+        for part in ('Ticket 2 "Try printers"', "SHOP-1", "Made so far: SHOP-2, SHOP-3.", "--finish", "--drop"): self.assertIn(part, message)
         self.assertNotIn("may be there", message)
-        plan = self.plan()
-        plan["tickets"][1]["waits_for"] = []
-        self.finish(held, plan)
+        self.json("make", "--drop", held["id"])
+        self.make({"epic": "SHOP-2", "tickets": [dict(one, waits_for=[]) for one in self.plan()["tickets"][1:]]})
         self.assertEqual(self.world.issue(2)["sub_issues"], [3, 4, 5])
 
     def test_a_first_write_that_is_refused_leaves_no_plan(self):
