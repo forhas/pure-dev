@@ -28,7 +28,7 @@ resolution, and is always stated in the caller's final report.
 **Branch.** The bundle lives on the branch pull requests merge into — `git.prTargetBranch`,
 falling back to `git.baseBranch` — called `<epicBranch>` below, the one name `epic-doc` gives it.
 Every read, every commit and every push here uses that one branch. `<baseRefName>`, in the hook
-lines `capture` quotes from `/notion-dev:ticket`, is the same branch: `epic-doc record` fails the
+lines `capture` quotes from `/notion-dev:work`, is the same branch: `epic-doc record` fails the
 run when a PR merged anywhere else.
 
 **Read once.** Each fact enters a run exactly once. The bundle arrives as `KNOWLEDGE_CONTEXT`
@@ -70,6 +70,6 @@ failing to write the log never fails the run:
   a commit is unpushed.
 - `missing-dependency:iwe` — `iwe` absent or below 0.19, at the three places that probe for it:
   `/notion-dev:knowledge`'s preconditions, `/notion-dev:new-info`'s preconditions, and
-  `/notion-dev:init`'s preflight. `/notion-dev:ticket` and `/notion-dev:next-task` do not probe —
+  `/notion-dev:init`'s preflight. `/notion-dev:work` does not probe —
   they reach the bundle only through `retrieve`, which degrades with `partial:knowledge-retrieve`
   and lets the run continue, so a probe there would abort a run that has no need to stop.

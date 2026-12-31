@@ -1,7 +1,7 @@
 # Scope — keep an epic converging
 
 Load at intake (fold scan), the outcome plan (ticket §2), before PR rendering (ticket §3) and at
-selection (next-task). Mechanisms, not advice: each rule below is enforced by a named helper, and
+selection. Mechanisms, not advice: each rule below is enforced by a named helper, and
 `python3` stands for the configured `knowledge.python`. Settings live under `convergence` in the
 primary config (schema defaults in brackets). **Project content lives in the project**: its
 failure-mode classes, domain units, generated paths and routing labels are config values or a
@@ -82,7 +82,7 @@ one claim: replace it with an artifact reference or remove it.
 
 ## Selection
 
-next-task runs, before it selects anything (resuming owned unfinished work still comes first):
+A run on an epic asks this before it takes a new ticket (its own unfinished work still comes first):
 
 `knowledge.py epic-goal --epic <KEY>-<n> --brief <the brief at origin/<epicBranch>, saved to a file>
 --window <convergence.rateWindow> --threshold <convergence.rateThreshold> --budget <convergence.briefBudget>

@@ -755,15 +755,21 @@ class LeanTests(unittest.TestCase):
         # Size is no longer capped per entry file: scripts/verify-load-budget.sh measures the
         # whole load chain each phase session reads, against the per-phase budgets.
         base = ROOT / "plugins/notion-dev"
-        files = [base / "commands" / (n + ".md") for n in ("ticket", "next-task", "finalize")]
+        files = [base / n for n in ("references/run-ticket.md", "references/pick-ticket.md", "references/finish-run.md")]
         files.append(base / "skills/review-and-merge/SKILL.md")
-        ticket, next_task, finalize, review = [p.read_text(encoding="utf-8") for p in files]
-        self.assertIn("Default flow: **lean**", ticket)
-        self.assertNotIn("disable-model-invocation: true", ticket)
-        self.assertIn("references/record.md", ticket); self.assertIn("references/record.md", finalize)
-        self.assertNotIn("### 3.1 Update status", finalize)
+        ticket, pick, finish, review = [p.read_text(encoding="utf-8") for p in files]
+        work = (base / "commands/work.md").read_text(encoding="utf-8")
+        self.assertLess(len(work.encode("utf-8")), 4000)
+        self.assertNotIn("disable-model-invocation: true", work)
+        import route
+        for name in ("run-ticket", "finish-run", "pick-ticket", "drive-epic"):
+            self.assertIn("`" + name + ".md`", work)
+        for action in ("start", "continue", "review", "record", "pick", "drive", "ask", "take-over", "skip", "refuse"):
+            self.assertIn("`" + action + "`", work)
+            self.assertIn('"' + action + '"', Path(route.__file__).read_text(encoding="utf-8"))
+        self.assertIn("references/record.md", ticket); self.assertIn("references/record.md", finish)
         self.assertIn("role `completeness`", review)
-        self.assertIn("next-task", next_task)
+        self.assertIn("references/run-ticket.md", pick)
         for p in files:
             self.assertNotIn("run_in_background", p.read_text(encoding="utf-8"))
 
@@ -771,10 +777,10 @@ class LeanTests(unittest.TestCase):
         # The old harnesses cover opt-in compatibility flows. These guard the actual
         # default, and prove each check rejects its own missing mechanism in a copy.
         contracts = {
-            "commands/ticket.md": ["workflow.py\" verify", "references/record.md", "combined"],
-            "commands/next-task.md": ["OUTCOME: resolved", "tickets.py\" next <epic> --json", "A stop/failure ends this run", "result-write"],
-            "commands/finalize.md": ["resume-pr", "--merged", "Missing verdicts remain unknown", "references/record.md"],
-            "references/lean-intake.md": ["requirements` and `ready", "live status and ownership", "knowledge.py lock", "Never reset a resumed branch"],
+            "references/run-ticket.md": ["workflow.py\" verify", "references/record.md", "combined"],
+            "references/pick-ticket.md": ["`recommendation` binds", "stop or failure ends this run", "result-write"],
+            "references/finish-run.md": ["resume-pr", "--merged", "Missing verdicts remain unknown", "references/record.md"],
+            "references/lean-intake.md": ["requirements` and `ready", "knowledge.py lock", "Never reset a resumed branch"],
             "skills/review-and-merge/SKILL.md": ["--match-head-commit", "merge-gate", "code_review", "correction-needed", "pr_gate.py\" check --project", "`passed: false` blocks", "review-findings.md", "reviewer-recovery.md"],
             "references/record.md": ["record-plan", "record-summary", "--outcome attempted", "EACH configured hook", "pull --ff-only", "LOCK_HELD: true"],
             "skills/epic-update/SKILL.md": ["references/with-followups.md", "CHILDREN", "already-complete matching entry", "query error", "Omit empty"],

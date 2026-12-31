@@ -7,14 +7,14 @@ disable-model-invocation: true
 # /notion-dev:knowledge
 
 The three knowledge-bundle operations a person invokes. Reading the bundle is not one of them:
-`/notion-dev:ticket` does that through `retrieve`, once per run. Writing normally happens through
+`/notion-dev:work` does that through `retrieve`, once per run. Writing normally happens through
 the post-merge hook — `capture` here is the same operation run by hand when the hook was skipped
 or failed. All three live in the `notion-dev:knowledge` skill, which this command drives.
 
 Args: `capture <ticket-id> <merge-sha> | migrate [--apply] | curate`
 
 Flag parsing: the first argument selects the operation; anything else → fail with usage.
-`capture` takes exactly two positional arguments, the ticket id (every form `/notion-dev:ticket`
+`capture` takes exactly two positional arguments, the ticket id (every form `/notion-dev:work`
 accepts) and the merge commit SHA; `--apply` is accepted on `migrate` only, and on nothing else.
 
 **Standing rule — runtime issues.** Anything unexpected at runtime is recorded via

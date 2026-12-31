@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# /notion-dev:run-epic — the coordinator helper's behaviour, and the command contracts that use it.
+# /notion-dev:work <epic> --all — the coordinator helper's behaviour, and the command contracts that use it.
 #
 # The helper is tested against a fake `claude` CLI (scripts/tests/fake_claude.py); the
 # behaviour the fake emulates was measured live by scripts/analysis/probe-background-sessions.sh,
@@ -13,8 +13,9 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 PYBIN=${KNOWLEDGE_PY:-python3}
 ND=plugins/notion-dev
-RE=$ND/commands/run-epic.md
-NT=$ND/commands/next-task.md
+RE=$ND/references/drive-epic.md
+NT=$ND/references/pick-ticket.md
+WK=$ND/commands/work.md
 
 echo "== coordinator.py =="
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_coordinator.py'; then
@@ -36,10 +37,10 @@ else
   bad "models by role: the defaults table, config overrides, the schema"
 fi
 
-echo "== run-epic.md =="
+echo "== drive-epic.md =="
 L=$(total_lines "$RE")
-assert_present "run-epic is user-invoked only (\`disable-model-invocation: true\`)" "$RE" 1 5 '^disable-model-invocation: true'
-assert_present "run-epic argument hint offers \`--serial\` and \`--non-interactive\`" "$RE" 1 5 '^argument-hint: .*--serial.*--non-interactive'
+assert_present "work runs only when the owner asked, or as a step of their run" "$WK" 1 "$(total_lines "$WK")" '^One ticket; .*Invoke only when the owner$'
+assert_present "work's argument hint offers \`--all\` and \`--non-interactive\`" "$WK" 1 5 '^argument-hint: .*--all.*--non-interactive'
 assert_order "one ticket's phase chain: start, build launch, wait, result-view, next-phase, next launch, judge, retire, finish" "$RE" 1 "$L" \
   start 'coordinator.py" start --project' \
   build-launch 'coordinator.py" launch --state "\$STATE" --kind phase --phase build --role build-product --prompt' \
@@ -54,15 +55,14 @@ assert_present "the next phase launches with \`--kind phase\`, the helper's \`<p
   'coordinator\.py" launch --state "\$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session> --prompt "<prompt>"$'
 assert_present "the meta epic (\`convergence.metaDestination\` is \`epic:<epic-id>\`) builds with \`--role build-internal\`" "$RE" 1 "$L" \
   '^   when `convergence\.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`$'
-assert_present "the run-epic argument hint offers \`--ticket <key>\` (one unit)" "$RE" 1 5 '^argument-hint: .*\[--ticket <key>\]'
-assert_present "one unit builds \`/notion-dev:ticket <key> --non-interactive --phase build\`" "$RE" 1 "$L" \
-  'prompt `/notion-dev:ticket <key> --non-interactive --phase build \[\| guidance\]`'
+assert_present "one named ticket builds \`/notion-dev:work <key> --non-interactive --phase build\`" "$RE" 1 "$L" \
+  'prompt `/notion-dev:work <key> --non-interactive --phase build`'
 assert_present "a question for the build session goes through \`escalate\` from \`<review-session>\` to \`<build-session>\`" "$RE" 1 "$L" \
   'coordinator\.py" escalate --state "\$STATE" --from <review-session> --to <build-session>$'
 assert_present "a remediation resumes on the next tier, \`next-phase\`'s \`remediation_tier\`; \`--relay\` keeps it (spec §5.6)" "$RE" 1 "$L" \
   '^\(`next-phase` shows it as `remediation_tier`\); `--relay` \(rows marked so\) keeps the tier, and a$'
-assert_present "run-epic: a \"no higher tier\" refusal is an escalation" "$RE" 1 "$L" '^refusal "no higher tier" is an escalation\.'
-assert_count "run-epic: the four non-failure remediations are \`--relay\`" "$RE" 1 "$L" '(remediate|a) `--relay`' 4
+assert_present "drive-epic: a \"no higher tier\" refusal is an escalation" "$RE" 1 "$L" '^refusal "no higher tier" is an escalation\.'
+assert_count "drive-epic: the four non-failure remediations are \`--relay\`" "$RE" 1 "$L" '(remediate|a) `--relay`' 4
 assert_present "the \`remediate\` CLI passes \`--relay\` through" "$ND/scripts/coordinator.py" 1 "$(total_lines "$ND/scripts/coordinator.py")" \
   'emit\(remediate\(args\.state, args\.session, args\.prompt, args\.relay\)\)'
 assert_present "an owner question is relayed with \`--question\`, never composed" "$RE" 1 "$L" \
@@ -77,8 +77,7 @@ assert_present "\`none-selected\` ends the run (§7)" "$RE" 1 "$L" '^\(`none-sel
 PROBE=scripts/analysis/probe-background-sessions.sh
 assert_present "the live probe's check 9 launches with a role's \`--model\` and \`--effort\` from Python" "$PROBE" 1 "$(total_lines "$PROBE")" \
   '^    bg\("--model", sys\.argv\[2\], "--effort", sys\.argv\[3\], sys\.argv\[4\]\)$'
-assert_has "the epic's build session is a \`/notion-dev:next-task\` launched \`--non-interactive --phase build\`" "$RE" '--prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build'
-assert_present "next-task passes \`--phase build\` on to ticket" "$NT" 1 "$(total_lines "$NT")" '^Pass `--phase build`, `--non-interactive` and guidance to ticket\.$'
+assert_has "the epic's build session is a \`/notion-dev:work\` launched \`--non-interactive --phase build\`" "$RE" '--prompt "/notion-dev:work <epic-id> --non-interactive --phase build"'
 assert_present "result.md: \`blocked\` holds only external causes; a stopped turn's cause is in \`notes\`" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" \
   '^`failed` with its cause in `notes`; `blocked` holds only external causes'
 assert_has "the wait runs in the foreground at the Bash tool's 600000 ms timeout" "$RE" "Bash tool's timeout at 600000 ms"
@@ -98,45 +97,37 @@ assert_has "a resumed run launches every \`pending_facts\` entry without asking 
 assert_has "the new-info launch names the accepted fact it routes (\`--fact\`)" "$RE" '--kind new-info --parent <session> --fact "<fact>" --prompt'
 
 assert_has "the run ends with the \`notion-dev:session-closeout\` workspace pass" "$RE" 'workspace pass of `notion-dev:session-closeout`'
-assert_present "run-epic forbids launching with \`claude -p\`" "$RE" 1 "$L" '^with `claude -p`, and never pass'
-assert_present "run-epic forbids \`--dangerously-skip-permissions\`" "$RE" 1 "$L" 'never pass a permission-bypass flag \(`--dangerously-skip-permissions`,$'
-assert_present "run-epic forbids \`--permission-mode bypassPermissions\`" "$RE" 1 "$L" '^`--permission-mode bypassPermissions`\) to any session'
-assert_lacks "run-epic never runs \`claude -p\` itself" "$RE" 'claude -p "'
-assert_lacks "run-epic never takes the shared lock" "$RE" 'knowledge.py" lock'
-assert_lacks "run-epic never uses AskUserQuestion to ask" "$RE" 'use AskUserQuestion'
+assert_present "drive-epic forbids launching with \`claude -p\`" "$RE" 1 "$L" '^with `claude -p`, and never pass'
+assert_present "drive-epic forbids \`--dangerously-skip-permissions\`" "$RE" 1 "$L" 'never pass a permission-bypass flag \(`--dangerously-skip-permissions`,$'
+assert_present "drive-epic forbids \`--permission-mode bypassPermissions\`" "$RE" 1 "$L" '^`--permission-mode bypassPermissions`\) to any session'
+assert_lacks "drive-epic never runs \`claude -p\` itself" "$RE" 'claude -p "'
+assert_lacks "drive-epic never takes the shared lock" "$RE" 'knowledge.py" lock'
+assert_lacks "drive-epic never uses AskUserQuestion to ask" "$RE" 'use AskUserQuestion'
 assert_lacks "coordinator.py never builds a \`--print\` call" "$ND/scripts/coordinator.py" '"--print"'
 assert_lacks "coordinator.py never passes \`--dangerously-skip-permissions\`" "$ND/scripts/coordinator.py" 'dangerously-skip-permissions'
 
-echo "== next-task, ticket, finalize =="
-assert_lacks "next-task no longer takes \`--depth=N\`" "$NT" '--depth=N'
-assert_has "next-task stops a \`--depth\` caller before any write" "$NT" '`--depth` given → stop before any write'
-assert_has "next-task names the replacement \`/notion-dev:run-epic\`" "$NT" 'use `/notion-dev:run-epic <epic>`'
-assert_has "next-task carries the ticket's \`OUTCOME:\` line and \`NEW-INFO:\` and CLOSEOUT blocks, every line" "$NT" '`OUTCOME:` line, `NEW-INFO:` and CLOSEOUT blocks verbatim, every line'
-assert_has "next-task copies every field of the ticket's result except \`command\`" "$NT" 'every field of the ticket run'"'"'s result except `command`'
-assert_present "next-task writes its result with \`result-write\`" "$NT" 1 "$(total_lines "$NT")" 'workflow.py result-write --project \. --from -'
-for f in ticket finalize; do
-  assert_present "$f writes its result with \`result-write\`" "$ND/commands/$f.md" 1 "$(total_lines "$ND/commands/$f.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
+echo "== the files work reads =="
+assert_present "pick-ticket writes the result of a run that picked nothing with \`result-write\`" "$NT" 1 "$(total_lines "$NT")" 'workflow.py result-write --project \. --from -'
+for f in run-ticket finish-run; do
+  assert_present "$f writes its result with \`result-write\`" "$ND/references/$f.md" 1 "$(total_lines "$ND/references/$f.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
 done
 assert_present "new-info writes its result with \`result-write\`" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'workflow.py result-write --project "\$REPO_ROOT" --from -'
 assert_present "new-info under \`--route\` leaves the ticket's result alone" "$ND/commands/new-info.md" 1 "$(total_lines "$ND/commands/new-info.md")" 'Under `--route` the calling ticket run writes its own result'
 assert_present "result.md: every tracked closeout item is a \`followups\` entry" "$ND/references/result.md" 1 "$(total_lines "$ND/references/result.md")" '^Every `tracked:` item of the closeout is a `followups` entry'
-assert_has "run-epic omits \`--epic\` when a fact's epic is \`unknown\`" "$RE" 'Omit `--epic` when `epic` is `unknown`'
-assert_present "run-epic writes its own result with \`result-write\`" "$RE" 1 "$L" 'workflow.py result-write --project \. --from -'
-for f in ticket finalize next-task new-info run-epic; do
-  assert_lacks "$f no longer saves a markdown report (\`save-report\`)" "$ND/commands/$f.md" 'save-report'
+assert_has "drive-epic omits \`--epic\` when a fact's epic is \`unknown\`" "$RE" 'Omit `--epic` when `epic` is `unknown`'
+assert_present "drive-epic writes its own result with \`result-write\`" "$RE" 1 "$L" 'workflow.py result-write --project \. --from -'
+for f in commands/work commands/new-info references/run-ticket references/finish-run references/pick-ticket references/drive-epic; do
+  assert_lacks "$f no longer saves a markdown report (\`save-report\`)" "$ND/$f.md" 'save-report'
 done
 assert_has "new-info states one \`OUTCOME:\` line for the run" "$ND/commands/new-info.md" "- \`OUTCOME: resolved\` when every epic of every fact reads"
-assert_has "run-epic judges a new-info session by its own contract, not §5" "$RE" 'It is not a ticket, so §5 does not apply'
-assert_has "ticket may run inside a \`run-epic\` run" "$ND/commands/ticket.md" 'authorized next-task or run-epic run'
-assert_has "finalize may run inside a \`run-epic\` run" "$ND/commands/finalize.md" 'authorized ticket/next-task/run-epic run'
-
+assert_has "drive-epic judges a new-info session by its own contract, not §5" "$RE" 'It is not a ticket, so §5 does not apply'
 assert_present "every launch marks its session with \`NOTION_DEV_LAUNCHED\`" "$ND/scripts/coordinator.py" 1 \
   "$(total_lines "$ND/scripts/coordinator.py")" 'settings = [{]"env": [{]"NOTION_DEV_LAUNCHED": "1"[}][}]'
 
-echo "== policy paths that admit run-epic =="
-assert_has "review-accounting admits a \`run-epic\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a `run-epic` relay'
-assert_has "new-info: a \`run-epic\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "\`run-epic\` background launch on the owner's explicit yes"
-assert_has "fact-routing: a handed-off fact can reach new-info through a \`run-epic\` launch" "$ND/references/fact-routing.md" 'or through a `run-epic` launch'
+echo "== policy paths that admit an epic run =="
+assert_has "review-accounting admits a \`/notion-dev:work --all\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a relay by `/notion-dev:work --all`'
+assert_has "new-info: a \`/notion-dev:work --all\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "\`/notion-dev:work --all\` background launch on the owner's explicit yes"
+assert_has "fact-routing: a handed-off fact can reach new-info through a \`/notion-dev:work --all\` launch" "$ND/references/fact-routing.md" 'or through a launch by `/notion-dev:work --all`'
 assert_has "README documents \`/notion-dev:run-epic\`" "$ND/README.md" '| `/notion-dev:run-epic <epic-id>` |'
 assert_lacks "README no longer offers \`--depth\` on next-task" "$ND/README.md" 'next-task <epic> --depth'
 

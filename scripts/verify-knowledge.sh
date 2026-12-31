@@ -32,11 +32,11 @@ ND=plugins/notion-dev
 KS=$(instruction_view knowledge)
 KC=$ND/commands/knowledge.md
 ED=$(instruction_view epic-doc)
-TK=$ND/commands/ticket.md
-NT=$ND/commands/next-task.md
+TK=$ND/references/run-ticket.md
+NT=$ND/references/pick-ticket.md
 NI=$ND/commands/new-info.md
 IN=$ND/commands/init.md
-FZ=$ND/commands/finalize.md
+FZ=$ND/references/finish-run.md
 TS=$(instruction_view ticket-system)
 SG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
@@ -196,8 +196,8 @@ echo "== knowledge skill: iwe surface =="
 # Global Constraints: iwe is invoked from exactly two files — knowledge/SKILL.md
 # and scripts/knowledge.py (Task 1, already landed, out of scope here). No
 # other plugin file may contain an iwe subcommand.
-for spec in "$ED:epic-doc/SKILL.md" "$TK:ticket.md" "$NT:next-task.md" "$NI:new-info.md" \
-            "$IN:init.md" "$FZ:finalize.md" "$TS:ticket-system/SKILL.md" "$KC:knowledge.md"; do
+for spec in "$ED:epic-doc/SKILL.md" "$TK:run-ticket.md" "$NT:pick-ticket.md" "$NI:new-info.md" \
+            "$IN:init.md" "$FZ:finish-run.md" "$TS:ticket-system/SKILL.md" "$KC:knowledge.md"; do
   f=${spec%%:*}
   name=${spec#*:}
   for lit in "iwe find" "iwe retrieve" "iwe schema" "iwe stats" "iwe rename"; do

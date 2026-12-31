@@ -1,35 +1,23 @@
----
-description: Resume an existing ticket PR at its first incomplete review or recording stage.
-argument-hint: "[<pr-number>] [--phase review|record|all] [--non-interactive]"
----
+# Finish a run — review and merge, or record
 
-# /notion-dev:finalize
-
-A resume entrypoint, not a second implementation of ticket/review/record. It does not change
-requirements, skip review, or authorize deployment. Never override a user's no-agent or
-no-merge instruction. Invoke only at the user's request or as recovery within an
-authorized ticket/next-task/run-epic run. `python3` is the configured `knowledge.python`.
+`/notion-dev:work` reads this file when `route` says `review` (the PR `pr` is open) or `record` (it is
+merged and not everything is recorded). It continues the ticket's run. It does not change requirements, skip review, or authorize deployment. Never override a user's
+no-agent or no-merge instruction.
 Read `${CLAUDE_PLUGIN_ROOT}/references/phases.md` first (adoption, phase ends, questions, waits).
 `--phase review` runs steps 1–4 and stops after a confirmed merge: result `phase-done`, `merge_sha`.
 `--phase review` also reads `${CLAUDE_PLUGIN_ROOT}/references/review-phase.md`.
-`--phase record` needs MERGED and takes the MERGED path (steps 1–3, 5–7; `resume-pr --merged`);
-an OPEN PR stops before any write with `outcome: stopped`.
-`--phase all` (default) runs every step here. Reject unknown flags.
+`--phase record` needs MERGED and takes the MERGED path (steps 1–3, 5–7; `resume-pr --merged`).
+`--phase all` (default) runs every step here.
 
 1. Resolve the primary checkout (first `git worktree list --porcelain` entry) and load its
-   config. Probe `gh auth status`. Infer an **open** PR from the current branch only when no
-   number was supplied. With an explicit number accept OPEN or MERGED; reject drafts and
-   CLOSED-without-merge.
-2. Fetch PR identity/head/base/state, derive the configured ticket key from its branch, and
-   fetch the full ticket with ticket-system `fetchTicket`. Find the matching owned run marker/runtime in the
-   primary `.claude/notion-dev/` and resume that invocation, preserving review budgets and
+   config. `key`, `pr` and `state` come from `route`; do not look for another PR. Run
+   `workflow.py preflight` as lean-intake says; `--non-interactive` there arms the Stop hook.
+2. Fetch the PR's head and base. Resume the run whose runtime is `state`, preserving review budgets and
    completed operations. Exhaustion uses `references/review-accounting.md`, never a fresh budget.
-   Start with `workflow.py resume-view --state <existing-state>`, not the previous conversation.
-   A legacy flow marker or pre-schema-5 runtime stops before any write:
-   "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x".
+   Start with `workflow.py resume-view --state <state>`, not the previous conversation.
 3. Follow lean-intake's resume/ownership rules and phases.md's adoption rules. With no prior
-   runtime, create one with `workflow.py preflight` and `runtime.py init`, save the full source
-   and inventory, and establish requirements readiness for an OPEN PR.
+   runtime (`state` is empty), create one with `runtime.py init`. OPEN: read the ticket, save its
+   inventory and establish requirements readiness. MERGED: bind the PR first (below), then read the ticket.
 4. **OPEN:** (`--phase review|all`) use the actual PR worktree and branch. If missing, fetch
    and create a detached worktree, then `gh pr checkout <pr>` there (fork PRs too). Confirm
    it matches the PR's current HEAD; enter it
@@ -41,8 +29,7 @@ an OPEN PR stops before any write with `outcome: stopped`.
    unavailable, inspect PR records and source. Missing verdicts remain unknown—do not tick AC
    from a merge alone.
 6. (`--phase record|all`) Read `references/record.md` and run that exact shared routine
-   inline, reconciling or skipping completed operations from the existing journal; no copied
-   cleanup/status implementation, no record agent. On the `internal` lane (runtime `lane`)
+   inline, reconciling or skipping completed operations from the existing journal, with no record agent. On the `internal` lane (runtime `lane`)
    write no epic-page entry and capture knowledge only when the session learned something
    (approved follow-ups still go through `epic-update`: record.md step 3).
 7. (`--phase record|all`) Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md`
@@ -50,10 +37,12 @@ an OPEN PR stops before any write with `outcome: stopped`.
    the exact resume path. Either way, first write the `references/result.md` result with
    `workflow.py result-write --project "$REPO_ROOT" --from -` (JSON on stdin).
 
-Before invoking review in step 4 or recording in step 6, bind the verified PR using:
+Before step 4's review or step 6, bind the PR:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" resume-pr --project "$REPO_ROOT" --preflight <preflight-marker> --ticket <key> --state "$RUNTIME_STATE" --worktree <pr-worktree> --branch <pr-branch>
 ```
-Add `--merged` only after GitHub confirmed MERGED; this allows recording after the worktree
-has already been removed. Save the returned marker as RUN_MARKER. Preserve the original
+Add `--merged` to record a merged PR; the script looks the merge up on GitHub, and the worktree may already
+be gone. A session that has just merged its own PR runs `resume-pr --merged` before it runs `ticket` again.
+Exit 1 with `passed: false`: stop with its `reason`. `--take-over` only after the owner said yes to a
+`take-over`. Exit 2: stop. Save the returned marker as RUN_MARKER. Preserve the original
 runtime and invocation identity.

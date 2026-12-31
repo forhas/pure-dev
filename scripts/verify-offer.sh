@@ -153,8 +153,8 @@ fi
 echo "== new-info.md opens to the model =="
 LN=$(total_lines "$NI")
 assert_absent "new-info.md carries no \`disable-model-invocation\`" "$NI" 1 5 'disable-model-invocation'
-assert_present "next-task.md stays user-invoked (\`disable-model-invocation: true\`)" "$ND/commands/next-task.md" 1 5 \
-  '^disable-model-invocation: true$'
+assert_present "work.md: the model never picks a ticket itself" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
+  'Never pick a ticket yourself[.]$'
 assert_present "the description says a model-started run passes \`--offer\` and resumes with \`--apply <card>\`" "$NI" 1 5 \
   '^description: .*`--offer`.*`--apply <card>`'
 # Early in the description, so a truncated skill list keeps it.

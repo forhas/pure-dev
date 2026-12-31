@@ -48,7 +48,7 @@ def config(root):
     return value if isinstance(value, dict) else {}
 
 
-LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat window
+LIVE_MINUTES = 120        # the stop guard's and /notion-dev:work's heartbeat window
 TICKET_MARKER = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
 TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim`'s branch shape
 ANY_KEY = r"[A-Za-z0-9_-]+?"

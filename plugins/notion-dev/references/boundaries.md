@@ -68,7 +68,7 @@ a config line, a measurement that gates delivery — is one `## Release obligati
 the epic brief (epic-doc `format.md`), with its source ticket, whether sign-off is needed and the
 automated gate (if any) that surfaces it. Request sign-off once per release from that list, not
 per ticket; who signs off is project knowledge (its instructions file), never plugin logic. A
-deliverable promised to someone is a `commitment:` item; next-task warns when it is merged but
+deliverable promised to someone is a `commitment:` item; selection warns when it is merged but
 undelivered while later children keep adding obligations ahead of it.
 
 ## Compact delta publication

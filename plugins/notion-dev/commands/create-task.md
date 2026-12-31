@@ -33,7 +33,7 @@ Args: `[<source>:]<ref>` or free prompt text.
 | `--provenance=<marker>` | Pin this exact marker line into the created ticket's `## Context` section (see Phase 2.1). The marker is folded into `body` before Phase 3.2's single write — never appended in a separate call afterward — so the ticket and its provenance marker come into existence in the same atomic operation, or neither does. |
 | `--no-proxy` | Answer Phase 2.1's interview from `--context-file`'s packet directly, in this agent, instead of dispatching a proxy-respondent subagent. Only for a caller that is itself a dispatched unit — see the proxy-respondent section below. |
 
-`--epic`, `--parent`, `--assignee`, `--title`, and `--provenance` are what let `/notion-dev:ticket` and `/notion-dev:finalize` file a review follow-up as a sibling under the resolving ticket's epic with no prompting. `--title` and `--provenance` together are what let a caller dedup its own follow-ups reliably: `--title` derives a title, passes it here, and knows that string is exactly what ends up stored; `--provenance` derives a marker and knows it is written into `## Context` as part of ticket creation itself, not as a follow-up step a crash between the two could skip.
+`--epic`, `--parent`, `--assignee`, `--title`, and `--provenance` are what let `/notion-dev:work` file a review follow-up as a sibling under the resolving ticket's epic with no prompting. `--title` and `--provenance` together are what let a caller dedup its own follow-ups reliably: `--title` derives a title, passes it here, and knows that string is exactly what ends up stored; `--provenance` derives a marker and knows it is written into `## Context` as part of ticket creation itself, not as a follow-up step a crash between the two could skip.
 
 **`--non-interactive` phase behavior:**
 
@@ -50,7 +50,7 @@ Args: `[<source>:]<ref>` or free prompt text.
 
 **Proxy-respondent subagent.** The interviewer still runs in full — depth calibration, clarity audit, all of it — but its questions are answered by a **fresh subagent**, not by the main loop.
 
-This is deliberate. When `/notion-dev:ticket` or `/notion-dev:finalize` files a deferred review item, the main loop is the agent that *wrote* that item during review. Having it answer its own interview restates its own assumptions and produces a ticket that looks elaborated but carries no new information. A fresh agent, handed the ticket, the merge diff, and the review thread, has to actually read them.
+This is deliberate. When `/notion-dev:work` files a deferred review item, the main loop is the agent that *wrote* that item during review. Having it answer its own interview restates its own assumptions and produces a ticket that looks elaborated but carries no new information. A fresh agent, handed the ticket, the merge diff, and the review thread, has to actually read them.
 
 **`--no-proxy` — a dispatched unit must not dispatch one.** The reasoning above is about *who wrote the finding*. A dispatched unit that only received the packet is already the fresh reader, and it cannot wait on a grandchild agent: a proxy spawned from inside it ends the unit before the answers arrive. So **a dispatched flow unit passes `--no-proxy`**, and this command then answers the interviewer's questions itself, from the packet, under exactly the discipline above — ground every answer in the packet, and reply `unknown — needs human input` rather than inventing detail. Nothing else about the interview changes. The inline paths — lean ticket and finalize running `references/record.md` — do **not** pass it, and keep the proxy respondent, because there the main loop *is* the review author.
 
@@ -256,7 +256,7 @@ In **non-interactive mode**, never ask: infer from the body, and when genuinely 
 
 For `mission` results, `type` is per-task on the breakdown output; apply the same inference per task when a task's `type` is absent.
 
-Before any ticket-system call, normalize `type` to its **logical key** — lowercase the label (`Feature` → `feature`, `Bug` → `bug`, `Improvement` → `improvement`, `Research` → `research`). `notion-dev:ticket-system` translates logical keys through `typeMap`; passing the display label misses the map entry, and `/notion-dev:ticket`'s bug hard-rule depends on the normalized value round-tripping through the DB.
+Before any ticket-system call, normalize `type` to its **logical key** — lowercase the label (`Feature` → `feature`, `Bug` → `bug`, `Improvement` → `improvement`, `Research` → `research`). `notion-dev:ticket-system` translates logical keys through `typeMap`; passing the display label misses the map entry, and `/notion-dev:work`'s bug hard-rule depends on the normalized value round-tripping through the DB.
 
 ### 3.2 Write to the ticket system
 
@@ -334,7 +334,7 @@ Print:
 - A one-line summary of what was captured.
 - Non-interactive decisions taken during the run, if any (e.g. Phase 2.2's auto-`create`).
 - Issues logged, when this run wrote any: `<N> issues logged to .claude/notion-dev/notion-dev-issues.md`. Omit the line entirely when the run logged nothing.
-- Next step: "Run `/notion-dev:ticket <ticket-id>` when you're ready to implement (the page id is in the ticket URL above)."
+- Next step: "Run `/notion-dev:work <ticket-id>` when you're ready to implement (the page id is in the ticket URL above)."
 
 ### Mission result
 
@@ -360,7 +360,7 @@ Then the structured summary:
 Tickets created: N.
 Dependencies wired: M edges across K tasks.
 
-Next step: Run `/notion-dev:ticket <ticket-id>` on any task to implement (the page id is in each task's URL above). The plugin does not auto-sequence — dependency tags are informational.
+Next step: Run `/notion-dev:work <ticket-id>` on any task to implement (the page id is in each task's URL above). The plugin does not auto-sequence — dependency tags are informational.
 ```
 
 Also print any non-interactive decisions taken during the run, if any (e.g. Phase 2.2's auto-`create`), and issues logged, when this run wrote any, same as the single-ticket result above.

@@ -3,7 +3,7 @@
 Read by `references/record.md`'s **Route the facts** step, once, when the run's `NEW-INFO:`
 block is non-empty and the primary lock is released. This is the **only** path by which a
 **ticket run** routes a fact through `/notion-dev:new-info` itself. A fact it hands off reaches
-new-info later: typed, offered on a card once the run is complete, or through a `run-epic` launch
+new-info later: typed, offered on a card once the run is complete, or through a launch by `/notion-dev:work --all`
 on the user's explicit yes.
 Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run (the guard refuses
 it while the run's marker is live), and never read `commands/new-info.md` to route a fact from
@@ -43,7 +43,7 @@ objective *check each fact's evidence and classify its source*, and its permissi
 **read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run;
 never a write, a push, a broadcast or a mutating API, and **never a Notion fetch**: it has no
 MCP access. A fact whose evidence is Notion state names a captured snapshot in its `evidence`
-(a `capture-ticket` or record-snapshot file under the runtime directory); the checker reads
+(the run's `ticket.md` or a record-snapshot file under the runtime directory); the checker reads
 only that. No snapshot means `unverifiable` with citation `notion evidence not in packet`,
 as does mail, chat or a meeting: step 3 leaves it to the owner.
 It gets nothing else from this run: not context.md, not the plan, not this

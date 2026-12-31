@@ -6,7 +6,7 @@ from unittest import mock
 
 import test_lean_workflow as lean
 from test_card import Repo, iso, write
-from test_lean_workflow import runtime, workflow
+from test_lean_workflow import ROOT, runtime, workflow
 from test_runtime import Board
 import coordinator
 import fake_github
@@ -225,6 +225,11 @@ class RouteTests(Repo, Pulls):
 
     def test_a_number_that_is_no_pull_request_names_the_key(self):
         self.assertIn("SHOP-9", self.go("9")["why"])
+
+    def test_a_config_of_an_older_version_stops_with_its_line(self):
+        write(self.root / ".claude/notion-dev.config.json", (ROOT / "scripts/fixtures/migrate/config-3.6.1.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(ValueError, "/notion-dev:"):
+            route.route(self.root, "SHOP-1")
 
     def test_github_away_is_an_error_and_not_an_answer(self):
         self.add("SHOP-1")

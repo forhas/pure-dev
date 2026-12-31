@@ -167,7 +167,7 @@ No `phase`, no `step`, no `dependsOn` — all three are independent bug fixes. E
 
 ## Re-scope mode — an epic that is not converging
 
-Invoked by `/notion-dev:next-task` when `knowledge.py epic-goal` recommends `rescope` (its
+Invoked by `/notion-dev:work` when `knowledge.py epic-goal` recommends `rescope` (its
 FOLLOWUP_RATE exceeded `convergence.rateThreshold`, or the brief has a `Re-scope pending` thread
 after a spec or decision change), and for a same-surface bundle offer.
 Input: the `## Goal` of the epic's issue (with any `Done when:` list) and the open children — titles,

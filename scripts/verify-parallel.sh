@@ -130,28 +130,28 @@ assert_present "merge-turn.md: adoption only when the run marker names the calle
   'ticket.s run marker names the caller \(`claude_session`\); otherwise it waits for the stale rule'
 assert_present "merge-turn.md: a refused release is never retried; \`take\` again before any merge" "$MT" 1 "$LM" \
   '^and is no longer yours: never retry it, and `take` again before any merge\.$'
-RE=$ND/commands/run-epic.md; LE=$(total_lines "$RE")
-assert_present "run-epic argument hint offers \`--parallel\`" "$RE" 1 5 '^argument-hint: .*\[--serial[|]--parallel\]'
-assert_lacks "run-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
-assert_present "run-epic --parallel batches through \`compatible --project . --epic <epic>\`" "$RE" 1 "$LE" \
+RE=$ND/references/drive-epic.md; LE=$(total_lines "$RE")
+assert_present "work's argument hint offers \`--all\` and \`--parallel\`" "$ND/commands/work.md" 1 5 '^argument-hint: .*\[--all\] \[--parallel\]'
+assert_lacks "drive-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
+assert_present "drive-epic --parallel batches through \`compatible --project . --epic <epic>\`" "$RE" 1 "$LE" \
   '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --epic <epic>$'
-assert_present "run-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
+assert_present "drive-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
   'coordinator\.py" wait --state "\$STATE" --session <session> --session <session> --seconds 540$'
-assert_present "run-epic: a ticket that was passed over is shown and never accepted" "$RE" 1 "$LE" '^lines and go on: never accept a ticket'
-assert_present "run-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
-assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops before any launch" "$RE" 1 "$LE" '\(§3a\); with `--ticket` it stops before anything is launched'
-assert_present "run-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
+assert_present "drive-epic: a ticket that was passed over is shown and never accepted" "$RE" 1 "$LE" '^lines and go on: never accept a ticket'
+assert_present "drive-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
+assert_present "drive-epic: a ticket of a batch (§3a) that has nothing to do ends alone" "$RE" 1 "$LE" '^   [|] `end` [|].*[(]§3a[)] only that ticket ends'
+assert_present "drive-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
   '^   `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-ci --project \. --ref <sha> --seconds 540`$'
-assert_lacks "run-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
-assert_present "run-epic: \`none\` only when no workflow runs on the push" "$RE" 1 "$LE" \
+assert_lacks "drive-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
+assert_present "drive-epic: \`none\` only when no workflow runs on the push" "$RE" 1 "$LE" \
   '`none` \(no workflow runs on a push of those files\)$'
-assert_present "run-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
+assert_present "drive-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
   '`pending` \(exit 1, including runs not listed yet\) means run it$'
-assert_present "run-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \
+assert_present "drive-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \
   '^   again\. `superseded` \(a later push `cancelled` the runs\) means run it with `--ref <base branch>`;$'
-assert_present "run-epic: still \`pending\` or \`superseded\` after 20 minutes is an escalation (one clock)" "$RE" 1 "$LE" \
+assert_present "drive-epic: still \`pending\` or \`superseded\` after 20 minutes is an escalation (one clock)" "$RE" 1 "$LE" \
   'Still `pending` or `superseded` after 20 minutes is an escalation\.$'
-assert_present "run-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
+assert_present "drive-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
 assert_lacks "README no longer says \`--parallel\` is not available" "$ND/README.md" 'is not available yet'
 
 if [ "$fails" -gt 0 ]; then echo "verify-parallel: $fails FAIL"; exit 1; fi

@@ -1422,7 +1422,7 @@ def _primary_toplevel(start):
     """The PRIMARY work tree's root, even when `start` is inside a linked worktree.
 
     `git rev-parse --show-toplevel` answers with whichever worktree the caller is in,
-    so a run launched from a ticket worktree — `/notion-dev:ticket`'s stop path is one,
+    so a run launched from a ticket worktree — `/notion-dev:work`'s stop path is one,
     and it prefixes its git calls with `-C $REPO_ROOT` precisely because its own cwd is
     not the primary — would resolve a lock directory of its own and take a *different*
     lock from the one a primary-launched writer takes, while both commit, reset and push

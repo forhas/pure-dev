@@ -1,7 +1,7 @@
 # Lanes — process weight follows what a change touches
 
 Two lanes. `product` is the full process. `internal` (tooling, CI, docs, ops) is the light
-one. Both are Notion tickets: an internal ticket is typed `internal`
+one. Both are tickets: an internal ticket is typed `internal`
 (`ticketSystem.typeMap.internal`, default label `Internal`) and is filed to `convergence.metaDestination`, never under a product
 epic. `/notion-dev:create-task --type internal` does that filing.
 
@@ -10,7 +10,7 @@ epic. `/notion-dev:create-task --type internal` does that filing.
 ## Classify at intake
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --type "<ticket type>" [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --ticket <key> [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
 ```
 
 Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is the
@@ -37,7 +37,7 @@ risky directory still lists its old path.
 
 ## Re-check before the PR opens
 
-Run it at the end of the build, before the PR is opened (ticket.md section 3), so an upgrade
+Run it at the end of the build, before the PR is opened (run-ticket.md section 3), so an upgrade
 can still change review depth. The paths known at intake are guesses; the diff is the fact.
 
 ```bash

@@ -34,7 +34,7 @@ Without `--apply` it prints the complete diff and writes nothing.
    `retrieve` seeds on this document under `--filter 'status: stable'`, citing the Notion URL on
    its own `Epic:` header line. **`epicDocs.dir` is optional**: absent, the documented default
    `docs/epics` is used, and a move that finds nothing to move says so in a `note:` line rather
-   than passing silently. A hand-written seed plan is left where it is, for `next-task`'s
+   than passing silently. A hand-written seed plan is left where it is, for the next
    bootstrap, which now writes into `epic/`.
 5. **Rewrite the links the moves broke** — in Python, relative to each linking file: every
    relative link inside the moved brief recomputed for its new depth, and every tracked `*.md`

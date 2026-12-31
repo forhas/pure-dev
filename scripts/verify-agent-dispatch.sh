@@ -235,10 +235,10 @@ assert_present "review-and-merge: a models.review-<lane> override is passed at t
 assert_present "review-and-merge: the session reads review-check counts only" \
   "$RMS" 1 "$RML" 'review-check. counts only'
 assert_lacks "review-and-merge: no general-purpose dispatch" "$RMS" 'general-purpose'
-TKT=plugins/notion-dev/commands/ticket.md; TKL=$(total_lines "$TKT")
-assert_present "ticket: the bug-investigation scout is notion-dev:scout" \
+TKT=plugins/notion-dev/references/run-ticket.md; TKL=$(total_lines "$TKT")
+assert_present "run-ticket: the bug-investigation scout is notion-dev:scout" \
   "$TKT" 1 "$TKL" 'notion-dev:scout'
-assert_lacks "ticket: no general-purpose dispatch" "$TKT" 'general-purpose'
+assert_lacks "run-ticket: no general-purpose dispatch" "$TKT" 'general-purpose'
 FR=plugins/notion-dev/references/fact-routing.md; FRL=$(total_lines "$FR")
 assert_present "fact-routing: the checker is notion-dev:fact-checker" \
   "$FR" 1 "$FRL" 'notion-dev:fact-checker'

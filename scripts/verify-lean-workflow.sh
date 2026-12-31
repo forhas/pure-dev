@@ -23,7 +23,7 @@ if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'te
 else
   bad "host receipts, scoped recording and compact deltas"
 fi
-assert_has "new ticket delegates intake" plugins/notion-dev/commands/ticket.md 'references/lean-intake.md'
+assert_has "run-ticket delegates intake" plugins/notion-dev/references/run-ticket.md 'references/lean-intake.md'
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_convergence.py'; then
   ok "immutable verification and progressive scheduling"
 else
@@ -41,10 +41,12 @@ assert_present "the last look at the ticket is \`refresh --worker <accepted-revi
 assert_order "text the owner did not accept: only a yes leads to \`tickets accept <KEY> --seen <seen>\`, and a non-interactive run never accepts" "$RT" \
   "$(find_line "$RT" 1 "$(total_lines "$RT")" '^- Exit 1: nothing was bound')" "$(find_line "$RT" 1 "$(total_lines "$RT")" '^- Exit 2: GitHub')" \
   "a yes" 'On a yes run `tickets accept <KEY> --seen <seen>`' "never accepts" 'A non-interactive run never accepts'
-# The frozen ticket and the merge gate agree with each other whatever upstream now says, so
-# without this re-fetch a requirement added during review is merged past in silence.
-assert_has "merge re-fetches the authoritative ticket, not only PR state" \
-  plugins/notion-dev/skills/review-and-merge/SKILL.md 'Re-fetch the authoritative ticket and refresh its source file'
+# The frozen ticket and the merge gate agree with each other whatever GitHub now says, so
+# without this look a requirement added during review is merged past in silence.
+RAM=plugins/notion-dev/skills/review-and-merge/SKILL.md
+assert_order "merge: \`refresh --worker\` looks at the ticket again, before \`merge-gate\` and the merge" "$RAM" 1 "$(total_lines "$RAM")" \
+  refresh 'runtime[.]py --state "[$]RUNTIME_STATE" refresh --worker <accepted-review-id>`' \
+  gate 'merge-gate --worker <accepted-review-id>' merge '^   gh pr merge <pr>'
 assert_has "every new worker carries the current \`RESULT_CONTRACT_VERSION\`" \
   plugins/notion-dev/scripts/runtime.py '"contract_version": RESULT_CONTRACT_VERSION,'
 assert_has "review audits have an explicit contract version" plugins/notion-dev/scripts/runtime.py 'RESULT_CONTRACT_VERSION = 5'
@@ -78,7 +80,7 @@ SP=$(find_line "$LI" 1 "$LIL" '^## Session placement')
 SB=$(find_line "$LI" 1 "$LIL" '^## Boundaries and stop')
 assert_order "placement: claim, then its \`--take-over\` rule, then EnterWorktree on \`path: \"\$WORKTREE\"\`" "$LI" 1 "$SB" \
   claim 'workflow.py" claim --project' \
-  takeover '^- `--take-over`, only on the user.s word:' \
+  takeover '^- `--take-over`, only after the owner said yes' \
   enter '^with `path: "\$WORKTREE"`'
 assert_present "placement: fallback when \`EnterWorktree\` is unavailable keeps \`cd \"\$WORKTREE\" &&\`" "$LI" "$SP" "$SB" '^`EnterWorktree` unavailable or refused.*`cd "\$WORKTREE" &&`'
 assert_order "placement: leave with \`ExitWorktree\` and \`action: \"keep\"\`, before \`references/record.md\`" "$LI" "$SP" "$SB" \
@@ -87,14 +89,14 @@ assert_order "placement: leave with \`ExitWorktree\` and \`action: \"keep\"\`, b
 assert_present "placement: never \`remove\`; cleanup uses \`workflow.py remove-worktree\`" "$LI" "$SP" "$SB" '^Never `remove`: cleanup deletes it with `workflow.py remove-worktree`'
 assert_present "placement: a session launched inside runs cleanup from \`\$REPO_ROOT\`" "$LI" "$SP" "$SB" 'cd "\$REPO_ROOT" && python3 \.\.\. remove-worktree'
 assert_present "preflight: dirt cleared in the primary runs inside \`knowledge.py lock take --section preflight\`" "$LI" 1 "$SP" '`knowledge.py lock take --section preflight`'
-T=plugins/notion-dev/commands/ticket.md
+T=plugins/notion-dev/references/run-ticket.md
 TL=$(total_lines "$T")
-assert_present "ticket: a failure stop runs \`ExitWorktree\` keep" "$T" 1 "$TL" '^On failure preserve.*; `ExitWorktree` keep\.'
-F=plugins/notion-dev/commands/finalize.md
+assert_present "run-ticket: a failure stop runs \`ExitWorktree\` keep" "$T" 1 "$TL" '^On failure preserve.*; `ExitWorktree` keep\.'
+F=plugins/notion-dev/references/finish-run.md
 FL=$(total_lines "$F")
 FO=$(find_line "$F" 1 "$FL" '^4\. \*\*OPEN:\*\*')
 FM=$(find_line "$F" 1 "$FL" '^5\. \*\*MERGED:\*\*')
-assert_order "finalize: the **OPEN:** step enters the PR worktree per lean-intake's Session placement" "$F" "$FO" "$FM" \
+assert_order "finish-run: the **OPEN:** step enters the PR worktree per lean-intake's Session placement" "$F" "$FO" "$FM" \
   enter "HEAD; enter it\$" \
   placement "^   per lean-intake's Session placement\."
 R=plugins/notion-dev/references/record.md

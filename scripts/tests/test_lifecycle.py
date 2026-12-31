@@ -308,7 +308,7 @@ class LifecycleTests(unittest.TestCase):
 
     def test_instruction_routes_remain_scoped(self):
         plugin = ROOT / 'plugins/notion-dev'
-        for name, text in [('commands/finalize.md', 'workflow.py resume-view'),
+        for name, text in [('references/finish-run.md', 'workflow.py resume-view'),
                            ('references/boundaries.md', 'review-inputs --state'),
                            ('skills/epic-update/references/approved-followup.md', 'reconciles its\nexisting child journal'),
                            ('skills/epic-update/SKILL.md', 'references/approved-followup.md')]:

@@ -8,7 +8,7 @@
 # the next 1,024 B; the owner chose this on 2026-12-06 over the spec's first 60/40/30 KB figures,
 # which were unmeasured estimates (spec 2026-12-05 §5.10). A red run is fixed by cutting history,
 # duplication, rare paths or stale text, never by raising a cap to fit; lower a cap when a change
-# makes its chain smaller. Each phase must still reach the files it needs (--require), so a cap
+# makes its chain smaller (2026-12-31: `work` and the end of ticket-system in the runs). Each phase must still reach the files it needs (--require), so a cap
 # cannot be met by a phase gate that drops its routine, or an operation reference, from the chain.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -41,7 +41,7 @@ budget() {
 
 echo "== per-phase budgets =="
 CLOSEOUT=skills/session-closeout/references/phase-closeout.md
-FETCH=skills/ticket-system/references/fetch-ticket.md
+RETRIEVE=skills/knowledge/references/retrieve.md
 WRITE=skills/ticket-system/references/write-ops.md
 REFRESH=skills/ticket-system/references/refresh-tasks.md
 # The one cap table. phase, cap in bytes, then the files the chain must reach.
@@ -49,10 +49,10 @@ while read -r phase cap needs; do
   # shellcheck disable=SC2086  # $needs is a word list on purpose
   budget "$phase" "$cap" $needs
 done <<CAPS
-build   195584  commands/ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $FETCH
-review  109568  commands/finalize.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT $FETCH
-record  148480  commands/finalize.md references/phases.md references/record.md $CLOSEOUT $FETCH $WRITE $REFRESH
-status  28672   commands/status.md references/offer.md
+build   145408  commands/work.md references/run-ticket.md references/lean-intake.md references/phases.md $CLOSEOUT $RETRIEVE
+review  79872   commands/work.md references/finish-run.md references/phases.md skills/review-and-merge/SKILL.md $CLOSEOUT
+record  145408  commands/work.md references/finish-run.md references/phases.md references/record.md $CLOSEOUT $WRITE $REFRESH
+status  22528   commands/status.md references/offer.md
 CAPS
 
 echo

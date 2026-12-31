@@ -1,6 +1,6 @@
 # Shared post-merge record routine
 
-Ticket and finalize run this routine inline, once per merged ticket, on the existing runtime
+run-ticket and finish-run run this routine inline, once per merged ticket, on the existing runtime
 journal: no record agent, new investigation or imported implementation conversation, and
 never a journal reset. Keep canonical technical facts by reference. Run the epic brief refresh
 inline with the lifecycle planner, not a delegated dependency scan. It runs from the

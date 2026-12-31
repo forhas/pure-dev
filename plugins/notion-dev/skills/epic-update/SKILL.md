@@ -49,7 +49,7 @@ A missing report is not an empty FILED list and cannot authorize epic closure.
    holds the epic open. With an empty `rehome` list, close exactly as the fallback does, in
    either mode. With children to re-home, interactive runs propose closing the epic and
    the single re-home batch below; non-interactive runs do not close — they record `goal met`
-   in the resolution entry, and next-task then selects none of this epic's children. `open`/`invalid` leave the epic open (report an
+   in the resolution entry, and `/notion-dev:work <epic>` then selects none of this epic's children. `open`/`invalid` leave the epic open (report an
    `invalid` list as an open thread to repair). `undefined` (no `Done when:` list, or one
    naming no ticket) keeps the
    fallback: close only when every child is in the configured resolved set. In every case the

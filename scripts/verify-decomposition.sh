@@ -43,11 +43,11 @@ assert_has "the create-task fast path renders through the verified builder" \
 assert_has "the create-task parent follows the computed destination" \
   $ND/commands/create-task.md "result's computed \`destination\`, never the invocation's \`--parent\`"
 assert_has "intake records premise checks before planning" $ND/references/lean-intake.md 'runtime.py premises'
-assert_has "ticket applies the scope rules to its plan" $ND/commands/ticket.md 'references/scope.md'
-assert_has "ticket renders the PR body with its config" $ND/commands/ticket.md '--config <config>'
-assert_has "next-task is bound by the goal recommendation" $ND/commands/next-task.md '`recommendation` binds this selection'
+assert_has "run-ticket applies the scope rules to its plan" $ND/references/run-ticket.md 'references/scope.md'
+assert_has "run-ticket renders the PR body with its config" $ND/references/run-ticket.md '--config <config>'
+assert_has "picking is bound by the goal recommendation" $ND/references/pick-ticket.md '`recommendation` binds this selection'
 assert_has "selection applies the configured follow-up window" $ND/references/scope.md '--window <convergence.rateWindow>'
-assert_has "next-task selects with \`tickets.py next\`" $ND/commands/next-task.md '/scripts/tickets.py" next <epic> --json'
+assert_has "an epic's next ticket comes from \`next_in\`, the rule the tickets command uses too" $ND/scripts/route.py 'model.next_in(board, key)'
 FMT=$ND/skills/epic-doc/references/format.md
 assert_present "the brief template carries the release ledger" "$FMT" 1 "$(total_lines "$FMT")" '^## Release obligations$'
 assert_has "task-breakdown has a re-scope mode" $ND/skills/task-breakdown/SKILL.md '## Re-scope mode'

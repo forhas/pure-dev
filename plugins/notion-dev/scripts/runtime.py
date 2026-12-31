@@ -1204,7 +1204,7 @@ class Runtime:
                 grant = self.correction_grant(state, previous, current)
                 require(sum(bool(w.get("previous")) for w in reviews) < 2
                         or grant,
-                        "delta attempt budget exhausted; finalize preserves it. Use result-view and budget-request")
+                        "delta attempt budget exhausted; a new session keeps it. Use result-view and budget-request")
                 if grant:
                     require(set(remove_inputs) == set(grant["binding"].get("removed_inputs", {})),
                             "authorized correction inputs changed; request authorization for the new scope")
@@ -1321,7 +1321,7 @@ class Runtime:
         require(live and live[-1]["id"] == previous and baseline.get("accepted")
                 and baseline["status"] == "consumed", "delta requires the latest accepted completeness result")
         require(sum(bool(w.get("previous")) for w in reviews) < 2 or self.correction_grant(state, previous, current),
-                "delta attempt budget exhausted; finalize preserves it. Inspect result-view finding IDs; "
+                "delta attempt budget exhausted; a new session keeps it. Inspect result-view finding IDs; "
                 "use budget-request for explicit user authorization of ONE bounded correction review")
         require(baseline["requirements"] == state["requirements"],
                 "changed requirements require a full review")

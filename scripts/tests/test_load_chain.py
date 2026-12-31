@@ -58,8 +58,9 @@ sys.stdout.write(TEXT[sys.argv[3]])
 """
 
 FILES = {
-    "commands/ticket.md": TICKET,
-    "commands/finalize.md": FINALIZE,
+    "commands/work.md": "| `start` | `run-ticket.md` |\n",
+    "references/run-ticket.md": TICKET,
+    "references/finish-run.md": FINALIZE,
     "references/intake.md": "Read `sub.md` next.\n",
     "references/sub.md": "sub\n",
     "references/rare.md": "rare\n" * 40,
@@ -92,7 +93,7 @@ class LoadChain(unittest.TestCase):
     def test_build_follows_wrapped_reads_skills_and_guides(self):
         result = load_chain.measure(self.root, "build")
         self.assertEqual(result["files"], [
-            "commands/ticket.md", "references/intake.md", "references/sub.md", "skills/sk/SKILL.md",
+            "commands/work.md", "references/run-ticket.md", "references/intake.md", "references/sub.md", "skills/sk/SKILL.md",
             "workflow.py guide --stage alpha", "workflow.py guide --stage beta",
             "skills/sk/references/own.md", "references/from-guide.md"])
         expected = sum(self.size(n) for n in result["files"] if not n.startswith("workflow.py"))
@@ -107,7 +108,7 @@ class LoadChain(unittest.TestCase):
         self.assertNotIn("references/rare.md", result["sizes"])
         # a parenthesised conditional sentence does not swallow the unconditional one after it
         self.assertEqual(result["via"]["references/sub.md"],
-                         "commands/ticket.md: Read `references/sub.md` always.")
+                         "references/run-ticket.md: Read `references/sub.md` always.")
 
     def test_never_read_read_only_and_commands_are_not_reads(self):
         result = load_chain.measure(self.root, "build")
@@ -130,7 +131,7 @@ class LoadChain(unittest.TestCase):
         self.assertIn("workflow.py guide --stage beta", record["sizes"])
         self.assertNotIn("skills/sk/SKILL.md", record["sizes"])
         self.assertIn("skills/sk/SKILL.md", record["other_phase"])
-        self.assertEqual(review["unresolved"], ["commands/finalize.md -> references/missing.md"])
+        self.assertEqual(review["unresolved"], ["references/finish-run.md -> references/missing.md"])
 
     def run_cli(self, *args):
         return subprocess.run([sys.executable, str(ROOT / "scripts/load_chain.py"),
@@ -198,12 +199,12 @@ class LoadChain(unittest.TestCase):
         # recording an issue-log signature is a failure branch, not the routine path
         self.assertIn("skills/issue-log/SKILL.md", result["conditional"])
 
-    def test_build_is_the_larger_of_ticket_and_next_task_then_ticket(self):
-        self.assertEqual(load_chain.measure(self.root, "build")["entry"], ["commands/ticket.md"])
-        self.write("commands/next-task.md", "Read `references/big.md` first.\n")
+    def test_build_is_the_larger_of_a_named_and_a_picked_ticket(self):
+        self.assertEqual(load_chain.measure(self.root, "build")["entry"], ["commands/work.md", "references/run-ticket.md"])
+        self.write("references/pick-ticket.md", "Read `references/big.md` first.\n")
         self.write("references/big.md", "big\n" * 250)
         result = load_chain.measure(self.root, "build")
-        self.assertEqual(result["entry"], ["commands/next-task.md", "commands/ticket.md"])
+        self.assertEqual(result["entry"], ["commands/work.md", "references/pick-ticket.md", "references/run-ticket.md"])
         self.assertIn("references/big.md", result["sizes"])
         self.assertIn("references/intake.md", result["sizes"])
 

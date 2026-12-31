@@ -83,9 +83,8 @@ INCONSISTENCIES
 - Order NEXT by the config's `priorityOrder`, highest first, then the epic's `## Next`; dependency
   order inside an epic is a hard constraint. Respect the standing rules in the project `CLAUDE.md`.
 - When two sources disagree, the higher `rank` wins; report it under INCONSISTENCIES.
-- IN FLIGHT: for `/notion-dev:finalize` without a number, find the PR with
-  `gh pr list --state all --head <branch>`. A live run gets no command; a leftover worktree is a
-  cleanup item, never something to resume.
+- IN FLIGHT: a live run gets no command; a leftover worktree is a cleanup item, never something to
+  resume.
 
 ## 5. New facts
 

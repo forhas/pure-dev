@@ -75,7 +75,7 @@ def prepare(state, worktree, pr, specs=None):
     attributed = frozen.exists() and not ours and \
         attribution_only(frozen.read_bytes().decode("utf-8"), observed["body"])
     if not frozen.exists() or ours or attributed:
-        # No build rendered one (finalize's existing-PR recovery): the reviewed live body is the
+        # No build rendered one (a pull request without a run here): the reviewed live body is the
         # frozen body pr_gate --state compares with, refreshed when a reviewed correction changes
         # it. A body anything else wrote (the build's render) no longer matches the marker: kept,
         # unless the live body is that render plus the host's session-attribution line (`attributed`).

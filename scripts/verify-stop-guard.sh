@@ -93,17 +93,17 @@ if [ -f "$GUARD" ]; then
   # the banned tools above.
   assert_has "guard judges freshness by file mtime (\`-mmin\`)" "$CODE" '-mmin'
   # The threshold must exceed the longest single unit of work, which is why
-  # ticket.md picked two hours. Shortening it silently switches the guard off
+  # the staleness rule picked two hours. Shortening it silently switches the guard off
   # at long phase boundaries — the ones where stops actually happen.
-  assert_has "guard's staleness threshold matches ticket.md's 2-hour rule" "$CODE" 'STALE_MINUTES=120'
+  assert_has "guard's staleness threshold is the 2-hour rule" "$CODE" 'STALE_MINUTES=120'
   assert_has "guard blocks only after the increment is persisted" "$CODE" '[ "$persisted" = "$blocks" ] || allow'
   # The marker check is structural, not a parse, and the limit is recorded at
   # the line rather than left for a reader to discover. Pin the disclosure:
   # dropping it is how a known residual turns into a surprise.
   assert_has "guard records that its marker check is structural, not a parse" \
     "$GUARD" 'This is a STRUCTURAL check, not a parse'
-  assert_has "guard's header records that \`/notion-dev:finalize\` is not covered" \
-    "$GUARD" 'NOT covered: `/notion-dev:finalize`'
+  assert_has "guard's header records that \`/notion-dev:work\` is not covered before its preflight" \
+    "$GUARD" 'NOT covered: `/notion-dev:work` before its preflight'
   assert_has "guard records what bounds that residual" \
     "$GUARD" 'is spend the block cap, at most MAX_BLOCKS'
   # Phase 1 uses a second marker shape because the ticket id is not resolved

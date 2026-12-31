@@ -6,7 +6,7 @@ change Notion schemas, relax requirements, or skip configured validation. All ch
 belong to notion-dev; use synthetic projects to exercise them.
 
 ```text
-next-task: select + artifact references
+work <epic>: select + artifact references
   ticket: validate source → claim → start brief → synchronize fresh worktree
     scout/plan → scoped implementation workers → registered branch reviewer
       review loop → stabilize base/version + mutating closeout/checks

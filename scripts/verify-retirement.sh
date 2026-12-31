@@ -31,12 +31,10 @@ for path in "$ND/references/legacy" "$ND/skills/flow-triage" "$ND/skills/plan-re
 done
 
 echo "== entry points refuse with the retirement message =="
-assert_has "ticket: a build-flow override stops with the retirement message" "$ND/commands/ticket.md" "$RETIRED"
-assert_has "ticket: the override goes to \`preflight --flow <value>\`, which refuses it" \
-  "$ND/commands/ticket.md" 'preflight --flow <value>'
-assert_has "next-task: a build-flow override stops with the retirement message" "$ND/commands/next-task.md" "$RETIRED"
-assert_has "finalize: a legacy marker or pre-schema-5 runtime stops with the retirement message" \
-  "$ND/commands/finalize.md" "$RETIRED"
+assert_has "route: a run of a removed build flow is refused through \`RETIRED\`" "$ND/scripts/route.py" 'build flow was " + RETIRED)'
+for name in ticket next-task finalize run-epic; do
+  if [ -e "$ND/commands/$name.md" ]; then bad "the command is gone: $name"; else ok "the command is gone: $name"; fi
+done
 assert_has "review-and-merge: a pre-schema-5 runtime stops with the retirement message" \
   "$ND/skills/review-and-merge/SKILL.md" "$RETIRED"
 assert_has "runtime.py: the refusal constant carries the retirement message" "$ND/scripts/runtime.py" "$RETIRED"
@@ -55,8 +53,6 @@ assert_absent "workflow.py: no branch compares a runtime's \`[\"schema\"]\` valu
 # One call per direct read: resume_pr, resume_view, record_plan, record_children.
 assert_has_n "workflow.py: a runtime read directly is refused through \`supported(read_json(\`, at all 4 reads" \
   "$WF" 'supported(read_json(' 4
-assert_lacks "ticket: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/ticket.md" '--flow=lean|'
-assert_lacks "next-task: the \`--flow=lean|superpowers|feature-dev\` hint is gone" "$ND/commands/next-task.md" '--flow=lean|'
 
 assert_lacks "issue-log: a routine stop no longer leans on the retired flow-triage ledger" \
   "$ND/skills/issue-log/SKILL.md" 'The ledger already records'

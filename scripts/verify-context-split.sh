@@ -239,18 +239,20 @@ assert_present "SKILL.md reads \`query.md\` when an operation queries a data sou
 assert_present "SKILL.md reads every reference the operation's row names, never the whole catalog" "$TSK" 1 "$L" \
   '^Before an operation, read every reference its row names and nothing else'
 # The phase call sites name the operation, so the chain loads that row and no other.
-assert_present "finalize fetches the ticket with ticket-system \`fetchTicket\`" "$ND/commands/finalize.md" 1 "$(total_lines "$ND/commands/finalize.md")" \
-  'fetch the full ticket with ticket-system `fetchTicket`'
-assert_present "ticket links its pull request through \`workflow.py ticket-pr\`, with \`--url\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+for f in commands/work references/run-ticket references/finish-run references/pick-ticket references/drive-epic references/lean-intake \
+         references/phases skills/review-and-merge/SKILL skills/knowledge/references/retrieve; do
+  assert_absent "$f.md: a run never loads the \`ticket-system\` skill" "$ND/$f.md" 1 "$(total_lines "$ND/$f.md")" 'ticket-system'
+done
+assert_present "run-ticket links its pull request through \`workflow.py ticket-pr\`, with \`--url\`" "$ND/references/run-ticket.md" 1 "$(total_lines "$ND/references/run-ticket.md")" \
   '`workflow[.]py ticket-pr --state "[$]RUNTIME_STATE" --url <PR URL>`'
 EU=$ND/skills/epic-update/SKILL.md
 assert_present "epic-update lists the children with ticket-system \`listEpicChildren\`" "$EU" 1 "$(total_lines "$EU")" \
   '^3[.] List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section$'
 assert_present "epic-update re-renders the Tasks section through ticket-system \`refreshEpicTasks\`, never itself" "$EU" 1 "$(total_lines "$EU")" \
   '^   through ticket-system `refreshEpicTasks`, which owns its format — never render it here'
-assert_present "knowledge retrieve lists the children through ticket-system \`listEpicChildren\`" \
+assert_present "knowledge retrieve lists the children through \`tickets.py list --epic <epic-id> --json\`" \
   "$ND/skills/knowledge/references/retrieve.md" 1 "$(total_lines "$ND/skills/knowledge/references/retrieve.md")" \
-  'one call through ticket-system `listEpicChildren\(<epic-id>\)`'
+  'one `tickets[.]py list --epic <epic-id> --json`'
 assert_present "epic-update appends its resolution entry through ticket-system \`appendToSection\`" \
   "$ND/skills/epic-update/SKILL.md" 1 "$(total_lines "$ND/skills/epic-update/SKILL.md")" '^   `appendToSection` \(`Resolution Log`\)'
 

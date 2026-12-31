@@ -24,7 +24,7 @@ else
 fi
 
 echo "== commands that load the config themselves =="
-for name in status new-info knowledge create-task next-task; do
+for name in status new-info knowledge create-task; do
   file=$ND/commands/$name.md
   assert_present "$name.md: a 3.x config stops at \`migrate.py\` \`check\`" "$file" 1 "$(total_lines "$file")" \
     'scripts/migrate[.]py" check --root .* fails → stop with its line'

@@ -8,9 +8,9 @@ Read-only. It writes nothing and runs before any worktree exists.
 
 | fact | read from | never from |
 |---|---|---|
-| requirements | the ticket body, `fetchTicket` | bundle, brief |
-| children statuses | `listEpicChildren` | bundle, brief (neither stores status) |
-| epic identity (key, title, url) | `fetchTicket(<epic-id>)`, properties only | the Notion epic page body |
+| requirements | the run's `ticket.md` | bundle, brief |
+| children statuses | `tickets.py list --epic <epic> --json` | bundle, brief (neither stores status) |
+| epic identity (key, title, url) | `tickets.py show <epic> --json` | the brief |
 | goal, order of work, next ticket | `knowledge.py epic-goal`, `tickets next` | brief |
 | why / where we stand / threads / decisions | the brief, as the root of the retrieve | Notion epic page |
 | ruled-out approaches, gotchas, constraints | the retrieve result | a recursive grep, `index.md`, a second query |
@@ -19,9 +19,8 @@ Read-only. It writes nothing and runs before any worktree exists.
 ### Steps
 
 1. Reuse verified epic identity/metadata supplied from this same selection boundary; otherwise
-   `fetchTicket(<epic-id>)` via `notion-dev:ticket-system`. Apply the epic predicate
-   (`metadata.parentTaskProperty` empty **and** `metadata.epicMarkerProperty` true — the one
-   `findEpics()` and `/notion-dev:ticket`'s epic guard apply). Not an epic → return `null`.
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tickets.py" show <epic-id> --json`. Its `is_epic` is false →
+   return `null`.
 2. Reuse the caller's fetched bundle revision/root location when no intervening write or ref
    change occurred. Otherwise `git fetch origin`, then locate the root on `origin/<epicBranch>` with
    `git ls-tree -r --name-only origin/<epicBranch> -- <knowledge.dir>/epic/` filtered to
@@ -55,7 +54,7 @@ Read-only. It writes nothing and runs before any worktree exists.
 
 4. Return `KNOWLEDGE_CONTEXT` — the retrieve output verbatim — plus the fields `epic-doc parse`
    returns (load `skills/epic-doc/references/parse.md`, not a writer): `EPIC_CONTEXT`,
-   `CHILDREN` (one call through ticket-system `listEpicChildren(<epic-id>)`, since no
+   `CHILDREN` (one `tickets.py list --epic <epic-id> --json`, since no
    concept stores a live status; reuse a list read at this same selection boundary), `BOOTSTRAP`
    and `SEED`. Do not fetch sibling bodies during retrieval.
 5. Status `empty` or `unavailable` (`iwe` missing, the ref unreachable, the call failing) → read the root alone with

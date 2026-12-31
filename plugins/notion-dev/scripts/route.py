@@ -10,6 +10,7 @@ import shlex
 import time
 
 import ticket_model as model
+from migrate import require_current
 from runtime import RETIRED, Invalid, Runtime, digest, git, not_workable, read_json, require, supported
 from ticket_store import BRANCH_RE, Refused, Store
 
@@ -199,6 +200,10 @@ def route(project, target="", phase="all", everything=False, parallel=False, una
     if parallel and not everything:
         return refuse("`--parallel` goes with `--all`")
     name, named = str(target or "").strip().upper(), None
+    from workflow import primary
+    config = primary(project) / ".claude/notion-dev.config.json"
+    if config.is_file():
+        require_current(read_json(config))
     try:
         store = Store(project)
         if not name:

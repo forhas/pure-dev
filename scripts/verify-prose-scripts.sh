@@ -63,7 +63,7 @@ unit test_pr_gate "head and base, base contained, required and failing checks, e
 # The order in the turn (take, rebase, verify, pr-gate, confirm, merge, release) is verify-parallel.sh's.
 assert_count "review-and-merge makes the one \`pr_gate.py\` \`check\` call with \`--head <reviewed-head>\` and the frozen body by \`--state\`" "$RM" 1 "$(total_lines "$RM")" \
   'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "\$RUNTIME_STATE"' 1
-assert_present "ticket renders the frozen PR body with \`pr-body\` under \`--state\`, where the review's gate finds it" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+assert_present "run-ticket renders the frozen PR body with \`pr-body\` under \`--state\`, where the review's gate finds it" "$ND/references/run-ticket.md" 1 "$(total_lines "$ND/references/run-ticket.md")" \
   'workflow\.py pr-body --facts pr-facts\.json --state "\$RUNTIME_STATE" --config <config>'
 assert_present "github-api's merge gate is the \`pr_gate.py\` \`check\` call" "$GA" 1 "$(total_lines "$GA")" \
   'scripts/pr_gate\.py" check --project "\$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "\$RUNTIME_STATE"'

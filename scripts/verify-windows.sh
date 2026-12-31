@@ -28,9 +28,9 @@ assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe record
   "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
 assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
   "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
-for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
+for f in commands/work.md commands/new-info.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
   n=$(total_lines "$ND/$f")
-  case "$f" in commands/ticket.md|commands/next-task.md|commands/finalize.md)
+  case "$f" in commands/work.md)
     assert_has "$f: interpreter comes from configuration" "$ND/$f" 'knowledge.python'
     continue ;;
   esac
@@ -179,7 +179,7 @@ assert_has "the lean suite defines the cross-platform resume regression" \
   scripts/tests/test_lean_workflow.py 'def test_a_run_claimed_on_the_other_platform_is_not_resumed_here'
 assert_has "both platform suites execute the lean workflow regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_lean_workflow.py'"
-# run-epic's coordinator drives `claude --bg` sessions from Git Bash too: it decodes the CLI as
+# The epic coordinator drives `claude --bg` sessions from Git Bash too: it decodes the CLI as
 # UTF-8, asks Windows for a stopped session's exit code (os.kill(pid, 0) TERMINATES there), and
 # its fixtures resolve the 8.3 short temp name like every other suite.
 assert_has "both platform suites execute the coordinator regressions" \
@@ -216,8 +216,8 @@ assert_has "the merge-turn fixtures resolve the temp root, so no path is a short
   scripts/tests/test_merge_turn.py 'self.dir = Path(self.temp.name).resolve()'
 
 LI=$ND/references/lean-intake.md
-assert_present "lean-intake: the claim command runs under \`MSYS_NO_PATHCONV=1\` so a title starting with / is never rewritten to a path" "$LI" 1 "$(total_lines "$LI")" \
-  '^MSYS_NO_PATHCONV=1 python3 .*workflow[.]py" claim --project'
+assert_present "lean-intake: the \`claim\` command carries no title, so none is rewritten to a path or run by the shell" "$LI" 1 "$(total_lines "$LI")" \
+  '^python3 .*workflow[.]py" claim --project "[$]REPO_ROOT" --preflight "[$]RUN_MARKER" --ticket <key> --state "[$]RUNTIME_STATE"$'
 assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
   '^Write `knowledge[.]python` as `PYTHON_CMD`'
 

@@ -83,7 +83,7 @@ echo "== signatures =="
 SIG=$ND/skills/issue-log/references/signatures.md; LS=$(total_lines "$SIG")
 assert_present "signature \`lock-stale:primary\`"   "$SIG" 1 "$LS" '^\| `lock-stale:primary` \| unexpected \|'
 assert_present "signature \`lock-timeout:primary\`" "$SIG" 1 "$LS" '^\| `lock-timeout:primary` \| degraded \|'
-assert_present "signature \`partial:epic-doc\` covers \`next-task.md\`" "$SIG" 1 "$LS" '^\| `partial:epic-doc` \| degraded \| `ticket.md`, `finalize.md`, `next-task.md` \|'
+assert_present "signature \`partial:epic-doc\` covers \`pick-ticket.md\`" "$SIG" 1 "$LS" '^\| `partial:epic-doc` \| degraded \| `run-ticket.md`, `finish-run.md`, `pick-ticket.md` \|'
 
 if [ "$fails" -gt 0 ]; then echo "verify-primary-lock: $fails FAIL"; exit 1; fi
 echo "verify-primary-lock: all PASS"

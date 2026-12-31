@@ -1,6 +1,6 @@
 # Phase closeout — the zero-tails rules a phase session applies
 
-The rules of `notion-dev:session-closeout`, for a ticket, finalize or review-and-merge session.
+The rules of `notion-dev:session-closeout`, for a run-ticket, finish-run or review-and-merge session.
 The skill's SKILL.md holds the reason for each rule and is the copy a user-invoked closeout
 runs; a rule changed there changes here too.
 

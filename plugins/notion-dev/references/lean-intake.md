@@ -1,4 +1,4 @@
-# Lean intake — shared by ticket and finalize
+# Lean intake — shared by run-ticket and finish-run
 
 Read only at intake/resume. Commands use the primary checkout's config; `python3` below
 stands for its `knowledge.python` executable (`python` / `py -3` on Windows). Use Git Bash,
@@ -31,33 +31,23 @@ an invented brief. Installation alternatives include `cargo install iwe --root ~
 
 ## Fetch authoritative intent
 
-Use ticket-system `fetchTicket` with the numeric key, page ID or URL. Missing argument means
-infer the ticket from an owned ticket branch; otherwise ask. Derive numeric ID from the
-configured id property, not the title. Missing ID is a stop. An empty parent relation AND
-true epic-marker checkbox means this is an epic: direct the user to next-task, do not implement
-the container. Load the skill's operation reference before using it.
+`route` has read the ticket's stage, acceptance, blockers, claim and pull request; do not check them again.
+After `init`, bind the run to the ticket:
 
-Save the full ticket source and metadata under the invocation directory. A next-task source
-may be reused only after identity and revision/freshness checks; live status and ownership
-are still checked before a write. Requirements come from this ticket, not from a knowledge
-bundle or epic recommendation. Check `## Blocked by` references against live resolved statuses.
-An in-progress ticket without our worktree is held elsewhere; the claim below says by whom.
-Already resolved tickets are not reopened implicitly. If a ticket already has an OPEN or
-MERGED PR, use finalize for that PR instead of opening another implementation branch.
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" ticket --config <primary-config>
+```
 
-On schema 5, after `init`, run `capture-ticket --page <notion-page-uuid>
---config <primary-config>` using runtime.py. SessionStart supplies `NOTION_DEV_TRANSCRIPT` and
-`NOTION_DEV_SESSION_ID`; an explicit actual --transcript/--session is supported when needed.
-The helper selects the actual call ID, extracts the complete host response and generates ticket.md. Never transcribe the
-response, invent a call ID, or patch/copy an old capture. If the completed exchange has not yet
-been flushed to the host log, wait for that existing delivery and retry capture, not the fetch.
-Unsupported/missing host evidence stops explicitly. Load the intake protocol with
-`workflow.py guide --stage intake` (the Requirements and evidence / Actual host captures
-sections of runtime.md and boundaries.md); their review/record sections wait for those stages.
+It reads the ticket from GitHub and writes `ticket.md`, the only source of requirements: they never come
+from a knowledge bundle or an epic recommendation. Never copy, patch or retype it. `passed: false` means the
+owner has to decide first, and `instruction` says how: interactive, ask once, showing the `text` or the
+`changes`; non-interactive, stop with its `reasons`. Exit 2: stop with the error. Load the intake protocol
+with `workflow.py guide --stage intake` (the Requirements and evidence sections of runtime.md and
+boundaries.md); their review/record sections wait for those stages.
 
-Use already-retrieved ticket-scoped context if available, otherwise knowledge
-`retrieve(<epic-id>, <ticket-title>, <ticket-key>)` once AFTER selecting the ticket. A scheduling
-brief is not a knowledge retrieval. Load only retrieve's operation reference, not capture/migrate. Save
+Invoke knowledge `retrieve(<epic-id>, <ticket-title>, <ticket-key>)` once, now that the ticket is known;
+a ticket without an epic has none. Pass on the brief revision a picked ticket came with, for reuse. A
+scheduling brief is not a knowledge retrieval. Load only retrieve's operation reference, not capture/migrate. Save
 paths for relevant architectural constraints/history. Only fetch deeper documents to answer
 a named question. Do not eagerly read every sibling ticket or the whole epic body.
 
@@ -95,7 +85,7 @@ Start a resume with `workflow.py resume-view --state <existing-state> [--worktre
 This read-only index references full evidence and identifies outstanding work; it is not an
 authorization or a replacement requirement inventory. Preserve the runtime, not the whole chat.
 After a long interruption in a large conversation, recommend a fresh conversation running
-`/notion-dev:finalize <pr>` with this runtime path. Do not automatically spawn a replacement,
+`/notion-dev:work <key>`, which finds this runtime. Do not automatically spawn a replacement,
 abandon live workers, or replay an old approval. If this host cannot safely switch sessions,
 continue with scoped retrieval or explain the handoff; no user-created test project is needed.
 Read the retained compact context and full current ticket; retrieve specific evidence as needed.
@@ -106,8 +96,8 @@ inventory there only after resolving its old workers. A pre-0.36 or pre-schema-5
 refused before any write: notion-dev 1.x finishes it. Never adopt a running marker merely because a heartbeat is
 old: confirm its workers stopped and obtain takeover authority first. Do not auto-stash edits.
 For a schema-5 takeover, the authorized claim/resume-pr transfers host-session ownership using
-the retained readiness state first; then capture the new full source and re-establish readiness
-before any implementation/review or Notion write. Do not capture under the old session identity.
+the retained readiness state first; then run `ticket` again and re-establish readiness
+before any implementation, review or ticket change.
 Regenerate resume-view after adoption. Approval is host-session/head/input bound, so a new session
 must obtain its own challenge/approval when required; it never receives a fresh default budget.
 
@@ -115,11 +105,10 @@ Fresh runs initialize the returned runtime with `init --run <invocation> --ticke
 After readiness, claim with:
 
 ```bash
-MSYS_NO_PATHCONV=1 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --project "$REPO_ROOT" --preflight "$RUN_MARKER" --ticket <key> --title <title> --state "$RUNTIME_STATE"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --project "$REPO_ROOT" --preflight "$RUN_MARKER" --ticket <key> --state "$RUNTIME_STATE"
 ```
 
-`MSYS_NO_PATHCONV=1` keeps Git Bash from rewriting a title that starts with `/` into a path.
-On an explicitly resolved lean resume add `--resume`. The helper serializes the claim with a
+The title comes from `ticket.md`. On an explicitly resolved lean resume add `--resume`. The helper serializes the claim with a
 kernel lock, claims the ticket on GitHub (one claim per ticket, on all machines), then creates the
 worktree on a fresh branch, writes the ticket marker and retires the preflight marker. The claim also
 marks the ticket as in progress. Save its returned paths, especially the
@@ -128,7 +117,7 @@ possibly resumed runtime. Never reset a resumed branch.
 - Exit 1, `passed: false`: the ticket may not be taken and nothing was changed. Give `reason` as it is.
   `claimed_elsewhere: true` is `OUTCOME: claimed-elsewhere`; anything else is a stop for the owner.
 - Exit 2: GitHub or Git failed. Stop with the error; a claim this call made was given back.
-- `--take-over`, only on the user's word: also takes a ticket another machine has, and goes on from the
+- `--take-over`, only after the owner said yes to a `take-over`: also takes a ticket another machine has, and goes on from the
   last pushed commit of its branch. Give the user the result's `take_over` line.
 
 If Git succeeded but marker publication failed, preserve the worktree and inspect the partial
@@ -168,6 +157,7 @@ On a stop, preserve existing work and owned artifacts, update the marker with ca
 the actual resume command plus runtime path. For a long/large-context run, explicitly tell the
 user to run that command in a fresh conversation after workers/ownership are settled; give this
 handoff BEFORE a long user wait, not only after the old history has already been re-cached.
-Do not change Notion to a failure status. A held primary lock must
+Do not change the ticket for a failure. A held primary lock must
 not be released while any record writer could still run; never create a replacement writer
-to recover a missing report. `finalize` on a MERGED PR uses recording recovery only.
+to recover a missing report. A MERGED PR gets recording recovery only: a session that merged its own
+runs `workflow.py resume-pr --merged` before it runs `ticket` again.

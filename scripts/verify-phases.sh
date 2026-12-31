@@ -12,8 +12,8 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 PYBIN=${KNOWLEDGE_PY:-python3}
 ND=plugins/notion-dev
-TICKET=$ND/commands/ticket.md
-FIN=$ND/commands/finalize.md
+TICKET=$ND/references/run-ticket.md
+FIN=$ND/references/finish-run.md
 PHASES=$ND/references/phases.md
 INTAKE=$ND/references/lean-intake.md
 HANDOFF=$ND/scripts/handoff.py
@@ -25,40 +25,43 @@ else
   bad "handoff sections, empty sections, unnamed files, generated paths, explicit no-choices, CLI exit, adoption"
 fi
 
-echo "== ticket: the build phase =="
+echo "== run-ticket: the build phase =="
 TL=$(total_lines "$TICKET")
-assert_present "ticket: the hint offers \`--phase build|all\` and \`--lane product|internal\`" "$TICKET" 1 5 \
-  '^argument-hint: .*--phase build[|]all.*--lane product[|]internal'
+assert_present "work: the hint offers \`--phase build|review|record|all\` and \`--lane product|internal\`" "$ND/commands/work.md" 1 5 \
+  '^argument-hint: .*--phase build[|]review[|]record[|]all.*--lane product[|]internal'
 S3=$(find_line "$TICKET" 1 "$TL" '^## 3\. ')
 S4=$(find_line "$TICKET" 1 "$TL" '^## 4\. ')
+S5=$(find_line "$TICKET" 1 "$TL" '^## 5\. ')
 if [ -z "$S3" ] || [ -z "$S4" ]; then
-  bad "ticket: sections 3 and 4 exist (the build-phase checks below are scoped to section 3)"
+  bad "run-ticket: sections 3 and 4 exist (the build-phase checks below are scoped to section 3)"
 else
-  assert_order "ticket section 3: \`lane-recheck\` runs before the PR is opened (Open a PR)" "$TICKET" "$S3" "$S4" \
+  assert_order "run-ticket section 3: \`lane-recheck\` runs before the PR is opened (Open a PR)" "$TICKET" "$S3" "$S4" \
     recheck 'workflow\.py" lane-recheck --project "\$REPO_ROOT" .*--state "\$RUNTIME_STATE"' \
     open '^Push only the ticket branch\. Open a PR against'
-  assert_order "ticket section 3: \`lane-recheck\`, then \`handoff-check\`, then \`result-write\`" "$TICKET" "$S3" "$S4" \
+  assert_order "run-ticket section 3: \`lane-recheck\`, then \`handoff-check\`, then \`result-write\`" "$TICKET" "$S3" "$S4" \
     recheck 'workflow\.py" lane-recheck --project' \
     handoff 'workflow\.py" handoff-check --state "\$RUNTIME_STATE" --worktree "\$WORKTREE"' \
     result '^`workflow\.py result-write` \(`phase-done`, `phase: build`\)'
-  assert_present "ticket section 3: the build result is \`phase: build\`, then the marker is stopped and the session stops" \
+  assert_present "run-ticket section 3: the build result is \`phase: build\`, then the marker is stopped and the session stops" \
     "$TICKET" "$S3" "$S4" '`phase: build`\), marker stopped, stop\.'
-  assert_present "ticket section 3: a product build ends at the PR unless \`phases.splitReview\` is false" \
+  assert_present "run-ticket section 3: a product build ends at the PR unless \`phases.splitReview\` is false" \
     "$TICKET" "$S3" "$S4" 'Product lane unless `phases\.splitReview` is false:$'
 fi
-assert_present "ticket section 4: any other \`--phase build\` (internal, or no split review) ends after the confirmed merge as \`phase: review\`" \
+assert_present "run-ticket section 4: any other \`--phase build\` (internal, or no split review) ends after the confirmed merge as \`phase: review\`" \
   "$TICKET" "${S4:-1}" "$TL" '^Any other `--phase build` ends after the confirmed merge \(`phase: review`'
 
-echo "== finalize: the review and record phases =="
-assert_present "finalize: the hint offers \`--phase review|record|all\`" "$FIN" 1 5 '^argument-hint: .*--phase review[|]record[|]all'
-assert_present "finalize: reads \`references/phases.md\` first" "$FIN" 1 "$(total_lines "$FIN")" \
+echo "== finish-run: the review and record phases =="
+assert_order "a session that merged its own PR runs \`resume-pr --merged\` before it runs \`ticket\` again (finish-run)" "$FIN" 1 "$(total_lines "$FIN")" \
+  rule 'just merged its own PR runs `resume-pr --merged` before it runs `ticket` again' takeover '`--take-over` only after the owner said yes'
+assert_present "the same rule in run-ticket, before recording: \`resume-pr --merged\`" "$TICKET" "${S5:-1}" "$TL" 'run `workflow[.]py resume-pr --merged`'
+assert_present "finish-run: reads \`references/phases.md\` first" "$FIN" 1 "$(total_lines "$FIN")" \
   '^Read `\$\{CLAUDE_PLUGIN_ROOT\}/references/phases\.md` first'
-assert_present "finalize: \`--phase review\` stops after a confirmed merge with \`phase-done\` and \`merge_sha\`" \
+assert_present "finish-run: \`--phase review\` stops after a confirmed merge with \`phase-done\` and \`merge_sha\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase review` runs steps .* stops after a confirmed merge: result `phase-done`, `merge_sha`'
-assert_present "finalize: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
+assert_present "finish-run: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
 # The rule is hard-wrapped over two lines: one anchor per line, in order, so each clause is pinned.
-assert_order "finalize: on the \`internal\` lane recording writes no epic-page entry, and captures knowledge only when the session learned something" \
+assert_order "finish-run: on the \`internal\` lane recording writes no epic-page entry, and captures knowledge only when the session learned something" \
   "$FIN" 1 "$(total_lines "$FIN")" \
   lane 'On the `internal` lane \(runtime `lane`\)$' \
   rule '^   write no epic-page entry .*capture knowledge only when the session learned something'
@@ -80,7 +83,7 @@ assert_present "phases: a product build ends at an open PR with \`handoff-check\
 assert_present "phases: review ends at a confirmed merge: \`phase-done\`, \`phase: review\`, \`merge_sha\`" "$PHASES" 1 "$PL" \
   '^\| review \| review-and-merge confirmed the merge \| `phase-done`, `phase: review`, `merge_sha` \|$'
 assert_present "phases: record ends \`resolved\`, \`phase: record\`" "$PHASES" 1 "$PL" '^\| record \|.*`resolved`, `phase: record`'
-assert_present "ticket: documents the handoff check's \`{\"passed\", \"missing\"}\` output" "$TICKET" 1 "$TL" \
+assert_present "run-ticket: documents the handoff check's \`{\"passed\", \"missing\"}\` output" "$TICKET" 1 "$TL" \
   '^fixing context\.md until it passes\. It prints `\{"passed", "missing"\}`'
 assert_present "phases: a phase needing the owner stops with \`questions\` and \`approvals_needed\` in its result" "$PHASES" 1 "$PL" \
   '`questions: \[\{"to": "owner", "text": \.\.\.\}\]`, `approvals_needed: \[\{"phrase":'

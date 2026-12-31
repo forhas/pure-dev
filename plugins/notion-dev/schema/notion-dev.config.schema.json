@@ -40,7 +40,7 @@
         "prProperty": {
           "type": "string",
           "default": "PR",
-          "description": "Property name (URL) where /notion-dev:ticket writes the PR link. When absent from the live DB, the plugin skips the write with a warning rather than aborting."
+          "description": "Property name (URL) where /notion-dev:work writes the PR link. When absent from the live DB, the plugin skips the write with a warning rather than aborting."
         },
         "assigneeProperty": {
           "type": "string",
@@ -99,7 +99,7 @@
         "epicMarkerProperty": {
           "type": "string",
           "default": "Is Epic",
-          "description": "Checkbox property that marks a page as an Epic container. This is the sole signal used to identify epics \u2014 carrying an Epic select value or having children never enters into it. Set to true by createEpic (through createTicket's isEpic argument). The property is usable only when it is both present AND a checkbox type, and the two unusable states \u2014 absent, or present but not a Checkbox \u2014 degrade identically: epics cannot be identified at all, findEpics returns null, every guard treats the page as not an epic rather than falling back to any structural guess, and no operation ever queries or writes the property. Note findEpics also returns null when parentTaskProperty is unusable — epic containers need both slots, so discovery must not report finding a container that cannot take children. Both unusable states are recorded (missing-property:epicMarkerProperty / wrong-type:epicMarkerProperty). Read against the live schema by fetchTicket, findEpics and createEpic, each applying that check (and by createTicket only on its isEpic write path, which records nothing); read as an already-collapsed metadata value by getEpicContext, epic-update and /notion-dev:ticket's epic guard, which inherit it through fetchTicket. The full contract is stated once as the \"Marker usability rule\" under \"Epic containers\" in skills/ticket-system/references/create-ops.md."
+          "description": "Checkbox property that marks a page as an Epic container. This is the sole signal used to identify epics \u2014 carrying an Epic select value or having children never enters into it. Set to true by createEpic (through createTicket's isEpic argument). The property is usable only when it is both present AND a checkbox type, and the two unusable states \u2014 absent, or present but not a Checkbox \u2014 degrade identically: epics cannot be identified at all, findEpics returns null, every guard treats the page as not an epic rather than falling back to any structural guess, and no operation ever queries or writes the property. Note findEpics also returns null when parentTaskProperty is unusable — epic containers need both slots, so discovery must not report finding a container that cannot take children. Both unusable states are recorded (missing-property:epicMarkerProperty / wrong-type:epicMarkerProperty). Read against the live schema by fetchTicket, findEpics and createEpic, each applying that check (and by createTicket only on its isEpic write path, which records nothing); read as an already-collapsed metadata value by getEpicContext, epic-update and /notion-dev:work's epic guard, which inherit it through fetchTicket. The full contract is stated once as the \"Marker usability rule\" under \"Epic containers\" in skills/ticket-system/references/create-ops.md."
         }
       }
     },
@@ -301,7 +301,7 @@
     "models": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Hand-edited. The model and effort each run-epic session role starts with (`claude --bg --model --effort`); a key left out keeps the default of scripts/roles.py. Fixing review findings runs as the lane's build role.",
+      "description": "Hand-edited. The model and effort each session role of `/notion-dev:work <epic> --all` starts with (`claude --bg --model --effort`); a key left out keeps the default of scripts/roles.py. Fixing review findings runs as the lane's build role.",
       "properties": {
         "build-product": { "$ref": "#/definitions/roleModel" },
         "build-internal": { "$ref": "#/definitions/roleModel" },
@@ -316,7 +316,7 @@
     "phases": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Hand-edited. How run-epic splits a ticket into phase sessions.",
+      "description": "Hand-edited. How `/notion-dev:work <epic> --all` splits a ticket into phase sessions.",
       "properties": {
         "splitReview": {
           "type": "boolean",
@@ -328,7 +328,7 @@
     "parallel": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Hand-edited. run-epic --parallel: which tickets run together (coordinator.py compatible) and how many at once. Merges stay serialized by the merge turn.",
+      "description": "Hand-edited. `/notion-dev:work <epic> --all --parallel`: which tickets run together (coordinator.py compatible) and how many at once. Merges stay serialized by the merge turn.",
       "properties": {
         "maxConcurrent": {
           "type": "integer",
@@ -367,7 +367,7 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 1.0,
-          "description": "FOLLOWUP_RATE above which next-task recommends a re-scope pass instead of selecting another child."
+          "description": "FOLLOWUP_RATE above which `/notion-dev:work <epic>` recommends a re-scope pass instead of selecting another child."
         },
         "fileThresholdLines": {
           "type": "integer",

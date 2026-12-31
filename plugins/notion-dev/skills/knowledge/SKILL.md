@@ -19,4 +19,4 @@ Never cache live ownership/status checks across a write or assume a cached sourc
 
 Paths are relative to this skill. Read a cross-referenced operation only when that branch runs.
 The ticket is authoritative; the bundle is background. Fail closed on writes, degrade visibly
-on reads. `next-task` selects through `tickets next` before ticket-title-seeded retrieve.
+on reads. `/notion-dev:work <epic>` selects its ticket before ticket-title-seeded retrieve.

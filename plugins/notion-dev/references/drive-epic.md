@@ -1,10 +1,6 @@
----
-description: Drive an epic to done — each ticket in its own fresh background session, every outcome judged before the next ticket starts.
-argument-hint: "<epic-id> [--ticket <key>] [--serial|--parallel] [--non-interactive] [| guidance]"
-disable-model-invocation: true
----
+# Drive an epic — every ticket, each in fresh background sessions
 
-# /notion-dev:run-epic
+`/notion-dev:work <epic> --all` reads this file.
 
 You are the epic's coordinator. You stand in for the user between tickets and hold every ticket
 to their standard: it ships **functional, bug-free, well tested and well written, with zero
@@ -13,15 +9,14 @@ follow-up ticket), never left sitting in a report. Each phase of a ticket (build
 record) runs in its own fresh background session launched with `claude --bg`, so every phase
 gets a full context window and the user can watch any of them live with `claude attach <id>`.
 
-You judge; you never do the work. You never edit code, tracked files or Notion, never resolve a
+You judge; you never do the work. You never edit code, tracked files or tickets, never resolve a
 conflict, and never take `knowledge.py lock` (every ticket session needs it). Every action is a
 session running an existing command, launched or resumed through `coordinator.py`. Never launch
 with `claude -p`, and never pass a permission-bypass flag (`--dangerously-skip-permissions`,
 `--permission-mode bypassPermissions`) to any session: a session that hits a permission prompt
 is `blocked`, and only the user answers it.
 
-`python3` below stands for the configured `knowledge.python` executable (`python` or `py -3` on
-Windows). Commands run from the primary checkout through Git Bash on Windows, unchanged.
+Commands run from the primary checkout through Git Bash on Windows, unchanged.
 
 Every `coordinator.py` call prints JSON. Exit 2 is a refusal with an `error`: read it and act
 on it, never retry blindly. `no longer owns` means another session adopted this epic's run:
@@ -30,19 +25,17 @@ yet left the list: wait 10 seconds and repeat the same call once; a second refus
 
 ## 1. Arguments
 
-`--serial` is the default: one ticket at a time. `--parallel` runs compatible tickets together
-(§3a); with `--ticket` it stops before anything is launched. `--ticket <key>` runs one unit: that
-ticket's phases only (step 3.1), then §7. Any other flag stops before anything is
-launched. `--non-interactive`: never ask; an escalation ends the run with its cause and the exact
-command that resumes it. Text after `|` is guidance, passed to every build launch.
+One ticket at a time is the default. `--parallel` runs compatible tickets together (§3a).
+`--non-interactive`: never ask; an escalation ends the run with its cause and the exact
+command that resumes it. Text after `|` is guidance, passed to every build launch
+at the end of its prompt (`… | <guidance>`); such a prompt goes through a quoted heredoc, as in §6b.
 
 ## 2. Preflight
 
 Resolve the primary checkout (first `git worktree list --porcelain` entry) and stay there; never
 enter a worktree. Load its config. Probe `gh auth status`, `jq --version` and the interpreter as
-`references/lean-intake.md` describes; a missing tool stops with its install guidance. Confirm
-the argument is an epic exactly as `next-task` does: an empty parent relation AND the configured
-epic-marker checkbox true; anything else stops.
+`references/lean-intake.md` describes; a missing tool stops with its install guidance. `route` has
+checked that this is an open epic.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" start --project . --epic <epic-id> [--non-interactive]
@@ -64,15 +57,15 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
 
 1. **Launch the build.**
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" launch --state "$STATE" --kind phase --phase build --role build-product --prompt "/notion-dev:next-task <epic-id> --non-interactive --phase build [| guidance]"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" launch --state "$STATE" --kind phase --phase build --role build-product --prompt "/notion-dev:work <epic-id> --non-interactive --phase build"
    ```
-   next-task selects the ticket; an internal ticket is never a product epic's child, so its
+   That session picks the ticket; an internal ticket is never a product epic's child, so its
    role is `build-product`. The exception is the meta epic internal tickets are filed under:
    when `convergence.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`
    (a risky diff is still upgraded to product by `lane-recheck`, and `next-phase` follows the
-   result's lane). With `--ticket <key>` launch that ticket instead: add
-   `--ticket <key>`, prompt `/notion-dev:ticket <key> --non-interactive --phase build [| guidance]`,
-   and role `build-internal` only when `workflow.py lane --project . --type "<its type>"`
+   result's lane). For one named ticket (§3a) add
+   `--ticket <key>`, prompt `/notion-dev:work <key> --non-interactive --phase build`,
+   and role `build-internal` only when `workflow.py lane --project . --ticket <key>`
    prints `internal`. It records the session before returning. Tell the user its id and
    `claude attach <id>`.
 2. **Wait.** Run in the foreground with the Bash tool's timeout at 600000 ms:
@@ -89,7 +82,7 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" result-view --project . --session <session>
    ```
-   and keep the `run_marker` that `wait` returned (absent when next-task selected nothing).
+   and keep the `run_marker` that `wait` returned (absent when no ticket was selected).
    Exit 2 there (no result, or not JSON) is an open item, never accepted: remediate the
    session (§6) to "write this run's result per references/result.md".
 4. **Next phase**, decided by the helper from the result, never by you:
@@ -105,7 +98,7 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    | `ask-owner` | `approvals` and `questions` for the owner: §6a |
    | `blocked` | an external cause: escalate (§6) with `cause` |
    | `judge` | the ticket's last session resolved it: judge the ticket by §5 |
-   | `end` | `none-selected` or `epic-complete`: §7 |
+   | `end` | `none-selected` or `epic-complete`: §7; for one ticket of a batch (§3a) only that ticket ends |
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" launch --state "$STATE" --kind phase --phase <phase> --ticket <ticket> --role <role> --parent <session> --prompt "<prompt>"
@@ -121,7 +114,7 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    ticket on its last session. `retire` stops the session but keeps it listed, so the user can
    still resume it; `finish` keeps a build session listed until its ticket's record session is
    accepted, so §6c can still resume it by its own id. Then the next ticket, from step 1,
-   unless `--ticket` was given or §7 ends the run.
+   unless §7 ends the run.
 
 ## 3a. `--parallel` — compatible tickets together
 
@@ -174,9 +167,8 @@ Check each from its source, never from the result's own claims:
    again. `superseded` (a later push `cancelled` the runs) means run it with `--ref <base branch>`;
    only that can be red. Still `pending` or `superseded` after 20 minutes is an escalation.
    Exit 2 is a failed read: never green.
-3. The ticket's status, fetched through ticket-system, is the configured done status.
-4. Every `followups` key exists and is open (ticket-system for Notion, `gh issue view` for
-   GitHub) — check existence, never second-guess the destination it was filed to. Every
+3. `tickets.py show <key> --json` gives the ticket the stage `merged`, `delivered` or `done`.
+4. Every `followups` key exists and is open (`tickets.py show <key> --json`) — check existence, never second-guess the destination it was filed to. Every
    `blocked` cause is **external**; an internal cause (long, tedious, unreviewed, out of
    budget, a round cap) is an open item.
 5. Recording outcomes, from the run's own record (`wait`'s `recording`, read from
@@ -207,10 +199,10 @@ follow-up launches included; the helper refuses a third, and that is an escalati
 
 | open item | action |
 |---|---|
-| recording `failed` or `unknown` | remediate `--relay`: "run `/notion-dev:finalize <pr>` recording recovery" |
+| recording `failed` or `unknown` | remediate `--relay`: "run `/notion-dev:work <key> --phase record --non-interactive`" |
 | a tail with no record, or an internal-cause `blocked:` | remediate: "resolve or record <item> per session-closeout" |
 | stopped on a transient cause (provider outage, flake, timeout) | remediate `--relay`: "continue this run from its runtime" |
-| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:ticket <key> --non-interactive"`, waited on and judged like any ticket |
+| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:work <key> --non-interactive"`, waited on and judged like any ticket |
 | any other tracked follow-up | nothing: it is recorded and takes its normal turn |
 | the base's CI red on the merge commit | escalate; never launch the next ticket on a red base |
 | stopped for an approval phrase or an owner question | §6a |
@@ -305,9 +297,8 @@ ticket the helper refuses, and the dispute is the user's: escalate (§6).
 
 ## 7. End
 
-The run ends when next-task reports the epic complete (`epic-complete`), when it selects nothing
-(`none-selected`: every remaining child is blocked, or none is left), after the one unit of
-`--ticket`, on an epic-goal `close` or `rescope` (report its recommendation and the exact next
+The run ends when a build session reports the epic complete (`epic-complete`), when it selects nothing
+(`none-selected`: every remaining child is blocked, or none is left), on an epic-goal `close` or `rescope` (report its recommendation and the exact next
 command), on an escalation the user does not resolve, or on the remediation bound.
 
 ```bash
@@ -318,8 +309,8 @@ It removes every retired session except a build session still held for §6c, and
 coordinator's marker. Report: each ticket
 with its PR and verdict; every open item and what was done with it; facts asked and the
 answers; every session id (`claude --resume <session>` reopens one); the stop cause, if any, and
-`/notion-dev:run-epic <epic-id>`, which resumes a stopped run from its state. Then run the
+`/notion-dev:work <epic-id> --all`, which resumes a stopped run from its state. Then run the
 workspace pass of `notion-dev:session-closeout` over that report before sending it. Last, write
-the run's own result per `${CLAUDE_PLUGIN_ROOT}/references/result.md` (`command` `run-epic`,
+the run's own result per `${CLAUDE_PLUGIN_ROOT}/references/result.md` (`command` `work`, `phase` `none`,
 `outcome` `epic-complete`, `stopped` or `blocked`) with
 `workflow.py result-write --project . --from -` (JSON on stdin).

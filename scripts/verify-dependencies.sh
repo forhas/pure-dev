@@ -28,7 +28,7 @@ for path in "$ND/references/dependencies.md" "$ND/scripts/dependencies.py"; do
 done
 
 echo "== no command requires or installs a build-flow plugin =="
-for C in init new-info ticket next-task finalize create-task knowledge run-epic; do
+for C in init new-info work create-task knowledge; do
   F="$ND/commands/$C.md"
   assert_lacks "commands/$C.md does not require \`superpowers:receiving-code-review\`" \
     "$F" 'superpowers:receiving-code-review'

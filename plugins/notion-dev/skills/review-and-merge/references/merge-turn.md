@@ -1,6 +1,6 @@
 # The merge turn
 
-One merge at a time per primary checkout, so tickets that run together (`/notion-dev:run-epic
+One merge at a time per primary checkout, so tickets that run together (`/notion-dev:work <epic>
 --parallel`) never merge past each other's rebase. `python3` stands for the `knowledge.python`
 key, as everywhere. `workflow.py merge-turn` wraps `scripts/merge_turn.py`: a `mkdir` lock at
 `<primary>/.claude/notion-dev/locks/merge-turn/` whose `owner.json` names the session, the ticket

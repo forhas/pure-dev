@@ -379,13 +379,11 @@ class HandoffTests(unittest.TestCase):
         mandatory = ["skills/knowledge/SKILL.md", "skills/knowledge/references/common.md",
                      "skills/knowledge/references/retrieve.md", "skills/epic-doc/SKILL.md",
                      "skills/epic-doc/references/parse.md",
-                     "skills/ticket-system/SKILL.md", "skills/ticket-system/references/config.md",
-                     "skills/ticket-system/references/query.md", "skills/ticket-system/references/fetch-ticket.md",
-                     "skills/ticket-system/references/list-children.md"]
+                     "commands/work.md", "references/run-ticket.md"]
         self.assertLess(sum((plugin / p).stat().st_size for p in mandatory), 70000)
-        next_task = (plugin / "commands/next-task.md").read_text(encoding="utf-8")
-        self.assertIn('/scripts/tickets.py" next <epic>', next_task)
-        self.assertNotIn("retrieve(<epic-id>)", next_task)
+        work = (plugin / "commands/work.md").read_text(encoding="utf-8")
+        self.assertIn('/scripts/workflow.py" route --project', work)
+        self.assertNotIn("retrieve(<epic-id>)", (plugin / "references/pick-ticket.md").read_text(encoding="utf-8"))
         retrieve = (plugin / "skills/knowledge/references/retrieve.md").read_text(encoding="utf-8")
         self.assertIn('skills/epic-doc/references/parse.md', retrieve)
         self.assertIn('knowledge.py" retrieve --project', retrieve)
@@ -457,12 +455,13 @@ class HandoffTests(unittest.TestCase):
 
     def test_instruction_guards_reject_their_own_removal(self):
         guards = {
-            "commands/next-task.md": ["tickets.py\" next <epic> --json", "never accept one"],
+            "commands/work.md": ["workflow.py\" route --project", "never ask for a set phrase", "--unattended"],
+            "references/pick-ticket.md": ["Never take a skipped ticket", "never accept one"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
             "commands/create-task.md": ["--reviewed-followup", "Every implementation-", "only the missing questions"],
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
             "skills/ticket-system/references/fetch-ticket.md": ["actual host tool-call ID", "complete original notion-fetch"],
-            "skills/review-and-merge/SKILL.md": ["refresh-ticket", "--call-id", "Resolve baseline citations BEFORE"],
+            "skills/review-and-merge/SKILL.md": ["refresh --worker <accepted-review-id>", "ticket --config <primary-config>", "Resolve baseline citations BEFORE"],
             "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-observed", "record-run", "Begin before invoking Skill"],
         }
         candidate = self.root / "instructions.md"

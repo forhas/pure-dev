@@ -10,7 +10,7 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 PYBIN=${KNOWLEDGE_PY:-python3}
 ND=plugins/notion-dev
-TICKET=$ND/commands/ticket.md
+TICKET=$ND/references/run-ticket.md
 INTAKE=$ND/references/lean-intake.md
 LANES=$ND/references/lanes.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json

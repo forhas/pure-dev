@@ -5,7 +5,7 @@
 once here; the others cite it.
 
 1. **Lock and establish the base.** One call:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section <name> --wait <seconds>`, with `--held` when the caller passed `LOCK_HELD` (an enclosing section holds the lock; the call only syncs). Run ids: a ticket run uses `<KEY>-<id>`, finalize `finalize <pr>`, next-task `next-task <KEY>-<n>`; every other command generates a per-invocation token at its start (its preconditions or, for create-task, its `create` paragraph say how).
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/primary_sync.py" take --project "$REPO_ROOT" --session <run id> --section <name> --wait <seconds>`, with `--held` when the caller passed `LOCK_HELD` (an enclosing section holds the lock; the call only syncs). Run ids: a ticket run uses `<KEY>-<id>`, picking from an epic `pick <KEY>-<n>`; every other command generates a per-invocation token at its start (its preconditions or, for create-task, its `create` paragraph say how).
    It takes the primary lock (`knowledge.py lock`), fetches `<epicBranch>`, puts the primary on it
    and fast-forwards it with `pull --ff-only`. `record --bootstrap` may
    check out, which the call does only when the primary is clean outside the exempt paths; the

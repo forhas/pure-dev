@@ -123,8 +123,8 @@ class Store:
             raise Refused(NOT_SET_UP)
         self.settings = {"repo": tickets["repo"], "owner": tickets["owner"], "key": key,
                          "delivers": bool(tickets.get("delivers"))}
-        # Git Bash and WSL share the machine's name but not the checkout's path.
         self.claims = {}
+        # Git Bash and WSL share the machine's name but not the checkout's path.
         self.me = {"machine": platform.node() or "this machine", "checkout": os.path.normcase(str(self.root))}
         self.github = github or transport.GitHub(tickets["repo"], self.root)
         self.now, self.path = now, self.root / ".claude/notion-dev/tickets.json"

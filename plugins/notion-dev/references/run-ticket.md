@@ -1,32 +1,20 @@
----
-description: Resolve one Notion ticket with a cohesive implementation owner, independent review, and journaled recording.
-argument-hint: "[<ticket>] [--phase build|all] [--lane product|internal] [--non-interactive] [| guidance]"
----
+# Run a ticket — build, review, merge, record
 
-# /notion-dev:ticket
+`/notion-dev:work` reads this file to `start` or `continue` the ticket `key` that `route` named. One owner
+investigates and implements the whole cohesive change. Do not invoke writing-plans or
+subagent-driven-development. A ticket's risk controls investigation/review depth, not the number of tiny
+implementation tasks.
 
-Default flow: **lean**. This command's owner investigates and implements the whole cohesive change. Do not invoke
-writing-plans or subagent-driven-development.
-A ticket's risk controls investigation/review depth, not the number of tiny implementation tasks.
-Invoke only at the user's request or through an authorized next-task or run-epic run; never
-self-select a ticket.
-
-`--flow=<anything>` given → pass it as `workflow.py preflight --flow <value>`, which stops
-before any write: "removed in notion-dev 2.0.0; finish this run with notion-dev 1.x". A
-pre-0.36 marker or pre-schema-5 runtime is refused with the same message. `--phase build`:
-read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. `--lane`: see
-`references/lanes.md` (intake records it). Reject unknown flags.
+`--phase build`: read `${CLAUDE_PLUGIN_ROOT}/references/phases.md`; `--phase all` is the default. `--lane`:
+see `references/lanes.md` (intake records it).
 
 ## 1. Intake and ownership
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/lean-intake.md` and follow it. It owns preflight,
-full ticket retrieval, epic/ownership/dependency checks, clarification, runtime readiness,
-worktree claim, initial Notion status and optional epic bootstrap. Pass existing next-task
-source/context paths; validate identity/freshness before reuse.
+reading the ticket, clarification, runtime readiness and the worktree claim. `continue` resumes the
+run whose runtime is `state`. Pass on the context paths a picked ticket came with.
 
 Keep `REPO_ROOT`, `RUNTIME_STATE`, `RUN_MARKER`, `WORKTREE`, branch and ticket identity.
-All script examples use `python3` as the configured `knowledge.python` executable
-(`python` or `py -3` on Windows).
 
 ## 2. Understand and implement
 
@@ -116,12 +104,14 @@ Any other `--phase build` ends after the confirmed merge (`phase: review`, phase
 
 ## 5. Record and finish (`--phase all`)
 
+Before this session reads its merged ticket again, run `workflow.py resume-pr --merged` (finish-run.md's
+command, with a new preflight marker): `ticket` binds a merged ticket only to a run that records it.
 After confirmed merge, read `${CLAUDE_PLUGIN_ROOT}/references/record.md` and run its journaled
-routine **inline** (finalize's too); no generic record agent, no reloaded investigation history.
+routine **inline**; no generic record agent, no reloaded investigation history.
 Carry the technical knowledge delta already learned.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md` and run its workspace pass over owned artifacts and the
-draft. Report ticket/PR/merge, requirement and test evidence, Notion/knowledge/epic outcomes,
+draft. Report ticket/PR/merge, requirement and test evidence, ticket/knowledge/epic outcomes,
 release obligations and runtime path. Mark the owned run `complete` only after recording and
 closeout using `workflow.py complete --state "$RUNTIME_STATE" --marker "$RUN_MARKER"`;
 keep evidence outside disposable worktrees. `OUTCOME: resolved` only then.
@@ -134,7 +124,7 @@ Waiting and non-interactive continuation follow lean-intake's Boundaries and sto
 
 On failure preserve the branch/worktree/PR and runtime; `ExitWorktree` keep. Update the owned
 marker to `stopped` with the actual cause before ending the turn. Name only artifacts whose existence was checked.
-Use `/notion-dev:finalize <pr>` for a PR already opened; otherwise resume this invocation.
+`/notion-dev:work <key>` goes on from there, with or without a PR.
 When a failure is unexpected, record it through issue-log once with evidence, not a new
 investigation loop.
 Never release a primary lock over a record writer that has not been confirmed stopped.
