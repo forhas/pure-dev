@@ -12,6 +12,7 @@ import test_lean_workflow as lean
 from test_card import Repo, iso, run, write
 from test_lean_workflow import ROOT, runtime, workflow
 from test_runtime import Board
+from test_coordinator import sample_result
 import coordinator
 import fake_github
 import result
@@ -113,6 +114,19 @@ class RouteTests(Repo, Pulls):
         self.add("SHOP-1", "## Requirements\n\nSell.\n\n## Open questions\n\n- Which currency?\n")
         found, alone = self.both()
         self.assertEqual((found["action"], found["then"], len(found["questions"]), alone), ("ask", "start", 1, "skip"))
+
+    def test_questions_of_a_ticket_that_is_not_accepted_take_one_yes(self):
+        """What work.md says: the commands of `on_yes`, then the owner's answers go into the text."""
+        self.add("SHOP-1", "## Requirements\n\nSell.\n\n## Open questions\n\n- Which currency?\n", accepted=False)
+        found = self.go()
+        self.assertEqual((found["action"], found["then"], len(found["questions"])), ("ask", "start", 1))
+        for command in found["on_yes"]:
+            _, op, key, _, seen = command.split()
+            self.assertEqual(op, "accept")
+            Store(self.root).accept(key, seen=seen)
+        store = Store(self.root)
+        store.edit("SHOP-1", body="## Requirements\n\nSell in euro.\n", seen=store.show("SHOP-1")["text"]["seen"])
+        self.assertEqual(self.go()["action"], "start")
 
     def test_blocked(self):
         first = self.add("SHOP-2")
@@ -223,11 +237,85 @@ class RouteTests(Repo, Pulls):
         self.pr(7, state=MERGED)
         self.assertEqual((self.go()["action"], self.go("7")["action"]), ("refuse", "refuse"))
 
+    def names(self, number, pr):
+        """The run's comment on the ticket that names its pull request."""
+        self.world.add_comment(number, ticket_model.marker("pr", "x%d" % pr) + "\nPull request: https://github.com/dana/shop/pull/%d" % pr)
+
     def test_a_merged_pull_request_of_earlier_work_does_not_count(self):
         number = self.add("SHOP-1")
-        self.world.add_comment(number, "Pull request: https://github.com/dana/shop/pull/7\n\n" + ticket_model.marker("pr", "x"))
+        self.names(number, 7)
+        Store(self.root).claim("SHOP-1", "r1")      # the current work began now
         self.pr(7, state=MERGED, mergedAt="2020-01-01T00:00:00Z")
         self.assertEqual(self.go()["action"], "start")
+        self.assertEqual(self.go("7")["action"], "refuse")
+        self.pr(7, state=MERGED, mergedAt="2099-01-01T00:00:00Z")
+        self.assertEqual(self.go()["action"], "record")
+
+    def test_a_second_open_pull_request_is_asked_about(self):
+        number = self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.names(number, 9)
+        self.pr(9, headRefName="ticket/SHOP-1-other")
+        for state, then in ((OPEN, "review"), (MERGED, "record")):
+            self.pr(7, state=state)
+            for target in ("SHOP-1", "9"):
+                with self.subTest(state=state, target=target):
+                    found, alone = self.both(target)
+                    self.assertEqual((found["action"], found["then"], found["pr"], alone), ("ask", then, 7, "refuse"))
+                    self.assertIn("#7", found["why"])
+                    self.assertIn("#9", found["why"])
+        self.assertEqual(self.go("7")["then"], "record")
+
+    def test_a_named_pull_request_that_was_merged_before_this_run_is_not_its_own(self):
+        self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.pr(7, state=MERGED, mergedAt="2020-01-01T00:00:00Z")
+        self.assertEqual(self.go()["action"], "continue")
+        found, alone = self.both("7")
+        self.assertEqual((found["action"], found["then"], found["pr"], alone), ("ask", "continue", None, "refuse"))
+        self.assertIn("#7 was merged before", found["why"])
+
+    def test_two_open_ones_without_a_run_here(self):
+        number = self.add("SHOP-1")
+        for pr in (7, 9):
+            self.names(number, pr)
+            self.pr(pr, headRefName="ticket/SHOP-1-%d" % pr)
+        found, alone = self.both()
+        self.assertEqual((found["action"], found["pr"], alone), ("ask", 9, "refuse"))
+        self.assertEqual((self.go("7")["action"], self.go("7")["pr"]), ("review", 7))
+
+    def test_a_merged_one_of_a_machine_that_is_gone_can_be_taken_over(self):
+        number = self.add("SHOP-1")
+        self.elsewhere()
+        self.names(number, 7)
+        self.pr(7, state=MERGED, mergedAt="2099-01-01T00:00:00Z")
+        for fields in ({}, {"state": "closed", "state_reason": "completed"}):
+            self.change(number, **fields)
+            found, alone = self.both()
+            self.assertEqual((found["action"], found["then"], found["pr"], alone), ("take-over", "record", 7, "skip"))
+            self.assertIn("other-machine", found["why"])
+
+    def test_a_comment_that_names_no_pull_request_is_passed_over(self):
+        self.names(self.add("SHOP-1"), 404)
+        self.assertEqual(self.go()["action"], "start")
+
+    def test_a_named_pull_request_of_a_fork_is_refused(self):
+        self.add("SHOP-1")
+        self.pr(7, isCrossRepository=True)
+        self.assertIn("fork", self.go("7")["why"])
+
+    def test_a_run_that_has_to_stop_is_a_question_for_the_owner_and_not_the_end_of_the_epic(self):
+        number = self.add("SHOP-1", labels=["in progress"])
+        self.run_marker()
+        self.change(number, body="## Requirements\n\nSell more.\n")
+        found = self.go(unattended=True)
+        self.assertEqual((found["action"], found["outcome"]), ("skip", "stopped"))
+        written = sample_result("s", command="work", phase="none", ticket="SHOP-1", outcome=found["outcome"], pr=None, merge_sha=None,
+                                questions=[{"to": "owner", "text": found["why"]}])
+        self.assertEqual(result.validate(written), [])
+        self.assertEqual(coordinator.next_phase({"root": str(self.root)}, written)["action"], "ask-owner")
+        self.add("SHOP-2", accepted=False)
+        self.assertEqual(self.go("SHOP-2", unattended=True)["outcome"], "none-selected")
 
     def test_a_pull_request_of_a_fork_or_of_another_ticket_does_not_count(self):
         self.add("SHOP-1", labels=["in progress"])
@@ -378,6 +466,50 @@ class ResumeTests(unittest.TestCase, Pulls):
         self.assertEqual(self.state.read_bytes(), before)
         self.pr(3, "TEST-1", MERGED, headRefName=self.branch)
         self.assertEqual((self.resume(True)["pr"], runtime.read_json(self.state)["record_recovery"]), (3, True))
+
+    def bound(self, **more):
+        path = self.repo / ".claude/notion-dev/runs/TEST-1.json"
+        runtime.atomic_json(path, {"run": "TEST-1", "session": "invocation-1", "flow": "lean", "state": "stopped", "phase": "review",
+                                   "runtime_state": str(self.state), "worktree": str(self.tree), "branch": self.branch, **more})
+
+    def test_only_the_pull_request_of_this_run_is_bound(self):
+        self.bound()
+        self.pr(3, "TEST-1", MERGED, headRefName=self.branch, mergedAt="2020-01-01T00:00:00Z")
+        self.assertFalse(self.resume(True)["passed"])
+        mine, self.branch = self.branch, "ticket/TEST-1-other"
+        self.pr(9, "TEST-1", MERGED, headRefName=self.branch)
+        for merged in (True, False):
+            found = self.resume(merged)
+            self.assertFalse(found["passed"])
+            self.assertIn(mine, found["reason"])
+            self.assertIn(self.branch, found["reason"])
+
+    def test_a_recording_run_can_be_resumed_again(self):
+        """Its runtime may have begun after the merge: it was made only to record."""
+        self.pr(3, "TEST-1", MERGED, headRefName=self.branch, mergedAt="2020-01-01T00:00:00Z")
+        self.assertEqual(self.resume(True)["pr"], 3)
+        self.assertEqual(self.resume(True)["pr"], 3)
+
+    def recorded_elsewhere(self, **fields):
+        other = Store(self.repo)
+        other.me = {"machine": "other-machine", "checkout": "/x"}
+        other.claim("TEST-1", "r9")
+        self.board.change(**fields)
+        claim = lambda: Store(self.repo).show("TEST-1")["ticket"]["claim"]
+        at, before = claim()["at"], self.board.issue()
+        self.pr(3, "TEST-1", MERGED, headRefName=self.branch, mergedAt="2099-01-01T00:00:00Z")
+        found = self.resume(True)
+        self.assertEqual((found["passed"], found["claimed_elsewhere"]), (False, True))
+        self.assertFalse(claim()["mine"])
+        self.assertEqual(self.resume(True, take_over=True)["pr"], 3)
+        self.assertEqual((claim()["mine"], claim()["at"]), (True, at))      # so `route` still finds the merge after it
+        self.assertEqual(self.board.issue(), before)                        # not opened again, no label
+
+    def test_a_merged_one_held_elsewhere_is_taken_over_only_on_a_yes(self):
+        self.recorded_elsewhere()
+
+    def test_so_is_one_whose_ticket_is_closed(self):
+        self.recorded_elsewhere(state="closed", reason="completed", labels=[])
 
     def test_github_away_stops_a_merged_resume(self):
         self.down, before = True, self.state.read_bytes()

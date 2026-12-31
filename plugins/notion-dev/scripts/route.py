@@ -15,7 +15,7 @@ from runtime import RETIRED, Invalid, Runtime, digest, git, not_workable, read_j
 from ticket_store import BRANCH_RE, Refused, Store
 
 PULL_FIELDS = "number,state,isDraft,headRefName,isCrossRepository,mergedAt,mergeCommit"
-PHASES = ("all", "build", "review", "record")
+NO_PULL = "Could not resolve to a PullRequest"
 
 
 def ticket_of(branch):
@@ -37,7 +37,12 @@ def pulls(root, key, branch="", links=()):
     if branch:
         found += gh_values(root, ["pr", "list", "--state", "all", "--head", branch, "--limit", "20", "--json", PULL_FIELDS], end)[0]
     known = {row["number"] for row in found}
-    found += [pull(root, n, end) for n in dict.fromkeys(int(link.rsplit("/", 1)[1]) for link in links) if n not in known]
+    for number in dict.fromkeys(int(link.rsplit("/", 1)[1]) for link in links):
+        try:
+            found += [pull(root, number, end)] if number not in known else []
+        except Invalid as error:
+            if NO_PULL not in str(error):
+                raise
     return [row for row in found if ticket_of(row["headRefName"]) == key and not row["isCrossRepository"]]
 
 
@@ -56,6 +61,28 @@ def run_here(root, key):
     require(marker.get("flow") == "lean", "the " + str(marker.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
     require(Path(marker["runtime_state"]).is_file(), "the run of " + key + " has lost its runtime file " + marker["runtime_state"])
     return dict(marker, path=str(path)), supported(read_json(marker["runtime_state"])), False
+
+
+def began(state):
+    """When a run began: what was merged before is not its own. "" for one that was made to record a merge."""
+    return "" if state.get("record_recovery") else datetime.fromtimestamp(
+        state["events"][0]["wall"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def others_reason(key, marker, request, others):
+    """Why the owner has to say which pull request is meant; "" if there is no doubt."""
+    if not others:
+        return ""
+    numbers = lambda rows: " and ".join("#%d (%s)" % (row["number"], row["headRefName"]) for row in rows)
+    if not marker:
+        return "%s has several open pull requests: %s. Go on with #%d, or name another" % (
+            key, numbers([request] + others), request["number"])
+    here = "the run here " + ("has pull request " + numbers([request]) if request else "works on branch " + marker["branch"])
+    before = [row for row in others if row["headRefName"] == marker["branch"]]
+    if before:
+        return "pull request #%d was %s; %s. Go on with that run" % (
+            before[0]["number"], "merged before that run began" if before[0]["state"] == "MERGED" else "closed", here)
+    return "%s, and pull request %s is not its own. Go on with that run" % (here, numbers(others))
 
 
 def busy(key, marker, session):
@@ -80,39 +107,47 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
         return dict({"action": action, "key": key, "why": why, "pr": request["number"] if request else None,
                      "state": marker.get("runtime_state", ""), "phase": phase, "stage": row["stage"]}, **more)
 
-    marker, request = {}, named
+    marker, request = {}, None
     try:
         marker, state, finished = run_here(root, key)
     except Invalid as error:
         return answer("refuse", str(error))
-    claim = row["claim"] or {}
+    claim, branch = row["claim"] or {}, marker.get("branch", "")
     elsewhere = store.whereabouts(row) if claim and not claim["mine"] else ""
-    began = (datetime.fromtimestamp(state["events"][0]["wall"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-             if state else claim.get("at", ""))
-    if not named:
-        found = pulls(root, key, marker.get("branch", ""), row["prs"])
-        # A ticket that was opened again also has the merged pull request of its earlier run.
-        request = latest(found, "OPEN") or (latest(found, "MERGED", began) if began else None)
+    found = pulls(root, key, branch, row["prs"])
+    if named and named["number"] not in [r["number"] for r in found]:
+        found.append(named)
+    # A run here has the pull request of its own branch and no other, and none that was merged before it began:
+    # a ticket that was opened again still has the merged one of its earlier run.
+    own = [r for r in found if r["headRefName"] == branch] if marker else [named] if named else found
+    since = began(state) if marker else claim.get("at", "")
+    request = latest(own, "OPEN") or (latest(own, "MERGED", since) if marker or claim or named else None)
+    asked = named["number"] if named and marker else None
+    others = [r for r in found if r is not request and (r["number"] == asked or r["state"] == "OPEN" and (marker or not named))]
+    strange = others_reason(key, marker, request, others)
     merged = bool(request) and request["state"] == "MERGED"
     gone, stop = busy(key, marker, session)
+    reasons, on_yes = [r for r in (gone, strange) if r], [stop] if gone else []
 
-    if merged and (marker or row["open"] and not finished and (named or claim)):
-        if elsewhere:
-            return answer("refuse", "pull request #%d is merged, and %s records it: go on there" % (
-                request["number"], claim["machine"]))
+    def undecided(why, then, **more):
+        """Only the owner can say. An unattended run that stops here has begun something, or passes the ticket over."""
+        if unattended:
+            return answer("refuse" if strange else "skip", why, on_yes=on_yes,
+                          outcome="stopped" if marker or request else "none-selected")
+        return answer("take-over" if elsewhere else "ask", why, on_yes=on_yes, then=then, **more)
+
+    if merged and (marker or claim and not (finished and claim["mine"]) or named and row["open"] and not finished):
         phase = "record" if phase == "build" else phase
         then = "review" if phase == "review" else "record"
         why = "pull request #%d is merged" % request["number"] + (
             "" if phase == "review" else "; its results are not all recorded")
-        if gone:
-            return answer("skip" if unattended else "ask", gone, on_yes=[stop], then=then)
-        return answer(then, why)
+        reasons += [elsewhere] if elsewhere else []
+        return undecided("; ".join([why] + reasons), then) if reasons else answer(then, why)
     if not row["open"]:
         return answer("refuse", "%s is closed (%s)" % (key, row["stage"]))
-    if request and request["state"] == "CLOSED":
-        return answer("refuse", "pull request #%d was closed without a merge" % request["number"])
-    if merged and named:
-        return answer("refuse", "pull request #%d is merged and its results are recorded" % request["number"])
+    if named and not marker and (merged or not request):
+        return answer("refuse", "pull request #%d %s" % (named["number"], "is merged and its results are recorded" if merged else
+                      "was closed without a merge" if named["state"] == "CLOSED" else "was merged before the work on %s began" % key))
     if merged:
         request = None      # of earlier work
     if phase == "record" or phase == "review" and not request:
@@ -129,7 +164,7 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
         return answer("refuse", "%s cannot start: %s" % (key, row["problem"]))
 
     now = store.fresh(row["number"])
-    reasons, more, on_yes = [gone] if gone else [], {}, [stop] if gone else []
+    more = {}
     if elsewhere:
         reasons.append(elsewhere)
     if now["accepted"] != "yes":
@@ -152,10 +187,7 @@ def on_ticket(store, row, phase="all", unattended=False, session="", named=None)
     if not reasons:
         return answer(then, {"start": "%s can start" % key, "continue": "the run of %s is not finished" % key,
                              "review": "pull request #%d is open" % request["number"] if request else ""}[then])
-    why = "; ".join(reasons)
-    if unattended:
-        return answer("skip", why, outcome="none-selected")
-    return answer("take-over" if elsewhere else "ask", why, on_yes=on_yes, then=then, **more)
+    return undecided("; ".join(reasons), then, **more)
 
 
 def bound_text(state):
@@ -214,9 +246,11 @@ def route(project, target="", phase="all", everything=False, parallel=False, una
             try:
                 named = pull(store.root, name, time.monotonic() + 60)
             except Invalid as error:
-                if "Could not resolve to a PullRequest" not in str(error):
+                if NO_PULL not in str(error):
                     raise
                 return refuse("there is no pull request %s; a ticket is named %s-%s" % (name, store.settings["key"], name))
+            if named["isCrossRepository"]:
+                return refuse("pull request #%d comes from a fork: a ticket's work is on a branch of this repository" % named["number"])
             name = ticket_of(named["headRefName"])
             if not name:
                 return refuse("pull request #%d belongs to no ticket: its branch is not named ticket/<key>-…" % named["number"])

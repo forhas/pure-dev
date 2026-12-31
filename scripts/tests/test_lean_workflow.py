@@ -896,6 +896,28 @@ class ClaimTests(unittest.TestCase):
         self.assertIn("is in progress on", got["claim"])
         self.assertEqual(self.git("-C", got["worktree"], "rev-parse", "HEAD"), self.git("rev-parse", "origin/main"))
 
+    def test_a_ticket_opened_again_starts_where_it_was_finished(self):
+        fresh = self.state.read_bytes()
+        for ended in ("complete", "dismissed", "stopped"):
+            self.state.write_bytes(fresh)
+            with self.subTest(ended=ended):
+                path = self.repo / ".claude/notion-dev/runs/TEST-1.json"
+                former = self.root / (ended + "-state.json")
+                runtime.atomic_json(former, dict(runtime.read_json(self.state), run="former"))
+                before = former.read_bytes()
+                runtime.atomic_json(path, {"run": "TEST-1", "session": "former", "flow": "lean", "state": ended, "claude_session": "old",
+                                           "runtime_state": str(former), "worktree": str(self.root / "gone"), "branch": "ticket/TEST-1-old"})
+                if ended == "stopped":
+                    with self.assertRaisesRegex(ValueError, "existing run"): self.claim()
+                    continue
+                got = self.claim()
+                self.assertFalse(got["resumed"])
+                self.assertEqual((runtime.read_json(path)["session"], runtime.read_json(path)["state"]), ("invocation-1", "running"))
+                self.assertEqual(former.read_bytes(), before)
+                self.assertEqual(workflow.resume_view(former)["run"], "former")
+                self.run_git("worktree", "remove", "--force", got["worktree"]); self.run_git("branch", "-D", got["branch"])
+                self.pending = workflow.preflight(self.repo, "host", True)["marker"]
+
     def test_held_elsewhere_stops_before_git(self):
         self.laptop(); before = self.snapshot()
         got = self.claim()

@@ -90,8 +90,8 @@ abandon live workers, or replay an old approval. If this host cannot safely swit
 continue with scoped retrieval or explain the handoff; no user-created test project is needed.
 Read the retained compact context and full current ticket; retrieve specific evidence as needed.
 
-Inspect `.claude/notion-dev/runs/<key>.json` before initializing a new ticket runtime. Reuse its
-runtime on a lean resume, including attempt budgets, receipts and journal. Refresh the source/
+Inspect `.claude/notion-dev/runs/<key>.json` before initializing a new ticket runtime. One that is
+`complete` or `dismissed` is over: start afresh. Reuse the runtime of any other on a lean resume, including attempt budgets, receipts and journal. Refresh the source/
 inventory there only after resolving its old workers. A pre-0.36 or pre-schema-5 run is
 refused before any write: notion-dev 1.x finishes it. Never adopt a running marker merely because a heartbeat is
 old: confirm its workers stopped and obtain takeover authority first. Do not auto-stash edits.

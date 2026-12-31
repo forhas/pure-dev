@@ -1,7 +1,5 @@
 # Phases — one ticket, a fresh session per phase
 
-For a build (`--phase build`), and for every review and recording.
-
 ## Which sessions run a ticket
 
 | lane | sessions, in order |
@@ -62,6 +60,5 @@ Non-interactive follows authorized work through completion. When a worker waits 
 follow `workflow.py guide --stage dispatch`; safe yield is not abandonment. For a large paused run,
 prefer a fresh conversation running the phase's own command with the existing runtime path
 (`/notion-dev:work <key>` with its `--phase`); start from resume-view and referenced evidence, not the
-prior chat. Re-issue any required session-bound approval challenge after adoption; this is
-context recovery, never a fresh attempt budget.
+prior chat. Re-issue any required session-bound approval challenge after adoption.
 Never repeat provider writes because a human-readable report is malformed.

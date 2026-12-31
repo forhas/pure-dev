@@ -285,6 +285,14 @@ def lost_claim(store, ticket):
             ": this take-over replaced it. Claim the ticket again, here or there.")
 
 
+def former_run(marker, runtime_path):
+    """The marker of the ticket's run here, or None. A finished one gives way to a new run: its runtime stays."""
+    old = read_json(marker) if marker.exists() else None
+    if old and old.get("state") in ("complete", "dismissed") and Path(old.get("runtime_state") or "").resolve() != Path(runtime_path).resolve():
+        return None
+    return old
+
+
 def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, take_over=False):
     """One claim on GitHub, then the worktree, under a process-death-safe lock. A ticket that may not be
     taken gives `passed: False`, before any Git change."""
@@ -309,7 +317,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
     pending = read_json(preflight_marker)
     require(pending.get("state") == "running", "preflight has already stopped")
     with state_lock(marker.with_suffix(".claim.lock"), 5):
-        old = read_json(marker) if marker.exists() else None
+        old = former_run(marker, runtime_path)
         if old:
             require(resume, "existing run; use explicit resume, never replace its runtime")
             require(old.get("flow") == "lean", "the " + str(old.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
@@ -501,10 +509,11 @@ def remove_worktree(project, worktree):
 def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch, merged=False, take_over=False):
     """Bind the ticket's pull request to its original invocation, including post-cleanup recovery.
 
-    `merged` is looked up on GitHub, never taken from the caller. An open one needs the ticket's claim: one held
-    elsewhere gives `passed: False`, none is made here. A running foreign owner is never stolen.
+    `merged` is looked up on GitHub, never taken from the caller. A run here has the pull request of its own
+    branch only, and a merged one only if the merge came after its start. A ticket held elsewhere gives
+    `passed: False`; an open pull request takes the claim nobody has. A running foreign owner is never stolen.
     """
-    from route import latest, pulls
+    from route import began, latest, pulls
     from ticket_store import Refused, Store
     root = primary(project)
     recorded = {}
@@ -519,15 +528,8 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     identity = supported(read_json(runtime_path))
     require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
     require(pending.get("claude_session"), "recovery needs the actual host session in preflight --session")
-    if merged:
-        found = pulls(root, ticket, branch)
-        request = latest(found, "MERGED")
-        if latest(found, "OPEN") or not request:
-            return {"passed": False, "reason": "%s has no merged pull request from the branch %s%s" % (
-                ticket, branch, ": #%d is still open" % latest(found, "OPEN")["number"] if latest(found, "OPEN") else "")}
-        recorded = {"pr": request["number"], "merge_sha": (request.get("mergeCommit") or {}).get("oid")}
     with state_lock(marker.with_suffix(".claim.lock"), 5):
-        old = read_json(marker) if marker.exists() else None
+        old = former_run(marker, runtime_path)
         if old:
             require(old.get("flow") == "lean" and Path(old["runtime_state"]).resolve() == runtime_path,
                     "resume must retain the original lean runtime")
@@ -538,20 +540,28 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
                     "another session owns this run; resolve ownership before resume")
         require(not Runtime(runtime_path).summary()["end_to_end"]["unaccounted_workers"],
                 "resolve outstanding workers before resuming")
+        if old and old.get("branch") not in (None, branch):
+            return {"passed": False, "reason": "the run of %s here works on branch %s, not on %s" % (ticket, old["branch"], branch)}
+        if merged:
+            found = pulls(root, ticket, branch)
+            still, request = latest(found, "OPEN"), latest(found, "MERGED", began(identity) if old else "")
+            if still or not request:
+                return {"passed": False, "reason": "%s has no merged pull request of this run from the branch %s%s" % (
+                    ticket, branch, ": #%d is still open" % still["number"] if still else "")}
+            recorded = {"pr": request["number"], "merge_sha": (request.get("mergeCommit") or {}).get("oid")}
         worktree = Path(worktree).resolve()
         if not merged:
             require(worktree != root and worktree.is_dir(), "OPEN PR requires its own worktree")
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
             # Each phase is a new host session; a ticket read by an earlier owner is expected here.
             require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
-            store = Store(root)
-            try:
-                store.claim(ticket, identity["run"], take_over)
-            except Refused as error:
-                held = store.claims.get(ticket)
-                elsewhere = bool(held) and (held["machine"], held["checkout"]) != (store.me["machine"], store.me["checkout"])
-                return {"passed": False, "claimed_elsewhere": elsewhere, "reason": str(error) + (
-                    " `/notion-dev:work %s` offers that." % ticket if elsewhere else "")}
+        store = Store(root)
+        try:
+            (store.claim_record if merged else store.claim)(ticket, identity["run"], take_over)
+        except Refused as error:
+            elsewhere = bool(store.claims.get(ticket)) and not is_mine(store, store.claims[ticket])
+            return {"passed": False, "claimed_elsewhere": elsewhere, "reason": str(error) + (
+                " `/notion-dev:work %s` offers that." % ticket if elsewhere else "")}
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:

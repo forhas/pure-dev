@@ -1,8 +1,8 @@
 # Finish a run — review and merge, or record
 
 `/notion-dev:work` reads this file when `route` says `review` (the PR `pr` is open) or `record` (it is
-merged and not everything is recorded). It continues the ticket's run. It does not change requirements, skip review, or authorize deployment. Never override a user's
-no-agent or no-merge instruction.
+merged and not everything is recorded). It does not change requirements, skip review, or authorize
+deployment. Never override a user's no-agent or no-merge instruction.
 Read `${CLAUDE_PLUGIN_ROOT}/references/phases.md` first (adoption, phase ends, questions, waits).
 `--phase review` runs steps 1–4 and stops after a confirmed merge: result `phase-done`, `merge_sha`.
 `--phase review` also reads `${CLAUDE_PLUGIN_ROOT}/references/review-phase.md`.
@@ -43,6 +43,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" resume-pr --project "$REPO_R
 ```
 Add `--merged` to record a merged PR; the script looks the merge up on GitHub, and the worktree may already
 be gone. A session that has just merged its own PR runs `resume-pr --merged` before it runs `ticket` again.
-Exit 1 with `passed: false`: stop with its `reason`. `--take-over` only after the owner said yes to a
-`take-over`. Exit 2: stop. Save the returned marker as RUN_MARKER. Preserve the original
+Exit 1: stop with its `reason`. `--take-over` only after the owner said yes to a `take-over`, open or
+merged. Exit 2: stop. Save the returned marker as RUN_MARKER. Preserve the original
 runtime and invocation identity.

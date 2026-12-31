@@ -746,30 +746,33 @@ class Store:
         key, held = ticket["key"], self.claims.get(ticket["key"])
         self.taking, self.claims_stale = (ticket["number"], str(run)), True     # `_taken` needs the claims as they are then
         if not (held and ticket["claim"]["mine"]):
-            claim = dict(self.me, run=str(run), at=model._stamp(self.now()))
-            # The former claim as parent makes GitHub refuse the update if that claim was replaced meanwhile.
-            message = json.dumps(claim, ensure_ascii=False, sort_keys=True)
-            sha = self._write("POST", "git/commits", {
-                "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
-            self.commits[sha] = message
-            self.own.add(sha)
-            before, self.landed = self.landed, None
-            try:
-                if held:
-                    self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
-                else:
-                    self._write("POST", "git/refs", {"ref": "refs/" + CLAIMS + key, "sha": sha})
-                self.landed = True
-            except Rejected as error:
-                self.landed = before
-                if error.status != 422:
-                    raise
-                raise Raced("%s was taken by another machine at the same moment" % key)
-            held = dict(claim, sha=sha)
+            held = self._hold(key, held, dict(self.me, run=str(run), at=model._stamp(self.now())))
         self._patch(ticket, **self._opening(ticket))
         self._unlabel(ticket, "delivered")
         self._label(ticket, "in progress")
         self._comment(ticket, "claim", held["sha"], "In progress on %s since %s." % (held["machine"], held["at"]))
+
+    def _hold(self, key, held, claim):
+        """Makes `claim` the ticket's claim, in place of the one that was seen."""
+        # The former claim as parent makes GitHub refuse the update if that claim was replaced meanwhile.
+        message = json.dumps(claim, ensure_ascii=False, sort_keys=True)
+        sha = self._write("POST", "git/commits", {
+            "message": message, "tree": EMPTY_TREE, "parents": [held["sha"]] if held else []})["sha"]
+        self.commits[sha] = message
+        self.own.add(sha)
+        before, self.landed = self.landed, None
+        try:
+            if held:
+                self._write("PATCH", "git/refs/" + CLAIMS + key, {"sha": sha, "force": False})
+            else:
+                self._write("POST", "git/refs", {"ref": "refs/" + CLAIMS + key, "sha": sha})
+            self.landed = True
+        except Rejected as error:
+            self.landed = before
+            if error.status != 422:
+                raise
+            raise Raced("%s was taken by another machine at the same moment" % key)
+        return dict(claim, sha=sha)
 
     def _taken(self, number):
         """What was read back: the ticket may have been closed, changed or taken over meanwhile."""
@@ -1370,6 +1373,20 @@ class Store:
             self._open(ticket)
             self._take(ticket, run, take_over)
             return Done([ticket["number"]], check=lambda: self._taken(ticket["number"]))
+        return self._run(attempt)
+
+    def claim_record(self, key, run, take_over=False):
+        """For recording a merged pull request: takes over the claim of a machine that is gone, in every state of
+        the ticket, and changes nothing else. The time stays: the merge came after it."""
+        def attempt():
+            ticket = self._subject(key)
+            held = self.claims.get(ticket["key"])
+            if held and not ticket["claim"]["mine"]:
+                if not (take_over and held["sha"] == self.first[2].get(ticket["key"], {}).get("sha")):
+                    raise Refused(self._elsewhere(ticket, held) + ": go on there, or take it over.")
+                self.claims_stale = True
+                self._hold(ticket["key"], held, dict(self.me, run=str(run), at=held["at"]))
+            return Done([ticket["number"]])
         return self._run(attempt)
 
     def release(self, key):
