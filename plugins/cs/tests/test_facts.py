@@ -179,6 +179,14 @@ class ReadingTest(FactsCase):
         self.assertEqual(cut["sources"], [])
         self.assertIn("%d of 9 messages or threads from Client mail (read back to 2026-12-%02d)" % (9 - len(kept), 10 - len(kept)), cut["notes"][0])
 
+    def test_items_without_a_time(self):
+        """The lines of a source without a `review` command."""
+        found = copy.deepcopy(self.found)
+        found["items"] = [dict(found["items"][0], id="src:0:%d" % n, time="", text="t" * 30000) for n in range(9)]
+        self.assertEqual(facts.for_prompt(dict(found, items=found["items"][:1]))[1]["notes"], [])
+        notes = facts.for_prompt(found)[1]["notes"]
+        self.assertRegex(notes[0], r"\d of 9 messages or threads from Client mail were left out")
+
     def test_resolved_tickets_go_before_mail_and_sessions(self):
         big = copy.deepcopy(self.found)
         ticket = big["tickets"][0]
