@@ -22,6 +22,7 @@ import card
 import ticket_model as model
 
 GH_SECONDS = 20
+BOARD_SECONDS = 45         # for the whole ticket list: `cs` waits 90 s for all the facts, the sources take up to 60
 SOURCE_SECONDS = 60
 SOURCE_DAYS = 30           # how far back a review reads the sources, whatever the last look
 SOURCE_CHARS = 150000      # of all sources together, newest first
@@ -45,7 +46,7 @@ SHAPE = {
     "items": {"id": str, "source": str, "state": str, "time": str, "people": str, "subject": str, "text": str,
               "link": str},
 }
-OPTIONAL = {"tickets": {"text": str}}
+OPTIONAL = {"tickets": {"text": str, "text_sha": str}}
 
 
 def read_board(root):
@@ -56,7 +57,7 @@ def read_board(root):
     if stop:
         return None, {}, [stop]
     store = Store(root)
-    store.github.budget = GH_SECONDS         # `cs` waits 90 s for everything
+    store.github.deadline = time.monotonic() + BOARD_SECONDS
     try:
         board = store.load()
     except Exception as error:               # whatever it was, the last list is better than none
@@ -77,7 +78,8 @@ def ticket_rows(board, texts):
         found.append({"id": "ticket:" + name, "key": name, "title": row["title"], "status": row["stage"],
                       "resolved": not row["open"], "epic": row["epic"], "url": row["url"],
                       "claimed": row["open"] and (row["stage"] == "in-progress" or bool(row["claim"])),
-                      "blocked": card.clean(card.why_not(row, board)) if row["open"] else ""})
+                      "blocked": card.clean(card.why_not(row, board)) if row["open"] else "",
+                      "text_sha": row["text_sha"]})
         if row["number"] in told:
             found[-1]["text"] = texts[row["number"]][:share]
     return found
@@ -128,15 +130,13 @@ def pull_requests(root, items):
         if item["kind"] != "ticket-run" or not item.get("resume"):
             continue
         marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (item["ticket"] + ".json")) or {}
-        branch = marker.get("branch")
-        if isinstance(branch, str) and branch:
-            found = ask("list", "--state", "all", "--head", branch, "--limit", "1")
-            if found:
-                of_run[item["ticket"]] = found[0]
+        found = align.pull_of(root, marker.get("branch"), end)
+        if found:
+            of_run[item["ticket"]] = found
     return prs, of_run
 
 
-def run_rows(items, of_run, resolved_keys):
+def run_rows(root, items, of_run, resolved_keys):
     rows = []
     for item in items:
         key = item.get("ticket") or item.get("epic")
@@ -146,7 +146,7 @@ def run_rows(items, of_run, resolved_keys):
                      "phase": str(item.get("phase") or ""), "age_days": item.get("age_days") or 0,
                      "live": item["kind"] != "leftover-worktree" and not item.get("resume"),
                      "pr": pr.get("number") or 0, "pr_merged": merged,
-                     "clearable": item["kind"] == "ticket-run" and merged and key in resolved_keys})
+                     "clearable": item["kind"] == "ticket-run" and not align.left_of(root, key, merged, key in resolved_keys)})
     return list({r["id"]: r for r in reversed(rows)}.values())[::-1]      # one row per key, the first kept
 
 
@@ -194,7 +194,7 @@ def facts(root, since, now=None):
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     return {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,
-            "runs": run_rows(items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
+            "runs": run_rows(root, items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
             "items": slow["sources"][0],
             "done": [r["text"] for r in slow["done"] + card.closed_since(board, since) if r["tag"] == "fact"],
             "warnings": warnings, "prompts": dict(PROMPTS), "apply": dict(APPLY)}

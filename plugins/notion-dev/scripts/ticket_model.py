@@ -602,6 +602,7 @@ def board(tickets, activity, now):
         plan, work = goal(ticket["body"], inside, same), [row for row in inside if not row["is_epic"]]
         epics.append({
             "key": ticket["key"], "title": ticket["title"], "goal": plan["goal"], "done_when": plan["done_when"],
+            "goal_state": plan["state"], "goal_errors": plan["errors"],
             "order": ticket["order"], "done": sum(row["stage"] in DONE for row in work),
             "total": sum(row["stage"] != "dropped" for row in work),
             "active": ticket["open"] and any(_active(row, now) for row in work),
@@ -634,7 +635,7 @@ def _start_next(rows, epics):
         return (not row["pinned"], -waiting.get(row["key"], 0)) + place + (_number(row["key"]),)
 
     found, last = [], {}
-    for row in sorted((r for r in rows if r["stage"] == "can-start" and not r["problem"] and not _elsewhere(r)),
+    for row in sorted((r for r in rows if r["stage"] == "can-start" and not r["problem"] and not r["claim"]),
                       key=rank):
         epic, count = by_key.get(row["epic"]), waiting.get(row["key"], 0)
         if row["pinned"]:

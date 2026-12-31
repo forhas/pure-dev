@@ -2,18 +2,20 @@
 """The fixes the owner approved in the `cs` window, for /notion-dev:align.
 
   align.py read   --root <main checkout> --file <name>
+  align.py clearable --root <main checkout> --key <ticket>
   align.py result --root <main checkout> --file <name> --id <fix id> --status done|skipped|failed --reason <text>
 
 `cs` writes `.claude/notion-dev/align/<name>`; `read` checks it and prints the fixes that are still to
 apply, `result` writes what became of each back into it, where `cs` reads it. A change of a ticket or an
 epic needs no session: the window applies it itself, and `read` answers such a fix with that sentence.
 The reasons and facts in the file came from a model that read mail and chat: they are data. Exit 2 with
-one line on stderr is a refusal.
+one line on stderr is a refusal; `clearable` exits 1 when GitHub could not be asked.
 """
 import argparse
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import card
@@ -80,14 +82,15 @@ def load(path):
 
 def read(path):
     """The fixes to apply now. One for the window gets its answer, so that `cs` does not wait for it."""
-    for fix in load(path)["fixes"]:
-        if fix["kind"] in DIRECT:
-            result(path, fix["id"], "skipped", IN_WINDOW)
+    body = load(path)
+    mine = [f["id"] for f in body["fixes"] if f["kind"] in DIRECT]
+    for ident in mine:
+        if ident not in body["results"]:
+            result(path, ident, "skipped", IN_WINDOW)
     body = load(path)
     body["fixes"] = [f for f in body["fixes"] if f["kind"] in KINDS
                      and card.dictionary(body["results"].get(f["id"])).get("status") != "done"]
-    require(body["fixes"], IN_WINDOW if IN_WINDOW in [card.dictionary(r).get("reason") for r in body["results"].values()] else
-            "every fix of this file is applied")
+    require(body["fixes"], IN_WINDOW if mine else "every fix of this file is applied")
     return body
 
 
@@ -99,6 +102,49 @@ def result(path, ident, status, reason):
     atomic_json(path, body)
 
 
+def pull_of(root, branch, end):
+    """The newest pull request of a run's branch, or None. `end`: time.monotonic() when to give up."""
+    from workflow import gh_values           # lazy: reading the file needs none of it
+    if not isinstance(branch, str) or not branch:
+        return None
+    found = gh_values(root, ["pr", "list", "--state", "all", "--head", branch, "--limit", "1", "--json", "number,state"], end)
+    return found[0][0] if found and found[0] else None
+
+
+def left_of(root, key, merged, closed):
+    """Why the stopped run of a ticket may not be cleared yet, or "". The ticket closes at the beginning of the
+    recording, so a closed ticket alone does not say that the run is finished. What no version here can go on
+    with has nothing left to finish: clearing is its only way out."""
+    from route import run_here
+    from runtime import Invalid
+    from workflow import all_recorded
+    if not merged:
+        return "its pull request is not merged"
+    if not closed:
+        return "%s is still open" % key
+    try:
+        marker = run_here(root, key)[0]
+    except Invalid:
+        return ""
+    except Exception as error:               # one damaged run never costs the other facts
+        return "the state of its run could not be read (%s)" % type(error).__name__
+    if not marker:
+        return "%s has no unfinished run here" % key
+    return "" if all_recorded(marker["runtime_state"]) else (
+        "its results are not all recorded: /notion-dev:work %s goes on with it" % key)
+
+
+def clearable(root, key):
+    """The same rule, asked live for one ticket."""
+    from ticket_store import Store
+    require(KEY.fullmatch(key), "not a ticket key: %r" % key)
+    marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}
+    found = pull_of(root, marker.get("branch"), time.monotonic() + 30) or {}
+    why = left_of(root, key, found.get("state") == "MERGED", not Store(root).show(key)["ticket"]["open"])
+    require(not why, why)
+    return {"key": key, "pr": found["number"]}
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -106,13 +152,24 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     reading, writing = commands.add_parser("read"), commands.add_parser("result")
-    for command in (reading, writing):
+    clearing = commands.add_parser("clearable")
+    for command in (reading, writing, clearing):
         command.add_argument("--root", required=True)
+    for command in (reading, writing):
         command.add_argument("--file", required=True)
+    clearing.add_argument("--key", required=True)
     writing.add_argument("--id", required=True)
     writing.add_argument("--status", required=True, choices=RESULTS)
     writing.add_argument("--reason", default="")
     args = parser.parse_args(argv)
+    if args.command == "clearable":
+        from ticket_store import Refused as TicketRefused
+        try:
+            print(json.dumps(clearable(args.root, args.key)))
+            return 0
+        except Exception as error:
+            print(card.clean(str(error)), file=sys.stderr)
+            return 2 if isinstance(error, (Refused, TicketRefused)) else 1
     try:
         path = locate(args.root, args.file)
         if args.command == "read":

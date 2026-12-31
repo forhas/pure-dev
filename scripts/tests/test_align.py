@@ -57,6 +57,13 @@ class FileTests(Repo):
             self.file(body([fix]))
             self.assertEqual(self.cli("read", "--file", NAME), (2, "", "this is applied in the window\n"))
 
+    def test_an_earlier_result_of_a_window_fix_stays(self):
+        old = {"status": "done", "reason": "moved in the window"}
+        path = self.file(body(DIRECT + FIXES, results={"a1": old}))
+        self.cli("read", "--file", NAME)
+        results = json.loads(path.read_text(encoding="utf-8"))["results"]
+        self.assertEqual((results["a1"], results["a2"]["status"]), (old, "skipped"))
+
     def test_read_leaves_out_what_is_done(self):
         self.file(body(results={"a3": {"status": "done", "reason": ""}, "a4": {"status": "failed", "reason": "x"}}))
         self.assertEqual([f["id"] for f in json.loads(self.cli("read", "--file", NAME)[1])["fixes"]], ["a4"])

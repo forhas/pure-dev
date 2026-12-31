@@ -381,16 +381,24 @@ def work_of(row):
 
 
 def why_not(row, board):
-    """The Board's reason why this open ticket cannot be taken now, "" if it can. A wait also says how far the
-    other ticket is: the next step can be somebody else's merge."""
-    why = model._why_not(row)
-    if not why:
-        return ""
-    if row["stage"] == "in-progress" and row["claim"] and not row["problem"]:
-        return "in progress " + work_of(row)
+    """The Board's reason why this open ticket cannot be taken now, "" if it can or simply goes on here. Work that
+    is going on never hides another reason, and a wait also says how far the other ticket is: the next step can be
+    somebody else's merge."""
+    running, claim = row["stage"] == "in-progress", row["claim"]
+    fine = running and row["accepted"] == "yes" and not row["problem"]
+    why = "" if fine else model._why_not(dict(row, claim=None))
+    if (running or claim) and not (fine and claim and claim["mine"]):
+        why = "; ".join(filter(None, [why, "in progress%s %s" % ("" if claim else ", but", work_of(row))]))
     waits = {blocker["key"] for blocker in row["waits_for"] if blocker["open"]} if row["stage"] == "blocked" else ()
-    return "; ".join([why] + ["%s is in progress %s" % (other["key"], work_of(other)) for other in board["tickets"]
+    return "; ".join(([why] if why else []) + ["%s is in progress %s" % (other["key"], work_of(other)) for other in board["tickets"]
                               if other["key"] in waits and other["stage"] == "in-progress" and other["claim"]])
+
+
+def unreadable(epic):
+    """What is wrong with an epic's "Done when" list, or "": what is not read must not look done."""
+    errors = epic.get("goal_errors") or []      # a list saved by an older version has none
+    lines = [error.split("item: ", 1)[1] for error in errors if "item: " in error]
+    return "Done when has lines that cannot be read: " + "; ".join(lines) if lines else "Done when has no items" if errors else ""
 
 
 def plan_of(epic, board):
@@ -400,6 +408,7 @@ def plan_of(epic, board):
     starts = [entry for entry in board["start_next"] if entry["key"] in epic["order"]]
     return (["Goal: " + epic["goal"]] if epic["goal"] else []) + [
         "%d of %d tickets are done." % (epic["done"], epic["total"])] + (
+        [unreadable(epic)] if unreadable(epic) else []) + (
         ["Done when, still open: " + ", ".join(left)] if left else []) + (
         ["Can start, in this order: " + ", ".join(entry["key"] for entry in starts)] if starts else [])
 
@@ -418,23 +427,25 @@ def ticket_sections(root, now):
     stale = synced is None or now - synced > timedelta(days=STALE_DAYS)
     rows, reasons = [r for r in once(board["tickets"]) if r["open"]], {e["key"]: e["reason"] for e in board["start_next"]}
 
-    def text(row, more):
+    def text(row, more, warn=False):
         return line("[%s] %s%s" % (name_of(row), row["title"], " \u2014 " + " ".join(more.split()) if more else ""),
-                    "warn" if row["problem"] else "stale" if stale else "fact", row["url"])
+                    "warn" if warn or row["problem"] else "stale" if stale else "fact", row["url"])
 
     tickets = [r for r in rows if not r["is_epic"]]
     places = {key: place for place, key in enumerate(reasons)}
-    going = [r for r in tickets if r["stage"] == "in-progress"]
+    # A claim is work that has begun, also when the label is missing.
+    going = [r for r in tickets if r["stage"] == "in-progress" or r["stage"] == "can-start" and r["claim"] and not r["problem"]]
     asked = [r for r in tickets if r["stage"] == "to-decide"]
     ready = sorted((r for r in tickets if r["key"] in reasons), key=lambda r: places[r["key"]])
-    held = [r for r in tickets if r["stage"] not in ("in-progress", "to-decide") and r["key"] not in reasons]
+    held = [r for r in tickets if r not in going + asked + ready]
     plans = {e["key"]: e for e in board["epics"]}
     epics = [text(r, "; ".join(filter(None, ["%d of %d done" % (plans[r["key"]]["done"], plans[r["key"]]["total"]),
-                                             plans[r["key"]]["goal"], r["problem"]]))) for r in rows if r["is_epic"]]
+                                             unreadable(plans[r["key"]]), plans[r["key"]]["goal"], r["problem"]])),
+                  bool(unreadable(plans[r["key"]]))) for r in rows if r["is_epic"]]
     found = [section(title, capped(lines, GROUP_LINES)) for title, lines in (
         ("Look at", [line(nudge["text"], "warn", nudge["key"]) for nudge in board["nudges"]]),
         ("Epics", epics),
-        ("In progress", [text(r, "; ".join(filter(None, [work_of(r), r["problem"]]))) for r in going]),
+        ("In progress", [text(r, why_not(r, board) or work_of(r), r["accepted"] != "yes") for r in going]),
         ("To decide", [text(r, why_not(r, board)) for r in asked]),
         ("Start next", [text(r, reasons[r["key"]]) for r in ready]),
         ("Cannot start", [text(r, why_not(r, board)) for r in held])) if lines]

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -15,6 +16,9 @@ import facts_card
 import fake_github
 import setup_project
 import ticket_model
+from ticket_store import Store
+import github
+import runtime
 
 FIXTURE = ROOT / "scripts/fixtures/card/facts.json"
 FAKE_GH = ROOT / "scripts/tests/fake_gh.py"
@@ -100,12 +104,15 @@ class FactsTests(FactsRepo):
         self.add("STO-11", body="## Open questions\n- Which?\n")
         self.add("STO-12")
         self.add("STO-12")
+        self.add("STO-14")
+        self.add("STO-15", body="## On hold\nDana is away.\n", labels=["on hold"])
+        self.add("STO-16")
         self.add("", "An old issue", accept=False, state="closed", reason="completed")
         with self.github.edit() as state:
-            commit = "c" * 40
-            state["commits"][commit] = {"message": json.dumps({"machine": "laptop", "checkout": "x", "run": "r1", "at": "2026-12-30T09:00:00Z"}),
-                                        "tree": "t", "parents": []}
-            state["refs"]["refs/notion-dev/claims/STO-4"] = commit
+            for commit, claimed, claim in (("c" * 40, ("STO-4", "STO-16"), {"machine": "laptop", "checkout": "x"}),
+                                           ("d" * 40, ("STO-14", "STO-15"), Store(self.root).me)):
+                state["commits"][commit] = {"message": json.dumps(dict(claim, run="r1", at="2026-12-30T09:00:00Z")), "tree": "t", "parents": []}
+                state["refs"].update({"refs/notion-dev/claims/" + key: commit for key in claimed})
         body = self.facts()
         work = "in progress on laptop since 2026-12-30T09:00:00Z, pull request #31"
         self.assertEqual({t["key"]: (t["status"], t["resolved"], t["claimed"], t["blocked"]) for t in body["tickets"]}, {
@@ -119,7 +126,10 @@ class FactsTests(FactsRepo):
             "STO-9": ("to-decide", False, False, "its text changed since you accepted it"),
             "STO-10": ("dropped", True, False, ""),
             "STO-11": ("needs-detail", False, False, "it has 1 open question"),
-            "STO-12": ("can-start", False, False, "2 issues have the number STO-12.")})
+            "STO-12": ("can-start", False, False, "2 issues have the number STO-12."),
+            "STO-14": ("can-start", False, True, "in progress on this machine"),
+            "STO-15": ("on-hold", False, True, "on hold: Dana is away.; in progress on this machine"),
+            "STO-16": ("can-start", False, True, "in progress on laptop since 2026-12-30T09:00:00Z")})
         # `cs` starts a ticket that is not resolved, claimed or blocked: exactly those the Board starts next.
         self.assertEqual([t["key"] for t in body["tickets"] if not (t["resolved"] or t["claimed"] or t["blocked"])],
                          [e["key"] for e in card.saved_board(self.root)["start_next"]])
@@ -140,6 +150,40 @@ class FactsTests(FactsRepo):
                          {"STO-1": long[:1000], "STO-2": None, "STO-3": None, "STO-4": "Short."})
         with mock.patch.object(facts_card, "TEXT_CHARS", 300):
             self.assertEqual([len(t.get("text", "")) for t in self.facts()["tickets"]], [150, 0, 0, 6])
+
+    def test_the_print_of_a_text_is_the_same_from_the_saved_list_and_beside_more_tickets(self):
+        number = self.add("STO-1", body="x" * 200)
+        shas = lambda: {t["key"]: t["text_sha"] for t in self.facts()["tickets"]}
+        with mock.patch.object(facts_card, "TEXT_CHARS", 300):
+            first = shas()
+            self.add("STO-2", body="y" * 200)
+            self.assertEqual(shas()["STO-1"], first["STO-1"])
+        self.github.signed_out = True
+        self.assertEqual(shas()["STO-1"], first["STO-1"])
+        self.github.signed_out = False
+        with self.github.edit() as state:
+            state["issues"][str(number)]["body"] = "x" * 1500 + "new"
+        self.assertNotEqual(shas()["STO-1"], first["STO-1"])
+
+    def test_an_epic_whose_list_cannot_be_read_does_not_look_finished(self):
+        epic = self.add("STO-1", body="## Goal\nSell.\n\nDone when:\n- STO-9 is done\n", labels=["epic"])
+        self.add("STO-2", state="closed", reason="completed", parent=epic)
+        self.assertIn("Done when has lines that cannot be read: - STO-9 is done", self.facts()["epics"][0]["next"])
+
+    def test_one_deadline_for_the_whole_load(self):
+        self.add("STO-1", labels=["in progress"])
+        self.facts()
+        real = github.GitHub._once
+
+        def slow(gh, *args):
+            time.sleep(0.3)
+            return real(gh, *args)
+        with mock.patch.object(facts_card, "BOARD_SECONDS", 0.5), mock.patch.object(github.GitHub, "_once", slow):
+            before = len(self.github.calls)
+            body = self.facts()
+        self.assertLessEqual(len(self.github.calls) - before, 2)
+        self.assertEqual([t["key"] for t in body["tickets"]], ["STO-1"])
+        self.assertIn("in time", body["warnings"][0])
 
     def test_a_closed_epic_tells_no_plan(self):
         write(self.root / "knowledge/epic/STO-1-x.md", BRIEF)
@@ -197,6 +241,45 @@ class FactsTests(FactsRepo):
         self.assertEqual({k: (r["pr"], r["pr_merged"], r["clearable"]) for k, r in runs.items()},
                          {"STO-1": (1, True, True), "STO-2": (2, True, False),
                           "STO-3": (3, False, False), "STO-4": (4, False, False)})
+
+    def recording(self, key, outcomes):
+        """A stopped run whose pull request is merged; `outcomes`: its journal, or None before anything was planned."""
+        folder = self.root / ".claude/notion-dev/runtime" / key
+        self.marker(key, state="stopped", phase="record", heartbeat=iso(5000), branch="ticket/" + key, flow="lean",
+                    runtime_state=str(folder / "state.json"))
+        rows = [{"operation": "%s:r1:%s" % (key, kind), "kind": kind, "target": "t", "data_sha256": "s", "outcome": outcome,
+                 "provider_id": None} for kind, outcome in (outcomes or {}).items()]
+        write(folder / "state.json", json.dumps({"schema": runtime.SCHEMA, "run": "r1", "ticket": key, "record_journal": rows}))
+        if outcomes is not None:
+            write(folder / "record/plan.json", json.dumps(rows))
+
+    def test_a_run_is_clearable_only_when_all_of_it_is_recorded(self):
+        kinds = ("ticket-status", "ticket-resolution", "epic-record", "cleanup", "knowledge-delta", "post-merge-hooks", "epic-brief")
+        done = dict.fromkeys(kinds, "confirmed")
+        cases = {"STO-1": done, "STO-2": dict(done, cleanup="planned"), "STO-3": dict(done, **{"knowledge-delta": "planned"}),
+                 "STO-4": None, "STO-5": done}
+        for key, outcomes in cases.items():
+            self.add(key, state="closed", reason="not_planned" if key == "STO-5" else "completed")
+            self.recording(key, outcomes)
+        self.world(prs=[{"number": int(key[4:]), "title": "x", "state": "MERGED", "headRefName": "ticket/" + key, "isDraft": False,
+                         "url": ""} for key in cases])
+        before = sorted(str(p) for p in self.root.rglob("*.json"))
+        clear = {r["key"]: r["clearable"] for r in self.facts()["runs"]}
+        self.assertEqual(clear, {"STO-1": True, "STO-2": False, "STO-3": False, "STO-4": False, "STO-5": True})
+        self.assertEqual([p for p in sorted(str(p) for p in self.root.rglob("*.json")) if p not in before and "tickets.json" not in p], [])
+        for key, free in clear.items():     # the same answer for align, asked live
+            done = subprocess.run([sys.executable, str(SCRIPTS / "align.py"), "clearable", "--root", str(self.root), "--key", key],
+                                  capture_output=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0 if free else 2, done.stderr)
+            if free:
+                self.assertEqual(json.loads(done.stdout), {"key": key, "pr": int(key[4:])})
+            else:
+                self.assertIn("not all recorded", done.stderr)
+        self.github.signed_out = True
+        done = subprocess.run([sys.executable, str(SCRIPTS / "align.py"), "clearable", "--root", str(self.root), "--key", "STO-1"],
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("not signed in", done.stderr)
 
     def test_open_prs_are_listed(self):
         self.world(prs=[{"number": 193, "title": "Lock", "state": "OPEN", "isDraft": True, "headRefName": "b", "url": "https://x/193"},

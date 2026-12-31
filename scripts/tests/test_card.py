@@ -456,12 +456,50 @@ class TicketTests(Repo):
         self.assertIn('Everything under "Done when" of STO-1 is done. Close it?', look)
         self.assertEqual(found, {
             "Epics": ["[STO-1] Shop \u2014 1 of 3 done; Sell."],
-            "In progress": ["[STO-5] Rounding \u2014 on laptop since 2026-12-30T09:00:00Z"],
+            "In progress": ["[STO-5] Rounding \u2014 in progress on laptop since 2026-12-30T09:00:00Z"],
             "To decide": ["[#9] Typed on GitHub \u2014 it has no number yet", "[STO-8] Changed \u2014 not accepted yet"],
             "Start next": ["[STO-10] Pinned \u2014 Pinned", "[STO-3] Prices \u2014 Next in STO-1, which has 2 tickets left"],
             "Cannot start": ["[STO-4] Sums \u2014 waits for STO-5; STO-5 is in progress on laptop since 2026-12-30T09:00:00Z",
                              "[STO-6] Logo \u2014 on hold: Dana is away.", "[STO-7] Fonts \u2014 it has 1 open question",
                              "[STO-11] Twice \u2014 2 issues have the number STO-11."]})
+
+    def test_a_running_ticket_with_other_text_says_both(self):
+        claims = {"STO-%d" % n: {"machine": "desk" if n < 3 else "laptop", "checkout": "here" if n < 3 else "there", "run": "r",
+                                 "at": "2026-12-30T09:00:00Z"} for n in range(1, 5)}
+        changed = lambda n: issue(n, "[STO-%d] T" % n, labels=["in progress"])
+        nodes = [changed(1), issue(2, "[STO-2] T", labels=["in progress"], accept=False), changed(3),
+                 issue(4, "[STO-4] T", labels=["in progress"], accept=False), changed(5), issue(6, "[STO-6] T", labels=["in progress"])]
+        for node in (nodes[0], nodes[2], nodes[4]):
+            node["body"] = "Sell more."
+        self.tickets_file(*nodes, claims=claims)
+        [group] = [s for s in card.ticket_sections(self.root, datetime.now(timezone.utc)) if s["title"] == "In progress"]
+        there = "in progress on laptop since 2026-12-30T09:00:00Z"
+        self.assertEqual([(l["text"].split(" \u2014 ")[1], l["tag"]) for l in group["lines"]], [
+            ("its text changed since you accepted it; in progress on this machine", "warn"),
+            ("not accepted yet; in progress on this machine", "warn"),
+            ("its text changed since you accepted it; " + there, "warn"), ("not accepted yet; " + there, "warn"),
+            ("its text changed since you accepted it; in progress, but no machine holds it", "warn"),
+            ("in progress, but no machine holds it", "fact")])
+
+    def test_a_claim_without_the_label_is_named(self):
+        here = {"machine": "desk", "checkout": "here", "run": "r", "at": "2026-12-30T09:00:00Z"}
+        self.tickets_file(issue(1, "[STO-1] Ready"), issue(2, "[STO-2] Held", labels=["on hold"]), issue(3, "[STO-3] Free"),
+                          claims={"STO-1": here, "STO-2": here})
+        found = self.groups()
+        self.assertEqual(found["In progress"], ["[STO-1] Ready \u2014 in progress on this machine"])
+        self.assertEqual(found["Cannot start"], ["[STO-2] Held \u2014 on hold; in progress on this machine"])
+        self.assertEqual([l[:7] for l in found["Start next"]], ["[STO-3]"])
+
+    def test_a_done_when_list_that_cannot_be_read_is_named(self):
+        self.tickets_file(issue(1, "[STO-1] A", "## Goal\nSell.\n\nDone when:\n- STO-9 is done\n- [STO-3] resolved\n", ["epic"]),
+                          issue(2, "[STO-2] B", "## Goal\nSell.\n\nDone when:\n", ["epic"]), closed(3, "[STO-3] C", parent=1))
+        [group] = [s for s in card.ticket_sections(self.root, datetime.now(timezone.utc)) if s["title"] == "Epics"]
+        self.assertEqual([(l["text"], l["tag"]) for l in group["lines"]], [
+            ("[STO-1] A \u2014 1 of 1 done; Done when has lines that cannot be read: - STO-9 is done; Sell.", "warn"),
+            ("[STO-2] B \u2014 0 of 0 done; Done when has no items; Sell.", "warn")])
+        board = card.saved_board(self.root)
+        self.assertEqual([e["goal_state"] for e in board["epics"]], ["invalid", "invalid"])
+        self.assertIn("Done when has lines that cannot be read: - STO-9 is done", card.plan_of(board["epics"][0], board))
 
     def test_a_group_is_short(self):
         self.tickets_file(*[issue(n, "[STO-%d] T" % n) for n in range(1, 16)])

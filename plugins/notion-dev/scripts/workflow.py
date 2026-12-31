@@ -1376,13 +1376,28 @@ BEST_EFFORT_RECORD = frozenset({"knowledge-delta", "epic-brief"})
 
 
 def record_summary(state):
-    from ticket_store import NOT_TICKED
     path = Path(state).resolve()
+    with Runtime(path).transaction() as data:
+        result = recorded(path, data)
+    atomic_json(path.parent / "record-result.json", result)
+    return result
+
+
+def all_recorded(state):
+    """Whether nothing of a run's recording is left, best-effort operations included. It only reads."""
+    path = Path(state).resolve()
+    try:
+        return not recorded(path, read_json(path))["unresolved"]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):      # Invalid is a ValueError: nothing planned, or not all of it
+        return False
+
+
+def recorded(path, data):
+    from ticket_store import NOT_TICKED
     plan = read_json(path.parent / "record/plan.json")
     require(isinstance(plan, list) and plan, "record operation plan missing")
-    with Runtime(path).transaction() as data:
-        latest = {entry["operation"]: entry for entry in data["record_journal"]}
-        child_sets = data.get("record_child_sets", {})
+    latest = {entry["operation"]: entry for entry in data["record_journal"]}
+    child_sets = data.get("record_child_sets", {})
     outcomes = {}
     for operation in plan:
         receipt = latest.get(operation["operation"], {})
@@ -1420,12 +1435,10 @@ def record_summary(state):
             unresolved.append(operation["operation"])
     blocking = [k for k in unresolved if record_kind(k, kinds) not in BEST_EFFORT_RECORD]
     fields["ISSUES"] = ", ".join(unresolved) if unresolved else "none"
-    result = {"record": fields, "passed": not blocking, "unresolved": unresolved,
-              "blocking_unresolved": blocking,
-              "best_effort_unresolved": [k for k in unresolved if k not in blocking],
-              "report": "RECORD:\n" + "\n".join(k + ": " + v for k, v in fields.items())}
-    atomic_json(path.parent / "record-result.json", result)
-    return result
+    return {"record": fields, "passed": not blocking, "unresolved": unresolved,
+            "blocking_unresolved": blocking,
+            "best_effort_unresolved": [k for k in unresolved if k not in blocking],
+            "report": "RECORD:\n" + "\n".join(k + ": " + v for k, v in fields.items())}
 
 
 def fact_route(state, worker, own_epic, interactive, output):

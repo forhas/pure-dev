@@ -26,6 +26,10 @@ assert_present "facts go through new-info's \`--offer\` card" "$A" 1 "$L" 'segme
 assert_present "a run is cleared only by \`dismiss-run\` with its merged PR" "$A" 1 "$L" \
   'scripts/workflow[.]py" dismiss-run --project <main> --ticket <key> --pr <number> '
 
+assert_order "a run is cleared only after \`clearable\` said so" "$A" 1 "$L" \
+  "the rule" 'scripts/align[.]py" clearable --root <main> --key <key>$' \
+  "dismiss-run" 'scripts/workflow[.]py" dismiss-run '
+
 echo "== every kind of fix has one rule =="
 KINDS=$(cd plugins/notion-dev/scripts && "$PY" -c 'import align; print(" ".join(sorted(align.KINDS)))' | tr -d '\r')
 [ -n "$KINDS" ] || bad "align.py names its kinds of fixes"

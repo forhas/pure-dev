@@ -54,6 +54,7 @@ def limited(headers):
 class GitHub:
     def __init__(self, repo, project, budget=60):
         self.repo, self.project, self.budget = repo, project, budget
+        self.deadline = None        # time.monotonic() after which no call goes on, however many there are
 
     def rest(self, method, path, body=None):
         """One request; a GET of a list follows every further page. None for an empty reply."""
@@ -100,6 +101,10 @@ class GitHub:
     def _call(self, method, endpoint, body, read):
         """A read gets three attempts. A change gets one: its reply may be all that was lost."""
         end = time.monotonic() + self.budget
+        if self.deadline is not None:
+            end = min(end, self.deadline)
+            if end <= time.monotonic():
+                raise Unavailable("GitHub did not answer everything in time (network)")
         for pause in (PAUSES if read else ()) + (None,):
             try:
                 return self._once(method, endpoint, body, end - time.monotonic())
@@ -120,7 +125,7 @@ class GitHub:
         try:
             done = subprocess.run(command + ["--input", "-"], cwd=str(self.project),
                                   input="" if body is None else json.dumps(body), capture_output=True,
-                                  encoding="utf-8", errors="replace", timeout=max(1, min(60, left)))
+                                  encoding="utf-8", errors="replace", timeout=max(0.1, min(60, left)))
         except subprocess.TimeoutExpired:
             raise Broken("GitHub did not answer in time (network): check the connection and try again")
         except OSError:

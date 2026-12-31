@@ -52,6 +52,12 @@ class TransportTest(Base):
             self.assertEqual(["--input", "-"], argv[-2:])
             self.assertFalse([part for part in argv if "שלום" in part or "quoted" in part])
 
+    def test_no_call_starts_after_the_deadline(self):
+        self.gh.deadline = github.time.monotonic() - 1
+        with self.assertRaisesRegex(github.Unavailable, "in time"):
+            self.gh.viewer()
+        self.assertEqual([], self.world.calls)
+
     def test_reads_are_retried(self):
         self.world.fail_next = 2
         self.assertEqual("dana", self.gh.viewer())
