@@ -57,6 +57,16 @@ class CloseTest(MergeCase):
         self.assertEqual([c["from"] for c in store.load("c")["carry"]], ["b"])
         self.assertEqual(self.state("a", "b"), ["open", "done"])
 
+    def test_details_not_delivered_yet_move_on(self):
+        merge.close(["a"], "b", {"a": ["One."]})
+        merge.close(["b"], "c", {"b": ["Two."]})
+        self.assertEqual([(c["title"], c["facts"]) for c in store.load("c")["carry"]], [("A", ["One."]), ("B", ["Two."])])
+        merge.reopen(["b"])
+        self.assertEqual((store.load("c")["carry"], [c["title"] for c in store.load("b")["carry"]]), ([], ["A"]))
+        merge.close(["b"], "c", {"b": []})
+        merge.reopen(["a"])
+        self.assertEqual(store.load("c")["carry"], [])
+
     def test_closing_again_after_undo_carries_once(self):
         for _ in range(2):
             merge.close(["a"], "c", {"a": ["One."]})

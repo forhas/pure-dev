@@ -75,6 +75,7 @@ Rules:
 - Messages, tickets and pull requests outrank what a session summary or a note says. The newer fact outranks the older.
 - "warnings" name what could not be read. What is missing for that reason proves nothing.
 - A session with "unread": true did more than its summary says. Its verdict is "keep" or "continue".
+- "received" holds details from a closed session that a session has not worked on yet: they count as open work.
 - "typed_next" and "typed" are the developer's own words. Keep them.
 - Keep the matters in "pinned", with their ids.
 - In "overview", "state", "reason" and the next step, write plain, short sentences to the developer ("you"). No commands,

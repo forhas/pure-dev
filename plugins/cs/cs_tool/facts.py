@@ -39,7 +39,7 @@ def collect(project, records, states, since) -> dict:
                 "id": "rec:" + rec["id"], "rec": rec["id"], "title": v["title"], "topic": rec["topic"],
                 "status": rec["manual_status"] or rec["status"], "person": v["person"],
                 "action": rec["action"] or rec["next_step"], "later": rec["later"], "context": v["context"],
-                "refs": rec["refs"], "typed_next": rec["manual_next"], "updated": rec["updated"],
+                "refs": rec["refs"], "received": [f for c in rec["carry"] for f in c.get("facts", [])], "typed_next": rec["manual_next"], "updated": rec["updated"],
                 "running": v["runtime"] == "running",
                 "unread": summarize.needs_refresh(rec)})     # newer turns that the summary does not know
     return found

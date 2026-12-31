@@ -34,16 +34,22 @@ def close(ids, into=None, facts=None):
             raise ValueError("a session cannot be merged into itself")
         entries = [{"from": r["id"], "title": topics.view(r, None)["title"], "facts": list((facts or {}).get(r["id"], []))}
                    for r in records]
+        # What a closing session was given and no prompt has taken yet goes along.
+        entries = [dict(c, via=r["id"]) for r in records for c in r["carry"]] + entries
 
         def give(rec):
             if not rec or rec["kind"] != "session" or rec["state"] != "open":
                 raise ValueError("the session to go on in is closed")
-            rest = [c for c in rec["carry"] if c.get("from") not in ids]
-            return dict(rec, carry=rest + [e for e in entries if e["facts"]])
+            rest = [c for c in rec["carry"] if not _of(c, ids)]
+            return dict(rec, carry=rest + [e for e in entries if e.get("facts")])
 
         store.update(into, give)
     for i in ids:
         store.change(i, state="done")
+
+
+def _of(entry, ids) -> bool:
+    return entry.get("from") in ids or entry.get("via") in ids
 
 
 def reopen(ids):
@@ -51,5 +57,5 @@ def reopen(ids):
     for i in ids:
         store.change(i, state="open")
     for rec in store.all_records()[0]:
-        if any(c.get("from") in ids for c in rec["carry"]):
-            store.update(rec["id"], lambda cur: cur and dict(cur, carry=[c for c in cur["carry"] if c.get("from") not in ids]))
+        if any(_of(c, ids) for c in rec["carry"]):
+            store.update(rec["id"], lambda cur: cur and dict(cur, carry=[c for c in cur["carry"] if not _of(c, ids)]))
