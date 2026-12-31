@@ -199,6 +199,25 @@ class ReadingTests(Shop):
         self.assertEqual(len([row for row in printed.splitlines() if row.startswith("seen for edit:")]), 1)
         self.assertEqual([row for row in printed.splitlines() if row.startswith("comment by dana, today")], [])
 
+    def test_json_escapes_what_a_terminal_obeys_and_keeps_the_text(self):
+        evil = "עגלה \x1b[2J\x7f\x9b1m\u202e\u2028\u2066 cart"
+        number = self.add(1)
+        self.change(number, title="[SHOP-1] " + evil, body=evil)
+        for argv in (("show", "SHOP-1"), ("list",)):
+            out = run(*argv, "--json")[1]
+            self.assertIsNone(tickets.UNSAFE.search(out.rstrip("\n")), argv)
+            self.assertIn("עגלה", out)
+            self.assertEqual((json.loads(out)["tickets"] or json.loads(out)["board"]["tickets"])[0]["title"], evil)
+        self.assertEqual(self.json("show", "SHOP-1")["text"]["body"], evil)
+        code, out, _ = run("rpc", stdin=b'{"version":1,"op":"show","args":{"key":"SHOP-1"}}')
+        self.assertIsNone(tickets.UNSAFE.search(out.rstrip("\n")))
+        self.assertEqual(json.loads(out)["text"]["body"], evil)
+
+    def test_list_of_an_epic_that_does_not_exist(self):
+        self.add(1)
+        self.assertEqual(run("list", "--epic", "shop-999"), (1, "", "SHOP-999 is not an epic.\n"))
+        self.assertFalse(self.json("list", "--epic", "SHOP-1", code=1)["ok"])
+
     def test_from_a_linked_worktree(self):
         self.add(1)
         git = lambda *argv: self.real_run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -257,6 +276,26 @@ class ChangingTests(Shop):
         self.assertEqual((code, len(self.world.load()["issues"])), (0, 1))
         self.assertIn("SHOP-1 can start.\nhttps://github.com/dana/shop/issues/1\n", out)
 
+    def test_a_failure_of_ours_is_no_refusal(self):
+        self.add(1)
+        broken = mock.patch.object(Store, "load", side_effect=KeyError("x"))
+        with broken:
+            code, out, err = run("list")
+            self.assertEqual((code, out, err), (3, "", "The tickets command failed (KeyError: 'x').\n"))
+            got = self.json("list", code=3)
+            self.assertEqual((got["ok"], got["message"] + "\n"), (False, err))
+            with mock.patch.dict(os.environ, NOTION_DEV_DEBUG="1"):
+                self.assertIn("Traceback", run("list")[2])
+        with mock.patch.object(tickets, "line_of", side_effect=TypeError("y")):
+            self.assertEqual(run("list"), (3, "", "The tickets command failed (TypeError: y).\n"))
+        with mock.patch.object(tickets, "launcher", side_effect=TypeError("y")):
+            self.assertEqual(run("install-launcher", "--dir", str(self.folder))[0], 3)
+
+    def test_a_create_that_fails_after_it_wrote_names_the_id(self):
+        with mock.patch.object(Store, "_settle", side_effect=KeyError("x")):
+            code, _, err = run("create", "--title", "Cart", "--type", "bug", "--body-file", "-", stdin=b"text")
+        self.assertEqual((code, "--once" in err, len(self.world.load()["issues"])), (3, True, 1))
+
     def test_a_create_refused_before_it_wrote_names_no_id(self):
         code, _, err = run("create", "--title", "Cart", "--type", "wish", "--body-file", "-", stdin=b"text")
         self.assertEqual((code, "--once" in err), (1, False))
@@ -269,7 +308,8 @@ class RpcTests(Shop):
             for name in tickets.CHANGES:
                 setattr(made, name, getattr(Store, name))
             for body in (b"", b"\xff", b"[]", b'{"op":"list"}', b'{"version":2,"op":"list"}', b'{"version":1}',
-                         b'{"version":1,"op":["list"]}', b'{"version":1,"op":"claim","args":{"key":"SHOP-1","run":"x"}}',
+                         b'{"version":1,"op":["list"]}',
+                         b"[" * 200000, b'{"version":1,"op":"list","args":' + b"[" * 200000, b'{"version":1,"op":"claim","args":{"key":"SHOP-1","run":"x"}}',
                          b'{"version":1,"op":"load"}', b'{"version":1,"op":"list","args":[]}',
                          b'{"version":1,"op":"list","args":{"x":""}}', b'{"version":1,"op":"show"}',
                          b'{"version":1,"op":"show","args":{"key":1}}', b'{"version":1,"op":"show","args":{"key":"A","x":""}}',

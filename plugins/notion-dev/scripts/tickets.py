@@ -7,10 +7,11 @@
 
 It works on the repository of the current folder, from any worktree. The rules are in ticket_store.py;
 here are only the words of the command line. Exit code: 0 done, or already so; 1 refused; 2 GitHub is
-not available. `--json` prints the reply `rpc` gives, also for a refusal.
+not available; 3 the command itself failed ($NOTION_DEV_DEBUG=1 prints where). `--json` prints the reply
+`rpc` gives, also for a refusal.
 
-Ticket text is written by other people. So it comes in on stdin or from a file, and a line for people
-never carries its control characters to the terminal.
+Ticket text is written by other people. So it comes in on stdin or from a file, and its control
+characters never reach the terminal: lines for people leave them out, JSON escapes them.
 """
 import argparse
 import inspect
@@ -21,6 +22,7 @@ import re
 import shlex
 import subprocess
 import sys
+import traceback
 import uuid
 
 from card import clean, slashed
@@ -48,7 +50,10 @@ def reply(ok, message="", tickets=(), board=None, text=None, undo=None):
 
 def perform(store, op, args):
     if op == "list":
-        return reply(True, board=store.load())
+        board = store.load()
+        if args.get("epic"):
+            is_epic(board, args["epic"].strip().upper())
+        return reply(True, board=dict(board, tickets=chosen(board["tickets"], **args)))
     if op == "show":
         found = store.show(**args)
         return reply(True, tickets=[found["ticket"]], text=found["text"])
@@ -58,13 +63,24 @@ def perform(store, op, args):
     return reply(done.ok, done.message, done.tickets, undo=done.undo)
 
 
+def is_epic(board, key):
+    if key not in [row["key"] for row in board["epics"]]:
+        raise Refused("%s is not an epic." % key)
+
+
 def following(board, epic):
-    if epic not in [row["key"] for row in board["epics"]]:
-        raise Refused("%s is not an epic." % epic)
+    is_epic(board, epic)
     found = model.next_in(board, epic)
     message = "%s: %s." % (found["key"], found["reason"]) if found["key"] else found["reason"].rstrip(".") + "."
     return dict(reply(True, message, [row for row in board["tickets"] if found["key"] and row["key"] == found["key"]]),
                 next=found)
+
+
+def failed(error):
+    """The sentence for a mistake of ours; to be called while it is handled."""
+    if os.environ.get("NOTION_DEV_DEBUG"):
+        traceback.print_exc()
+    return "The tickets command failed (%s: %s)." % (type(error).__name__, clean(error))
 
 
 def answer(op, args, name_once=True):
@@ -75,8 +91,9 @@ def answer(op, args, name_once=True):
     try:
         store = Store(os.getcwd())
         return 0, perform(store, op, args)
-    except (Refused, Unavailable) as error:
-        code, message = 1 if isinstance(error, Refused) else 2, str(error)
+    except Exception as error:
+        code = 1 if isinstance(error, Refused) else 2 if isinstance(error, Unavailable) else 3
+        message = failed(error) if code == 3 else str(error)
         if op == "create" and name_once and getattr(store, "made", False):
             message += " Repeat it with `--once %s`, or a second ticket could be made." % args["once"]
         # Without a connection the window shows the last list, with its age.
@@ -125,10 +142,9 @@ def rpc(raw):
         op, args = request(raw)
     except ValueError as error:
         return reply(False, "The request cannot be read: %s." % error)
-    try:
-        return answer(op, args, name_once=False)[1]
-    except Exception as error:
-        return reply(False, "The tickets command failed (%s: %s)." % (type(error).__name__, clean(error)))
+    except RecursionError:
+        return reply(False, "The request cannot be read: it is nested too deeply.")
+    return answer(op, args, name_once=False)[1]
 
 
 # ---- the command line ----
@@ -244,6 +260,12 @@ def chosen(rows, stage=None, epic=None, not_delivered=False):
             and (not epic or row["epic"] == epic.strip().upper()) and (not not_delivered or row["stage"] == "merged")]
 
 
+def as_line(answered):
+    """The reply as JSON. Python leaves some characters raw that a terminal obeys; UNSAFE has none above U+FFFF."""
+    escape = lambda found: "".join("\\u%04x" % ord(one) for one in found.group())
+    return UNSAFE.sub(escape, json.dumps(answered, ensure_ascii=False))
+
+
 # ---- for people ----
 
 def plain(text):
@@ -353,7 +375,7 @@ def main(argv=None):
     op, as_json = args.pop("command").replace("-", "_"), args.pop("json", False)
     args = {name: value for name, value in args.items() if value is not None}
     if op == "rpc":
-        print(json.dumps(rpc(sys.stdin.buffer.read()), ensure_ascii=False))
+        print(as_line(rpc(sys.stdin.buffer.read())))
         return 0
     if op == "install_launcher":
         try:
@@ -362,16 +384,23 @@ def main(argv=None):
         except Refused as error:
             print("tickets: %s" % error, file=sys.stderr)
             return 1
+        except Exception as error:
+            print(plain(failed(error)), file=sys.stderr)
+            return 3
     if op == "edit" and not set(args) - {"key", "seen"}:
         code, answered = 1, reply(False, "Say what to change: --title, --type, --epic or --body-file.")
     else:
         code, answered = answer(op, args)
-    if op == "list" and code == 0:
-        answered["board"]["tickets"] = chosen(answered["board"]["tickets"], **args)
+    rows = []
+    if code == 0 and not as_json:
+        try:
+            rows = lines_of(op, args, answered)
+        except Exception as error:
+            code, answered = 3, reply(False, failed(error))
     if as_json:
-        print(json.dumps(answered, ensure_ascii=False))
+        print(as_line(answered))
     elif code == 0:
-        print("\n".join(lines_of(op, args, answered)))
+        print("\n".join(rows))
     else:
         rows = [plain(answered["message"])] + (["The text now:"] + text_lines(answered["text"]) if answered["text"] else [])
         print("\n".join(rows), file=sys.stderr)

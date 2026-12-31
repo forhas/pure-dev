@@ -26,7 +26,8 @@ tickets deliver <key>… --release <version> [--note …]
 ```
 
 - `--json` on any command prints everything. Take the text for an edit from `show --json`.
-- Exit 0: done, or already so. 1: refused. 2: GitHub is not available.
+- Exit 0: done, or already so. 1: refused. 2: GitHub is not available. 3: the
+  command itself failed; look at the ticket before you repeat a change.
 - **Read the refusal, do not work around it**: not with `gh`, not with another command. Tell the user
   what it says when it needs their decision.
 - Accept a ticket, or move it to ready, only when the user said so. Pass `--seen` from the `show`
