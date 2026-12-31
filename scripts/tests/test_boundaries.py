@@ -177,7 +177,6 @@ class TicketTests(unittest.TestCase):
 class BoundaryTests(unittest.TestCase):
     setUp = handoffs.HandoffTests.setUp
     config = handoffs.HandoffTests.config
-    fetch = handoffs.HandoffTests.fetch
     reviewed = handoffs.HandoffTests.reviewed
     result = handoffs.HandoffTests.result
     run_git = handoffs.HandoffTests.run_git
@@ -190,35 +189,26 @@ class BoundaryTests(unittest.TestCase):
     read_ticket = support.RuntimeTests.read_ticket
     plan = handoffs.HandoffTests.plan
 
-    def test_capture_rejects_foreign_failed_missing_and_wrong_tool(self):
-        response = runtime.read_json(self.fetch())
-        for changes in ({'session': 'foreign'}, {'error': True}, {'name': 'mcp__notion__notion-query-data-sources'}):
+    def test_an_exchange_rejects_a_foreign_a_failed_and_an_invented_call(self):
+        for changes in ({'session': 'foreign'}, {'error': True}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                host_capture.notion_fetch(self.log(response, **changes), 'fixture-session', 'actual-1')
+                host_capture.exchange(self.log({'ok': True}, **changes), 'fixture-session', 'actual-1')
         with self.assertRaisesRegex(ValueError, 'completed tool exchange'):
-            host_capture.notion_fetch(self.log(response), 'fixture-session', 'invented-call')
-        with self.assertRaises(ValueError):
-            host_capture.notion_fetch(self.log(response, offset=1), 'fixture-session', 'actual-1', before=self.clock.stamp()['wall'])
+            host_capture.exchange(self.log({'ok': True}), 'fixture-session', 'invented-call')
 
-    def test_automatic_capture_selects_exact_page_without_model_visible_call_id(self):
-        fetched = runtime.read_json(self.fetch())
-        old = self.log(fetched, 'old'); latest = self.log(fetched, 'latest')
-        other = self.log(fetched, 'other', args={'id': 'b' * 32})
+    def test_latest_call_takes_the_exact_arguments_and_never_an_older_one_over_a_partial_tail(self):
+        select = lambda log: host_capture.latest_call(log, 'fixture-session', 'Skill', {'skill': 'fixture'})
+        old = self.log({'ok': True}, 'old'); latest = self.log({'ok': True}, 'latest')
+        other = self.log({'ok': True}, 'other', args={'skill': 'another'})
         old.write_bytes(old.read_bytes() + latest.read_bytes() + other.read_bytes())
-        self.assertEqual(host_capture.notion_fetch(old, 'fixture-session', page='a' * 32)[1]['call_id'], 'latest')
-        with self.assertRaisesRegex(ValueError, 'UUID'): host_capture.latest_call(old, 'fixture-session', 'mcp__notion__notion-fetch', page='a')
-
-    def test_automatic_capture_does_not_fall_back_from_incomplete_or_failed_latest(self):
-        fetched = runtime.read_json(self.fetch()); old = self.log(fetched, 'old'); complete = old.read_bytes()
-        failed = self.log(fetched, 'latest', error=True).read_bytes()
-        for tail in (failed.splitlines(keepends=True)[0], failed, failed.splitlines()[0]):
-            old.write_bytes(complete + tail)
-            with self.assertRaises(ValueError): host_capture.notion_fetch(old, 'fixture-session', page='a' * 32)
+        self.assertEqual(select(old), 'latest')
+        old.write_bytes(old.read_bytes() + latest.read_bytes().splitlines()[0])
+        with self.assertRaisesRegex(ValueError, 'incomplete'): select(old)
 
     def test_host_request_mirror_rows_are_not_exchange_records(self):
         # Claude Code 2.1.306+ also writes each API request's blocks as `api-request-blob`
         # rows: no timestamp or uuid, and the result's copy lands before its user row.
-        path = self.log(runtime.read_json(self.fetch())); call, result = (json.loads(r) for r in path.read_bytes().splitlines())
+        path = self.log({'ok': True}); call, result = (json.loads(r) for r in path.read_bytes().splitlines())
         mirror = lambda row: {'type': 'api-request-blob', 'sessionId': row['sessionId'], 'hash': '0' * 64,
                               'message': copy.deepcopy(row['message'])}
         stale = mirror(result); stale['message']['content'][0]['content'] = 'request copy, not the record'
@@ -232,7 +222,7 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'record role'): host_capture.exchange(path, 'fixture-session', 'actual-1')
 
     def test_conflicting_or_partial_result_never_becomes_a_receipt(self):
-        path = self.log(runtime.read_json(self.fetch()))
+        path = self.log({'ok': True})
         rows = path.read_bytes().splitlines(keepends=True)
         path.write_bytes(rows[0] + rows[1][:-1])
         with self.assertRaises(ValueError): host_capture.exchange(path, 'fixture-session', 'actual-1')

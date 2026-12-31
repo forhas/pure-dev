@@ -91,9 +91,9 @@ Push only the ticket branch. Open a PR against `git.prTargetBranch` or `git.base
 Render `pr-facts.json` with `workflow.py pr-body --facts pr-facts.json --state "$RUNTIME_STATE" --config <config>`.
 Write the facts and use the file per the PR facts rules in `references/boundaries.md`.
 
-Through ticket-system `setPullRequest`, set the PR property. Save branch, tests, PR identity and the implementation
-summary in context. Defer the Notion `Implementation` narrative to recording; preserve
-unrelated sections. Write no review history into the ticket while its source is frozen.
+Link it on the ticket: `workflow.py ticket-pr --state "$RUNTIME_STATE" --url <PR URL>`. Exit 1: report the
+reason and go on; exit 2: run it again. Save branch, tests, PR identity and the implementation
+summary in context. Recording writes the ticket's account of the work; write none before.
 
 **`--phase build`** ends here with a checked handoff: the fresh review session knows the build
 only through `context.md` (`## Decisions`, `## Rejected alternatives`, lean-intake). Run

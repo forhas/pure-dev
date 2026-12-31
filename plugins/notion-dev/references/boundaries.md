@@ -136,8 +136,6 @@ remain in the same result.
 
 ## Canonical recording and execution
 
-Recovery (reconcile, unknown outcome, mismatched readback) is `references/record-recovery.md`.
-
 `record-plan --review-worker <final-accepted-id>` selects the actual result, inventory and
 runtime verification receipts; no consume wrapper, older result or manual evidence copying. Unknown verification stays unknown. Full review archives
 remain intact; only the redundant rendered narrative is omitted from the canonical view.
@@ -149,13 +147,26 @@ release_obligations/accepted_claim_corrections for complete scoped facts, never 
 `confirm-children` returns the receipt for already-confirmed children; confirm that parent through
 record-outcome. `complete` means the plan is reconciled, not that closeout may be skipped.
 
-New host-write children include exact authorized tool arguments:
+Declare children with record-children. A change to a ticket is a `ticket_call`:
 ```json
-[{"name":"implementation","target":"<actual page>","data":{
- "host_call":{"name":"<actual tool name>","input":{"<provider key>":"<complete intended value>"}}
+[{"name":"epic-log","target":"<ticket or epic URL>","data":{
+ "ticket_call":{"op":"comment","args":{"key":"SHOP-40","kind":"epic-log","text":"<Markdown for people>"}}
 }}]
 ```
-Declare with record-children, then `record-next --begin`. Invoke that exact tool/input once.
+| `op` | `args` |
+|---|---|
+| `create` | `title`, `type`, `body`; optional `epic`, `waits_for` (list), `to_decide` (true/false) |
+| `comment` | `key`, `kind` (`epic-log`, `note`, …), `text`: what was done, checks, decisions, open points; no hashes, internal ids or operation names |
+| `tick` | `key`, `verdicts`: criterion text to `met`, `not-met` or `unverified` |
+| `move` | `key`, `to`; optional `reason` |
+| `accept` | `key` of a ticket this run created for the owner, never the run's own; optional `epic` |
+| `close_epic` | `key`; optional `open_tickets` (`keep` or `drop`) |
+
+`record-run` makes it (`references/record.md` step 2). Do not make it with `tickets` or `gh`. The journal
+gives it an id, so it is made once, however often it is run.
+
+A configured Skill hook is a `host_call`, `{"name":"Skill","input":{"skill":"<name>","args":"<text>"}}`:
+`record-next --begin`, then invoke that exact tool/input once.
 `record-receipt --state <state> --operation <id>` selects the exact frozen tool/input and binds it to
 the session, frozen input and durable begin. Inspect the response/readback before record-outcome
 confirmed with its actual receipt. Tool transport success alone is not successful provider work.
@@ -172,41 +183,16 @@ Use actual UTF-8 JSON files, not /dev/fd or hand-escaped Python path literals.
 
 ### Common recording builders
 
-For ticket-status/ticket-resolution `plan-children`, use a NEW live notion-fetch of the target
-page, then:
+For ticket-status/ticket-resolution `plan-children`:
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-capture --state "$RUNTIME_STATE" --page <page-uuid>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id> --config "$REPO_ROOT/.claude/notion-dev.config.json" --snapshot <returned-snapshot>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-next --state "$RUNTIME_STATE" --begin
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-next --state "$RUNTIME_STATE"
 ```
-Dispatch the returned `data.host_call` exactly once. Existing record-receipt, provider-effect
-verification, record-outcome and parent confirmation remain mandatory. No inline Python,
-JSON envelope decoding, copied review report or handwritten child wrapper is required.
-The capture is session-owned, immutable and at most five minutes old at planning. This does
-not provide atomic provider revision locking: still validate live schema/ownership, and let
-exact old_str anchors reject conflicting section edits. Reconcile lost responses; never retry
-an unknown outcome blindly. A host timeout or unsupported provider shape is not success.
-Large successful fetches persisted by Claude are read from the exact session's tool-results
-directory (at most 4 MiB), not copied/decoded by the model. Other paths and failed/incomplete
-results fail closed. For epic/adapter planning, `record-page --state <state> --snapshot <path>`
-returns properties/heading index; add `--heading "Tasks"` (or another exact heading) for that
-complete section. This is a scoped snapshot, not a new live status check or a claim that the
-model read the whole epic. Authoritative ticket requirement extraction still reads the full ticket.
-
-Implementation/Merged additions preserve existing section content and heading attributes.
-Ambiguous headings, nonmatching criterion text, HTML code blocks, pre-existing identical entries
-and unknown review coverage require the existing adapter's explicit reconciliation. The builder
+then `record-run` for each change it returns. The builder takes the text from the accepted review; it
 does not paraphrase acceptance criteria, infer approval, or decide an epic is complete.
 
-For epic/follow-up/Skill writes whose semantics require the existing adapter, `record-children`
-also accepts flat recipes. Declare the complete set after live schema/child/scope checks and
-approved filing decisions; this only removes wrapper construction, not those decisions:
-```json
-[{"name":"resolution","target":"<actual-page-url>","tool":"mcp__notion__notion-update-page",
-  "input":{"page_id":"<actual-uuid>","command":"update_content","content_updates":[{"old_str":"<exact live anchor>","new_str":"<approved replacement>"}]}}]
-```
-Use the actual host tool and exact arguments for approved follow-up creation or configured Skill
-hooks too. The helper normalizes into the original immutable child protocol. Local synchronous
+`record-children` also accepts flat recipes for a host tool: `{"name","target","tool","input"}`. This only
+removes wrapper construction, not scope checks or approved filing decisions. Local synchronous
 hooks still use local_command/record-run; never replace a configured skill with an invented script.
 
 ## Performance checks

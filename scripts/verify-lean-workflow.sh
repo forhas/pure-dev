@@ -19,15 +19,15 @@ else
 fi
 assert_has "closeout reuses current evidence" plugins/notion-dev/skills/session-closeout/SKILL.md 'workflow.py verify'
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_boundaries.py'; then
-  ok "host capture, scoped recording and compact deltas"
+  ok "host receipts, scoped recording and compact deltas"
 else
-  bad "host capture, scoped recording and compact deltas"
+  bad "host receipts, scoped recording and compact deltas"
 fi
 assert_has "new ticket delegates intake" plugins/notion-dev/commands/ticket.md 'references/lean-intake.md'
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_convergence.py'; then
-  ok "immutable verification, landed-effect reconciliation and progressive scheduling"
+  ok "immutable verification and progressive scheduling"
 else
-  bad "immutable verification, landed-effect reconciliation and progressive scheduling"
+  bad "immutable verification and progressive scheduling"
 fi
 assert_has "review has code quality and requirements in one seat" plugins/notion-dev/skills/review-and-merge/SKILL.md 'One combined independent internal review'
 assert_has "record uses operation planning" plugins/notion-dev/references/record.md 'workflow.py" record-plan'
@@ -60,6 +60,13 @@ assert_present "record: a begun record-input only for an operation not from reco
   '^operation not obtained through record-next — never both on one operation'
 assert_present "record_next begins through record_input, the reason for the rule" plugins/notion-dev/scripts/workflow.py 1 "$(total_lines plugins/notion-dev/scripts/workflow.py)" \
   '^        return record_input\(state, parent\["operation"\], begin=begin\)$'
+
+# Ticket changes (5.0.0): the script makes them; a refusal is never repeated by the model.
+assert_order "record: \`record-run\` makes a ticket change; refused is not run again, unavailable is" "$RMD" 1 "$(total_lines "$RMD")" \
+  "record-run" 'record-run --state "[$]RUNTIME_STATE" --operation <id>' "Exit 1" '^- [*][*]Exit 1:[*][*].*Never run it again by yourself' \
+  "Exit 2" '^- [*][*]Exit 2:[*][*].*Run the same command again'
+assert_present "record: \`record-build\` with \`--parent\` declares the merged status" "$RMD" 1 "$(total_lines "$RMD")" \
+  '^1[.] [*][*]ticket-status:[*][*] `workflow[.]py record-build --state "[$]RUNTIME_STATE" --parent <id>`'
 
 # Session placement (0.51.0): a session enters its worktree after the claim's primary writes
 # and leaves it before anything writes the primary again; removal happens only from outside.

@@ -24,7 +24,7 @@ operations catalog. Additional return shape details for uncommon callers live in
 | findEpics | `references/find-epics.md` |
 | getEpicContext | `references/epic-context.md` |
 | listEpicChildren | `references/list-children.md` |
-| updateStatus / startEpic / setPullRequest / postComment | `references/write-ops.md`, `references/config-write.md` |
+| updateStatus / startEpic / postComment | `references/write-ops.md`, `references/config-write.md` |
 | updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria | `references/write-ops.md`, `references/config-write.md`, `references/styling.md` |
 | createTicket / createEpic / resolveAssignee / setDependencies / setParent / getSelectOptions / addSelectOption | `references/create-ops.md`, `references/config-write.md`, `references/styling.md` |
 | refreshEpicTasks | `references/refresh-tasks.md`, `references/list-children.md`, `references/write-ops.md`, `references/config-write.md`, `references/styling.md` |
@@ -33,10 +33,8 @@ When an operation queries a data source, read `references/query.md` before its f
 a direct page fetch does not need it. The write rows name the write-only property rules and,
 where page content is rendered, the styling conventions; a fetch or query needs neither.
 The complete source comes from fetchTicket, never a status query.
-For schema-5 post-merge ticket-status/resolution with a frozen record plan, use
-`workflow.py record-capture` and `record-build` after the live schema/scope checks. The builder
-owns exact status/AC/resolution rendering; do not recreate its payload in prose or Python.
-Unsupported structures and unknown-coverage recovery retain the write-ops adapter and journal.
+After a merge `workflow.py record-build` owns the ticket's status, criteria and resolution
+(`references/record.md`); a run links its pull request with `workflow.py ticket-pr`.
 For shared title-prefix/marker rules, read only the `Title prefix` and `Marker usability rule`
 sections in `references/create-ops.md` when needed; do not load its unrelated creation procedures.
 

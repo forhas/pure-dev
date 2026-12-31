@@ -94,14 +94,6 @@ class ResolveTests(Repo):
             self.config(dict(decided, databaseId=DB))
             self.assertEqual(notion_config.resolve(self.project)["warnings"], [])
 
-    def test_recording_refuses_on_scope_only(self):
-        import recording
-        page = {"page": recording.page_id("a" * 32), "properties": {"Status": "Backlog", "Priority": "High"}, "content": "", "url": "u"}
-        build = lambda key: recording.build_writes("ticket-status", "a" * 32, {}, {"ticketSystem": {key: {"Priority": "Medium"}}}, page, {})
-        build("staticProperties")
-        with self.assertRaisesRegex(ValueError, "project scope"):
-            build("scopeProperties")
-
     def test_the_config_schema_declares_every_resolved_key(self):
         schema = json.loads((ROOT / "plugins/notion-dev/schema/notion-dev.config.schema.json").read_text(encoding="utf-8"))
         declared = schema["properties"]["ticketSystem"]["properties"]

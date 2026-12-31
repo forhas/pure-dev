@@ -1,6 +1,6 @@
 # ticket-system — write operations
 
-Read before the first write. `updateTicket`, `updateStatus`, `setPullRequest`, `postComment`,
+Read before the first write. `updateTicket`, `updateStatus`, `postComment`,
 `upsertSection`, `refreshAcceptanceCriteria`, `appendToSection`. Referenced from `../SKILL.md`.
 
 ## updateTicket(id, patch)
@@ -44,12 +44,6 @@ whenever a resolution leaves the epic open. Idempotent; the single owner of this
 
 A failure is reported with its cause and never stops the ticket run — except the project-scope
 hard abort either `fetchTicket` raises, which aborts here exactly as everywhere else.
-
-## setPullRequest(id, url)
-
-1. `fetchTicket(id)` to resolve `pageId`.
-2. If the live DB has a property named by `prProperty` AND that property is a URL type, call `mcp__notion__notion-update-page` to set it to `url`.
-3. If the property is absent or not URL-typed, log one warning (`"prProperty '<name>' not found on DB; skipping PR property write"`) and return — do not raise. Record `missing-property:prProperty` when the property is absent, or `wrong-type:prProperty` when it exists but is not a URL property, per `notion-dev:issue-log`. The PR URL is still recorded in the `## Implementation` section body by `/notion-dev:ticket`.
 
 ## postComment(id, text)
 

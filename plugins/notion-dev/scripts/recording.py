@@ -1,70 +1,16 @@
-"""Pure rendering/building of authorized writes. No network, credentials or execution.
-
-The adapter still establishes live scope/schema/authority. Exact old_str edits let
-the provider reject changed anchors; this is not a transactional page revision API.
+"""What a run writes: the pull request's text, follow-ups and the changes to its ticket. No network,
+no execution; the journal runs the changes (`workflow.py record-run`).
 """
-import json
-import re
 import math
+import re
 
-from host_capture import page_response
+import ticket_model
 from runtime import require
 
-
-def notion_source(response, ignored_properties):
-    """Canonicalize a complete notion-fetch response, never a query/status projection.
-
-    The MCP's `as of` value describes page editing, not the time of the network read.
-    Keep ALL body text and unknown properties. Only configured status/PR properties
-    are non-requirement metadata; never strip sections just because of their headings.
-    """
-    value = response
-    for _ in range(5):
-        require(not isinstance(value, dict) or not any(value.get(k) for k in ("isError", "truncated", "has_more")),
-                "failed or incomplete fetch cannot establish full-source freshness")
-        if isinstance(value, str):
-            value = json.loads(value)
-        elif isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict) and value[0].get("type") == "text":
-            value = value[0]["text"]
-        elif isinstance(value, dict) and "content" in value and not value.get("isError"):
-            value = value["content"]
-        else:
-            break
-    require(isinstance(value, dict) and isinstance(value.get("metadata"), dict) and value["metadata"].get("type") == "page"
-            and isinstance(value.get("title"), str) and isinstance(value.get("text"), str),
-            "requires the complete raw notion-fetch page response, not rows/status or a summary")
-    text = value["text"].replace("\r\n", "\n")
-    page = re.search(r'<page\s+url="([^"]+)"[^>]*>', text)
-    ids = lambda url: re.findall(r"[0-9a-f]{32}", str(url).lower().replace("-", ""))
-    require(page is not None and ids(page[1]) and ids(value.get("url")) == ids(page[1]),
-            "full page identity missing or inconsistent")
-    properties = re.findall(r"<properties>\s*(.*?)\s*</properties>", text, re.S)
-    bodies = re.findall(r"<content>\n?(.*?)</content>\s*</page>", text, re.S)
-    require(len(properties) == len(bodies) == 1 and "<truncated" not in text.lower(),
-            "full page properties/content required; incomplete fetch is not evidence")
-    props = json.loads(properties[0])
-    require(isinstance(props, dict), "page properties must be an object")
-    source = "# " + value["title"] + "\n\n" + json.dumps(
-        {k: v for k, v in props.items() if k not in ignored_properties and k != "url"},
-        ensure_ascii=False, sort_keys=True, indent=2) + "\n\n" + bodies[0]
-    return ids(page[1])[-1], source.encode("utf-8"), props
-
-
-def page_id(value):
-    # Match whole dashed or 32-hex tokens; stripping hyphens first would join a
-    # hex-ending title slug to the UUID and shift it.
-    text = str(value).lower()
-    dashed = re.findall(r"(?<![0-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f])", text)
-    ids = {d.replace("-", "") for d in dashed} | set(re.findall(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", text))
-    require(len(ids) == 1, "expected one exact Notion page UUID or URL")
-    return ids.pop()
-
-
-def page_data(response):
-    response = page_response(response)
-    identity, _, props = notion_source(response, [])
-    body = re.findall(r"<content>\n?(.*?)</content>\s*</page>", response["text"].replace("\r\n", "\n"), re.S)[0]
-    return {"page": identity, "url": response["url"], "properties": props, "content": body}
+COMMENT_LIMIT = 60000   # GitHub takes 65,536 characters
+VERDICTS = {"met": "Met", "not-met": "Not met", "unverified": "Not verified"}
+DECISIONS = {"absorb": "handled in this change", "file": "a ticket of its own", "drop": "not pursued", "blocked": "blocked"}
+BOX = re.compile(r"\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?")
 
 
 def measured_fact(value):
@@ -195,199 +141,67 @@ def followup_body(packet, convergence=None):
             "blocks_goal": goal["value"], "destination": packet["destination"]}
 
 
-def section_edits(body, sections):
-    """Preserve existing human content/heading attributes, append only owned facts.
-
-    One update_content batch for existing sections and one append for missing ones.
-    Unknown block structures must use the existing adapter, not a guessed replacement.
-    """
-    require(isinstance(sections, dict) and sections, "sections must be a nonempty heading/content object")
-    headings = section_headings(body)
-    updates, additions = [], []
-    for name, content in sections.items():
-        require(isinstance(name, str) and name.strip() and not any(c in name for c in "\r\n{}"), "invalid heading")
-        require(isinstance(content, str) and content.strip(), "section content must be nonempty")
-        require(not re.search(r"^#{1,2} ", content, re.M), "section content cannot introduce peer headings")
-        matches = [(i, h) for i, h in enumerate(headings)
-                   if re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip().casefold() == name.casefold()]
-        require(len(matches) <= 1, "ambiguous duplicate heading; reconcile with adapter")
-        if matches:
-            i, h = matches[0]
-            old = body[h.start():headings[i + 1].start() if i + 1 < len(headings) else len(body)]
-            require(body.count(old) == 1, "section anchor is not unique")
-            require(content.strip() not in old, "section content already present; reconcile instead of appending again")
-            updates.append({"old_str": old, "new_str": old.rstrip() + "\n\n" + content.rstrip() + "\n\n"})
-        else:
-            color = {"Implementation": "blue", "Merged": "green", "Resolution Log": "purple", "Tasks": "blue"}.get(name)
-            # A `{color}` suffix written through insert_content is stored as literal text; the block tag applies.
-            heading = '<h2 color="' + color + '">' + name + "</h2>" if color else "## " + name
-            additions.append(("---\n\n" if name in {"Implementation", "Merged"} else "") + heading + "\n\n" + content.rstrip())
-    calls = []
-    if updates: calls.append({"command": "update_content", "content_updates": updates})
-    if additions: calls.append({"command": "insert_content", "position": {"type": "end"}, "content": "\n\n" + "\n\n".join(additions)})
-    return calls
+def line(text):
+    """One list line. An open HTML comment would hide the rest of the comment on GitHub."""
+    return " ".join(text.split()).replace("<!--", "&lt;!--")
 
 
-def section_headings(body):
-    """A heading quoted in a fenced example is not a page section."""
-    # An inline `<code>x</code>` span on one line hides no heading; only an unclosed or multi-line block does.
-    require(not re.search(r"<code\b", re.sub(r"<code\b[^>\n]*>[^\n]*?</code>", "", body, flags=re.I), re.I),
-            "HTML code blocks require adapter parsing")
-    headings, fence = [], None
-    for line in re.finditer(r"^.*(?:\n|$)", body, re.M):
-        marker = re.match(r"[ \t]*(`{3,}|~{3,})", line[0])
-        if marker:
-            token = marker[1]
-            if fence is None: fence = token
-            elif token[0] == fence[0] and len(token) >= len(fence) and not line[0][marker.end():].strip(): fence = None
-            continue
-        if fence is None:
-            h = re.compile(r"(?:## |<h2\b[^>]*>)([^\n]+?)(?:</h2>)?(?=\n|$)\n?").match(body, line.start())
-            if h: headings.append(h)
-    require(fence is None, "unclosed code fence; reconcile content before writing")
-    return headings
+def resolution_comment(facts, inventory, review):
+    """The one comment, for people, on what this run delivered: from the accepted review, never an author's recap.
+    `review` without a `recording` is a merge whose review did not survive."""
+    parts = ["Merged into `%s` with %s (%s), %s." % (facts["base"], facts["pr_url"], facts["strategy"], facts["merged_at"])]
+    def add(title, rows):
+        if rows: parts.append("**" + title + "**\n\n" + "\n".join("- " + row for row in rows))
+    def proven(entry):
+        return line(entry["fact"]) + "\n  Evidence: " + line(entry["evidence"]) if isinstance(entry, dict) else line(entry)
+    recording = review.get("recording")
+    if recording:
+        verdicts = {v["id"]: v for v in review["requirements"]}
+        add("Requirements", ["%s: %s\n  Evidence: %s" % (
+            VERDICTS[verdicts[i["id"]]["verdict"]], line(BOX.sub("", i["text"], count=1)), line(verdicts[i["id"]]["citation"]))
+            for i in inventory["items"]])
+        add("What was done", [proven(entry) for entry in recording["technical_delta"]])
+        for name, title in (("claims", "Claims"), ("caveats", "Caveats"), ("triage", "Findings and decisions")):
+            audit = review[name]
+            if audit["status"] != "checked" or audit["findings"]:
+                add(title, [("" if audit["status"] == "checked" else "Not verified. ") + line(audit["evidence"])] + [
+                    "%s: %s. %s" % (line(f["finding"]), DECISIONS[f["disposition"]], line(f["rationale"])) for f in audit["findings"]])
+        add("Open points", [line(finding) for finding in review["blocking_findings"]])
+    else:
+        parts.append("**Requirements**\n\nNo independent review of this change is on record, so it is not known which "
+                     "requirements it meets.")
+    add("Corrected statements", [proven(entry) for entry in facts.get("accepted_claim_corrections", [])])
+    add("Before the release", [proven(entry) for entry in facts.get("release_obligations", [])])
+    text = "\n\n".join(parts)
+    if len(text) > COMMENT_LIMIT:
+        text = text[:text.rindex("\n", 0, COMMENT_LIMIT)] + ("\n\nThe rest was too long for a comment. All of it is in "
+                "the run's files on the machine that did the work.")
+    return text
 
 
-def ticket_sections(facts, inventory, review):
-    """Derive resolution facts once from the accepted result, never an author recap."""
-    require(isinstance(review, dict) and isinstance(review.get("recording"), dict),
-            "canonical recording unavailable; use explicit unknown-coverage recovery through the adapter")
-    recording = review["recording"]
-    verdicts = {v["id"]: v for v in review["requirements"]}
-    coverage = []
-    for item in inventory["items"]:
-        v = verdicts[item["id"]]
-        # The requirement text already lives on this page. Keep the evidence and
-        # disposition, not a second copy of the authoritative requirement paragraph.
-        coverage.append("- " + item["id"] + " — " + v["verdict"] + "\n  Evidence: " + v["citation"])
-    details = ["**PR:** " + facts["pr_url"], "**Completeness**\n\n" + "\n".join(coverage)]
-    for name in ("claims", "caveats", "triage"):
-        audit = review[name]
-        if audit["status"] != "checked" or audit["findings"]:
-            details.append("**" + name.title() + " — " + audit["status"] + "**\n\n" + audit["evidence"] + "\n" +
-                "\n".join("- " + f["finding"] + " — " + f["disposition"] + ": " + f["rationale"] for f in audit["findings"]))
-    if review["blocking_findings"]:
-        details.append("**Unresolved mandatory findings**\n\n" + "\n".join("- " + f for f in review["blocking_findings"]))
-    for field, title in (("technical_delta", "Implementation"), ("claim_corrections", "Accepted corrections"), ("release_obligations", "Release obligations")):
-        entries = recording[field]
-        if entries:
-            values = [e["fact"] + "\n  Evidence: " + e["evidence"] if isinstance(e, dict) else e for e in entries]
-            details.append("**" + title + "**\n\n" + "\n".join("- " + v for v in values))
-    # Compact generated merge facts, not a second narration of the implementation.
-    def cell(value):
-        return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    rows = [("PR", facts["pr_url"]), ("Merge commit", facts["merge_sha"]),
-            ("Merge strategy", facts["strategy"]), ("Base branch", facts["base"]), ("Merged at", facts["merged_at"])]
-    merged = '<callout icon="✅" color="green_bg">Merged; release obligations remain as recorded above.</callout>\n\n'
-    merged += '<table header-row="true">\n<tr><td>Field</td><td>Value</td></tr>\n'
-    merged += "\n".join("<tr><td>" + name + "</td><td>" + cell(value) + "</td></tr>" for name, value in rows) + "\n</table>"
-    return {"Implementation": '<callout icon="🔨" color="blue_bg">Merged implementation record.</callout>\n\n' + "\n\n".join(details), "Merged": merged}
-
-
-WRITE_TOOLS = {"mcp__notion__notion-update-page", "mcp__notion__notion-create-pages"}
-
-
-def equivalent_write(expected, actual):
-    """Version-1 equivalence, only three observed Notion serialization differences: an absent versus
-    false `allow_async` on an update-page or create-pages call, and one final newline on insert_content.
-
-    Never normalize anchors, property values, page IDs, internal whitespace or code.
-    This predicate alone is NOT permission to confirm a write: readback is required.
-    """
-    if expected == actual: return True
-    if expected.get("name") not in WRITE_TOOLS or actual.get("name") != expected["name"]:
-        return False
-    if not isinstance(expected.get("input"), dict) or not isinstance(actual.get("input"), dict): return False
-    left, right = dict(expected["input"]), dict(actual["input"])
-    for args in (left, right):
-        if args.get("allow_async") is False: args.pop("allow_async")
-    if left == right: return True
-    if left.get("command") != "insert_content" or right.get("command") != "insert_content": return False
-    a, b = left.pop("content", None), right.pop("content", None)
-    return (left == right and isinstance(a, str) and isinstance(b, str)
-            and (a == b + "\n" or b == a + "\n"))
-
-
-def same_property(live, wanted):
-    """notion-fetch returns a title property markdown-escaped (`\_`, `\[`); the written value is plain."""
-    return live == wanted or (isinstance(live, str) and
-                              re.sub(r"\\([\\`*_{}\[\]()<>#+.!|~$^-])", r"\1", live) == wanted)
-
-
-def write_effect_present(arguments, page):
-    """Conservative readback: unsupported provider reformatting remains unknown."""
-    if page["page"] != page_id(arguments["page_id"]): return False
-    command = arguments.get("command")
-    if command == "update_properties":
-        values = arguments.get("properties", {})
-        return bool(values) and all(same_property(page["properties"].get(k), v) for k, v in values.items())
-    body = page["content"]
-    if command == "insert_content":
-        content = arguments.get("content", "")
-        if content.endswith("\n"): content = content[:-1]
-        return bool(content.strip()) and body.count(content) == 1
-    if command == "update_content":
-        edits = arguments.get("content_updates", [])
-        return bool(edits) and all(isinstance(e.get("new_str"), str) and e["new_str"].strip()
-            and body.count(e["new_str"]) == 1 and (e["old_str"] == e["new_str"] or e["old_str"] not in body)
-            for e in edits)
-    return False
-
-
-def acceptance_edits(body, inventory, review):
-    """Tick exact existing criterion text, never reconstruct/rewrite the definition of done."""
-    headings = section_headings(body)
-    matches = [(i, h) for i, h in enumerate(headings)
-               if re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip().casefold() == "acceptance criteria"]
-    require(len(matches) <= 1, "ambiguous Acceptance Criteria section")
-    if not matches: return []
-    i, h = matches[0]
-    section = body[h.end():headings[i + 1].start() if i + 1 < len(headings) else len(body)]
-    verdicts = {v["id"]: v["verdict"] for v in review["requirements"]}
-    edits = []
+def criterion_verdicts(source, inventory, review):
+    """(criterion text -> verdict, texts without a tick box of their own in the ticket's text)."""
+    verdicts, found, missing = {v["id"]: v["verdict"] for v in review["requirements"]}, {}, []
     for item in inventory["items"]:
         if item["kind"] != "acceptance": continue
-        pattern = r"(?m)^- \[([ xX])\] " + re.escape(item["text"]) + r"$"
-        lines = list(re.finditer(pattern, section))
-        require(len(lines) == 1, "criterion not an exact unique checkbox; use adapter without paraphrasing")
-        old = lines[0][0]
-        require(body.count(old) == 1, "criterion anchor is not unique on page")
-        if verdicts[item["id"]] == "unverified": continue  # unknown never overwrites a human tick
-        new = "- [" + ("x" if verdicts[item["id"]] == "met" else " ") + "] " + item["text"]
-        if old != new: edits.append({"old_str": old, "new_str": new})
-    return edits
+        text, verdict = BOX.sub("", item["text"].strip().split("\n")[0], count=1).strip(), verdicts[item["id"]]
+        try:
+            ticket_model.tick(source, {text: "unverified"})
+        except ValueError:
+            missing.append(text)
+            continue
+        found[text] = verdict if found.get(text, verdict) == verdict else "unverified"
+    return found, missing
 
 
-def build_writes(kind, target, data, config, page, spec, inventory=None, review=None):
-    """Return exact host_call objects for the existing journal's child protocol."""
-    require(isinstance(spec, dict), "builder spec must be an object")
-    require(page["page"] == page_id(target), "recording snapshot belongs to another target")
-    for prop, expected in config.get("ticketSystem", {}).get("scopeProperties", {}).items():
-        require(prop not in page["properties"] or page["properties"][prop] == expected, "recording page violates project scope")
-    calls = []
+def ticket_writes(kind, key, target, facts, source="", inventory=None, review=None):
+    """(the ticket changes of a planned parent as journal children, criteria that have no box to tick)."""
     if kind == "ticket-status":
-        require(not spec, "ticket-status derives its configured mapping, not a caller override")
-        cfg = config.get("ticketSystem", {})
-        prop = cfg.get("statusProperty", "Status")
-        require(prop in page["properties"], "configured status property missing; revalidate live schema")
-        status = cfg.get("statusMap", {}).get("implemented", "Implemented")
-        require(isinstance(status, str) and status.strip(), "invalid implemented status mapping")
-        live = page["properties"][prop]
-        protected = [cfg.get("statusMap", {}).get(k, default) for k, default in (("done", "Done"), ("cancelled", "Cancelled"))]
-        require(not isinstance(live, str) or live.casefold() == status.casefold()
-                or all(not isinstance(v, str) or live.casefold() != v.casefold() for v in protected),
-                "live ticket is done/cancelled; reconcile authority, never regress its status")
-        calls = [{"command": "update_properties", "properties": {prop: status}}]
-    elif kind == "ticket-resolution":
-        require(not spec, "ticket-resolution derives accepted facts, not a caller narrative")
-        calls = section_edits(page["content"], ticket_sections(data, inventory, review))
-        edits = acceptance_edits(page["content"], inventory, review)
-        if edits:
-            update = next((c for c in calls if c["command"] == "update_content"), None)
-            if update: update["content_updates"] = edits + update["content_updates"]
-            else: calls.insert(0, {"command": "update_content", "content_updates": edits})
+        calls, missing = [("merged", "move", {"to": "merged"})], []
     else:
-        raise ValueError("no provider builder for " + kind + "; retain its existing executor")
-    return [{"name": "write-" + str(i + 1), "target": page["url"],
-             "data": {"host_call": {"name": "mcp__notion__notion-update-page", "input": {"page_id": page["page"], **call}}}}
-            for i, call in enumerate(calls)]
+        # The comment first: a refused tick holds up what comes after it.
+        calls = [("resolution", "comment", {"kind": "resolution", "text": resolution_comment(facts, inventory, review)})]
+        verdicts, missing = criterion_verdicts(source, inventory, review) if review.get("recording") else ({}, [])
+        if verdicts: calls.append(("criteria", "tick", {"verdicts": verdicts}))
+    return [{"name": name, "target": target, "data": {"ticket_call": {"op": op, "args": {"key": key, **args}}}}
+            for name, op, args in calls], missing

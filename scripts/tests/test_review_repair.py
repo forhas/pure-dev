@@ -18,7 +18,6 @@ import host_capture
 class ReviewRepairTests(unittest.TestCase):
     setUp = boundaries.BoundaryTests.setUp
     config = boundaries.BoundaryTests.config
-    fetch = boundaries.BoundaryTests.fetch
     prepare = boundaries.BoundaryTests.prepare
     result = boundaries.BoundaryTests.result
     resolve = boundaries.BoundaryTests.resolve

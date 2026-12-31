@@ -55,8 +55,8 @@ an unconfirmed live writer could still perform side effects; then preserve the l
 
 ## 2. Plan, execute and reconcile operations
 
-When a merged PR has no surviving review worker, read `references/record-recovery.md` before
-planning.
+A merged PR with no surviving review worker (`resume-pr --merged`) is planned without
+`--review-worker`: coverage is recorded as unknown, never read into the merge or the PR text.
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-plan --state "$RUNTIME_STATE" --facts <record-facts.json> --review-worker <final-accepted-id>
 ```
@@ -64,7 +64,7 @@ Read the recording contract (record-next, record-view, record-receipt, record-ru
 ticket-status/resolution builders) through `workflow.py guide --stage record`; no new
 scheduler or provider authority. Each source file is limited to 4 MiB: larger
 inputs require scoped evidence, never silent truncation. Keep these private artifacts outside
-commits; do not copy entire logs or secrets into provider pages.
+commits; do not copy entire logs or secrets into tickets.
 
 The final accepted review's `recording` fields supply the canonical technical delta, claim
 corrections and release obligations. Reconcile them before planning, not after delayed chat
@@ -87,16 +87,27 @@ ticket-resolution, never the original evidence.
 - **skip:** the same payload is already confirmed; consume the receipt.
 - **execute:** perform the authorized write using the returned data, target and digest.
 - **reconcile:** a previous response was lost or execution interrupted. Read the affected
-  Notion section, merge/hook receipt or Git state. Confirm only when the intended effect exists.
+  merge/hook receipt or Git state. Confirm only when the intended effect exists.
   Record failed only after proving no effect occurred; then a retry may execute. Unknown stays
   unknown-outcome and requires resolution, never a blind retry.
 
 After a response/readback confirms the effect: `workflow.py record-outcome --state
 "$RUNTIME_STATE" --operation <id> --outcome confirmed --provider-id <receipt>`. It looks up the
 frozen target and digest; do not copy them by hand. Use failed or unknown-outcome with the
-observed cause/readback when appropriate. When an operation returns `reconcile` or unknown
-outcome, a readback does not match, or an effect preceded begin, read
-`references/record-recovery.md` first.
+observed cause/readback when appropriate. An effect found before its begin: `record-observed
+--receipt <evidence>`, then reconcile. A host call that ran with other arguments cannot be
+confirmed or repeated; report it.
+
+**A ticket change is made by the script, never by you.** `record-next` returns it with `executor:
+record-run`: run `workflow.py record-run --state "$RUNTIME_STATE" --operation <id>`, which begins it,
+makes it on GitHub and records the outcome.
+- **Exit 0:** confirmed. "No change" in the receipt means it was so already, or the ticket was dropped.
+- **Exit 1:** refused, with the `reason`. Never run it again by yourself; go on with `record-next`, which
+  names it again at the end as `refused`. Report the reason. Once its cause is gone, `record-run`.
+- **Exit 2:** GitHub is not available, or its reply was lost. Run the same command again, after the time
+  it names for a rate limit; nothing is made twice. Still away: stop the run with its journal as it is.
+
+An unresolved `<KEY>:<run>:pr:<n>` is the pull request's link: repeat `workflow.py ticket-pr`.
 Never pipe provider input through head/tail or a character limit. If the view is too large,
 inspect its scoped fields first and plan smaller complete write payloads.
 On resume consume existing frozen payloads without regenerating them. Replanning changed
@@ -107,9 +118,7 @@ revision, not a report-format repair.
 Multi-write steps and EACH configured hook are child operations. Declare the COMPLETE set first
 with `workflow.py record-children --state "$RUNTIME_STATE" --parent <id> --writes <writes.json>`
 (shapes in the guide); a single late child uses `workflow.py record-child --parent <planned-id>
---name <stable-name> --target <actual-target> --payload <literal-input.json>`. Declare
-completeness append, AC update and merged section separately unless the adapter truly performs
-one atomic provider call. All children must exist and be confirmed before their required parent
+--name <stable-name> --target <actual-target> --payload <literal-input.json>`. All children must exist and be confirmed before their required parent
 can confirm; a partial interruption resumes only unfinished children. `record-input --begin` on
 such a parent returns `action: children`, never permission to perform a second parent write.
 The child ID is `<planned-id>:child:<stable-name>`. Names match
@@ -126,28 +135,17 @@ confirmed or explicitly not applicable; never hide partial effects behind a conf
 
 ## 3. Operation meanings and order
 
-**Host-mediated operations:** planning reads are allowed BEFORE begin. For epic-record, read
-the live epic/filing inputs first, declare the complete provider write set, then begin each child
-before dispatch. For a configured Skill hook, declare a child with `host_call.name: "Skill"`
+**Planning reads** are allowed BEFORE begin. For epic-record, read the live epic/filing inputs
+first, then declare the complete write set as `ticket_call` children. For a configured Skill hook, declare a child with `host_call.name: "Skill"`
 and the exact configured `input` (skill and arguments). Begin before invoking Skill, capture that
 exchange, then verify the hook's actual git/provider effects before confirmation. The Skill
-launch acknowledgement alone is not completion. Dynamic provider writes inside an adapter must
-follow its write-ahead plan; an outer Skill receipt does not certify unobserved nested effects.
+launch acknowledgement alone is not completion, and does not certify unobserved nested effects.
 
-Write the final Notion Implementation/review narrative here from accepted facts. Preserve
-unrelated content and human edits. Keep required explanations concise and consistent with the corrected
-code/docs/PR claims; do not invent new rationale during recording.
-
-1. **ticket-status:** ticket-system `updateStatus(id, "implemented")`. Never advance to deployed/
-   released. Re-read status to confirm; use the configured status map.
-2. **ticket-resolution:** reuse the adapter operation references already loaded. Preserve
-   `Implementation`; append its Completeness evidence once, refresh AC only from matching
-   independently verified verdicts, and upsert `Merged` with merge/PR/base/test/review facts.
-   Check existing sections for this exact PR/SHA before appending. Retain unmet/unknown verdicts,
-   release obligations and approved scope decisions. Batch compatible provider updates where
-   the adapter supports it, without replacing unrelated/user-edited content. Unsupported or
-   ambiguous page structures use the ticket-system adapter with the same complete child
-   journal, not a guessed replacement.
+1. **ticket-status:** `workflow.py record-build --state "$RUNTIME_STATE" --parent <id>` declares it: the
+   ticket becomes merged, which also ends its claim. Never deliver it, and never reopen a dropped one.
+2. **ticket-resolution:** `record-build` again: one comment for people, from the accepted review, and the
+   acceptance criteria that the review verified. Write no comment of your own beside it.
+   `criteria_without_a_box` could not be ticked: report them.
 3. **epic-record:** invoke epic-update with retained ticket/epic identity, REVIEW_REPORT,
    approved FILING_DECISIONS, REPO_ROOT and LOCK_HELD; its Route section picks the path. Capture
    EPIC_REPORT and actual created ticket URLs. Missing epic is an explicit no-op. On the

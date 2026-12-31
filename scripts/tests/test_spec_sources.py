@@ -29,7 +29,6 @@ CITES_HMAC_AND_HTTP = r"\b(HMAC|HTTP)\b"    # the synthetic ticket mentions both
 class SpecSourceTests(unittest.TestCase):
     setUp = support.BoundaryTests.setUp
     config = support.BoundaryTests.config
-    fetch = support.BoundaryTests.fetch
     log = support.BoundaryTests.log
     run_git = support.BoundaryTests.run_git
     prepare = support.BoundaryTests.prepare

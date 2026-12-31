@@ -184,23 +184,12 @@ class RuntimeTests(unittest.TestCase):
     def run_git(self, *args):
         return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
 
-    def fetch(self, name="fetch.json", body=None, status="Backlog", page="a" * 32):
-        """A raw notion-fetch page response; the body defaults to the ticket as authored."""
-        content = FIXTURE["ticket"] if body is None else body
-        url = "https://app.notion.com/p/" + page
-        ticket = runtime.read_json(self.state)["ticket"]
-        raw = {"metadata": {"type": "page"}, "title": "Generic requirement", "url": url,
-               "text": '<page url="' + url + '">\n<properties>\n' + json.dumps({"Status": status, "Project": "Example", "userDefined:ID": ticket})
-                       + '\n</properties>\n<content>\n' + content + '</content>\n</page>'}
-        path = self.root / name; runtime.atomic_json(path, raw)
-        return path
-
-    def log(self, response, call_id="actual-1", session="fixture-session", name="mcp__notion__notion-fetch",
+    def log(self, response, call_id="actual-1", session="fixture-session", name="Skill",
             args=None, offset=-1, error=False, tail=b""):
         stamp = datetime.fromtimestamp(self.clock.stamp()["wall"] + offset, timezone.utc).isoformat()
         rows = [dict(type="assistant", sessionId=session, timestamp=stamp,
                      message=dict(role="assistant", content=[dict(type="tool_use", id=call_id, name=name,
-                         input=args or {"id": "a" * 32})])),
+                         input=args or {"skill": "fixture"})])),
                 dict(type="user", sessionId=session, timestamp=stamp,
                      message=dict(role="user", content=[dict(type="tool_result", tool_use_id=call_id,
                          is_error=error, content=[dict(type="text", text=json.dumps(response, ensure_ascii=False))])]))]

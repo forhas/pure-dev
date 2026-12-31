@@ -20,7 +20,6 @@ class LeanTests(unittest.TestCase):
     run_git = support.RuntimeTests.run_git
     prepare = support.RuntimeTests.prepare
     resolve = support.RuntimeTests.resolve
-    fetch = support.RuntimeTests.fetch
     log = support.RuntimeTests.log
     fresh = support.RuntimeTests.fresh
     record_result = support.RuntimeTests.record_result

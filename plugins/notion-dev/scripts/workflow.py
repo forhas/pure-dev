@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Small workflow operations. No provider writes, credentials or merge authority.
+"""Small workflow operations. No credentials or merge authority.
 
-Run with knowledge.python. Provider writes remain with the host's authorized tools.
+Run with knowledge.python. A run's ticket changes go through its journal (`record-run`, `ticket-pr`).
 """
 import argparse
 from datetime import datetime, timezone
@@ -618,8 +618,9 @@ def record_view(state, name, field=None):
 
 
 def record_next(state, begin=False):
-    """One pending operation, in the existing plan order; no new scheduler/state."""
-    plan = read_json(Path(state).resolve().parent / "record/plan.json")
+    """One pending operation, in the existing plan order; no new scheduler/state. A refused ticket change holds
+    up its own parent only, and is named at the end."""
+    plan, refused = read_json(Path(state).resolve().parent / "record/plan.json"), []
     for parent in plan:
         current = record_input(state, parent["operation"])
         if current["action"] == "skip": continue
@@ -637,98 +638,49 @@ def record_next(state, begin=False):
                 return {"operation": parent["operation"], "target": parent["target"], "action": "plan-children",
                         "kind": parent["kind"], "data": scoped,
                         "builder": "record-build" if parent["kind"] in {"ticket-status", "ticket-resolution"} else None,
-                        "instruction": "For ticket-status/resolution: live fetch, record-capture, record-build. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
+                        "instruction": "For ticket-status/resolution: record-build. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
             require(hashlib.sha256(Path(binding["path"]).read_bytes()).hexdigest() == binding["sha256"], "child write set changed")
+            held = len(refused)
             for child in read_json(binding["path"]):
                 operation = parent["operation"] + CHILD_SEPARATOR + child["name"]
                 pending = record_input(state, operation)
+                if pending["action"] == "refused":
+                    refused.append({k: pending[k] for k in ("operation", "target", "reason")})
+                    break
                 if pending["action"] != "skip":
-                    # Local commands are begun inside record-run, never here.
-                    local = "local_command" in pending["data"]
+                    # record-run begins these itself, never here.
+                    local = "local_command" in pending["data"] or is_ticket_call(operation, pending["data"])
                     return {**record_input(state, operation, begin=begin and not local),
                             "executor": "record-run" if local else "host"}
+            if len(refused) > held: continue
             return {"operation": parent["operation"], "action": "confirm-children",
                     "provider_id": "confirmed-child-set:" + binding["sha256"]}
         return record_input(state, parent["operation"], begin=begin)
+    if refused:
+        return {"action": "refused", "operations": refused,
+                "instruction": "Report each reason. record-run --operation makes the change once its cause is gone."}
     return {"action": "complete", "instruction": "Run record-summary and validated completion."}
 
 
-def record_capture(state, transcript, session, page, call_id=None):
-    """Capture a live recording page without changing the frozen ticket requirements."""
-    from host_capture import notion_fetch, timestamp
-    from recording import page_data
-    rt = Runtime(state)
-    identity = read_json(state)
-    require(identity.get("host_session") == session and session, "foreign recording capture session")
-    response, observed = notion_fetch(transcript, session, call_id, page=page,
-                                      after=rt.clock.stamp()["wall"] - 300, before=rt.clock.stamp()["wall"])
-    decoded = page_data(response)
-    from recording import page_id
-    require(decoded["page"] == page_id(page), "recording fetch returned a foreign page")
-    # Each capture is immutable; a later fetch cannot silently change a planned write.
-    directory = Path(state).resolve().parent / "record" / "captures"
-    path = directory / (hashlib.sha256(observed["call_id"].encode()).hexdigest() + ".json")
-    payload = {"page": decoded, "response": response, "host": observed}
-    if path.exists(): require(read_json(path) == payload, "recording capture changed")
-    else: atomic_json(path, payload)
-    binding = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "session": session,
-               "fetched_at": timestamp(observed["result"]["timestamp"])}
-    with rt.transaction() as data:
-        require(data.get("host_session") == session, "recording session changed")
-        data.setdefault("record_captures", {})[str(path)] = binding
-    return {"snapshot": str(path), "page": decoded["page"], "fetched_at": binding["fetched_at"],
-            "instruction": "Pass snapshot to record-build; no manual envelope decoding."}
-
-
-def record_build(state, parent, config_file, snapshot, spec_file=None):
-    """Freeze exact common ticket writes using canonical facts and actual host capture."""
-    from recording import build_writes
+def record_build(state, parent):
+    """Freeze the ticket changes of a planned parent, made from the canonical facts."""
+    from recording import ticket_writes
     current = record_input(state, parent)
     require(current["action"] == "execute", "builder only plans new writes; reconcile existing attempts")
-    path = Path(snapshot).resolve()
-    identity = read_json(state)
-    binding = identity.get("record_captures", {}).get(str(path))
-    require(binding and binding["session"] == identity.get("host_session")
-            and hashlib.sha256(path.read_bytes()).hexdigest() == binding["sha256"], "actual unchanged host recording capture required")
-    age = Runtime(state).clock.stamp()["wall"] - binding["fetched_at"]
-    require(0 <= age <= 300, "recording capture stale; fetch current content before planning")
-    plan = read_json(Path(state).resolve().parent / "record/plan.json")
-    operation = next((p for p in plan if p["operation"] == parent), None)
-    require(operation is not None, "builder requires a planned parent")
-    require(operation["kind"] in {"ticket-status", "ticket-resolution"},
+    directory = Path(state).resolve().parent / "record"
+    kind = next((p["kind"] for p in read_json(directory / "plan.json") if p["operation"] == parent), None)
+    require(kind in {"ticket-status", "ticket-resolution"},
             "common builder handles ticket writes; other complete write sets use record-children")
-    inventory = record_view(state, "requirements")["data"] if operation["kind"] == "ticket-resolution" else None
-    review = record_view(state, "review")["data"] if operation["kind"] == "ticket-resolution" else None
-    writes = build_writes(operation["kind"], current["target"], current["data"], read_json(config_file),
-                          read_json(path)["page"], json_input(spec_file) if spec_file else {}, inventory, review)
-    source = Path(state).resolve().parent / "record" / (operation["kind"] + "-writes.json")
-    if source.exists(): require(read_json(source) == writes, "builder intent changed; reconcile existing plan")
-    else: atomic_json(source, writes)
-    planned = record_children(state, parent, source)
-    return {**planned, "writes": str(source), "instruction": "record-next --begin returns exact host_call; dispatch it unchanged, capture receipt and verify effect."}
-
-
-def record_page(state, snapshot, heading=None):
-    """Scoped read of a real page capture; never claim an absent heading is its content."""
-    from recording import section_headings
-    path = Path(snapshot).resolve()
-    identity = read_json(state)
-    binding = identity.get("record_captures", {}).get(str(path))
-    require(binding and binding["session"] == identity.get("host_session")
-            and hashlib.sha256(path.read_bytes()).hexdigest() == binding["sha256"], "actual unchanged host recording capture required")
-    page = read_json(path)["page"]
-    headings = section_headings(page["content"])
-    labels = [re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip() for h in headings]
-    result = {"page": page["page"], "fetched_at": binding["fetched_at"], "snapshot": str(path)}
-    if heading is None:
-        return {**result, "properties": page["properties"], "headings": labels,
-                "instruction": "Use --heading for a complete section. This index is not the whole page or a live ownership check."}
-    indices = [i for i, label in enumerate(labels) if label.casefold() == heading.casefold()]
-    require(len(indices) <= 1, "ambiguous duplicate heading")
-    if not indices: return {**result, "heading": heading, "present": False, "content": None}
-    i = indices[0]
-    return {**result, "heading": heading, "present": True,
-            "content": page["content"][headings[i].start():headings[i + 1].start() if i + 1 < len(headings) else len(page["content"])]}
+    source, inventory, review = "", None, None
+    if kind == "ticket-resolution":
+        inventory, review = (record_view(state, name)["data"] for name in ("requirements", "review"))
+        if review.get("recording"): source = Path(inventory["source"]).read_text(encoding="utf-8")
+    writes, missing = ticket_writes(kind, read_json(state)["ticket"], current["target"], current["data"], source, inventory, review)
+    path = directory / (kind + "-writes.json")
+    if path.exists(): require(read_json(path) == writes, "builder intent changed; reconcile existing plan")
+    else: atomic_json(path, writes)
+    return {**record_children(state, parent, path), "writes": str(path), "criteria_without_a_box": missing,
+            "instruction": "record-next returns each change; record-run makes it."}
 
 
 def changed_lines(worktree, base, config=None):
@@ -784,9 +736,123 @@ def render_pr_body(facts_file, output=None, config=None, state=None):
     return result
 
 
+TICKET_OPS = ("create", "comment", "tick", "move", "accept", "close_epic")
+
+
+def is_ticket_call(operation, data):
+    return CHILD_SEPARATOR in operation and "ticket_call" in (data or {})
+
+
+def marker_id(operation):
+    """The journal's id as the id in a comment's hidden marker; one that does not fit there becomes its hash."""
+    from ticket_model import IDENT
+    return operation if re.fullmatch(IDENT, operation) else hashlib.sha256(operation.encode("utf-8")).hexdigest()
+
+
+def ticket_call(state, operation, call):
+    """(op, args) for the store. Checked before it is frozen: a wrong call could never be made nor changed."""
+    import inspect
+    from ticket_model import KEY
+    from ticket_store import KINDS, MOVES, TYPES, VERDICTS, Store
+    require(isinstance(call, dict) and set(call) == {"op", "args"} and isinstance(call["args"], dict),
+            "ticket_call needs op and an args object")
+    op, args = call["op"], dict(call["args"])
+    require(op in TICKET_OPS, "there is no ticket_call op %s: use %s" % (json.dumps(op), ", ".join(TICKET_OPS)))
+    named = {"create": "once", "comment": "ident"}.get(op)
+    if named:
+        require(named not in args, op + ": the journal gives " + named)
+        args[named] = marker_id(operation)
+    try:
+        inspect.signature(getattr(Store, op)).bind(None, **args)
+    except TypeError as error:
+        raise Invalid("ticket_call %s: %s" % (op, error))
+    for name, value in args.items():
+        if name == "to_decide": fits = isinstance(value, bool)
+        elif name == "waits_for": fits = isinstance(value, list) and all(isinstance(key, str) for key in value)
+        elif name == "verdicts": fits = isinstance(value, dict) and all(v in VERDICTS for v in value.values())
+        else: fits = isinstance(value, str) and value in {"kind": KINDS, "to": MOVES, "type": TYPES + ("epic",)}.get(name, (value,))
+        require(fits, "ticket_call %s: %s does not fit" % (op, name))
+    if op == "accept" or op == "move" and args["to"] == "ready":        # `ready` accepts too
+        key = args["key"].strip().upper()
+        require(re.fullmatch(KEY, key) and key != read_json(state)["ticket"].upper(),
+                "a run never accepts the ticket it works on, and names another one by its key")
+    return op, args
+
+
+def change_ticket(state, operation, target, sha, op, args):
+    """One journaled ticket change. The store finds what is already done, so running it again is safe and
+    is what settles a lost reply."""
+    from github import Unavailable
+    from ticket_store import Refused, Store
+    state = Path(state).resolve()
+    runtime = Runtime(state)
+    # One at a time: two that create the same ticket at once could both miss the other's.
+    with state_lock(state.with_suffix(".tickets.lock"), 60):
+        data = read_json(state)
+        before = [e for e in data["record_journal"] if e["operation"] == operation][-1]
+        if before["outcome"] == "confirmed":
+            return {"operation": operation, "action": "skip", "receipt": before["provider_id"]}
+        began = before["outcome"] in {"planned", "failed"}
+        if began: runtime.record_op(operation, target, "attempted", data_sha256=sha)
+        store = None
+        try:
+            store = Store((data.get("ticket_source") or {}).get("project") or state.parent)
+            receipt = made_change(store, op, args)
+        except Refused as error:
+            runtime.record_op(operation, target, "failed", str(error), sha)
+            return {"operation": operation, "passed": False, "reason": str(error),
+                    "instruction": "Report it. Run it again only after its cause is gone."}
+        except Unavailable as error:
+            if getattr(store, "made", False):
+                runtime.record_op(operation, target, "unknown-outcome", str(error), sha)
+            elif began:
+                runtime.record_op(operation, target, before["outcome"], before["provider_id"], sha, unsent=True)
+            raise
+        runtime.record_op(operation, target, "confirmed", receipt, sha)
+        return {"operation": operation, "passed": True, "receipt": receipt}
+
+
+def made_change(store, op, args):
+    """The receipt: what the ticket is now, and its address."""
+    from ticket_store import Refused
+    try:
+        done = getattr(store, op)(**args)
+    except Refused:
+        if op == "move" and args["to"] == "merged":
+            ticket = store.show(args["key"])["ticket"]
+            if ticket["stage"] == "dropped":        # the owner's decision stands
+                return "No change: %s is dropped. %s" % (ticket["key"], ticket["url"])
+        raise
+    return ("" if store.made else "No change: ") + done.message + " " + done.tickets[0]["url"]
+
+
+def ticket_pr(state, url):
+    """The run's one `pr` comment names its pull request. A new address is a new journal operation, because
+    a confirmed one is final, but it changes the same comment."""
+    require(re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+", url), "--url takes the pull request's address on GitHub")
+    runtime = Runtime(state)
+    with runtime.transaction() as data: pass
+    comment, sha = data["ticket"] + ":" + data["run"] + ":pr", hashlib.sha256(url.encode("utf-8")).hexdigest()
+    latest = {e["operation"]: e for e in data["record_journal"] if e["operation"].startswith(comment + ":")}
+    former = list(latest)
+    if former and latest[former[-1]]["data_sha256"] == sha: operation = former.pop()
+    else:
+        operation = comment + ":" + str(len(former) + 1)
+        runtime.record_op(operation, data["ticket"], "planned", data_sha256=sha)
+    result = change_ticket(state, operation, data["ticket"], sha, "comment", {
+        "key": data["ticket"], "kind": "pr", "ident": marker_id(comment), "text": "Pull request: " + url})
+    for old in former if result.get("passed", True) else ():
+        if latest[old]["outcome"] != "confirmed":
+            runtime.record_op(old, data["ticket"], "confirmed", "replaced by " + url, latest[old]["data_sha256"])
+    return result
+
+
 def record_run(state, operation):
-    """Run an explicitly planned local hook after durable begin. No shell interpolation."""
+    """Make a planned ticket change, or run a local hook, after durable begin. No shell interpolation."""
     current = record_input(state, operation)
+    if current["action"] != "skip" and is_ticket_call(operation, current["data"]):
+        return change_ticket(state, operation, current["target"], current["data_sha256"],
+                             *ticket_call(state, operation, current["data"]["ticket_call"]))
     if current["action"] != "execute": return current
     plan = read_json(Path(state).resolve().parent / "record/plan.json")
     kinds = {p["operation"]: p["kind"] for p in plan}
@@ -834,14 +900,13 @@ def record_observed(state, operation, receipt):
     return entry
 
 
-def record_receipt(state, operation, transcript, session, call_id=None, readback_call_id=None, readback_verdict=None):
+def record_receipt(state, operation, transcript, session, call_id=None):
     """Bind a host-mediated attempt to its real tool exchange, not a guessed ID.
 
     A successful tool transport is not proof that a provider write had its intended
     effect. The host still checks the response/readback before record-outcome.
     """
     from host_capture import exchange, timestamp, latest_call, calls_since
-    from recording import equivalent_write, write_effect_present, page_data
     current = record_input(state, operation)
     require(current["action"] == "reconcile", "begin the operation before host dispatch")
     identity = read_json(state)
@@ -850,8 +915,7 @@ def record_receipt(state, operation, transcript, session, call_id=None, readback
     require(isinstance(expected, dict) and set(expected) == {"name", "input"}, "planned host_call missing")
     attempts = [e for e in read_json(state)["record_journal"] if e["operation"] == operation and e["outcome"] == "attempted"]
     # Two identical writes after one begin may both have taken effect; never keep only one.
-    candidates = calls_since(transcript, session, expected["name"], None, attempts[-1]["wall"],
-        predicate=lambda item: equivalent_write(expected, {"name": item.get("name"), "input": item.get("input")})) if attempts else []
+    candidates = calls_since(transcript, session, expected["name"], expected["input"], attempts[-1]["wall"]) if attempts else []
     # An explicit call ID is not trusted to rule out an observed post-begin write.
     if attempts and (len(candidates) != 1 or (call_id and call_id not in candidates)):
         # A delivered error response stays retryable; an undelivered result is still
@@ -870,53 +934,17 @@ def record_receipt(state, operation, transcript, session, call_id=None, readback
                     "call_ids": possible, "reason": "ambiguous or different host calls after begin; no replay"})
     require(len(candidates) <= 1,
             "multiple matching host calls after begin; reconcile, never select one")
-    call_id = call_id or (candidates[0] if readback_call_id and candidates else
-                         latest_call(transcript, session, expected["name"], arguments=expected["input"]))
+    call_id = call_id or latest_call(transcript, session, expected["name"], expected["input"])
     observed = exchange(transcript, session, call_id)
     call = observed["call"]["item"]
     actual = {"name": call.get("name"), "input": call.get("input")}
-    if not equivalent_write(expected, actual) and attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"]:
+    if actual != expected and attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"]:
         # A differing successful host exchange is possible side-effect evidence,
         # never permission to relabel failed and retry the frozen create.
         with Runtime(state).transaction() as data:
             data.setdefault("record_discrepancies", {}).setdefault(operation, {
                 "call_id": call_id, "reason": "actual host arguments differ; reconcile without replay"})
-    if readback_call_id:
-        from host_capture import notion_fetch
-        require(equivalent_write(expected, actual), "host arguments materially differ; no automatic reconciliation")
-        require(attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"], "provider call predates durable begin")
-        now = Runtime(state).clock.stamp()["wall"]
-        require(timestamp(observed["result"]["timestamp"]) <= now, "future host receipt")
-        response, readback = notion_fetch(transcript, session, readback_call_id,
-            after=max(timestamp(observed["result"]["timestamp"]), now - 300), before=now)
-        from recording import page_id
-        page = page_data(response)
-        require(page["page"] == page_id(expected["input"]["page_id"]), "readback belongs to another target")
-        observed["reconciliation"] = {"version": 1, "readback": readback, "response": response,
-                                      "expected": expected, "actual": actual}
-        if not write_effect_present(expected["input"], page):
-            # Notion rewrites presentation (links/callouts/indentation). Do not strip
-            # arbitrary whitespace/code to manufacture equality. The existing host
-            # adapter must judge the complete effect against these immutable objects.
-            binding = {"intent_sha256": current["data_sha256"],
-                       "readback_sha256": hashlib.sha256(json.dumps(response, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
-                       "call_sha256": observed["call"]["sha256"]}
-            if readback_verdict is None:
-                path = child_payload_path(Path(state).resolve().parent / "record", operation + ":reconciliation-evidence")
-                atomic_json(path, observed)
-                return {"operation": operation, "action": "judge-effect", "evidence": str(path), **binding,
-                        "instruction": "Adapter must compare ALL intended effects to this fresh readback, including uniqueness for append and preservation of unrelated content. Supply JSON with these three hashes, verdict=matched and nonempty evidence explaining the comparison via --readback-verdict, or leave unknown. Never undo/replay or claim unmatched/partial effects succeeded."}
-            verdict = read_json(readback_verdict)
-            require(all(verdict.get(k) == v for k, v in binding.items()) and verdict.get("verdict") == "matched"
-                    and isinstance(verdict.get("evidence"), str) and verdict["evidence"].strip(),
-                    "adapter verdict must bind this exact intent/call/readback and explain the complete matched effect")
-            observed["reconciliation"]["adapter_verdict"] = verdict
-    else:
-        # A create call has no page to read back before it ran, and an `allow_async` the host adds as false
-        # is its own default: equivalent_write accepts that alone for create-pages, every other call stays exact.
-        require(actual == expected or (expected.get("name") == "mcp__notion__notion-create-pages"
-                                       and equivalent_write(expected, actual)),
-                "host tool/arguments differ from frozen operation; use record-reconcile with fresh readback, never undo/replay")
+    require(actual == expected, "host tool/arguments differ from the frozen operation; report it, never undo or repeat it")
     rt = Runtime(state)
     with rt.transaction() as data:
         require(data.get("host_session") == session, "foreign host session")
@@ -949,6 +977,7 @@ def record_child(state, parent, name, target, payload_file):
     path = child_payload_path(directory, operation)
     data = json_input(payload_file)
     require(isinstance(data, dict), "child payload must be a self-contained object, not a live file reference")
+    if "ticket_call" in data: ticket_call(state, operation, data["ticket_call"])
     version = read_json(next(p["payload"] for p in plan if p["operation"] == parent))["record_payload_version"]
     save_record_payload(path, kinds[parent], data, version)
     check = Runtime(state).record_check(operation, target, path)
@@ -983,8 +1012,10 @@ def record_children(state, parent, manifest_file):
     supported(read_json(state))
     for write in writes:
         body = write["data"]
-        require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
-        if "host_call" in body:
+        require(len({"host_call", "local_command", "ticket_call"} & set(body)) == 1,
+                "declare exactly one ticket_call, host_call or local_command per write")
+        if "ticket_call" in body: ticket_call(state, parent + CHILD_SEPARATOR + write["name"], body["ticket_call"])
+        elif "host_call" in body:
             call = body["host_call"]
             require(isinstance(call, dict) and set(call) == {"name", "input"}
                     and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
@@ -1060,6 +1091,10 @@ def record_input(state, operation, begin=False, field=None):
     action = ("skip" if latest["outcome"] == "confirmed" else "reconcile"
               if latest["outcome"] in {"attempted", "unknown-outcome"} else "execute")
     if action != "skip" and operation in data.get("record_discrepancies", {}): action = "reconcile"
+    if action != "skip" and is_ticket_call(operation, payload["data"]):
+        require(not begin, "record-run begins and makes a ticket change")
+        # Unknown is no obstacle: the store finds what is done. A refusal is never tried again by itself.
+        action = "refused" if latest["outcome"] == "failed" else "execute"
     if begin and action == "execute":
         if operation in parents and parents[operation].get("requires_children"):
             manifest = child_payload_path(directory, operation + ":manifest")
@@ -1070,12 +1105,14 @@ def record_input(state, operation, begin=False, field=None):
         # concurrent begin cannot dispatch the same provider mutation twice.
         rt.record_op(operation, latest["target"], "attempted", data_sha256=payload_hash)
     return {"operation": operation, "action": action, "target": latest["target"],
-            "data_sha256": payload_hash, "data": content if action != "skip" or field is not None else None}
+            "data_sha256": payload_hash, "data": content if action != "skip" or field is not None else None,
+            **({"reason": latest["provider_id"]} if action == "refused" else {})}
 
 
 def record_outcome(state, operation, outcome, provider_id=None):
     require(outcome in {"confirmed", "failed", "unknown-outcome"}, "invalid recording outcome")
     current = record_input(state, operation)
+    require(not is_ticket_call(operation, current["data"]), "record-run records the outcome of a ticket change")
     require(outcome != "confirmed" or (isinstance(provider_id, str) and provider_id.strip()),
             "confirmation requires an actual response/readback receipt")
     directory = Path(state).resolve().parent / "record"
@@ -1084,7 +1121,7 @@ def record_outcome(state, operation, outcome, provider_id=None):
     identity = read_json(state)
     if outcome == "confirmed" and current["action"] != "skip":
         require(operation not in identity.get("record_discrepancies", {}),
-                "known host discrepancy needs explicit non-replay recovery, not an ordinary confirmation")
+                "known host discrepancy: report it, it cannot be confirmed")
     if outcome == "confirmed" and current["action"] != "skip" and not parent:
         if "host_call" in current["data"]:
             receipt = identity.get("host_operation_receipts", {}).get(operation)
@@ -1120,9 +1157,6 @@ def record_summary(state):
     with Runtime(path).transaction() as data:
         latest = {entry["operation"]: entry for entry in data["record_journal"]}
         child_sets = data.get("record_child_sets", {})
-        accepted_discrepancies = [{"operation": k, "evidence": v["evidence"], "sha256": v["sha256"],
-                                   "request": v["id"], "provider_id": v["provider_id"]}
-                                  for k, v in data.get("record_discrepancies", {}).items() if v.get("authority")]
     outcomes = {}
     for operation in plan:
         receipt = latest.get(operation["operation"], {})
@@ -1157,10 +1191,7 @@ def record_summary(state):
             unresolved.append(operation["operation"])
     blocking = [k for k in unresolved if record_kind(k, kinds) not in BEST_EFFORT_RECORD]
     fields["ISSUES"] = ", ".join(unresolved) if unresolved else "none"
-    if accepted_discrepancies:
-        fields["ISSUES"] = (", ".join(unresolved) + "; " if unresolved else "") + "accepted text discrepancies: " + ", ".join(d["operation"] for d in accepted_discrepancies)
     result = {"record": fields, "passed": not blocking, "unresolved": unresolved,
-              "accepted_discrepancies": accepted_discrepancies,
               "blocking_unresolved": blocking,
               "best_effort_unresolved": [k for k in unresolved if k not in blocking],
               "report": "RECORD:\n" + "\n".join(k + ": " + v for k, v in fields.items())}
@@ -1791,12 +1822,9 @@ def main():
     p.add_argument("--worktree", required=True); p.add_argument("--base", required=True); p.add_argument("--config")
     p = commands.add_parser("fold-scan", help="open siblings whose own text declares they fold into this ticket")
     p.add_argument("--ticket", required=True); p.add_argument("--pages", required=True, help="JSON [{key, text}] of the fetched candidates")
-    p = commands.add_parser("record-capture"); p.add_argument("--state", required=True); p.add_argument("--page", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-build"); p.add_argument("--state", required=True); p.add_argument("--parent", required=True)
-    p.add_argument("--config", required=True); p.add_argument("--snapshot", required=True); p.add_argument("--spec")
-    p = commands.add_parser("record-page"); p.add_argument("--state", required=True); p.add_argument("--snapshot", required=True); p.add_argument("--heading")
+    p = commands.add_parser("ticket-pr", help="name the run's pull request on its ticket")
+    p.add_argument("--state", required=True); p.add_argument("--url", required=True)
     p = commands.add_parser("record-plan"); p.add_argument("--state", required=True); p.add_argument("--facts", required=True)
     p.add_argument("--review-worker")
     p = commands.add_parser("record-view"); p.add_argument("--state", required=True); p.add_argument("--name", required=True); p.add_argument("--field")
@@ -1806,19 +1834,6 @@ def main():
     p = commands.add_parser("record-receipt"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
     p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p = commands.add_parser("record-reconcile"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
-    p.add_argument("--readback-call-id", required=True)
-    p.add_argument("--readback-verdict", help="adapter judgment bound to returned intent/call/readback hashes")
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p = commands.add_parser("record-discrepancy"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT"))
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p.add_argument("--call-id", required=True); p.add_argument("--readback-call-id", required=True); p.add_argument("--explanation", required=True)
-    p.add_argument("--write-transcript"); p.add_argument("--write-session")
-    p = commands.add_parser("record-accept-discrepancy"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT"))
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--message-id")
     p = commands.add_parser("record-child"); p.add_argument("--state", required=True); p.add_argument("--parent", required=True)
     p.add_argument("--name", required=True); p.add_argument("--target", required=True); p.add_argument("--payload", required=True)
     p = commands.add_parser("record-input"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
@@ -1925,23 +1940,14 @@ def main():
                   "Before implementation obtain scoped user approval, consolidate full requirements into the target, "
                   "then capture/inventory/review it normally. Otherwise record why not or stop; unattended is not authority. "
                   "No automatic closure or complete-discovery claim; see references/scope.md."}
-    elif args.command == "record-capture": result = record_capture(args.state, args.transcript, args.session, args.page, args.call_id)
-    elif args.command == "record-build": result = record_build(args.state, args.parent, args.config, args.snapshot, args.spec)
-    elif args.command == "record-page": result = record_page(args.state, args.snapshot, args.heading)
+    elif args.command == "record-build": result = record_build(args.state, args.parent)
+    elif args.command == "ticket-pr": result = ticket_pr(args.state, args.url)
     elif args.command == "record-plan": result = record_plan(args.state, args.facts, args.review_worker)
     elif args.command == "record-view": result = record_view(args.state, args.name, args.field)
     elif args.command == "record-next": result = record_next(args.state, args.begin)
     elif args.command == "record-run": result = record_run(args.state, args.operation)
     elif args.command == "record-observed": result = record_observed(args.state, args.operation, args.receipt)
     elif args.command == "record-receipt": result = record_receipt(args.state, args.operation, args.transcript, args.session, args.call_id)
-    elif args.command == "record-reconcile": result = record_receipt(args.state, args.operation, args.transcript, args.session, args.call_id, args.readback_call_id, args.readback_verdict)
-    elif args.command == "record-discrepancy":
-        from record_recovery import request
-        result = request(args.state, args.operation, args.transcript, args.session, args.call_id, args.readback_call_id, args.explanation,
-                         args.write_transcript, args.write_session)
-    elif args.command == "record-accept-discrepancy":
-        from record_recovery import approve
-        result = approve(args.state, args.operation, args.transcript, args.session, args.message_id)
     elif args.command == "record-child": result = record_child(args.state, args.parent, args.name, args.target, args.payload)
     elif args.command == "record-children": result = record_children(args.state, args.parent, args.writes)
     elif args.command == "record-outcome": result = record_outcome(args.state, args.operation, args.outcome, args.provider_id)

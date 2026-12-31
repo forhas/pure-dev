@@ -102,30 +102,6 @@ class PremiseHeadingTests(unittest.TestCase):
         self.assertEqual(scope.premise_items("## Context\n- a bullet\n"), [])
 
 
-class InlineCodeHeadingTests(unittest.TestCase):
-    def test_inline_html_code_is_allowed_but_a_block_is_refused(self):
-        body = "## Implementation\nUses <code>retry()</code> twice.\n## Merged\nok\n"
-        self.assertEqual([h[0].strip() for h in recording.section_headings(body)], ["## Implementation", "## Merged"])
-        for block in ("## A\n<code>\n## hidden\n</code>\n", "## A\n<code>unclosed\n"):
-            with self.assertRaisesRegex(Exception, "HTML code blocks"):
-                recording.section_headings(block)
-
-
-class InsertedHeadingTests(unittest.TestCase):
-    def test_a_colored_section_is_written_as_a_block_tag_and_found_again(self):
-        calls = recording.section_edits("## Notes\nx\n", {"Implementation": "Did the thing."})
-        inserted = calls[0]["content"]
-        self.assertIn('<h2 color="blue">Implementation</h2>', inserted)
-        self.assertNotIn("{color", inserted)
-        page = "## Notes\nx\n" + inserted
-        again = recording.section_edits(page, {"Implementation": "More."})
-        self.assertEqual([c["command"] for c in again], ["update_content"])     # found, not appended twice
-        plain = recording.section_edits("## Notes\nx\n", {"Other": "y"})
-        self.assertIn("\n\n## Other\n\ny", plain[0]["content"])
-        self.assertEqual([h[1] for h in recording.section_headings('<h2 color="blue">A</h2>\n## B {color="red"}\n')],
-                         ["A", 'B {color="red"}'])
-
-
 class SubmoduleInitTests(unittest.TestCase):
     def test_nothing_to_do_is_silent_and_a_failure_is_a_warning_never_an_exception(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -402,7 +378,6 @@ class FilingRuleTests(unittest.TestCase):
 class JudgmentTests(unittest.TestCase):
     setUp = repair.ReviewRepairTests.setUp
     config = repair.ReviewRepairTests.config
-    fetch = repair.ReviewRepairTests.fetch
     prepare = repair.ReviewRepairTests.prepare
     result = repair.ReviewRepairTests.result
     resolve = repair.ReviewRepairTests.resolve

@@ -219,7 +219,7 @@ echo "== ticket-system: each operation loads only the references its router row 
 TSK=$ND/skills/ticket-system/SKILL.md
 L=$(total_lines "$TSK")
 assert_present "router: property writes name exactly \`write-ops.md\` and \`config-write.md\`" "$TSK" 1 "$L" \
-  '^\| updateStatus / startEpic / setPullRequest / postComment \| `references/write-ops\.md`, `references/config-write\.md` \|$'
+  '^\| updateStatus / startEpic / postComment \| `references/write-ops\.md`, `references/config-write\.md` \|$'
 assert_present "router: content writes name \`write-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
   '^\| updateTicket / upsertSection / appendToSection / refreshAcceptanceCriteria \| `references/write-ops\.md`, `references/config-write\.md`, `references/styling\.md` \|$'
 assert_present "router: creation names \`create-ops.md\`, \`config-write.md\` and \`styling.md\`" "$TSK" 1 "$L" \
@@ -241,8 +241,8 @@ assert_present "SKILL.md reads every reference the operation's row names, never 
 # The phase call sites name the operation, so the chain loads that row and no other.
 assert_present "finalize fetches the ticket with ticket-system \`fetchTicket\`" "$ND/commands/finalize.md" 1 "$(total_lines "$ND/commands/finalize.md")" \
   'fetch the full ticket with ticket-system `fetchTicket`'
-assert_present "ticket sets the PR property through ticket-system \`setPullRequest\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
-  '^Through ticket-system `setPullRequest`, set the PR property'
+assert_present "ticket links its pull request through \`workflow.py ticket-pr\`, with \`--url\`" "$ND/commands/ticket.md" 1 "$(total_lines "$ND/commands/ticket.md")" \
+  '`workflow[.]py ticket-pr --state "[$]RUNTIME_STATE" --url <PR URL>`'
 EU=$ND/skills/epic-update/SKILL.md
 assert_present "epic-update lists the children with ticket-system \`listEpicChildren\`" "$EU" 1 "$(total_lines "$EU")" \
   '^3[.] List live epic children with ticket-system `listEpicChildren`; re-render the Tasks section$'

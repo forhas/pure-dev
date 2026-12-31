@@ -23,7 +23,7 @@ WF=$ND/skills/epic-update/references/with-followups.md
 
 echo "== the operation =="
 L=$(total_lines "$WO")
-S=$(find_line "$WO" 1 "$L" '^## startEpic\(id\)$'); E=$(find_line "$WO" "$S" "$L" '^## setPullRequest')
+S=$(find_line "$WO" 1 "$L" '^## startEpic\(id\)$'); E=$(find_line "$WO" "$S" "$L" '^## postComment')
 assert_order "startEpic: no epic, then not an epic, then unchanged, then resolved, then the write" "$WO" "$S" "$E" \
   no-epic 'return `no-epic`' not-an-epic 'return `not-an-epic`' unchanged 'return `unchanged`' \
   resolved 'return `resolved`' write 'updateStatus\(<parent>, "inProgress"\)'

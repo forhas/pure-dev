@@ -151,7 +151,6 @@ class HandoffTests(unittest.TestCase):
 class PhaseSessionTests(unittest.TestCase):
     """Each phase is a new host session taking over the same run; ownership still serializes them."""
     run_git = support.RuntimeTests.run_git
-    fetch = support.RuntimeTests.fetch
     log = support.RuntimeTests.log
     read_ticket = support.RuntimeTests.read_ticket
     config = lean.LeanTests.config

@@ -2249,13 +2249,12 @@ class Runtime:
             self.event(state, "verification_finished", **receipt)
         return {**receipt, "reused": False}
 
-    def record_op(self, operation, target, outcome, provider_id=None, data_sha256=None):
+    def record_op(self, operation, target, outcome, provider_id=None, data_sha256=None, unsent=False):
         """Append-only journal of an attempted provider operation. Telemetry, not a driver.
 
-        This runtime performs no provider call and holds no credential; the host's
-        authorized tools do that. What it can do is make the outcome durable, so an
-        interrupted create is visible as `unknown-outcome` to whoever resumes instead
-        of being retried blind.
+        It makes the outcome durable, so an interrupted create is visible as `unknown-outcome`
+        to whoever resumes instead of being retried blind. `unsent`: the attempt sent nothing, so
+        the operation is again what it was before.
         """
         require(outcome in RECORD_OUTCOMES, "invalid record operation outcome")
         require(bool(operation.strip()) and bool(target.strip()),
@@ -2272,11 +2271,11 @@ class Runtime:
                         "record outcome must preserve planned target and payload digest")
                 require(latest["outcome"] != "confirmed" or outcome == "confirmed",
                         "confirmed operation is terminal; do not reset it to replay side effects")
-                require(outcome != "planned" or latest["outcome"] == "planned",
+                require(outcome != "planned" or latest["outcome"] == "planned" or unsent and latest["outcome"] == "attempted",
                         "an executed operation cannot be reset to planned; reconcile its outcome")
                 if operation in state.get("record_discrepancies", {}) and outcome == "confirmed":
                     require(latest["outcome"] == "confirmed",
-                            "host discrepancy requires record-accept-discrepancy, not raw confirmation")
+                            "known host discrepancy: report it, it cannot be confirmed")
                 if outcome == "attempted":
                     require(operation not in state.get("record_discrepancies", {}),
                             "recorded host discrepancy requires non-replay reconciliation")
