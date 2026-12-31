@@ -17,7 +17,9 @@ SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
     "items": (("id", "source", "state", "time", "people", "subject", "text", "link"), ()),
 }
 PREFIX = {"tickets": "ticket:", "epics": "epic:", "runs": "run:", "prs": "pr:", "items": "src:"}      # of the ids
-NAMES = {"prs": "pull requests", "items": "messages"}
+NAMES = {"prs": "pull requests", "items": "messages", "done": "finished work"}
+STOPS = ("tickets", "epics", "runs", "prs")     # no review starts by itself while one of these could not be read
+RESET = ("runs", "prs")     # while unread, their rows say less than they did, not only fewer things
 VOLATILE = ("age_days", "live", "running", "text_sha")
 UPDATE = "This project's notion-dev is too old to report tickets, mail and runs here. Update it, then start a session there."
 
@@ -88,19 +90,37 @@ def _print(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def names(sections) -> str:
+    return ", ".join(NAMES.get(name, name) for name in sections)
+
+
+def filled(found, last):
+    """What the window shows: where something could not be read now, what the last facts said about it."""
+    unread = found.get("unread") or []
+    if not (last and unread):
+        return found
+    out = {**found, **{k: found[k] or last[k] for k in ("prompts", "apply")}}       # the offer outlives the connection
+    for name in unread:
+        if name in SECTIONS:
+            now, then = ({r["id"]: r for r in f[name]} for f in (found, last))
+            out[name] = list(({**now, **then} if name in RESET else {**then, **now}).values())
+    return out
+
+
 def row_prints(facts, old=None) -> dict:
     """Id -> what of the row a review could judge differently when it changes. A ticket's text is there only as
     its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection.
 
-    What could not be read now, sections in `unread` and texts, is taken from `old`: a later look finds what
-    changed meanwhile, and an outage is no change."""
+    What could not be read now is taken from `old`: texts, the rows that are missing in a section of `unread`, and
+    all rows of RESET. A later look finds what changed meanwhile, and an outage is no change."""
     old, unread = old or {}, facts.get("unread") or []
     new = {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
            + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
-           for name in (*SECTIONS, "sessions", "notes") if name not in unread for row in facts[name]}
+           for name in (*SECTIONS, "sessions", "notes") if not (name in unread and name in RESET)
+           for row in facts[name]}
     new = {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
     gone = tuple(PREFIX[name] for name in unread if name in PREFIX)
-    return {**new, **{i: p for i, p in old.items() if i.startswith(gone)}}
+    return {**{i: p for i, p in old.items() if i.startswith(gone)}, **new}
 
 
 def _same(old, new) -> bool:
@@ -192,7 +212,7 @@ def for_prompt(facts):
     notes = ["The project is too large for one review: %s were left out." % ", ".join(notes)] if notes else []
     unread = facts.get("unread") or []
     if unread:
-        notes.insert(0, "The review did not see everything. This could not be read: %s." % ", ".join(NAMES.get(n, n) for n in unread))
+        notes.insert(0, "The review did not see everything. This could not be read: %s." % names(unread))
     body["warnings"] = body["warnings"] + notes
     return json.dumps(body, ensure_ascii=False), {
         "records": [row["id"][len("rec:"):] for row in left["sessions"]],

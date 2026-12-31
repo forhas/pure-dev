@@ -44,14 +44,14 @@ def _prompt(template, **values):
     return template if card.PROMPT.fullmatch(template) else ""
 
 
-def apply(project, ids, facts, now, change=None):
-    """Apply the fixes. `change(op, args)` asks the provider for a change of a ticket. Return (ok, message)."""
-    direct = facts["apply"].get("direct") if change else None
+def apply(project, ids, facts, now, boards=None):
+    """Apply the fixes; those of tickets through `boards`. Return (ok, message)."""
+    direct = facts["apply"].get("direct") if boards else None
     direct = [k for k in direct if k in AT_ONCE] if isinstance(direct, list) else []
     at_once = [f["id"] for f in (review.load(project)["review"] or {"fixes": []})["fixes"] if f["id"] in ids and f["kind"] in direct]
     rest = [i for i in ids if i not in at_once]
     outcomes = [_by_session(project, rest, facts, now)] if rest or not at_once else []
-    outcomes += _by_provider(project, at_once, now, change) if at_once else []
+    outcomes += _by_provider(project, at_once, now, boards) if at_once else []
     return all(ok for ok, _ in outcomes), " ".join(message for _, message in outcomes)
 
 
@@ -77,11 +77,52 @@ def _claim(project, ids, file, now):
 TAKEN = "These fixes are already being applied, or are no longer proposed."
 
 
-def _by_provider(project, ids, now, change) -> list:
+def _moved_on(fix, was, tickets) -> str:
+    """Why the fix no longer fits the ticket list, or "". `was`: its ticket or epic at the review, empty if that is
+    not known. The provider would close also a ticket somebody works on now."""
+    key = fix["args"]["key"]
+    if not tickets:
+        return "The ticket list could not be read."
+    row = next((t for t in tickets["tickets"] if board_of.name_of(t) == key), None)
+    if not row:
+        return "%s is not in the ticket list any more." % key
+    if not row["open"]:
+        return "%s is %s already." % (key, row["stage"])
+    if fix["kind"] == "set_ticket_status":
+        stage, words = was.get("stage") or row["stage"], lambda s: s.replace("-", " ")
+        if board_of.under_way(row) and not was.get("begun"):
+            return "Work on %s has begun since the review." % key
+        if was.get("text_sha") and was["text_sha"] != row["text_sha"]:
+            return "The text of %s changed since the review." % key
+        return "" if row["stage"] == stage else "%s changed since the review: it was %s and is %s now." % (key, words(stage), words(row["stage"]))
+    inside = [t for t in tickets["tickets"] if t["epic"] == key]
+    still = [board_of.name_of(t) for t in inside if t["open"]]
+    if still:
+        return "%s has open tickets: %s." % (key, ", ".join(still))
+    new = [t["key"] for t in inside if t["key"] and not t["is_epic"] and t["key"] not in was.get("tickets", [t["key"]])]
+    if new:
+        return "The tickets of %s changed since the review: %s is new." % (key, ", ".join(new))
+    plan = next((e for e in tickets["epics"] if e["key"] == key), {"done_when": []})
+    goal, left = plan.get("goal_state"), [str(i.get("text")) for i in plan["done_when"] if not i.get("met")]
+    if goal not in ("met", "undefined") if goal else left:
+        return "The goal of %s is not reached, or its list cannot be read." % key
+    if was.get("goal_state") and goal and was["goal_state"] != goal:
+        return "The goal of %s changed since the review." % key
+    added = [text for text in left if text not in was.get("open", text)]
+    return "The goal of %s changed since the review: \u201c%s\u201d is new." % (key, ", ".join(added)) if added else ""
+
+
+def _by_provider(project, ids, now, boards) -> list:
     chosen, known = _claim(project, ids, "", now)
+    based = review.load(project)["based"]
     outcomes, began = [] if chosen else [(False, TAKEN)], time.monotonic()
     for fix in chosen:
-        reply = change(*AT_ONCE[fix["kind"]](fix["args"]))
+        was = based.get(fix["id"], {})
+        why = _moved_on(fix, was, boards.listed(project))
+        op, args = AT_ONCE[fix["kind"]](fix["args"])
+        if was.get("text_sha"):
+            args["seen"] = was["text_sha"]      # the list can be older than the last edit
+        reply = {"ok": False, "message": why} if why else boards.change(project, op, args)
 
         def end(entry):
             entry["applying"].pop(fix["id"], None)

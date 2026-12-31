@@ -43,14 +43,12 @@ class Pages:
         try:
             if entry["judge"]:
                 self.summarize(project)
-            began, held = self.clock(), entry["facts"]
+            began = self.clock()
             found = facts.collect(project, store.all_records()[0], states(), entry["since"])
-            if found["unread"] and held:        # what the project offers does not end with its connection
-                found.update({k: found[k] or held[k] for k in ("prompts", "apply")})
             now = self.clock()
             fixes.results(project, now)
             with self.lock:
-                entry.update(facts=found, at=now)
+                entry.update(facts=facts.filled(found, entry["facts"]), at=now)
                 self.lock.notify_all()
                 go = entry["judge"] and review.due(review.load(project), found, now, entry["asked"])
                 entry["state"] = "reviewing" if go else "collecting"
@@ -105,6 +103,9 @@ class Pages:
             board=self.boards.view(project, records, page["matters"], unfinished), tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
             talk=bool(found and found["prompts"].get("talk")))
+        stops = [name for name in (found or {}).get("unread") or [] if name in facts.STOPS]
+        if stops:
+            page["warnings"].append("No review starts by itself while this cannot be read: %s. Refresh still starts one." % facts.names(stops))
         cut = (stored["review"] or {}).get("cut") or {"notes": [], "sources": []}
         page["warnings"] += cut["notes"]
         page["with"] = [s for s in dict.fromkeys(i["source"] for i in found["items"]) if s not in cut["sources"]] if found else []

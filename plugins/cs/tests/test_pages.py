@@ -257,7 +257,7 @@ class BoardActionTest(PagesCase):
             self.post("look")
             self.assertTrue(begun.wait(10))
             self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
-            self.assertEqual(self.srv.payload()["pages"][self.root]["state"], "collecting")
+            self.assertEqual(self.srv.pages.entries[self.root]["state"], "collecting")
             go.set()
             self.wait()
 
@@ -268,9 +268,31 @@ class BoardActionTest(PagesCase):
         with mock.patch.object(facts, "TIMEOUT", 0.01):
             self.post("look")
             page = self.wait(lambda p: p["warnings"])
-        self.assertEqual(page["changes"], 0)
+        self.assertEqual((page["changes"], [f["id"] for f in page["fixes"]]), (0, [one["id"]]))
+        [told] = [w for w in page["warnings"] if "Refresh" in w]
+        self.assertIn("tickets, epics, runs, pull requests", told)
         self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
         self.assertFalse(opener.new_terminal.called)
+
+    def test_a_ticket_begun_since_the_review_is_not_dropped(self):
+        self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
+        [one] = self.look()["fixes"]
+        next(t for t in self.tickets.board["tickets"] if t["key"] == "SHOP-20").update(stage="in-progress")
+        self.srv.pages.boards.entries.clear()       # no list yet: one is taken first
+        self.assertFalse(self.post("apply", ids=[one["id"]])[1]["ok"])
+        self.assertEqual(self.tickets.count("move"), 0)
+        self.wait(lambda p: p["fixes"] and "has begun" in p["fixes"][0]["note"])
+
+    def test_the_page_says_when_no_review_starts_by_itself(self):
+        real = facts.collect
+        told = lambda page: [w for w in page["warnings"] if "Refresh" in w]
+        for unread, says in ((["done", "items"], False), (["prs", "done"], True)):
+            with mock.patch.object(facts, "collect", lambda *args: dict(real(*args), unread=unread)):
+                self.post("review")
+                page = self.wait(lambda p: any("did not see" in w for w in p["warnings"]) and bool(told(p)) == says)
+            if says:
+                self.assertIn("pull requests", told(page)[0])
+                self.assertNotIn("finished", told(page)[0])
 
     def test_a_fix_that_ended_during_the_collection_is_not_proposed_again(self):
         self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])

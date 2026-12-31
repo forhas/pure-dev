@@ -137,12 +137,24 @@ class DueTest(ReviewCase):
             self.assertTrue(due(away, True))
         self.run_with(reply(matter(members="abc")))
         for away in self.outages():
-            self.assertEqual((due(away), due(away, True)), (False, False))
+            self.assertEqual((due(away), due(away, True)), (False, True))
         self.assertFalse(due(self.found, True))         # all back
         store.change("a", updated=5000.0)               # something else changed meanwhile
         for away in self.outages():
             self.assertEqual((due(away), due(away, True)), (False, True))
         self.assertTrue(due(self.collect()))
+
+    def test_only_what_a_review_cannot_do_without_stops_it(self):
+        due = lambda found, asked=False: review.due(review.load(self.root), found, NOW + 9999, asked)
+        for name in ("done", "items", "releases"):
+            self.assertTrue(due(self.collect(unread=[name])))       # never reviewed, and `git fetch` fails for good
+        self.run_with(reply(matter(members="abc")), self.collect(unread=["done"]))
+        self.assertEqual((due(self.collect(unread=["done"])), due(self.collect(unread=["done"]), True)), (False, True))
+        lost, *rest = self.found["items"]
+        self.assertFalse(due(self.collect(unread=["items"], items=rest)))
+        self.assertTrue(due(self.collect(unread=["items"], items=[dict(rest[0], text="An answer."), *rest[1:]])))
+        for name in ("tickets", "epics", "runs", "prs"):
+            self.assertFalse(due(self.collect(unread=[name, "done"], items=rest)))
 
     def test_a_change_during_an_outage_is_found_afterwards(self):
         due = lambda found, asked=False: review.due(review.load(self.root), found, NOW + 9999, asked)

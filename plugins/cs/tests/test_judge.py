@@ -159,6 +159,18 @@ class CheckTest(unittest.TestCase):
             next(e for e in found["epics"] if e["key"] == "SHOP-40")["next"].append(line)
             self.assertEqual(kept(found), 0, line)
 
+    def test_the_goal_state_decides_when_the_facts_have_it(self):
+        def close(state, *lines, open_ticket=False):
+            found = finished("SHOP-40")
+            epic = next(e for e in found["epics"] if e["key"] == "SHOP-40")
+            epic.update(goal_state=state, next=epic["next"] + list(lines))
+            next(t for t in found["tickets"] if t["epic"] == "SHOP-40")["resolved"] = not open_ticket
+            return [f["reason"] for f in self.check(reply(fixes=[fix("close_epic", key="SHOP-40")]), found)["fixes"]]
+        self.assertEqual([len(close(s)) for s in ("met", "undefined", "open", "invalid")], [1, 1, 0, 0])
+        self.assertEqual((close("met", open_ticket=True), close("undefined", open_ticket=True)), ([], []))
+        [reason] = close("met", "Done when, still open: external: Dana signs, external: the shop is live")
+        self.assertTrue(reason.endswith("Still open outside: Dana signs, the shop is live."), reason)
+
     def test_a_ticket_without_a_number_can_only_be_dropped(self):
         found = facts()
         found["tickets"].append(dict(found["tickets"][1], id="ticket:#31", key="#31"))

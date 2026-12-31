@@ -294,7 +294,7 @@ class Server:
                 raise BadRequest("no such draft")
             return {"ok": True, "message": "", **{k: item[k] for k in ("text", "link", "subject", "people", "time")}}
         if action == "apply":
-            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock(), self._change(project))
+            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock(), self.pages.boards)
             result = {"ok": ok, "message": message}
         else:
             if action == "write":

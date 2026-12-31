@@ -59,8 +59,9 @@ that needs the developer and belongs to no session. Tickets alone are not matter
 "fixes": records that contradict what happened: {"kind": "", "args": {}, "matter": "", "reason": "", "evidence": []}
   "set_ticket_status" {"key": "", "status": "merged" | "dropped"}: the ticket's work is finished ("merged") or given up
     ("dropped"). A ticket whose key starts with "#" can only be dropped.
-  "close_epic" {"key": ""}: the epic's goal is reached: none of its tickets is open, and nothing in its "next" is still open
-    or cannot be read. "next" of an epic is counted from its tickets.
+  "close_epic" {"key": ""}: the epic's goal is reached and none of its tickets is open: its "goal_state" is "met", or "undefined"
+    (it has no list). A line "external: ..." that is still open does not hold it back. An epic without "goal_state": nothing
+    after "Done when" in its "next" is open. "next" of an epic is counted from its tickets.
   "clear_run" {"key": ""}: a stopped run of which "clearable" is true.
   "add_fact" {"fact": "", "source": ""}: something that happened, that matters for the work to come, and that no ticket or
     epic says: a deployment, a decision, a reply. One sentence with its date. "source": the id of the message or pull request
@@ -308,8 +309,13 @@ class _Check:
                 continue
             args = dict(args, fact=_line(args["fact"], 500)) if kind == "add_fact" else args
             ident = fix_id(kind, args)
+            reason = _line(row.get("reason"), 300)
+            if kind == "close_epic":
+                outside = [line.partition(": ")[2].replace("external: ", "") for line in self.by_id["epic:" + args["key"]]["next"]
+                           if line.startswith("Done when, still open: ")]
+                reason = " ".join([reason, *("Still open outside: %s." % line.rstrip(".") for line in outside)]).strip()
             out.setdefault(ident, {"id": ident, "kind": kind, "args": args, "matter": matter,
-                                   "reason": _line(row.get("reason"), 300), "evidence": cited})
+                                   "reason": reason, "evidence": cited})
         return list(out.values())
 
     def possible(self, kind, args):
@@ -323,8 +329,11 @@ class _Check:
             return (bool(ticket) and not epic and not ticket["resolved"] and args["status"] in STATUSES
                     and not (args["status"] == "merged" and args["key"].startswith("#"))       # it has no number yet
                     and not (run and self.unfinished(run)))
-        if kind == "close_epic":        # the epic's "next" names a list of goals only if some are open or unreadable
-            return (bool(epic) and epic["open"] and not any(line.startswith("Done when") for line in epic["next"])
+        if kind == "close_epic":
+            # Without a goal_state: "next" names a list of goals only if some are open or unreadable.
+            return (bool(epic) and epic["open"] and (
+                        epic["goal_state"] in ("met", "undefined") if epic.get("goal_state") else
+                        not any(line.startswith("Done when") for line in epic["next"]))
                     and all(t["resolved"] for t in self.facts["tickets"] if t["epic"] == args["key"]))
         run = self.by_id.get("run:" + args["key"])
         return bool(run) and run["clearable"] and not run["live"]

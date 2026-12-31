@@ -33,6 +33,11 @@ def name_of(row) -> str:
     return row["key"] or "#%s" % row.get("number")
 
 
+def under_way(row) -> bool:
+    """Whether work on the ticket has begun. Older lists do not say; there a claim counts also without the label."""
+    return bool(row["under_way"] if "under_way" in row else row["open"] and (row["stage"] == "in-progress" or row.get("claim")))
+
+
 class Boards:
     """One entry per project the owner looked at. Of the provider's answers, only those are kept that began after
     the last change ended: an older list would take the change back."""
@@ -76,11 +81,13 @@ class Boards:
                         self._take(entry, reply, problem)
                     again = entry["again"]
                     entry["looking"] = again
+                    self.lock.notify_all()
                 self.wake()
         except Exception as error:
             issues.crash("window-board", error, "the ticket list was not refreshed")
             with self.lock:
                 entry["looking"] = False
+                self.lock.notify_all()
 
     @staticmethod
     def _take(entry, reply, problem):
@@ -148,6 +155,16 @@ class Boards:
             entry = self.entries.get(project)
             return entry and entry["board"]
 
+    def listed(self, project):
+        """The last list, for a click that needs one: waits for the first if there is none. None if it cannot be read."""
+        with self.lock:
+            entry = self._entry(project)
+            if not entry["board"]:
+                if not entry["looking"]:
+                    self._refresh(project, entry)
+                self.lock.wait_for(lambda: not entry["looking"], LIST_SECONDS)
+            return entry["board"]
+
     def warning(self, project) -> str:
         with self.lock:
             return self.entries[project]["warning"] if project in self.entries else ""
@@ -170,13 +187,14 @@ class Boards:
         names = {name_of(row) for row in shown["tickets"]}
         starts = {e["key"] for e in shown["start_next"]}
         ready = {row["key"] for row in shown["tickets"] if _group(row, starts) == "start-next"}
-        begun = {row["epic"] for row in shown["tickets"] if _begun(row)}
+        begun = {row["epic"] for row in shown["tickets"] if under_way(row)}
         synced = _seconds(shown["synced"])
         return {**shown,
                 "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts),
                                  finish=row["key"] in unfinished)
                             for row in shown["tickets"]],
-                "epics": [dict(e, closable=e["stage"] == "open" and e.get("goal_state") != "invalid", active=e["active"] or e["key"] in begun)
+                "epics": [dict(e, goal_state=e.get("goal_state") or "", closable=e["stage"] == "open" and e.get("goal_state") != "invalid",
+                               active=e["active"] or e["key"] in begun)
                           for e in shown["epics"]],
                 "start_next": [e for e in shown["start_next"] if e["key"] in ready],
                 "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],
@@ -229,7 +247,7 @@ def _with(board, rows) -> dict:
     if not rows:
         return board
     new = {row.get("number"): row for row in rows}
-    ready = {row["key"] for row in rows if row["stage"] == "can-start" and not row["problem"] and not _begun(row)}
+    ready = {row["key"] for row in rows if row["stage"] == "can-start" and not row["problem"] and not under_way(row)}
     start = [e for e in board["start_next"] if e["key"] in ready or e["key"] not in {r["key"] for r in rows}]
     start += [{"key": key, "reason": ""} for key in sorted(ready - {e["key"] for e in start})]
     return dict(board, start_next=start, tickets=[new.pop(t.get("number"), t) for t in board["tickets"]] + list(new.values()))
@@ -250,16 +268,11 @@ def _group(row, starts) -> str:
     """The one group of the Board that shows this ticket, so that none is shown twice or nowhere."""
     if not row["open"]:
         return "merged" if row["stage"] == "merged" else "done"
-    if _begun(row):
+    if under_way(row):
         return "in-progress"
     if row["stage"] in ("to-decide", "needs-detail"):
         return row["stage"]
     return "start-next" if row["stage"] == "can-start" and not row["problem"] and row["key"] in starts else "blocked"
-
-
-def _begun(row) -> bool:
-    """The provider says it in `under_way`. One that does not yet: a claim counts, also when the label is missing."""
-    return row["open"] and not row["is_epic"] and bool(row.get("under_way", row["stage"] == "in-progress" or row.get("claim")))
 
 
 def _seconds(stamp) -> float:

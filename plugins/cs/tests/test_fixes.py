@@ -156,13 +156,27 @@ class AtOnceTest(FixesCase):
         self.drop, self.close, *self.rest = [f["id"] for f in self.present()["fixes"]]
         self.asked, self.back = [], {"op": "move", "args": {"key": "SHOP-20", "to": "ready", "seen": "a1"}}
         self.reply = answer(True, "SHOP-20 is dropped.", undo=self.back)
+        self.board = json.loads(json.dumps(BOARD))
+        self.board["tickets"] = [t for t in self.board["tickets"] if t["key"] != "SHOP-53"]
+        self.row("SHOP-13").update(open=False, stage="merged")
+        for item in self.epic()["done_when"]:
+            item["met"] = True
+
+    def row(self, key):
+        return next(t for t in self.board["tickets"] if t["key"] == key)
+
+    def epic(self):
+        return next(e for e in self.board["epics"] if e["key"] == "SHOP-12")
+
+    def boards(self, change=None):
+        return mock.Mock(change=lambda _, op, args: (change or self.change)(op, args), listed=lambda _: self.board)
 
     def change(self, op, args):
         self.asked.append((op, args, {f["id"]: f["state"] for f in self.present()["fixes"]}))
         return self.reply
 
     def apply(self, *ids, now=NOW + 5):
-        return fixes.apply(self.root, list(ids), self.found, now, self.change)
+        return fixes.apply(self.root, list(ids), self.found, now, self.boards())
 
     def fixes(self):
         return {f["id"]: (f["state"], f["note"], f["direct"]) for f in self.present(found=self.found)["fixes"]}
@@ -202,6 +216,67 @@ class AtOnceTest(FixesCase):
         self.reply = answer(True, "Done.")
         self.assertTrue(self.apply(self.drop)[0])
 
+    def refused(self, ident, part):
+        ok, message = self.apply(ident)
+        self.assertEqual((ok, self.asked), (False, []), message)
+        self.assertIn(part, message)
+        self.assertEqual(self.fixes()[ident][0], "failed")
+
+    def test_a_ticket_that_changed_since_the_review_is_left_alone(self):
+        good = json.dumps(self.board)
+        for changed, part in ((dict(stage="in-progress"), "has begun"), (dict(claim={"machine": "x", "at": "", "mine": False}), "has begun"),
+                              (dict(under_way=True), "has begun"), (dict(stage="merged", open=False), "merged already"),
+                              (dict(stage="blocked"), "was can start and is blocked now"), (dict(key="SHOP-99"), "not in the ticket list")):
+            self.board = json.loads(good)
+            self.row("SHOP-20").update(changed)
+            self.refused(self.drop, part)
+        self.board = None
+        self.refused(self.drop, "could not be read")
+        self.board = json.loads(good)
+        self.assertTrue(self.apply(self.drop)[0])
+
+    def review_again(self):
+        self.run_with(reply(matter(members="abc"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped"),
+                                                         fix("close_epic", key="SHOP-12")]))
+
+    def test_the_text_and_begun_work_of_the_review(self):
+        row = next(t for t in self.found["tickets"] if t["key"] == "SHOP-20")
+        row.update(text_sha="a", claimed=True, status="in-progress")
+        self.review_again()
+        self.row("SHOP-20").update(stage="in-progress", text_sha="b")
+        self.refused(self.drop, "text of SHOP-20 changed")
+        self.row("SHOP-20").update(text_sha="a")
+        self.assertTrue(self.apply(self.drop)[0])                   # it was begun at the review as well
+        self.assertEqual(self.asked[0][1], {"key": "SHOP-20", "to": "dropped", "seen": "a"})
+
+    def test_an_epic_that_changed_since_the_review_is_left_alone(self):
+        good = json.dumps(self.board)
+        more = lambda **changes: self.board["tickets"].append(dict(self.row("SHOP-13"), key="SHOP-70", number=70, **changes))
+        outside = lambda: self.epic()["done_when"].append({"kind": "external", "key": "", "text": "Lee signs", "met": False})
+        for state in (None, "met"):
+            if state:
+                next(e for e in self.found["epics"] if e["key"] == "SHOP-12")["goal_state"] = "met"
+                self.review_again()
+            for change, part in ((lambda: more(open=True, stage="can-start"), "open tickets: SHOP-70"), (more, "SHOP-70 is new"),
+                                 (lambda: self.row("SHOP-12").update(open=False, stage="done"), "done already"),
+                                 (lambda: self.epic().update(goal_state="invalid"), "goal"), (lambda: self.epic().update(goal_state="open"), "goal"),
+                                 (outside, "goal" if not state else "Lee signs")):
+                self.board = json.loads(good)
+                if state:
+                    self.epic()["goal_state"] = state
+                change()
+                self.refused(self.close, part)
+        self.board = json.loads(good)
+        self.assertTrue(self.apply(self.close)[0])
+
+    def test_an_outside_line_the_owner_saw_does_not_hold_an_epic_back(self):
+        next(e for e in self.found["epics"] if e["key"] == "SHOP-12").update(
+            goal_state="met", next=["Done when, still open: external: Lee signs"])
+        self.review_again()
+        self.epic()["goal_state"] = "met"
+        self.epic()["done_when"].append({"kind": "external", "key": "", "text": "Lee signs", "met": False})
+        self.assertTrue(self.apply(self.close)[0])
+
     def test_the_rest_opens_one_session(self):
         ok, message = self.apply(self.drop, self.close, *self.rest)
         self.assertTrue(ok, message)
@@ -231,14 +306,14 @@ class AtOnceTest(FixesCase):
             return self.reply
         clock = [1000.0]
         with mock.patch.object(fixes.time, "monotonic", lambda: clock[0]):
-            fixes.apply(self.root, [self.drop], self.found, NOW + 5, slow)
+            fixes.apply(self.root, [self.drop], self.found, NOW + 5, self.boards(slow))
         self.assertEqual(self.entry()["done"][self.drop]["at"], NOW + 65)
 
     def test_a_change_cut_off_by_the_end_of_the_server_is_open_again(self):
         def cut(*_):
             raise SystemExit
         with self.assertRaises(SystemExit):
-            fixes.apply(self.root, [self.drop], self.found, NOW + 5, cut)
+            fixes.apply(self.root, [self.drop], self.found, NOW + 5, self.boards(cut))
         fixes.results(self.root, NOW + 600)
         self.assertEqual(self.fixes()[self.drop][0], "applying")
         fixes.results(self.root, NOW + 1000)

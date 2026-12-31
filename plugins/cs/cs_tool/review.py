@@ -19,6 +19,7 @@ EMPTY = {"project": "", "review": None, "at": 0, "tried": 0, "problem": "",
          "seen": {},        # record -> its `updated` when the facts were collected
          "known": {},       # evidence id -> what the window says about it
          "digests": {},     # fix, or "verdict:<record>" -> {evidence id: its state}
+         "based": {},       # fix that is applied at once -> its ticket or epic at the review
          "carried": {},     # "<from>><to>" -> {"stamps", "facts"}
          "moved": {}, "typed": {}, "dismissed": {},
          "applying": {},    # fix -> {"file", "at"}; no file: the change is under way in this process
@@ -55,14 +56,14 @@ def change(project, fn) -> dict:
 
 
 def due(entry, facts, now, asked) -> bool:
-    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago. While
-    something could not be read, only the owner asks; afterwards also for a review that sees it, without a change."""
+    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago. The owner
+    needs no change while something cannot be read, or if the last review missed something."""
     unread = facts.get("unread") or []
     if entry["review"] and not facts_of.changes(entry["rows"], facts_of.row_prints(facts, entry["rows"])):
         missed = (entry["review"].get("cut") or {}).get("unread") or []
-        if not asked or set(missed) <= set(unread):
+        if not (asked and (unread or missed)):
             return False
-    return bool(asked) or not unread and now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
+    return bool(asked) or not set(unread) & set(facts_of.STOPS) and now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
 
 
 def _carry_text(source, target, run=None) -> list:
@@ -117,7 +118,7 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
         e.update(review=review, rows=facts_of.row_prints(facts, e["rows"]), at=now, tried=now, problem="", carried=carried, cost=cost,
-                 known={i: known[i] for i in cited if i in known}, digests=digests,
+                 known={i: known[i] for i in cited if i in known}, digests=digests, based={f["id"]: _based(f, facts) for f in review["fixes"] if f["kind"] in ("set_ticket_status", "close_epic")},
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
         e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and _open(r)}
@@ -136,6 +137,17 @@ def _open(rec) -> bool:
 def _failure(error) -> str:
     return ("timeout" if isinstance(error, subprocess.TimeoutExpired) else
             "bad-reply" if isinstance(error, ValueError) else "claude-failed")
+
+
+def _based(fix, facts) -> dict:
+    """What `fixes` compares with the ticket list before it applies the fix."""
+    key = fix["args"]["key"]
+    if fix["kind"] == "set_ticket_status":
+        row = next(t for t in facts["tickets"] if t["key"] == key)
+        return {"stage": row["status"], "begun": row["claimed"], "text_sha": row.get("text_sha") or ""}
+    epic = next(e for e in facts["epics"] if e["key"] == key)
+    return {"tickets": [t["key"] for t in facts["tickets"] if t["epic"] == key], "goal_state": epic.get("goal_state") or "",
+            "open": " ".join(line for line in epic["next"] if line.startswith("Done when"))}
 
 
 def _digest(ident, known, facts, turns):

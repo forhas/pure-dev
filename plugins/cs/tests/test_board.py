@@ -367,10 +367,27 @@ class ViewTest(BoardCase):
         shown = self.boards.view(self.root, [], (), {"SHOP-51"})
         self.assertEqual([t["key"] for t in shown["tickets"] if t["finish"]], ["SHOP-51"])
 
+    def test_the_provider_says_what_is_under_way(self):
+        rows = self.provider_.board["tickets"]
+        rows += [ticket("SHOP-20", key="SHOP-60", number=60, under_way=True),
+                 ticket("SHOP-20", key="SHOP-61", number=61, under_way=False, claim={"machine": "laptop", "at": "x", "mine": True})]
+        self.provider_.board["start_next"].append({"key": "SHOP-61", "reason": ""})
+        self.look()
+        self.assertEqual((self.row("SHOP-60")["group"], self.row("SHOP-61")["group"]), ("in-progress", "start-next"))
+
     def test_an_epic_whose_goal_cannot_be_read_is_not_closable(self):
         self.provider_.board["epics"][0]["goal_state"] = "invalid"
         self.provider_.board["epics"][1]["goal_state"] = "unmet"
-        self.assertEqual([e["closable"] for e in self.look()["epics"]], [False, True, True])
+        self.assertEqual([(e["closable"], e["goal_state"]) for e in self.look()["epics"]], [(False, "invalid"), (True, "unmet"), (True, "")])
+
+    def test_a_click_that_needs_the_list_waits_for_the_first_one(self):
+        self.assertEqual(len(self.boards.listed(self.root)["tickets"]), len(BASIC["tickets"]))
+        self.boards.listed(self.root)
+        self.assertEqual(self.provider_.count("list"), 1)
+        for out in ((None, None), (None, "broken"), answer(False, "No network.")):
+            self.boards = board.Boards(lambda: None, lambda: self.now)
+            self.provider_.on["list"] = lambda _: out
+            self.assertIsNone(self.boards.listed(self.root))
 
     def test_an_accepted_ticket_can_start_before_the_next_list(self):
         self.look()

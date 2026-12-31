@@ -65,7 +65,11 @@ class EndToEndTest(HomeCase):
             "tickets": [sys.executable, str(PROVIDER.with_name("tickets.py")), "rpc"]}))
         self.write(root / "knowledge/epic/SHOP-40-export.md", BRIEF)
         self.write(root / "mail.txt", MAIL)
-        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        for args in (["init", "-q", "--bare", str(self.tmp / "origin.git")], ["init", "-q", str(root)],
+                     ["-C", str(root), "remote", "add", "origin", str(self.tmp / "origin.git")],
+                     ["-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"],
+                     ["-C", str(root), "push", "-q", "origin", "HEAD:refs/heads/main"]):
+            subprocess.run(["git", *args], check=True, capture_output=True)
         self.project = projects.main_checkout(str(root))
         for sid, title, hours in (("logs", "Logs from Dana", 1), ("follow", "Timeout follow-up", 30), ("upgrade", "Server upgrade", 50),
                                   ("plan", "Provider plan", 2)):
@@ -130,7 +134,7 @@ class EndToEndTest(HomeCase):
         [fix] = review.load(self.project)["review"]["fixes"]
         state = lambda: self.github.load()["issues"][str(self.watch)]["state"]
         self.assertEqual(state(), "open")
-        ok, message = fixes.apply(self.project, [fix["id"]], found, now + 1, change)
+        ok, message = fixes.apply(self.project, [fix["id"]], found, now + 1, boards)
         self.assertTrue(ok, message)
         self.assertEqual(state(), "closed")
         ok, message = fixes.undo(self.project, fix["id"], change)

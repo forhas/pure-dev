@@ -159,6 +159,29 @@ class ReadingTest(FactsCase):
         away["epics"] = away["epics"][1:]           # what was read, is compared
         self.assertEqual(facts.changes(old, facts.row_prints(away, old)), 1)
 
+    def test_in_a_section_read_in_part_the_rows_that_are_there_are_compared(self):
+        """One mail source of two is broken for days; a mail in the other one is news."""
+        lost, *rest = self.found["items"]
+        old, away = facts.row_prints(self.found), dict(self.found, unread=["items"], items=rest)
+        self.assertEqual(facts.row_prints(away, old), old)
+        away["items"] = [dict(rest[0], text="An answer."), dict(rest[1], id="src:1:new"), *rest[1:]]
+        now = facts.row_prints(away, old)
+        self.assertEqual(facts.changes(old, now), 2)
+        self.assertEqual(facts.changes(now, facts.row_prints(dict(away, unread=[], items=[lost, *away["items"]]), now)), 0)
+
+    def test_what_could_not_be_read_is_shown_as_it_was(self):
+        first, *rest = self.found["items"]
+        runs = [dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]]
+        away = dict(self.found, unread=["items", "runs", "prs", "done"], runs=runs, prs=[], items=[dict(first, text="New.")])
+        shown = facts.filled(away, self.found)
+        self.assertEqual((shown["runs"], shown["prs"], shown["unread"]), (self.found["runs"], self.found["prs"], away["unread"]))
+        self.assertEqual({i["id"]: i["text"] for i in shown["items"]}, {**{i["id"]: i["text"] for i in rest}, first["id"]: "New."})
+        nothing = {**self.found, "unread": [*facts.SECTIONS], "prompts": {}, "apply": {}, **{n: [] for n in facts.SECTIONS}}
+        shown = facts.filled(nothing, self.found)
+        self.assertEqual([shown[k] for k in ("tickets", "prompts", "apply")], [self.found[k] for k in ("tickets", "prompts", "apply")])
+        self.assertIs(facts.filled(nothing, None), nothing)
+        self.assertIs(facts.filled(self.found, nothing), self.found)
+
     def test_claude_and_the_owner_hear_what_was_not_read(self):
         text, cut = facts.for_prompt(dict(self.found, unread=["prs", "runs"]))
         self.assertIn("pull requests, runs", cut["notes"][0])
