@@ -119,6 +119,17 @@ def _with_context(body, rows):
         return body
 
 
+def _unreadable(body):
+    """What an epic's reply says about a "Done when" list that `goal_state` could never find met."""
+    lines = model.goal_lines(body)
+    items, errors = model.done_when(lines)
+    bad = [error.split("item: ", 1)[1] for error in errors if "item: " in error]
+    if errors and not bad or items is None:     # no items, or a heading of another form
+        bad = [line.strip() for line in lines if re.match(r"\W*done when\W*$", line, re.I)]
+    return ("In its \"Done when\" list this cannot be read: %s. The form is a line `Done when:` and under it `- [<key>] resolved`, "
+            "`- [<key>] verdict recorded` or `- external: <condition> — open`." % "; ".join(bad)) if bad else ""
+
+
 class Store:
     def __init__(self, project, github=None, now=lambda: datetime.now(timezone.utc), tickets=None):
         """`tickets`: the config's `tickets` object, while a move from Notion has not written it yet."""
@@ -966,7 +977,7 @@ class Store:
             ticket = self.by_number[number]
             made_as(ticket["key"])
             undo = None if number in self.first[0] else self._request("move", ticket, to="dropped")
-            named = " ".join(gone)
+            named = _joined(*gone, _unreadable(text) if kind == "epic" else "")
             if to_decide:
                 return Done([number], undo, extra=named)
             if not self._is_owner():
@@ -1046,7 +1057,7 @@ class Store:
 
             lost = retitled and wanted != ticket["text_sha"] and ticket["accepted"] == "yes" and not renew
             return Done([number], self._former(ticket, new_title, new_body, kind, above, leaves),
-                        extra=self._only_owner() if lost else "")
+                        extra=_joined(self._only_owner() if lost else "", _unreadable(new_body) if ticket["is_epic"] else ""))
         return self._run(attempt)
 
     def _with_kept(self, text, live):

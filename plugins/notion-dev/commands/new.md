@@ -116,7 +116,15 @@ stop or a lost reply run the `--finish` line it prints: nothing is made twice. A
 already made. Do not work around it.
 
 When the wish changed after a stop, finish the plan as agreed, then change its tickets (section 5). When a ticket is
-refused for good, drop the plan, make the rest with `"epic": "<key>"`, and correct the "Done when" list with `tickets edit`.
+refused for good, drop the plan, make the rest with `"epic": "<key>"`, then write the list at the end of the epic's
+`## Goal` with `tickets edit`. Once there are keys, its lines have exactly this form, the second for research:
+
+```text
+Done when:
+- [<key>] resolved
+- [<key>] verdict recorded
+- external: <condition> — open
+```
 
 When all is made, delete the file. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
 open questions to answer first. The owner's own yes accepts a ticket. When the command says it waits for a

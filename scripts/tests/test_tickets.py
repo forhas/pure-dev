@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -498,7 +499,10 @@ class MakeTests(Shop):
         self.assertEqual(self.world.load()["writes"], before)
 
     def test_only_one_way_at_a_time(self):
-        self.assertEqual(run("make", "--finish", "x", "--plan", "-", stdin=b"{}")[0], 1)
+        for ways in (("--finish", "x", "--plan", "-"), ("--drop", "x", "--plan", "-"), ("--finish", "x", "--drop", "x")):
+            code, _, err = run("make", *ways, stdin=b"{}")
+            self.assertEqual(code, 1)
+            self.assertIn("not allowed with", err)
 
     def test_a_ticket_that_is_refused_halfway(self):
         held = self.stopped()
@@ -509,6 +513,17 @@ class MakeTests(Shop):
         self.json("make", "--drop", held["id"])
         self.make({"epic": "SHOP-2", "tickets": [dict(one, waits_for=[]) for one in self.plan()["tickets"][1:]]})
         self.assertEqual(self.world.issue(2)["sub_issues"], [3, 4, 5])
+        # The list, in the form that new.md gives.
+        text = (PLUGIN / "commands/new.md").read_text(encoding="utf-8")
+        form = re.search(r"```text\n(Done when:\n.*?)```", text, re.S).group(1)
+        for value in ("SHOP-3", "SHOP-5"): form = form.replace("<key>", value, 1)
+        shown = self.json("show", "SHOP-2")["text"]
+        body = model.with_section(shown["body"], "Goal", "A receipt.\n\n" + form.replace("<condition>", "Dana signs"))
+        got = self.json("edit", "SHOP-2", "--seen", shown["seen"], "--body-file", "-", stdin=body.encode("utf-8"))
+        self.assertNotIn("cannot be read", got["message"])
+        items, errors = model.done_when(model.goal_lines(self.world.issue(2)["body"]))
+        self.assertEqual(([(i.get("key"), i.get("required"), i.get("condition")) for i in items], errors), ([
+            ("SHOP-3", "resolved", None), ("SHOP-5", "verdict recorded", None), (None, None, "Dana signs")], []))
 
     def test_a_first_write_that_is_refused_leaves_no_plan(self):
         self.add(1)
@@ -630,6 +645,27 @@ class RpcTests(Shop):
         with mock.patch.object(Store, "load", side_effect=KeyError("x")):
             got = self.rpc("list")
         self.assertEqual((got["ok"], "KeyError" in got["message"]), (False, True))
+
+
+class ListTests(Shop):
+    def test_an_epic_whose_list_cannot_be_read(self):
+        """The change is made, and the reply says what is wrong with it."""
+        self.add(1, labels=["epic"])
+        self.add(2)
+        goal = "## Goal\n\nSell.\n\n"
+        for rows, line in (('Done when:\n- [SHOP-2] resolved\n- "Cart" is resolved', '- "Cart" is resolved'),
+                           ("Done when:\n- outside: Dana signs", "- outside: Dana signs"), ("Done when:", "Done when:"),
+                           ("**Done when**\n- [SHOP-2] resolved", "**Done when**")):
+            for got in (self.json("edit", "SHOP-1", "--body-file", "-", stdin=(goal + rows).encode("utf-8")),
+                        self.rpc("create", title="Till", type="epic", body=goal + rows)):
+                with self.subTest(rows=rows):
+                    self.assertTrue(got["ok"])
+                    for part in (line, "cannot be read", "- [<key>] resolved", "- external: <condition> — open"):
+                        self.assertIn(part, got["message"])
+            self.assertIn(rows.split("\n")[-1], self.world.issue(1)["body"])
+        good = goal + "Done when:\n- [SHOP-2] resolved"
+        for key, text in (("SHOP-1", good), ("SHOP-1", goal), ("SHOP-2", goal + "Done when:\n- soon")):     # SHOP-2 is no epic
+            self.assertNotIn("cannot be read", self.rpc("edit", key=key, body=text)["message"])
 
 
 class LauncherTests(Shop):
