@@ -161,7 +161,7 @@ class Stages(Base):
     def test_the_query_asks_for_what_parse_reads(self):
         for query in (model.QUERY, model.TICKET_QUERY):
             self.assertEqual(query.count("{"), query.count("}"))
-            for field in ("databaseId", "stateReason", "closedAt", "milestone{title}", "parent{number", "repository{nameWithOwner}", "subIssues(",
+            for field in ("databaseId", "stateReason", "closedAt", "milestone{title}", "parent{number", "repository{nameWithOwner}", "subIssues(first:100){nodes{number repository{",
                           "blockedBy(", "editor{login}", "lastEditedAt", "hasNextPage"):
                 self.assertIn(field, query)
         self.assertIn("states:[OPEN,CLOSED]", model.QUERY)
@@ -376,10 +376,16 @@ class Text(unittest.TestCase):
         state = lambda more: model.goal(text + more, tickets)["state"]
         for more in ("* [SHOP-2] resolved", "1. [SHOP-2] resolved", "\n[SHOP-2] resolved", "  - [SHOP-2] resolved",
                      "+ SHOP-2 is done", "  * SHOP-2 is done", "\nLater:\n- [SHOP-2] resolved",
-                     "\nLater:\n- external: Dana confirms — open", "  and [SHOP-2] resolved", "-[SHOP-2] resolved"):
+                     "\nLater:\n- external: Dana confirms — open", "  and [SHOP-2] resolved", "-[SHOP-2] resolved",
+                     "  2. [SHOP-2] needed", "  [SHOP-2] verdict recorded", "SHOP-2 resolved", "\u2022 SHOP-2 resolved",
+                     "\nThen SHOP-2 verdict recorded"):
             self.assertEqual(state(more), "invalid", more)
-        for more in ("", "\nThat is all.\n", "\nThat is all.\nReally - all of it.\n"):
+        for more in ("", "\nThat is all.\n", "\nThat is all.\nReally - all of it.\n",
+                     "  in [SHOP-2], merged", "- external: Dana confirms that\n  [SHOP-2] fixes it \u2014 open",
+                     "- [SHOP-1] resolved \u2014 cut in version\n  2. of the plan", "\nIt came from SHOP-2."):
             self.assertEqual(state(more), "met", more)
+        wrapped = model.goal(text + "- external: Dana confirms that\n  [SHOP-2] fixes it \u2014 open", tickets)
+        self.assertEqual(wrapped["external_open"], ["Dana confirms that [SHOP-2] fixes it"])
 
     def test_next_key(self):
         tickets = [{"key": "SHOP-9"}, {"key": "SHOP-10", "stage": "dropped"}, {"key": ""}]
@@ -436,6 +442,14 @@ class Lists(Base):
         del self.settings["delivers"]
         with self.assertRaises(KeyError):
             self.parse()
+
+    def test_a_foreign_sub_issue_has_no_place(self):
+        epic = self.add("[SHOP-40] Export", labels=["epic"])
+        for key in (1, 2):
+            self.add("[SHOP-%d] Cart" % key, parent=epic)
+        nodes = self.nodes()
+        nodes[0]["subIssues"]["nodes"].insert(0, {"number": 3, "repository": {"nameWithOwner": "dana/other"}})
+        self.assertEqual(self.parse(nodes)[0]["order"], ["SHOP-1", "SHOP-2"])
 
     def test_epic_rows(self):
         epic = self.add("[SHOP-40] Export", "## Goal\n\nFast.\n\nDone when:\n- [SHOP-2] resolved\n", labels=["epic"])
@@ -551,6 +565,10 @@ class Lists(Base):
         got = model.next_in(self.board(), "SHOP-40")
         self.assertEqual((got["key"], [row["key"] for row in got["skipped"]]), ("", ["SHOP-1"]))
         self.assertIn("changed", got["skipped"][0]["why"])
+        with self.world.edit() as state:
+            state["issues"][str(mine)]["comments"] = []
+        got = model.next_in(self.board(), "SHOP-40")
+        self.assertEqual((got["key"], got["skipped"]), ("", [{"key": "SHOP-1", "why": "not accepted yet"}]))
 
     def test_next_in_an_epic_with_a_problem(self):
         for _ in range(2):

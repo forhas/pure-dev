@@ -22,7 +22,7 @@ import re
 COMMENTS = """comments(first:50%s){pageInfo{hasNextPage endCursor}
   nodes{databaseId author{login} editor{login} body createdAt updatedAt lastEditedAt}}"""
 ISSUE = """number databaseId title body state stateReason url author{login} createdAt updatedAt closedAt
-  labels(first:100){nodes{name}} milestone{title} parent{number repository{nameWithOwner}} subIssues(first:100){nodes{number}}
+  labels(first:100){nodes{name}} milestone{title} parent{number repository{nameWithOwner}} subIssues(first:100){nodes{number repository{nameWithOwner}}}
   blockedBy(first:100){nodes{number title state stateReason repository{nameWithOwner}}} """
 QUERY = """query Tickets($owner:String!,$name:String!,$cursor:String){viewer{login}
   repository(owner:$owner,name:$name){issues(first:100,after:$cursor,states:[OPEN,CLOSED]){
@@ -55,7 +55,11 @@ TICK_RE = re.compile(r"^(\s*" + BULLET + r"\s+)\[[ xX]\](?=\s|$)")
 DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict recorded)(?: — .*)?$")
 DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
 LISTED_RE = re.compile(r"\s*" + BULLET + r"(?:\s|$)")
-NAMED_RE = re.compile(r"\[[A-Z][A-Z0-9]{1,9}-[0-9]+\]")
+KEY = r"[A-Z][A-Z0-9]{1,9}-[0-9]+"
+STATE = r"[\s*_]+(?:resolved|verdict recorded)\b"
+# What may not follow the list, and what may not hide in an item's indented continuation.
+NAMED_RE = re.compile(r"\[" + KEY + r"\]|\b" + KEY + STATE)
+BURIED_RE = re.compile(r"^\s*(?:[-*+]\s|[0-9]{1,9}[.)]\s+\[" + KEY + r"\])|\[" + KEY + r"\]" + STATE)
 
 
 def marker(kind, ident):
@@ -268,8 +272,8 @@ def logical(lines):
 def done_when(lines):
     """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent.
 
-    Prose ends the list. A later line that looks like an item, or names a ticket, is an error: a
-    condition that is not read must never count as met."""
+    An indented line continues its item, and prose ends the list. A condition in any other place is an
+    error: one that is not read must never count as met."""
     gs, ge = region(lines, "## Goal")
     if gs is None:
         return None, []
@@ -281,12 +285,13 @@ def done_when(lines):
     for line in body[start + 1:]:
         if line.startswith("- ") and not ended:
             listed.append(line)
+        elif line.strip() and line[:1] in (" ", "\t") and not ended:
+            (errors if BURIED_RE.search(line) else listed).append(line)
         elif LISTED_RE.match(line) or NAMED_RE.search(line):
-            errors.append("unparsed Done when item: %s" % line.strip()[:60])
-        elif line[:1] in (" ", "\t") and not ended:
-            listed.append(line)
+            errors.append(line)
         elif line.strip():
             ended = True
+    errors = ["unparsed Done when item: %s" % line.strip()[:60] for line in errors]
     for s in logical(listed):
         m = DONE_TICKET_RE.match(s)
         if m:
@@ -457,7 +462,7 @@ def _read(node, claims, settings, me):
     if ticket["open"] and "delivered" in labels:
         ticket["problem"] = "It is marked as delivered but still open."
     parent = node["parent"] and not _foreign(node["parent"], node) and node["parent"]["number"] or None
-    children = [c["number"] for c in node["subIssues"]["nodes"]]
+    children = [c["number"] for c in node["subIssues"]["nodes"] if not _foreign(c, node)]
     return ticket, parent, children
 
 
@@ -619,7 +624,7 @@ def _why_not(row):
         return "in progress on %s since %s" % (row["claim"]["machine"], row["claim"]["at"])
     if row["accepted"] == "changed":
         return "its text changed since you accepted it"
-    if row["stage"] == "to-decide":
+    if row["accepted"] == "no":
         return "not accepted yet" if row["key"] else "it has no number yet"
     if row["stage"] == "needs-detail":
         return "it has %s" % _plural(len(row["questions"]), "open question")
