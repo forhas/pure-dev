@@ -27,6 +27,8 @@ import io
 import tarfile
 import tempfile
 
+from ticket_model import goal_state, logical as _logical, region as _section
+
 CANONICAL_TYPES = ["epic", "ticket", "decision", "gotcha", "component", "spec", "domain", "release"]
 IWE_FILES = ["config.toml", "schemas/okf.yaml", "schemas/okf-index.yaml", "schemas/okf-log.yaml"]
 KNOWLEDGE_IWE_REF = os.path.join("skills", "knowledge", "references", "iwe")
@@ -1237,23 +1239,6 @@ STOP_BULLET_RE = re.compile(r"^- \*\*\[([A-Z][A-Z0-9]{1,9}-\d+)\] stopped at ")
 STATUS_CLASSES = ("resolved", "in_progress", "open")
 
 
-def _section(lines, heading):
-    """(start, end) of the region headed by `heading`, end exclusive; (None, None) if absent."""
-    start = None
-    for i, ln in enumerate(lines):
-        if ln.rstrip() == heading:
-            start = i
-            break
-    if start is None:
-        return None, None
-    end = len(lines)
-    for j in range(start + 1, len(lines)):
-        if lines[j].startswith("## "):
-            end = j
-            break
-    return start, end
-
-
 def _parse_next(body):
     """Join hard-wrapped continuation lines into logical lines, then parse each.
 
@@ -1690,8 +1675,6 @@ def cmd_next(a):
 # epic-goal — goal-based closure, follow-up rate and the release ledger
 # ---------------------------------------------------------------------------
 
-DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict recorded)(?: — .*)?$")
-DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
 RESOLUTION_RE = re.compile(r"^#{2,4} \[([A-Z][A-Z0-9]{1,9}-\d+)\] resolved\b")
 FILED_RE = re.compile(r"^\*\*Follow-ups filed\*\* — (.*)$")
 FILED_OUTSIDE_RE = re.compile(r"^\*\*Follow-ups filed outside the goal\*\* — (.*)$")
@@ -1706,73 +1689,6 @@ RETRIEVE_BUDGET = 8000
 BRIEF_RETRIEVE_SHARE = 0.5
 BYTES_PER_TOKEN = 4  # a conservative estimate for mixed prose; iwe's own count is authoritative
 RESCOPE_RE = re.compile(r"^- \*\*Re-scope pending\*\* — (.+)$")
-
-
-def _logical(lines):
-    out = []
-    for ln in lines:
-        if ln.strip() == "":
-            continue
-        if ln[:1] in (" ", "\t") and out:
-            out[-1] = out[-1] + " " + ln.strip()
-        else:
-            out.append(ln.rstrip())
-    return out
-
-
-def done_when(lines):
-    """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent."""
-    gs, ge = _section(lines, "## Goal")
-    if gs is None:
-        return None, []
-    body = lines[gs + 1:ge]
-    start = next((i for i, ln in enumerate(body) if ln.strip() == "Done when:"), None)
-    if start is None:
-        return None, []
-    items, errors = [], []
-    for s in _logical(body[start + 1:]):
-        if not s.startswith("- "):
-            break
-        m = DONE_TICKET_RE.match(s)
-        if m:
-            items.append({"kind": "ticket", "key": m.group(1), "required": m.group(2)})
-            continue
-        m = DONE_EXTERNAL_RE.match(s)
-        if m:
-            items.append({"kind": "external", "condition": m.group(1), "state": m.group(2)})
-            continue
-        errors.append("unparsed Done when item: %s" % s[:60])
-    if not items and not errors:
-        errors.append("Done when: has no items")
-    return items, errors
-
-
-def goal_state(lines, state):
-    """met | open | undefined (no ticket item) | invalid. Unknown is never met.
-
-    Only ticket items gate: the epic's status is the plugin's implemented mapping, and a merge
-    is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
-    outside) is reported in `external_open` and never holds the epic open. A list naming no
-    ticket is `undefined`, which keeps the every-child-resolved rule."""
-    items, errors = done_when(lines)
-    if items is None:
-        return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}
-    by_key = {c["key"]: c["status_class"] for c in state["children"]}
-    for item in items:
-        if item["kind"] == "ticket":
-            # A verdict ticket resolves when its verdict is recorded; a dropped build-or-drop
-            # is resolved through the configured resolved set. Both read live status. Only a
-            # live CHILD can satisfy an item: `external_statuses` describe dependencies outside
-            # the epic, and a condition outside it is written as `external:`, never as a key.
-            item["status"] = by_key.get(item["key"], "unknown")
-            item["satisfied"] = item["status"] == "resolved"
-        else:
-            item["satisfied"] = item["state"] == "met"
-    tickets = [i for i in items if i["kind"] == "ticket"]
-    goal = ("invalid" if errors else "undefined" if not tickets else
-            "met" if all(i["satisfied"] for i in tickets) else "open")
-    return {"goal": goal, "done_when": items, "errors": errors,
-            "external_open": [i["condition"] for i in items if i["kind"] == "external" and not i["satisfied"]]}
 
 
 def rehome_candidates(state, goal):

@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+"""What GitHub's issues mean: tickets, their stages, the Board and the next ticket. No I/O.
+
+`parse` returns Ticket v1 dicts (FIELDS) plus `id` (the database id GitHub's link calls take),
+`body` and `order` (an epic's ticket keys); `board` drops those three. Its callers give:
+  settings  the config's `tickets` object plus the project key: {"repo", "owner", "delivers", "key"}
+  me        {"machine", "checkout"}; a claim with both the same is `mine`
+  claims    key -> the claim: {"machine", "checkout", "run", "at"}
+  activity  key -> time of the newest commit, session or pull request activity the caller knows of
+  now       an aware datetime
+The store adds "repo", "owner" and "delivers" to the Board.
+
+An issue without `[KEY]` in its title is no ticket yet: it is to-decide while open, whatever else it
+says, and never "merged" once closed, so old issues do not wait for a delivery.
+"""
+from datetime import datetime, timedelta, timezone
+import hashlib
+import re
+
+# ---- what is asked of GitHub ----
+
+COMMENTS = """comments(first:50%s){pageInfo{hasNextPage endCursor}
+  nodes{databaseId author{login} editor{login} body createdAt updatedAt lastEditedAt}}"""
+ISSUE = """number databaseId title body state stateReason url author{login} createdAt updatedAt closedAt
+  labels(first:100){nodes{name}} milestone{title} parent{number} subIssues(first:100){nodes{number}}
+  blockedBy(first:100){nodes{number title state stateReason}} """
+QUERY = """query Tickets($owner:String!,$name:String!,$cursor:String){viewer{login}
+  repository(owner:$owner,name:$name){issues(first:100,after:$cursor,states:[OPEN,CLOSED]){
+  pageInfo{hasNextPage endCursor} nodes{""" + ISSUE + COMMENTS % "" + "}}}}"
+# One issue; $cursor pages its comments (see `incomplete`).
+TICKET_QUERY = """query Ticket($owner:String!,$name:String!,$number:Int!,$cursor:String){
+  repository(owner:$owner,name:$name){issue(number:$number){""" + ISSUE + COMMENTS % ",after:$cursor" + "}}}"
+
+FIELDS = ("key", "number", "title", "type", "epic", "is_epic", "stage", "open", "accepted", "pinned", "waits_for",
+          "hold", "questions", "release", "claim", "prs", "last_activity", "url", "created", "updated", "closed",
+          "text_sha", "problem")
+WORK_KINDS = ("claim", "pr", "implementation", "resolution", "delivery")  # comments that show work going on
+STALE = timedelta(days=3)
+DONE = ("merged", "delivered", "done")
+RECENT = timedelta(days=14)
+MANY_EPICS = 3
+MAX_NUDGES = 2
+
+# ---- text ----
+
+SECTIONS = ("Requirements", "Acceptance criteria", "Context", "Open questions", "On hold", "Goal")
+HEADING_RE = re.compile(r"^ {0,3}#{1,2}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+MARKER_RE = re.compile(r"^<!-- notion-dev:([a-z-]+) (\S+) -->\s*$")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+BULLET = r"(?:[-*+]|[0-9]+[.)])"
+TICK_RE = re.compile(r"^(\s*" + BULLET + r"\s+)\[[ xX]\](?=\s|$)")
+DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict recorded)(?: — .*)?$")
+DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
+
+
+def marker(kind, ident):
+    """The hidden line that names a comment's kind and run. An acceptance's id is the fingerprint."""
+    return "<!-- notion-dev:%s %s -->" % (kind, ident)
+
+
+def marked(text):
+    """(kind, id) of a comment, from its first line; ("", "") for one a person wrote."""
+    match = MARKER_RE.match((text or "").split("\n", 1)[0])
+    return match.groups() if match else ("", "")
+
+
+def _lines(body):
+    return (body or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _name(heading):
+    heading = heading.rstrip(" :")
+    return next((name for name in SECTIONS if name.lower() == heading.lower()), heading)
+
+
+def _spans(lines):
+    """[(name, start, end)] of every section, heading line included. A code fence holds no heading."""
+    heads, fence = [], ""
+    for index, line in enumerate(lines):
+        mark = FENCE_RE.match(line)
+        if fence:
+            if mark and mark.group(1).startswith(fence) and not mark.group(2).strip():
+                fence = ""
+        elif mark and not (mark.group(1)[0] == "`" and "`" in mark.group(2)):
+            fence = mark.group(1)
+        else:
+            head = HEADING_RE.match(line)
+            if head:
+                heads.append((_name(head.group(1)), index))
+    ends = [index for _, index in heads[1:]] + [len(lines)]
+    return [(name, start, end) for (name, start), end in zip(heads, ends)]
+
+
+def sections(body):
+    """Name -> text. Known names come back in our spelling; one that occurs twice is joined."""
+    lines, found = _lines(body), {}
+    for name, start, end in _spans(lines):
+        text = "\n".join(line for line in lines[start + 1:end] if not MARKER_RE.match(line)).strip("\n").rstrip()
+        found[name] = "\n\n".join(part for part in (found.get(name), text) if part)
+    return found
+
+
+def with_section(body, name, text):
+    """The body with that section holding `text`, at the end if it is new; no text removes it."""
+    lines, name, text = _lines(body), _name(name), (text or "").strip()
+    spans = [(start, end) for found, start, end in _spans(lines) if found == name]
+    if not spans and not text:
+        return body
+    first = spans[0][0] if spans else len(lines)
+    before, after, hidden = [], [], []
+    for index, line in enumerate(lines):
+        if MARKER_RE.match(line):
+            hidden.append(line)  # markers go last, also those that stood in the section
+        elif not any(start <= index < end for start, end in spans):
+            (before if index < first else after).append(line)
+    block = "## %s\n\n%s" % (name, text) if text else ""
+    parts = ["\n".join(before).rstrip(), block, "\n".join(after).strip("\n").rstrip(), "\n".join(hidden)]
+    return "\n\n".join(part for part in parts if part)
+
+
+def questions(body):
+    """The open questions, one string each; "None", "-" and the like are none."""
+    found, joined = [], False
+    for line in _lines(COMMENT_RE.sub("", sections(body).get("Open questions", ""))):
+        item = re.match(r"^ ?" + BULLET + r"(?:\s+|$)(.*)$", line)
+        text = re.sub(r"^\[[ xX]\]\s+", "", (item.group(1) if item else line).strip())
+        if not line.strip():
+            joined = False
+        elif joined and not item:
+            found[-1] += " " + text
+        else:
+            found.append(text)
+            joined = True
+    return [text for text in found if text.strip(" .-*_–—").lower() not in ("", "none", "n/a")]
+
+
+def tick(body, verdicts):
+    """`verdicts` maps a criterion's exact text to met, not-met or unverified; the last changes nothing."""
+    lines, left, changed = _lines(body), set(verdicts), False
+    for name, start, end in _spans(lines):
+        for index in range(start, end) if name == "Acceptance criteria" else ():
+            box = TICK_RE.match(lines[index])
+            text = lines[index][box.end():].strip() if box else None
+            if text in verdicts:
+                left.discard(text)
+                mark = {"met": "x", "not-met": " "}.get(verdicts[text])
+                if mark and lines[index][box.end() - 2].lower() != mark:
+                    lines[index] = "%s[%s]%s" % (box.group(1), mark, lines[index][box.end():])
+                    changed = True
+    if left:
+        raise ValueError("no such acceptance criterion: " + "; ".join(sorted(left)))
+    return "\n".join(lines) if changed else body
+
+
+def fingerprint(title, body):
+    """Over the whole title, key included, and what the body asks for. Ticks, line ends, blank lines,
+    the "On hold" section and hidden markers do not count."""
+    lines = _lines(body)
+    held = {index for name, start, end in _spans(lines) if name == "On hold" for index in range(start, end)}
+    kept = [TICK_RE.sub(r"\1[ ]", line.rstrip()) for index, line in enumerate(lines)
+            if line.strip() and index not in held and not MARKER_RE.match(line)]
+    return hashlib.sha256("\n".join([title.strip()] + kept).encode("utf-8", "replace")).hexdigest()
+
+
+# ---- "Done when" ----
+
+def region(lines, heading):
+    """(start, end) of the region headed by `heading`, end exclusive; (None, None) if absent."""
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.rstrip() == heading:
+            start = i
+            break
+    if start is None:
+        return None, None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].startswith("## "):
+            end = j
+            break
+    return start, end
+
+
+def logical(lines):
+    """Lines without the blank ones, each indented continuation joined to its item."""
+    out = []
+    for ln in lines:
+        if ln.strip() == "":
+            continue
+        if ln[:1] in (" ", "\t") and out:
+            out[-1] = out[-1] + " " + ln.strip()
+        else:
+            out.append(ln.rstrip())
+    return out
+
+
+def done_when(lines):
+    """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent."""
+    gs, ge = region(lines, "## Goal")
+    if gs is None:
+        return None, []
+    body = lines[gs + 1:ge]
+    start = next((i for i, ln in enumerate(body) if ln.strip() == "Done when:"), None)
+    if start is None:
+        return None, []
+    items, errors = [], []
+    for s in logical(body[start + 1:]):
+        if not s.startswith("- "):
+            break
+        m = DONE_TICKET_RE.match(s)
+        if m:
+            items.append({"kind": "ticket", "key": m.group(1), "required": m.group(2)})
+            continue
+        m = DONE_EXTERNAL_RE.match(s)
+        if m:
+            items.append({"kind": "external", "condition": m.group(1), "state": m.group(2)})
+            continue
+        errors.append("unparsed Done when item: %s" % s[:60])
+    if not items and not errors:
+        errors.append("Done when: has no items")
+    return items, errors
+
+
+def goal_state(lines, state):
+    """met | open | undefined (no ticket item) | invalid. Unknown is never met.
+
+    Only ticket items gate: the epic's status is the plugin's implemented mapping, and a merge
+    is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
+    outside) is reported in `external_open` and never holds the epic open. A list naming no
+    ticket is `undefined`, which keeps the every-child-resolved rule."""
+    items, errors = done_when(lines)
+    if items is None:
+        return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}
+    by_key = {c["key"]: c["status_class"] for c in state["children"]}
+    for item in items:
+        if item["kind"] == "ticket":
+            # A verdict ticket resolves when its verdict is recorded; a dropped build-or-drop
+            # is resolved through the configured resolved set. Both read live status. Only a
+            # live CHILD can satisfy an item: `external_statuses` describe dependencies outside
+            # the epic, and a condition outside it is written as `external:`, never as a key.
+            item["status"] = by_key.get(item["key"], "unknown")
+            item["satisfied"] = item["status"] == "resolved"
+        else:
+            item["satisfied"] = item["state"] == "met"
+    tickets = [i for i in items if i["kind"] == "ticket"]
+    goal = ("invalid" if errors else "undefined" if not tickets else
+            "met" if all(i["satisfied"] for i in tickets) else "open")
+    return {"goal": goal, "done_when": items, "errors": errors,
+            "external_open": [i["condition"] for i in items if i["kind"] == "external" and not i["satisfied"]]}
+
+
+def goal(body, tickets):
+    """An epic's goal text and the state of its "Done when" list. `tickets` are the epic's own: no
+    other ticket can satisfy a line."""
+    lines = ["## Goal"] + _lines(COMMENT_RE.sub("", sections(body).get("Goal", "")))
+    children = [{"key": t["key"], "status_class": "open" if t["open"] else "resolved"}
+                for t in sorted(tickets, key=lambda t: t["open"])]  # of two with one key, the open one counts
+    found = goal_state(lines, {"children": children})
+    text = []
+    for line in lines[1:]:
+        if line.strip() == "Done when:":
+            break
+        text += line.split()
+    return {"goal": " ".join(text), "state": found["goal"], "external_open": found["external_open"],
+            "errors": found["errors"],
+            "done_when": [{"kind": item["kind"], "key": item.get("key", ""),
+                           "text": item.get("required") or item.get("condition"), "met": item["satisfied"]}
+                          for item in found["done_when"]]}
+
+
+# ---- one issue ----
+
+def _split(title, project_key):
+    """(key, title without it)."""
+    match = re.match(r"\s*\[(%s-[1-9][0-9]*)\]\s*(.*)" % re.escape(project_key), title, re.S)
+    return match.groups() if match else ("", title)
+
+
+def _number(key):
+    return int(key.rsplit("-", 1)[1]) if key else float("inf")
+
+
+def _login(person):
+    return ((person or {}).get("login") or "").lower()
+
+
+def _acceptance(node, owner):
+    """yes, no or changed. Only a comment written, and last edited, by the owner counts."""
+    given = set()
+    for comment in node["comments"]["nodes"]:
+        kind, ident = marked(comment["body"])
+        editor = _login(comment.get("editor"))
+        if (kind == "accept" and owner and _login(comment["author"]) == owner.lower()
+                and (editor == owner.lower() or not editor and not comment.get("lastEditedAt"))):
+            given.add(ident)
+    if not given:
+        return "no"
+    return "yes" if fingerprint(node["title"], node["body"]) in given else "changed"
+
+
+def incomplete(nodes, settings):
+    """Numbers of the open tickets that have more comments than were read and no matching acceptance
+    among them. For each, ask TICKET_QUERY from the node's comments `endCursor`, append the comments to
+    the node and take over its `pageInfo`, until this no longer names it; then parse."""
+    found = []
+    for node in nodes:
+        try:
+            if (node["state"] == "OPEN" and node["comments"]["pageInfo"]["hasNextPage"]
+                    and _split(node["title"], settings["key"])[0]
+                    and _acceptance(node, settings["owner"]) != "yes"):
+                found.append(node["number"])
+        except (AttributeError, KeyError, TypeError):
+            pass  # parse gives it a row that says so
+    return found
+
+
+def _stage(ticket, labels, reason, delivers):
+    dropped = reason in ("NOT_PLANNED", "DUPLICATE")
+    if not ticket["open"]:
+        if dropped or ticket["is_epic"] or not ticket["key"] or not delivers:
+            return "dropped" if dropped else "done"
+        return "delivered" if "delivered" in labels else "merged"
+    if ticket["is_epic"]:
+        return "open"
+    if "in progress" in labels and ticket["key"]:
+        return "in-progress"
+    if ticket["accepted"] != "yes":
+        return "to-decide"
+    if "on hold" in labels:
+        return "on-hold"
+    if any(blocker["open"] for blocker in ticket["waits_for"]):
+        return "blocked"
+    return "needs-detail" if ticket["questions"] else "can-start"
+
+
+def _read(node, claims, settings, me):
+    if node["state"] not in ("OPEN", "CLOSED"):
+        raise ValueError("no state")
+    labels = [label["name"].lower() for label in node["labels"]["nodes"]]
+    comments = [(marked(c["body"])[0], c) for c in node["comments"]["nodes"]]
+    key, title = _split(node["title"], settings["key"])
+    held = claims.get(key) if key else None
+    pull = r"https://github\.com/%s/pull/[0-9]+" % re.escape(settings["repo"])
+    times = [c["updatedAt"] for kind, c in comments if kind in WORK_KINDS] + ([held["at"]] if held else [])
+    ticket = {
+        "key": key, "number": node["number"], "title": title,
+        "type": next((name[5:].strip() for name in labels if name.startswith("type:")), ""),
+        "epic": "", "is_epic": bool(key) and "epic" in labels, "stage": "", "open": node["state"] == "OPEN",
+        "accepted": _acceptance(node, settings["owner"]) if key else "no", "pinned": "pinned" in labels,
+        "waits_for": [{"key": _split(b["title"], settings["key"])[0], "open": b["state"] == "OPEN",
+                       "dropped": b["state"] != "OPEN" and b["stateReason"] in ("NOT_PLANNED", "DUPLICATE")}
+                      for b in node["blockedBy"]["nodes"]],
+        "hold": sections(node["body"]).get("On hold", "") if "on hold" in labels else "",
+        "questions": questions(node["body"]), "release": (node["milestone"] or {}).get("title") or "",
+        "claim": {"machine": held["machine"], "at": held["at"],
+                  "mine": all(held[name] == me[name] for name in ("machine", "checkout"))} if held else None,
+        "prs": list(dict.fromkeys(link for kind, c in comments if kind == "pr"
+                                  for link in re.findall(pull, c["body"], re.I))),
+        "last_activity": _newest(times), "url": node["url"], "created": node["createdAt"],
+        "updated": node["updatedAt"], "closed": node["closedAt"] or "",
+        "text_sha": fingerprint(node["title"], node["body"]), "problem": "",
+        "id": node["databaseId"], "body": node["body"] or "", "order": []}
+    ticket["stage"] = _stage(ticket, labels, node["stateReason"], settings["delivers"])
+    if ticket["open"] and "delivered" in labels:
+        ticket["problem"] = "It is marked as delivered but still open."
+    parent, children = (node["parent"] or {}).get("number"), [c["number"] for c in node["subIssues"]["nodes"]]
+    return ticket, parent, children
+
+
+def _unreadable(node, settings, error):
+    """The row of an issue whose fields are not what they should be. It can never start."""
+    node = node if isinstance(node, dict) else {}
+    text = lambda name: node[name] if isinstance(node.get(name), str) else ""
+    key, title = _split(text("title"), settings["key"])
+    ticket = dict.fromkeys(FIELDS, "")
+    ticket.update(key=key, title=title, number=node.get("number"), url=text("url"), is_epic=False,
+                  open=node.get("state") != "CLOSED", accepted="no", pinned=False, waits_for=[], questions=[],
+                  claim=None, prs=[], id=node.get("databaseId"), body=text("body"), order=[],
+                  created=text("createdAt"), updated=text("updatedAt"), closed=text("closedAt"),
+                  problem="This issue could not be read (%s)." % type(error).__name__)
+    ticket["stage"] = "to-decide" if ticket["open"] else "done"
+    return ticket
+
+
+def parse(nodes, claims, settings, me, now):
+    """The tickets of the issues QUERY returned. One that cannot be read is a row with a `problem`."""
+    settings = {name: settings[name] for name in ("repo", "owner", "delivers", "key")}  # a gap is no broken issue
+    tickets, links = [], []
+    for node in nodes:
+        try:
+            ticket, parent, children = _read(node, claims, settings, me)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+            ticket, parent, children = _unreadable(node, settings, error), None, []
+        tickets.append(ticket)
+        links.append((ticket, parent, children))
+    by_number = {ticket["number"]: ticket for ticket in tickets}
+    for ticket, parent, _ in links:
+        above = by_number.get(parent)
+        ticket["epic"] = above["key"] if above and above["is_epic"] else ""
+    users = {}
+    for ticket, _, children in links:
+        found = [by_number[n] for n in children if n in by_number]
+        ticket["order"] = [t["key"] for t in found if t["key"] and t["epic"] == ticket["key"] and not t["is_epic"]]
+        users.setdefault(ticket["key"], []).append(ticket)
+    for key, same in users.items():
+        for ticket in same if key and len(same) > 1 else ():
+            ticket["problem"] = "%d issues have the number %s." % (len(same), key)
+    return tickets
+
+
+def next_key(tickets, project_key):
+    return "%s-%d" % (project_key, 1 + max([_number(t["key"]) for t in tickets if t["key"]], default=0))
+
+
+# ---- the Board ----
+
+def _when(text):
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _stamp(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _newest(times):
+    known = [moment for moment in map(_when, times) if moment]
+    return _stamp(max(known)) if known else ""
+
+
+def _plural(count, noun):
+    return "%d %s%s" % (count, noun, "" if count == 1 else "s")
+
+
+def board(tickets, activity, now):
+    """The Board without the three facts of the config: the store adds repo, owner and delivers."""
+    order = lambda t: (_number(t["key"]), t["number"] or 0)
+    rows = [dict({name: ticket[name] for name in FIELDS},
+                 last_activity=_newest([ticket["last_activity"], activity.get(ticket["key"], "")]))
+            for ticket in sorted(tickets, key=order)]
+    epics, complete = [], []
+    for ticket in sorted((t for t in tickets if t["is_epic"]), key=order):
+        inside = [row for row in rows if row["epic"] == ticket["key"]]
+        plan, work = goal(ticket["body"], inside), [row for row in inside if not row["is_epic"]]
+        epics.append({
+            "key": ticket["key"], "title": ticket["title"], "goal": plan["goal"], "done_when": plan["done_when"],
+            "order": ticket["order"], "done": sum(row["stage"] in DONE for row in work),
+            "total": sum(row["stage"] != "dropped" for row in work),
+            "active": ticket["open"] and any(_active(row, now) for row in work),
+            "url": ticket["url"], "stage": ticket["stage"]})
+        if ticket["open"] and plan["state"] == "met":
+            complete.append(ticket["key"])
+    return {"version": 2, "synced": _stamp(now), "tickets": rows, "epics": epics,
+            "start_next": _start_next(rows, epics), "nudges": _nudges(rows, epics, complete, now)}
+
+
+def _active(row, now):
+    closed = _when(row["closed"])
+    return row["stage"] == "in-progress" or bool(row["stage"] in DONE and closed and now - closed <= RECENT)
+
+
+def _elsewhere(row):
+    return bool(row["claim"]) and not row["claim"]["mine"]
+
+
+def _start_next(rows, epics):
+    by_key, waiting = {epic["key"]: epic for epic in epics}, {}
+    for row in rows:
+        for blocker in row["waits_for"] if row["open"] else ():
+            waiting[blocker["key"]] = waiting.get(blocker["key"], 0) + 1
+
+    def rank(row):
+        epic = by_key.get(row["epic"])
+        place = ((epic["total"] - epic["done"], _number(epic["key"]), epic["order"].index(row["key"])
+                  if row["key"] in epic["order"] else len(epic["order"])) if epic else (float("inf"), 0, 0))
+        return (not row["pinned"], -waiting.get(row["key"], 0)) + place + (_number(row["key"]),)
+
+    found, last = [], {}
+    for row in sorted((r for r in rows if r["stage"] == "can-start" and not r["problem"] and not _elsewhere(r)),
+                      key=rank):
+        epic, count = by_key.get(row["epic"]), waiting.get(row["key"], 0)
+        if row["pinned"]:
+            reason = "Pinned"
+        elif count:
+            reason = "%s for it" % ("1 ticket waits" if count == 1 else "%d tickets wait" % count)
+        elif not epic:
+            reason = "No epic, nothing waits for it"
+        elif row["epic"] in last:
+            reason = "In %s, after %s" % (row["epic"], last[row["epic"]])
+        else:
+            reason = "Next in %s, which has %s left" % (row["epic"], _plural(epic["total"] - epic["done"], "ticket"))
+        if epic and not row["pinned"] and not count:
+            last[row["epic"]] = row["key"]
+        found.append({"key": row["key"], "reason": reason})
+    return found
+
+
+def _nudges(rows, epics, complete, now):
+    """Stale tickets come last: the window takes one back when it knows of a newer session."""
+    found, active = [], [epic["key"] for epic in epics if epic["active"]]
+    if len(active) > MANY_EPICS:
+        found.append(("epics", "", "%d epics are active at once: %s." % (len(active), ", ".join(active)), ""))
+    found += [("epic-complete", key, 'Everything under "Done when" of %s is done. Close it?' % key, "")
+              for key in complete]
+    stale = []
+    for row in rows:
+        since = row["last_activity"] or row["updated"]
+        moment = _when(since)
+        if row["stage"] == "in-progress" and moment and now - moment >= STALE:
+            text = "%s is in progress, but nothing has happened for %s." % (
+                row["key"], _plural((now - moment).days, "day"))
+            stale.append((moment, ("stale", row["key"], text, since)))
+    found += [nudge for _, nudge in sorted(stale, key=lambda pair: pair[0])]
+    return [dict(zip(("kind", "key", "text", "since"), nudge)) for nudge in found[:MAX_NUDGES]]
+
+
+def _why_not(row):
+    """Why a run may not take this open ticket on its own; "" if it may."""
+    if row["problem"]:
+        return row["problem"]
+    if _elsewhere(row):
+        return "in progress on %s since %s" % (row["claim"]["machine"], row["claim"]["at"])
+    if row["stage"] == "to-decide":
+        return ("its text changed since you accepted it" if row["accepted"] == "changed" else
+                "not accepted yet" if row["key"] else "it has no number yet")
+    if row["stage"] == "needs-detail":
+        return "it has %s" % _plural(len(row["questions"]), "open question")
+    if row["stage"] == "blocked":
+        return "waits for " + " and ".join(b["key"] or "an issue without a number"
+                                           for b in row["waits_for"] if b["open"])
+    if row["stage"] == "on-hold":
+        return "on hold" + (": " + row["hold"] if row["hold"] else "")
+    if row["stage"] == "in-progress" and not row["claim"]:
+        return "in progress, but no machine holds it"
+    return ""
+
+
+def next_in(board, epic):
+    """The ticket of `epic` to work on, and why each one before it in the epic's order was passed over."""
+    row = next((e for e in board["epics"] if e["key"] == epic), None)
+    if not row or row["stage"] != "open":
+        return {"key": "", "skipped": [], "reason": "%s is %s" % (epic, row["stage"] if row else "not an epic")}
+    place = {key: index for index, key in enumerate(row["order"])}
+    inside = sorted((t for t in board["tickets"] if t["epic"] == epic and t["open"] and not t["is_epic"]),
+                    key=lambda t: (place.get(t["key"], len(place)), _number(t["key"])))
+    skipped = []
+    for ticket in sorted(inside, key=lambda t: t["stage"] != "in-progress" or bool(_why_not(t))):
+        why = _why_not(ticket)
+        if not why:
+            return {"key": ticket["key"], "skipped": skipped, "reason": "in progress on this machine"
+                    if ticket["stage"] == "in-progress" else "next in the order of " + epic}
+        skipped.append({"key": ticket["key"], "why": why})
+    return {"key": "", "skipped": skipped, "reason": "no ticket of %s can start" % epic if skipped else
+            "%s has no open tickets" % epic}
