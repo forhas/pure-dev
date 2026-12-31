@@ -173,7 +173,9 @@ assert_has "both platform suites execute the epic-convergence regressions" \
 # Git for Windows writes worktree links as `C:/...`, WSL git as `/mnt/c/...`; neither follows
 # the other's, so a run resumes only from the platform that claimed it.
 assert_has "a run resumes only on the platform whose path form its worktree has" \
-  plugins/notion-dev/scripts/workflow.py 'require(windows_path(path) == here,'
+  plugins/notion-dev/scripts/workflow.py 'require(not other_system(path), "run "'
+assert_has "a run of the other platform is named, not called lost" \
+  plugins/notion-dev/scripts/route.py 'if where and other_system(where):'
 assert_has "worktree paths compare case-insensitively on Windows" \
   plugins/notion-dev/scripts/workflow.py 'os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))'
 assert_has "the lean suite defines the cross-platform resume regression" \
