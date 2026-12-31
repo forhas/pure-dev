@@ -61,12 +61,16 @@ def _carry_text(source, target) -> list:
     return judge.carry(merge.source_text(source), target)
 
 
+def _pinned(entry, matters) -> dict:
+    return {m["id"]: {"title": m["title"], "members": m["members"], "typed": entry["typed"][m["id"]]}
+            for m in matters if m["id"] in entry["typed"]}
+
+
 def run(project, facts, now, ask=None, carry_text=None) -> dict:
     """Review the facts and store the result. A failure keeps the last review and says so."""
     entry = load(project)
     previous = _matters(entry)
-    pinned = {m["id"]: {"title": m["title"], "members": m["members"], "typed": entry["typed"][m["id"]]}
-              for m in previous if m["id"] in entry["typed"]}
+    pinned = _pinned(entry, previous)
     try:
         review = judge.check((ask or judge.ask)(facts, previous, pinned), facts, previous, pinned)
     except Exception as error:
@@ -82,12 +86,14 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         digests["verdict:" + rec] = {i: _digest(i, known, facts, True) for i in row["evidence"]}
     for fix in review["fixes"]:
         digests[fix["id"]] = {i: _digest(i, known, facts, False) for i in fix["evidence"]}
-    cited = {i for rows in (review["matters"], review["verdicts"].values(), review["fixes"]) for r in rows for i in r["evidence"]}
-    cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
-    cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
 
     def apply(e):
+        if e["typed"]:
+            judge.restore(review, facts, _matters(e), _pinned(e, _matters(e)))
         _reworded(e, review)
+        cited = {i for rows in (review["matters"], review["verdicts"].values(), review["fixes"]) for r in rows for i in r["evidence"]}
+        cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
+        cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
         e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried,
                  known={i: known[i] for i in cited if i in known}, digests=digests,

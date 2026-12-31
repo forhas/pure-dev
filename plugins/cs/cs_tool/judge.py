@@ -138,6 +138,13 @@ def check(raw, facts, previous, pinned) -> dict:
     return _Check(facts).review(raw, previous, pinned)
 
 
+def restore(review, facts, previous, pinned):
+    """Give `pinned` matters their place in a checked review: the owner may have typed while it ran."""
+    checker = _Check(facts)
+    checker.restore(review["matters"], previous, pinned)
+    review["matters"] = [m for m in review["matters"] if m["members"] or checker.stands_alone(m)]
+
+
 class _Check:
     def __init__(self, facts):
         self.facts = facts

@@ -220,6 +220,18 @@ class PresentTest(ReviewCase):
         self.run_with(fact("You switch providers."), found)
         self.assertEqual(len(self.present()["fixes"]), 1)
 
+    def test_a_next_step_typed_during_a_review_stays(self):
+        self.run_with(reply(matter("m1", "ab"), matter("m2", "c", evidence=["ticket:SHOP-20"])))
+
+        def ask(*_):
+            review.type_next(self.root, "m2", "Call Dana", "person", "Dana")
+            return reply(matter("m1", "abc"))
+        review.run(self.root, self.found, NOW, ask=ask, carry_text=lambda *_: [])
+        shown = {m["id"]: (m["next"]["text"], m["move"], [r["id"] for r in m["members"]]) for m in self.present()["matters"]}
+        self.assertEqual(shown["m2"], ("Call Dana", "person", ["c"]))
+        self.assertEqual(sorted(shown["m1"][2]), ["a", "b"])
+        self.assertIn("ticket:SHOP-20", self.present()["evidence"])
+
     def test_due_note(self):
         note = store.add_note("Renew the certificate", "2027-01-16", self.root)["id"]
         for reviewed in (False, True):
