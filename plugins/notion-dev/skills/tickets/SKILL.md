@@ -8,7 +8,7 @@ description: Use to read or change this project's tickets, which are GitHub issu
 `tickets` is on the PATH. Run it anywhere in the project; a change takes 4 to 9 seconds.
 
 ```
-tickets list [--stage <stage>] [--epic <key>] [--not-delivered]
+tickets list [--stage <stage>] [--epic <key>] [--not-delivered] [--all]
 tickets show <key>
 tickets next <epic>
 tickets create --title … --type … [--epic <key>] [--waits-for <key>…] [--to-decide] [--once <id>] --body-file -

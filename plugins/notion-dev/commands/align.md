@@ -31,17 +31,16 @@ a rule here. Never repeat them in a shell command.
 In file order, `add_fact` last. For each: **read the live target first**, act only when the
 fix is still true, then write its result. A failure never stops the next fix.
 
-- **`set_ticket_status`** (`key`, `status`) — `fetchTicket(key)` through
-  `notion-dev:ticket-system`. Its status already is `status` → `skipped`, "already so". It moved to
-  another resolved status → `skipped`, naming it. The page is an epic container → `skipped`, it
-  needs `close_epic`. Otherwise `updateStatus(key, status)` and read the status back.
-- **`close_epic`** (`key`) — `fetchTicket(key)`: not an epic container → `failed`; already resolved
-  → `skipped`. `listEpicChildren(key)`; a failed query is `failed`, never "no open children".
-  With open children, show the owner the list and ask `AskUserQuestion`: **Close it, leave them
-  open** / **Do not close**; the second is `skipped`. Then `refreshEpicTasks(key)`,
-  `updateStatus(key, "implemented")` and read it back, and `appendToSection(key, "Resolution Log", …)`
-  with one dated line `closed by the owner — <n> of <m> tasks resolved`.
-- **`clear_run`** (`key`) — confirm both live: `fetchTicket(key)` is in the resolved set, and
+- **`set_ticket_status`** (`key`, `status`) — `tickets.py show <key>`. Its stage already is the one meant →
+  `skipped`, "already so". It is closed in another way → `skipped`, naming its stage. It is an epic →
+  `skipped`, it needs `close_epic`. Otherwise `tickets.py move <key> merged`, or `dropped` for a cancelled one
+  with `--reason "closed by the owner in cs"`. A refusal is `failed` with its line.
+- **`close_epic`** (`key`) — `tickets.py show <key>`: not an epic → `failed`; already closed → `skipped`.
+  `tickets.py list --epic <key>`; a failed reading is `failed`, never "no open tickets".
+  With open tickets, show the owner the list and ask `AskUserQuestion`: **Close it, leave them
+  open** / **Do not close**; the second is `skipped`. Then `tickets.py close-epic <key>`, with
+  `--open-tickets keep` when some are open.
+- **`clear_run`** (`key`) — confirm both live: `tickets.py show <key>` says merged, delivered or done, and
   `gh pr list --head <branch> --state merged --json number,headRefName` run in `<main>`, with the `branch` in
   `<main>/.claude/notion-dev/runs/<key>.json`, names its merged pull request. Either is not so →
   `skipped`, saying which. Then

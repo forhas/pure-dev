@@ -21,7 +21,7 @@ sources:
 Seeded from docs/STO-67-release-plan.md (last at a1b2c3d) · 2026-09-13
 
 ## Why
-<2-4 sentences: the motivation — from the Notion Overview or the seed>
+<2-4 sentences: the motivation — from the epic's issue or the seed>
 
 ## Where we stand
 <3-6 sentences: what has landed, what changed the picture recently>
@@ -40,7 +40,7 @@ Seeded from docs/STO-67-release-plan.md (last at a1b2c3d) · 2026-09-13
 - commitment: retry fix for the requesting team — for: v1.5 — ticket: [STO-70] — released: no
 ```
 
-**Every dynamic frontmatter value is written as a double-quoted YAML string with `"` and `\` escaped — a JSON string literal**: the title, the description, the Notion URL, and the source title. A title carrying a quote, or a description that begins `Target: deploy`, would otherwise break the block and fail every later `check`; `migrate` serializes the same four values the same way.
+**Every dynamic frontmatter value is written as a double-quoted YAML string with `"` and `\` escaped — a JSON string literal**: the title, the description, the epic's URL, and the source title. A title carrying a quote, or a description that begins `Target: deploy`, would otherwise break the block and fail every later `check`; `migrate` serializes the same four values the same way.
 
 **The title is quoted.** Left unquoted, `[STO-60] Wallet Indexing` opens a YAML flow sequence
 and then trails a scalar, so the document has no parseable frontmatter at all and `check` reports

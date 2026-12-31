@@ -9,9 +9,9 @@ the commit stored in `.claude/notion-dev.spec-checked.json` on `origin/<epicBran
 
 ## 1. Tickets
 
-`git -C "$REPO_ROOT" fetch origin`. The epics are `## Scope` steps 1 and 2 together, without any
-whose live status is in the resolved set. For each, `listEpicChildren(<epic-id>)`, then
-`fetchTicket` every unresolved child. Write each full ticket body to its own file in a temporary
+`git -C "$REPO_ROOT" fetch origin`. The epics are the open ones of `## Scope` steps 1 and 2
+together. For each, `tickets list --epic <key>`, then `tickets show <key> --json` for every ticket that is
+not merged, delivered, done or dropped. Write each `text.body` to its own file in a temporary
 folder, and list them as `[{"key": "<KEY>-<n>", "epic": "<KEY>-<m>", "file": "<path>"}]`.
 
 A ticket that cannot be read stops the run: a partial list would miss a change and then record it
@@ -40,8 +40,7 @@ thread for each.
 
 ## 4. Record what was checked
 
-If `## Scope` step 2's `findEpics` returned `null`, record nothing and say why: open epics without a
-brief went unchecked. Otherwise record `revision` only when no affected epic failed: every one reads `updated`,
+Record `revision` only when no affected epic failed: every one reads `updated`,
 `created+updated`, `skipped — epic closed`, `skipped — not an epic` or was skipped by the user at
 the gate. A lock timeout, a rejected push, a conflicting rebase or a `failed` apply leaves the
 stored commit unchanged, so the next run compares the same change again. A run started with

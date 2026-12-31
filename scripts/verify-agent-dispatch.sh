@@ -109,52 +109,6 @@ for S in .claude/skills/review-and-merge/SKILL.md; do
 done
 
 # ---------------------------------------------------------------------------
-# The callers — review seats point at the rule; execution delegations may substitute
-# ---------------------------------------------------------------------------
-echo "== callers =="
-
-# A DISPATCHED FLOW UNIT DISPATCHES NOTHING IT MUST WAIT ON.
-# The proxy respondent exists to keep the agent that wrote a review finding out of the
-# interview seat. A dispatched record unit never wrote it — it got the packet second-hand —
-# so the proxy buys it nothing, and costs it the run: a dispatched agent has no *waiting*
-# state, so it ends with no `RECORD:` block, the caller reads that as a dispatch failure and
-# recovers inline, and the grandchildren deliver after the run is over. Measured twice on
-# notion-dev 0.29.0 in a client (`unexpected:record-unit-not-dispatched`). The rule is one
-# flag threaded through create-task and epic-update, so each hop is pinned separately: a hop
-# that goes quiet silently restores the nested dispatch. (2.0.0 removed the legacy record
-# unit, its only dispatched caller; the flag stays for any dispatched unit.)
-CT=plugins/notion-dev/commands/create-task.md; CTL=$(total_lines "$CT")
-EU=plugins/notion-dev/skills/epic-update/references/with-followups.md; EUL=$(total_lines "$EU")
-assert_present "create-task: the \`--no-proxy\` flag answers Phase 2.1 from the \`--context-file\` packet instead of dispatching a proxy respondent" \
-  "$CT" 1 "$CTL" '`--no-proxy` \| Answer Phase 2\.1.s interview from `--context-file`.s packet directly, in this agent, instead of dispatching a proxy-respondent subagent'
-assert_present "create-task: a dispatched unit cannot wait on a grandchild proxy" \
-  "$CT" 1 "$CTL" 'cannot wait on a grandchild agent: a proxy spawned from inside it ends the unit'
-assert_present "create-task: only a dispatched flow unit passes \`--no-proxy\`; the inline paths keep the proxy respondent" \
-  "$CT" 1 "$CTL" 'a dispatched flow unit passes `--no-proxy`.*inline paths.*do \*\*not\*\* pass it, and keep the proxy respondent'
-# A carve-out stated once, beside three operational instructions that still say "dispatch",
-# is the nested dispatch with a paragraph next to it. Caught as a P1 on this PR's round 2.
-# Every site that tells the agent to dispatch the proxy is conditioned, and pinned separately.
-assert_present "create-task: the phase table row conditions the proxy on \`--no-proxy\` being absent" \
-  "$CT" 1 "$CTL" '\| 2\.1 interview \|.*proxy-respondent subagent.*unless `--no-proxy`'
-assert_present "create-task: the dispatch instruction itself is conditioned on \`--no-proxy\`" \
-  "$CT" 1 "$CTL" 'Unless `--no-proxy` was supplied.*dispatch the subagent with the context packet'
-assert_present "create-task: Phase 2.1's non-interactive routing names the \`--no-proxy\` exception" \
-  "$CT" 1 "$CTL" "In \*\*non-interactive mode\*\*, the interviewer.s questions go to the proxy-respondent subagent.*unless \`--no-proxy\` was supplied"
-assert_has "create-task: lean inline callers share record without the dispatched-unit exemption" \
-  "$CT" 'lean ticket and finalize running `references/record.md` — do **not** pass it'
-# The hint is the user-visible flag list; a table counting eight beside a hint listing seven is
-# the kind of drift nobody reads until it is wrong in a client.
-assert_present "create-task: the \`argument-hint\` frontmatter lists \`--no-proxy\` with the other flags" \
-  "$CT" 1 "$CTL" '^argument-hint:.*\[--provenance=<marker>\] \[--no-proxy\]' 
-assert_present "epic-update: includes \`--no-proxy\` exactly when the caller passed \`NO_PROXY: true\`, never otherwise" \
-  "$EU" 1 "$EUL" 'Include `--no-proxy` exactly when the caller passed `NO_PROXY: true`\*\*, and never otherwise'
-# Position is the whole of this one: create-task parses flags off the FRONT of the argument
-# string, so a flag trailing `prompt:` is prompt text and the mode never activates. Caught as a
-# P1 on this PR's own round 1, against a template that read correctly everywhere else.
-assert_present "epic-update: the template puts \`--no-proxy\` before the \`prompt:\` argument, where flags are parsed" \
-  "$EU" 1 "$EUL" '\[--no-proxy\] prompt:<finding title>'
-
-# ---------------------------------------------------------------------------
 # notion-dev plugin agents — fixed model/effort/context, addressed as notion-dev:<name>
 # ---------------------------------------------------------------------------
 # A dispatch that names no agent runs on the session's model with the project's whole
@@ -189,7 +143,7 @@ done
 F=$AG/scout.md
 [ -f "$F" ] && agent_pin "$F" "agent scout: tools are read-only (no Edit, no Write)" '^tools: Read, Grep, Glob, Bash$'
 
-# The fact-checker gets no MCP access: Notion evidence arrives in the packet, never by fetch.
+# The fact-checker gets no MCP access: it reads git and GitHub, and the rest is for the owner.
 F=$AG/fact-checker.md
 if [ -f "$F" ]; then
   agent_pin "$F" "agent fact-checker: tools are exactly the read set plus Write" \
@@ -197,22 +151,18 @@ if [ -f "$F" ]; then
   assert_absent "agent fact-checker: no Edit and no mcp__ tool in tools" \
     "$F" 1 "$(total_lines "$F")" '^tools:.*(Edit|mcp__)'
   agent_pin "$F" "agent fact-checker: the body limits writes to submission.json" 'The one file you write is .submission\.json.'
-  agent_pin "$F" "agent fact-checker: Notion evidence absent from the packet is \`unverifiable\`" \
-    'return `unverifiable` with citation `notion evidence not in packet`'
+  agent_pin "$F" "agent fact-checker: evidence it cannot reach is \`unverifiable\`" \
+    '^Evidence you cannot reach .*`unverifiable`'
 fi
 FR0=plugins/notion-dev/references/fact-routing.md
-assert_present "fact-routing: a Notion-state fact without a packet snapshot is \`unverifiable\`, citing notion evidence not in packet" \
-  "$FR0" 1 "$(total_lines "$FR0")" 'only that\. No snapshot means `unverifiable` with citation .notion evidence not in packet.,'
-assert_present "fact-routing: the checker never fetches Notion" \
-  "$FR0" 1 "$(total_lines "$FR0")" 'never a Notion fetch'
+assert_present "fact-routing: evidence the checker cannot reach is \`unverifiable\`" \
+  "$FR0" 1 "$(total_lines "$FR0")" '^reach that way .*`unverifiable`'
 # The checker's brief is facts.py's RULES (its packet's fact_rules), not fact-routing.md: pin the
-# Notion-snapshot rule where the checker actually reads it.
+# ticket rule where the checker actually reads it.
 FPY=plugins/notion-dev/scripts/facts.py
 RMS0=plugins/notion-dev/skills/review-and-merge/SKILL.md
-assert_present "facts.py RULES: Notion state only from a captured snapshot the evidence names" \
-  "$FPY" 1 "$(total_lines "$FPY")" '"read-only command re-run; Notion state only from a captured snapshot the evidence names, "$'
-assert_present "facts.py RULES: no snapshot is unverifiable with citation 'notion evidence not in packet'" \
-  "$FPY" 1 "$(total_lines "$FPY")" '"else unverifiable with citation .notion evidence not in packet.\)\.'
+assert_present "facts.py RULES: a statement in a ticket is only what its author said, so human" \
+  "$FPY" 1 "$(total_lines "$FPY")" '"comments is only what its author said, so human\. '
 assert_present "facts.py RULES: evidence the checker cannot reach read-only is unverifiable" \
   "$FPY" 1 "$(total_lines "$FPY")" '"statement the evidence does show; unverifiable when the evidence is one you cannot reach "$'
 assert_present "facts.py RULES: unsupported only when reachable evidence contradicts or does not show the fact" \

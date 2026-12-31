@@ -21,7 +21,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 ND=plugins/notion-dev
 NI=$ND/commands/new-info.md
 KC=$ND/commands/knowledge.md
-CT=$ND/commands/create-task.md
 ED=$(instruction_view epic-doc)
 KS=$(instruction_view knowledge)
 
@@ -41,18 +40,13 @@ section() {
   assert_absent "$label: no hand-written \`pull --ff-only\` left beside the call" "$f" "$s" "$e" 'pull --ff-only origin <epicBranch>'
 }
 
-echo "== epic-update: the gate is silent under the lock =="
-EU=$ND/skills/epic-update/references/with-followups.md; LEU=$(total_lines "$EU")
-assert_present "epic-update: FILING_DECISIONS in context means the gate asks nothing" "$EU" 1 "$LEU" \
-  'With `FILING_DECISIONS` in context this gate asks nothing'
-
 echo "== epic-doc read takes nothing =="
 LE=$(total_lines "$ED"); R0=$(find_line "$ED" 1 "$LE" '^## `read\('); RB=$(find_line "$ED" 1 "$LE" '^## Bootstrap')
 assert_absent "epic-doc read never takes the lock" "$ED" "$R0" "$RB" 'lock take'
 
 echo "== new-info.md =="
-section "new-info apply" "$NI" '^### Apply' '^### Notion epic' apply 600
-LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Notion epic')
+section "new-info apply" "$NI" '^### Apply' '^### Epic note' apply 600
+LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Epic note')
 # The lock is released between epics, so a later Apply must not assume the primary is still
 # on the branch the previous epic left it on — an intervening locked writer may check out
 # <epicBranch>, and note --apply then fails its HEAD-branch assertion.
@@ -73,8 +67,6 @@ LKC=$(total_lines "$KC"); CU0=$(find_line "$KC" 1 "$LKC" '^## `curate`$')
 CU1=$(find_line "$KC" "$((CU0 + 1))" "$LKC" '^## Report$'); [ -n "$CU1" ] || CU1=$LKC
 assert_order "knowledge curate: \`AskUserQuestion\` comes before the lock take" "$KC" "$CU0" "$CU1" \
   AskUserQuestion 'put it to the user with `AskUserQuestion`' take "${TAKE}curate"
-echo "== create-task.md =="
-assert_absent "create-task commits nothing, so it never takes the lock (\`primary_sync.py\`)" "$CT" 1 "$(total_lines "$CT")" 'primary_sync[.]py'
 echo "== knowledge skill: capture commits through the write path =="
 LK=$(total_lines "$KS")
 assert_present "knowledge capture: commits and pushes through \`## The write path\`" "$KS" 1 "$LK" 'through `## The write path`'

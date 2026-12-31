@@ -34,7 +34,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 ND=plugins/notion-dev
 NI=$ND/commands/new-info.md
-CT=$ND/commands/create-task.md
 RM=.claude/skills/review-and-merge/SKILL.md
 SIG=$ND/skills/issue-log/references/signatures.md
 NDREADME=$ND/README.md
@@ -57,11 +56,6 @@ assert_has "$NI: the run does not end its turn between epics or between steps" \
   "$NI" 'do not end your turn between epics, between steps'
 assert_has "$NI: a stopping line naming what comes next is not a question" \
   "$NI" 'and then stopping is not a question'
-
-assert_has "$CT: the run does not end its turn between phases" \
-  "$CT" 'do not end your turn between phases or after a delegated skill or subagent returns'
-assert_has "$CT: a stopping line naming what comes next is not a question" \
-  "$CT" 'and then stopping is not a question'
 
 # The rule is worthless if it does not say what DOES end the run — an
 # unqualified "never stop" would swallow the real stop conditions.

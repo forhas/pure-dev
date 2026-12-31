@@ -33,7 +33,7 @@ run when a PR merged anywhere else.
 
 **Read once.** Each fact enters a run exactly once. The bundle arrives as `KNOWLEDGE_CONTEXT`
 from one `retrieve` before any worktree exists, and nothing downstream reads it again: no second
-search, no catalog read, no recursive grep over the tree, and never the Notion epic page for what
+search, no catalog read, no recursive grep over the tree, and never the epic's issue for what
 the brief already holds. The table under `retrieve` is that rule in full, and it is the reason a
 caller that already holds `KNOWLEDGE_CONTEXT` passes it in instead of triggering a second fetch.
 

@@ -28,9 +28,7 @@ assert_present "intake records the lane with \`workflow.py lane\`" "$INTAKE" 1 "
 assert_present "lanes.md documents the classify command" "$LANES" 1 "$(total_lines "$LANES")" 'workflow\.py" lane --project'
 assert_present "lanes.md documents the lane-recheck command" "$LANES" 1 "$(total_lines "$LANES")" 'workflow\.py" lane-recheck --project'
 assert_has "the schema declares lanes.highRiskPaths" "$SCHEMA" '"highRiskPaths"'
-assert_has "the schema's typeMap names the internal key" "$SCHEMA" 'research, internal)'
-assert_has "create-task accepts --type internal" "$ND/commands/create-task.md" '`--type=<type>`'
-
+assert_absent "the type is a fixed name: no \`typeMap\` in lanes.py" "$ND/scripts/lanes.py" 1 "$(total_lines "$ND/scripts/lanes.py")" 'typeMap'
 echo
 if [ "$fails" -eq 0 ]; then
   echo "All checks passed."

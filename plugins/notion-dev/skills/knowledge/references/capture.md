@@ -57,11 +57,11 @@ All touched concepts still receive a validity check, including deletion/superses
 accepted delta does not waive it. Missing evidence: fallback below. Targeted validation, not trust of
 unsupported author claims.
 
-**Fallback inputs come from the session, never from Notion:** the ticket body, `KNOWLEDGE_CONTEXT`, the
+**Fallback inputs come from the session, never from a new reading:** the ticket body, `KNOWLEDGE_CONTEXT`, the
 review report, `gh pr view <n> --json body,comments` plus the
 review threads, and `git show <merge-sha>`. For `--fact`, the inputs are the fact text and that
 epic's `KNOWLEDGE_CONTEXT`, nothing else. The hand re-run is the one exception (no session to
-read): it takes the ticket body from `fetchTicket(<ticket-id>)` and the pull request from
+read): it takes the ticket body from `tickets.py show <ticket-id>` and the pull request from
 `gh pr view <n> --json body,comments`, then follows the same steps.
 
 **1. Filter.** For each candidate fact, one question: *would an engineer reading the merged code

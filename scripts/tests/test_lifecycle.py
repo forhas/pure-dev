@@ -310,8 +310,7 @@ class LifecycleTests(unittest.TestCase):
         plugin = ROOT / 'plugins/notion-dev'
         for name, text in [('references/finish-run.md', 'workflow.py resume-view'),
                            ('references/boundaries.md', 'review-inputs --state'),
-                           ('skills/epic-update/references/approved-followup.md', 'reconciles its\nexisting child journal'),
-                           ('skills/epic-update/SKILL.md', 'references/approved-followup.md')]:
+                           ('references/record.md', 'references/follow-ups.md')]:
             source = (plugin / name).read_text(encoding='utf-8')
             self.assertIn(text, source)
             with self.assertRaises(AssertionError): self.assertIn(text, source.replace(text, 'REMOVED'))
@@ -342,31 +341,6 @@ class LifecycleTests(unittest.TestCase):
 
 
 class FactTests(unittest.TestCase):
-    def packet(self):
-        return {'title': 'Bound retry', 'goal': 'Keep failures bounded', 'scope': 'Worker retry only',
-                'evidence': 'Accepted finding evidence', 'provenance': 'Follow-up-of: TEST-1 · finding-hash: abc',
-                'source': 'https://example.invalid/pr/7', 'decision': 'file',
-                'requirements': [{'text': 'Retry once', 'facts': [1]}],
-                'verified_facts': [{'fact': 'A transient failure is not retried', 'citation': 'worker.py:42'}],
-                'premises_to_verify': [], 'hypothesis': ['A single retry is enough'],
-                'blocks_goal': {'value': 'no', 'reason': 'hardening beyond the epic goal'}, 'destination': 'backlog',
-                'acceptance': ['Transient failure recovers once'], 'edge_cases': ['Permanent failure'],
-                'dependencies': [], 'open_questions': []}
-
-    def test_followup_preserves_requirements_and_atomic_marker(self):
-        packet = self.packet(); result = recording.followup_body(packet)
-        self.assertEqual(result['title'], packet['title'])
-        self.assertEqual(result['body'].count(packet['provenance']), 1)
-        self.assertIn('- [ ] Transient failure recovers once', result['body'])
-        self.assertIn('## Blocked by', result['body'])
-
-    def test_followup_missing_answers_and_unapproved_decision_fail(self):
-        for field in self.packet():
-            packet = self.packet(); packet.pop(field)
-            with self.subTest(field=field), self.assertRaises(ValueError): recording.followup_body(packet)
-        for changes in ({'decision': 'absorb'}, {'open_questions': ['Which timeout?']}, {'acceptance': []}):
-            with self.assertRaises(ValueError): recording.followup_body({**self.packet(), **changes})
-
     def test_named_pr_facts_replace_in_place_and_reject_duplicate_paragraph(self):
         facts = {'requirement': 'Bound retry', 'behavior': {'bounded': 'One retry'}, 'validation': {'suite': 'Passed'},
                  'risks': {'rate-shortfall': 'Old explanation'}, 'mandatory': {}}

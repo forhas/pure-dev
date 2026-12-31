@@ -37,7 +37,6 @@ NT=$ND/references/pick-ticket.md
 NI=$ND/commands/new-info.md
 IN=$ND/commands/init.md
 FZ=$ND/references/finish-run.md
-TS=$(instruction_view ticket-system)
 SG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
 README=$ND/README.md
@@ -155,8 +154,8 @@ if [ -f "$KS" ]; then
       "$KS" "$C0" "$U0" '^KNOWLEDGE: captured \| empty \| failed \| unavailable'
     assert_present "capture: output block's \`COMMIT: <sha> | none\` line" \
       "$KS" "$C0" "$U0" '^COMMIT: <sha> \| none'
-    assert_present "capture: inputs come from the session, \`never from Notion\`" \
-      "$KS" "$C0" "$U0" 'never from Notion'
+    assert_present "capture: inputs come from the session, \`never from a new reading\`" \
+      "$KS" "$C0" "$U0" 'never from a new reading'
 
     # -------------------------------------------------------------------
     echo "== knowledge skill: curate and migrate =="
@@ -197,7 +196,7 @@ echo "== knowledge skill: iwe surface =="
 # and scripts/knowledge.py (Task 1, already landed, out of scope here). No
 # other plugin file may contain an iwe subcommand.
 for spec in "$ED:epic-doc/SKILL.md" "$TK:run-ticket.md" "$NT:pick-ticket.md" "$NI:new-info.md" \
-            "$IN:init.md" "$FZ:finish-run.md" "$TS:ticket-system/SKILL.md" "$KC:knowledge.md"; do
+            "$IN:init.md" "$FZ:finish-run.md" "$KC:knowledge.md"; do
   f=${spec%%:*}
   name=${spec#*:}
   for lit in "iwe find" "iwe retrieve" "iwe schema" "iwe stats" "iwe rename"; do
@@ -233,8 +232,8 @@ if [ -f "$KC" ]; then
       "$KC" "$KH" "$KE" '^## `capture <ticket-id> <merge-sha>`$'
     assert_present "knowledge.md: capture invokes the \`notion-dev:knowledge\` skill, operation \`capture(<ticket-id>, <merge-sha>)\`" \
       "$KC" "$KH" "$KE" 'the skill `notion-dev:knowledge`, operation `capture\(<ticket-id>, <merge-sha>\)`'
-    assert_present "knowledge.md: the hand re-run reads its inputs from \`fetchTicket\` and \`gh pr view\`, there being no session to draw on" \
-      "$KC" "$KH" "$KE" 'fetchTicket\(<ticket-id>\).*gh pr view'
+    assert_present "knowledge.md: the hand re-run reads its inputs from \`tickets.py show\` and \`gh pr view\`, there being no session to draw on" \
+      "$KC" "$KH" "$KE" '`tickets[.]py show <ticket-id>`.*gh pr view'
   else
     bad "knowledge.md: could not locate the \`capture\` heading"
   fi
@@ -350,12 +349,6 @@ if [ -f "$IN" ]; then
 else
   bad "missing: $IN"
 fi
-
-# ---------------------------------------------------------------------------
-echo "== call sites: ticket-system SKILL.md =="
-# ---------------------------------------------------------------------------
-assert_has "ticket-system: getEpicContext is marked superseded by \`notion-dev:knowledge\` \`retrieve\`" \
-  "$TS" 'superseded by `notion-dev:knowledge` `retrieve`'
 
 # ---------------------------------------------------------------------------
 echo "== signatures, README, version =="

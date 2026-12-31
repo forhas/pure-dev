@@ -12,9 +12,9 @@ Read-only. It writes nothing and runs before any worktree exists.
 | children statuses | `tickets.py list --epic <epic> --json` | bundle, brief (neither stores status) |
 | epic identity (key, title, url) | `tickets.py show <epic> --json` | the brief |
 | goal, order of work, next ticket | `knowledge.py epic-goal`, `tickets next` | brief |
-| why / where we stand / threads / decisions | the brief, as the root of the retrieve | Notion epic page |
+| why / where we stand / threads / decisions | the brief, as the root of the retrieve | the epic's issue |
 | ruled-out approaches, gotchas, constraints | the retrieve result | a recursive grep, `index.md`, a second query |
-| the merge's content | `git show <merge-sha>`, `gh pr view` | Notion |
+| the merge's content | `git show <merge-sha>`, `gh pr view` | the ticket |
 
 ### Steps
 

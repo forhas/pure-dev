@@ -150,7 +150,7 @@ def plan(root):
     for item in items:
         due = " --due " + item["due"] if item["due"] else ""
         item["note"] = "cs add %s%s" % (shlex.quote(item["text"]), due)     # run from the main checkout
-        item["ticket"] = '/notion-dev:create-task "%s"' % item["text"].replace('"', "'")
+        item["ticket"] = '/notion-dev:new "%s"' % item["text"].replace('"', "'")
     knowledge = config.get("knowledge")
     epic = str((knowledge if isinstance(knowledge, dict) else {}).get("dir") or "knowledge").rstrip("/") + "/epic"
     duplicates = [str(s.get("name")) for s in new.get("sources") or [] if isinstance(s, dict)

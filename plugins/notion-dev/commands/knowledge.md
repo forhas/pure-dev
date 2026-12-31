@@ -63,7 +63,7 @@ exit 1 → stop with its `cause` as `CAUSE:` (a held lock or a diverged base; it
 
 Invoke the skill `notion-dev:knowledge`, operation `capture(<ticket-id>, <merge-sha>)`, passing
 `REPO_ROOT`, `<epicBranch>`, and `LOCK_HELD`. There is no session to draw on here, so the
-operation reads its inputs from `fetchTicket(<ticket-id>)` and `gh pr view <n> --json
+operation reads its inputs from `tickets.py show <ticket-id>` and `gh pr view <n> --json
 body,comments` instead — the ticket body and the pull request with its review comments.
 Everything else, including the four collision outcomes and the `check`-gated commit, is
 unchanged.

@@ -31,8 +31,7 @@ Accepted recording facts own downstream summaries after review. Correct affected
 occurrences in one batch, in place, rather than appending a story while retaining the old claim.
 A new factual claim requires evidence and review even when labeled non-blocking.
 
-Freeze author-written Notion narrative before internal review. Live status/ownership still use
-properties. Final Implementation/review history is written once during recording. If a required
+Freeze author-written ticket narrative before internal review. Its stage and claim are read live. Final Implementation/review history is written once during recording. If a required
 pre-merge narrative edit cannot wait, include it before its source is independently reviewed.
 Never ignore human changes under the same headings.
 
@@ -183,16 +182,17 @@ Use actual UTF-8 JSON files, not /dev/fd or hand-escaped Python path literals.
 
 ### Common recording builders
 
-For ticket-status/ticket-resolution `plan-children`:
+For ticket-status, ticket-resolution and epic-record `plan-children`:
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-next --state "$RUNTIME_STATE"
 ```
 then `record-run` for each change it returns. The builder takes the text from the accepted review; it
-does not paraphrase acceptance criteria, infer approval, or decide an epic is complete.
+does not paraphrase acceptance criteria, infer approval, or decide an epic is complete. In a comment's `text`,
+`{{follow-up-1}}` becomes a link to the ticket that the change of that name, of the same parent, made.
 
 `record-children` also accepts flat recipes for a host tool: `{"name","target","tool","input"}`. This only
-removes wrapper construction, not scope checks or approved filing decisions. Local synchronous
+removes wrapper construction, not scope checks. Local synchronous
 hooks still use local_command/record-run; never replace a configured skill with an invented script.
 
 ## Performance checks

@@ -166,7 +166,7 @@ class HandoffTests(unittest.TestCase):
 
     def v3_plan(self, canonical=False):
         facts = self.facts(); data = runtime.read_json(facts)
-        data.update(epic="b" * 32, epic_url="https://example.invalid/epic", brief_path="knowledge/epic/TEST-10.md",
+        data.update(epic="TEST-10", epic_url="https://example.invalid/epic", brief_path="knowledge/epic/TEST-10.md",
                     knowledge_dir="knowledge", project_root=str(self.repo))
         if canonical:
             key = self.prepare(); value = self.result()
@@ -366,7 +366,7 @@ class HandoffTests(unittest.TestCase):
     def test_operation_routers_resolve_and_bound_the_intake_read_set(self):
         plugin = ROOT / "plugins/notion-dev"
         size = 0
-        for name in ("knowledge", "epic-doc", "ticket-system"):
+        for name in ("knowledge", "epic-doc"):
             base = plugin / "skills" / name
             text = (base / "SKILL.md").read_text(encoding="utf-8")
             size += len(text.encode("utf-8"))
@@ -458,9 +458,8 @@ class HandoffTests(unittest.TestCase):
             "commands/work.md": ["workflow.py\" route --project", "never ask for a set phrase", "--unattended"],
             "references/pick-ticket.md": ["Never take a skipped ticket", "never accept one"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
-            "commands/create-task.md": ["--reviewed-followup", "Every implementation-", "only the missing questions"],
+            "commands/new.md": ["tickets list --all", "`AskUserQuestion` round", "with the same id"],
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
-            "skills/ticket-system/references/fetch-ticket.md": ["actual host tool-call ID", "complete original notion-fetch"],
             "skills/review-and-merge/SKILL.md": ["refresh --worker <accepted-review-id>", "ticket --config <primary-config>", "Resolve baseline citations BEFORE"],
             "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-observed", "record-run", "Begin before invoking Skill"],
         }

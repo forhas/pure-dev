@@ -28,8 +28,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 ND=plugins/notion-dev
 ED=$(instruction_view epic-doc)
-TS=$(instruction_view ticket-system)
-TSREAD=$(instruction_view ticket-reads)
 SIG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
 README=$ND/README.md
@@ -162,13 +160,6 @@ echo "== config: knowledge.dir =="
 # ---------------------------------------------------------------------------
 assert_lacks "schema no longer declares \`epicDocs\`" "$SCHEMA" '"epicDocs"'
 assert_has "config schema: \`knowledge\` block's dir key defaults to \`knowledge\`" "$SCHEMA" '"default": "knowledge"'
-
-# ---------------------------------------------------------------------------
-echo "== ticket-system: getEpicContext kept as the bootstrap source =="
-# ---------------------------------------------------------------------------
-assert_has "ticket-system still defines \`## getEpicContext(\`" "$TSREAD" '## getEpicContext('
-assert_has "ticket-system: getEpicContext superseded by \`notion-dev:knowledge\` \`retrieve\`; only \`notion-dev:epic-doc\`'\''s Notion-source bootstrap still calls it" \
-  "$TSREAD" 'superseded by `notion-dev:knowledge` `retrieve` for every context read; only `notion-dev:epic-doc`'\''s Notion-source bootstrap still calls it.'
 
 # ---------------------------------------------------------------------------
 echo "== issue-log: partial:epic-doc =="

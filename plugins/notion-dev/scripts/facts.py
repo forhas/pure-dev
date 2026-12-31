@@ -11,19 +11,19 @@ import re
 VERDICTS = ("supported", "narrowed", "unverifiable", "unsupported")
 SOURCES = ("reproducible", "human")
 # A ticket run is scoped to one ticket. More than this many facts about other epics is a
-# sign the run drifted, and every routed fact writes to briefs, Notion and the bundle.
+# sign the run drifted, and every routed fact writes to briefs, tickets and the bundle.
 ROUTE_CAP = 3
 EPIC_KEY = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+$")
 
 RULES = (
     "Check every fact yourself, read-only: resolve each evidence pointer against primary state "
-    "(git objects and files at a named commit on origin, gh pull-request and merge state, a "
-    "read-only command re-run; Notion state only from a captured snapshot the evidence names, "
-    "else unverifiable with citation 'notion evidence not in packet'). Never write, push, "
+    "(git objects and files at a named commit on origin, gh issue, pull-request and merge state, a "
+    "read-only command re-run). A ticket's stage and history are state; a statement in its text or "
+    "comments is only what its author said, so human. Never write, push, "
     "broadcast or call a mutating API. verdict: supported only when the evidence shows the fact "
     "exactly as worded; narrowed when it shows only a weaker claim, given in narrowed as a "
     "statement the evidence does show; unverifiable when the evidence is one you cannot reach "
-    "read-only (an email, chat or meeting, or Notion state without a captured snapshot), the "
+    "read-only (an email, chat or meeting), the "
     "citation naming it; unsupported only when evidence you can reach contradicts or does not "
     "show the fact. A contradiction in any evidence you can reach is unsupported, even when "
     "other evidence is out of reach; unverifiable only when nothing reachable bears on the fact. "

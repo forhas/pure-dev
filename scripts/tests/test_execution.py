@@ -29,31 +29,6 @@ class ExecutionTests(unittest.TestCase):
     child = convergence.ConvergenceTests.child
     log = convergence.ConvergenceTests.log
 
-    def test_file_builder_preserves_unicode_under_cp1252_without_downstream_pipe(self):
-        packet = self.root / 'packet café.json'
-        runtime.atomic_json(packet, dict(title='Café — שלום', goal='Preserve · text', scope='generic',
-            evidence='observed', provenance='approved finding', source='fixture', decision='file',
-            requirements=[{'text': 'Exact UTF-8', 'facts': [1]}], acceptance=['No corruption'], edge_cases=[], dependencies=[], open_questions=[],
-            verified_facts=[{'fact': 'observed', 'citation': 'fixture'}], premises_to_verify=[], hypothesis=[],
-            blocks_goal={'value': 'yes', 'reason': 'goal item'}, destination='epic'))
-        recipe = self.root / 'recipe.json'
-        runtime.atomic_json(recipe, {'name': 'followup', 'target': 'database', 'title_property': 'Name',
-            'tool': 'mcp__notion__notion-create-pages', 'input': {'parent': {'data_source_id': 'a' * 32},
-                'pages': [{'properties': {'Status': 'Backlog'}}]}})
-        output = self.root / 'payload café.json'
-        proc = subprocess.run([sys.executable, workflow.__file__, 'followup-body', '--packet', str(packet),
-            '--recipe', str(recipe), '--output', str(output)], capture_output=True, encoding='utf-8',
-            env={**os.environ, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'})
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        page = runtime.read_json(output)[0]['input']['pages'][0]
-        self.assertEqual(page['properties']['Name'], 'Café — שלום')
-        self.assertIn('Preserve · text', page['content'])
-        self.assertNotIn(b'\r\n', output.read_bytes())
-        self.assertEqual(json.loads(proc.stdout)['sha256'], runtime.digest(output))
-        self.assertNotIn('Exact UTF-8', proc.stdout)  # Return a reference, not the payload again.
-        changed = runtime.read_json(packet); changed['title'] = 'other'; runtime.atomic_json(packet, changed)
-        with self.assertRaisesRegex(ValueError, 'different data'): execution.followup_file(packet, output, recipe)
-
     def knowledge_setup(self):
         self.config()
         folder = self.repo / 'knowledge'; folder.mkdir()

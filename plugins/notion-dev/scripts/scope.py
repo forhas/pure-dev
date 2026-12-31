@@ -15,7 +15,6 @@ ABSORB_CLASSES = {
 }
 FILE_CRITERIA = {"1", "2", "3"}
 DEFAULT_FILE_THRESHOLD_LINES = 800
-DESTINATIONS = ("backlog", "related")
 
 
 def text(value):
@@ -50,29 +49,6 @@ def disposition_problems(d, threshold=DEFAULT_FILE_THRESHOLD_LINES):
     if action == "drop" and d.get("no_consumer") is True and not text(d.get("reopen_trigger")):
         problems.append("a no-consumer drop records its reopen_trigger")
     return problems
-
-
-def destination_problems(blocks_goal, destination, source_epic=None, routed=False):
-    """Where a filed follow-up is created: goal work stays under the epic, other work leaves it."""
-    if routed:
-        # A project routing rule chose it; only the shape is checked here.
-        if destination in ("epic",) + DESTINATIONS or re.fullmatch(r"epic:[A-Z][A-Z0-9]{1,9}-\d+", str(destination)):
-            return []
-        return ["routed destination must be epic, backlog, related or epic:<KEY>-<n>"]
-    if blocks_goal == "yes":
-        return [] if destination == "epic" else ["a goal-blocking follow-up is a child of its epic"]
-    if blocks_goal != "no":
-        return ["blocks_goal must be yes or no"]
-    if destination in DESTINATIONS:
-        return []
-    match = re.fullmatch(r"epic:([A-Z][A-Z0-9]{1,9}-\d+)", str(destination))
-    if not match:
-        return ["non-goal destination must be backlog, related or epic:<KEY>-<n>"]
-    if not source_epic:
-        return ["an epic:<KEY>-<n> destination needs source_epic to prove it is not the source epic"]
-    if match.group(1) == source_epic:
-        return ["a non-goal follow-up cannot be filed under the epic whose goal it does not block"]
-    return []
 
 
 # A figure is a number with a unit, a percentage or a multiplier. Ticket keys, versions,
@@ -161,21 +137,30 @@ def is_generated(path, globs):
 
 
 def route_followup(blocks_goal, labels, convergence):
-    """(destination, reason). Project routing rules win, then meta-work, then the goal judgment.
+    """(destination, reason, accepted). Project routing rules win, then meta-work, then the goal judgment.
 
     The plugin never knows what a label means: `convergence.destinations` maps a label
     pattern (e.g. a severity) to a destination, so a finding the project must not lose
     (one that gates its launch or release) is not quietly sent to the backlog.
+
+    `accepted`: it joins that epic at once, because the epic's goal needs it or a label rule of the
+    project names the epic. Any other destination is only proposed to the owner.
     """
     labels = [str(l) for l in labels or []]
     for i, rule in enumerate(convergence.get("destinations") or []):
         if any(re.fullmatch(rule["match"], l, re.I) for l in labels):
-            return rule["to"], "convergence.destinations[%d] (%s)" % (i, rule["match"])
-    if any(l.casefold() == "meta" for l in labels):
-        return convergence.get("metaDestination", "backlog"), "meta-work (tooling, knowledge, plugin) stays off product epics"
+            return (rule["to"], "convergence.destinations[%d] (%s)" % (i, rule["match"]),
+                    rule["to"] == "epic" or rule["to"].startswith("epic:"))
+    if is_meta(labels):
+        return (convergence.get("metaDestination", "backlog"),
+                "meta-work (tooling, knowledge, plugin) stays off product epics", False)
     if blocks_goal == "yes":
-        return "epic", "blocks the epic goal"
-    return convergence.get("nonGoalDestination", "backlog"), "does not block the epic goal"
+        return "epic", "blocks the epic goal", True
+    return convergence.get("nonGoalDestination", "backlog"), "does not block the epic goal", False
+
+
+def is_meta(labels):
+    return any(str(l).casefold() == "meta" for l in labels)
 
 
 FOLD_RE = re.compile(r"\b(?:fold(?:ed|s)?\s+into|land(?:s|ed)?\s+(?:with|before|alongside)|"

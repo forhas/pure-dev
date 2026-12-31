@@ -108,7 +108,7 @@ dependencies into the next selection, and a spec or decision change triggers the
 is loaded only at the stages that need it; the entry points are unchanged. The fold scan adds one
 capability-dependent body search and fetches only its hits (coverage caveat above);
 `failure-modes` and `changed-lines` are local
-commands. Native dependency relations are not adopted: the ticket-system reference keeps blocking
+commands. Native dependency relations are not adopted: the reference of that time kept blocking
 order in the `## Blocked by` body section by design, and follow-up dependencies now reach the
 brief at the filing boundary instead.
 

@@ -157,6 +157,8 @@ class ReadingTests(Shop):
         self.assertEqual(keys("--stage", "can-start", "--not-delivered"), [])
         code, out, _ = run("list")
         self.assertEqual((code, [row.split()[0] for row in out.splitlines()]), (0, ["SHOP-1", "SHOP-2", "SHOP-40", "2"]))
+        code, out, _ = run("list", "--all")
+        self.assertEqual((code, [row.split()[0] for row in out.splitlines()]), (0, keys()))
         self.assertIn("SHOP-3", run("list", "--epic", "SHOP-40")[1])
         self.assertEqual(run("list", "--stage", "blocked")[1].splitlines()[0], "No tickets.")
         # A filtered look saves the whole list.

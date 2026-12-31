@@ -180,7 +180,7 @@ class CliTests(Project):
                          "cs add 'ask Imre about the \"beacon\" export' --due 2031-03-04")
         self.assertNotIn("--due", plan["items"][2]["note"])
         self.assertFalse([item for item in plan["items"] if "--project" in item["note"]])
-        self.assertEqual(plan["items"][2]["ticket"], '/notion-dev:create-task "decide whether the old importer stays"')
+        self.assertEqual(plan["items"][2]["ticket"], '/notion-dev:new "decide whether the old importer stays"')
         self.assertEqual(plan["duplicate_sources"], ["git history", "epic briefs"])
         self.assertEqual(Path(plan["worktree"]).resolve(), self.state.resolve())
         self.assertEqual((plan["branch"], plan["remote_branch"], plan["unpushed"], plan["exclude"]),

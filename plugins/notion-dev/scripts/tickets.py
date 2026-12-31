@@ -195,10 +195,11 @@ def parser():
         one.add_argument("--seen", metavar="<id>", help="the `seen for %s` line of `tickets show`: refuse if the "
                                                         "text changed since" % what)
 
-    one = command("list", "The tickets. Closed ones are shown only when you name a stage or an epic, or with --json.")
+    one = command("list", "The tickets. Closed ones are shown only with --all or --json, or when you name a stage or an epic.")
     one.add_argument("--stage", choices=STAGES, metavar="<stage>", help=", ".join(STAGES))
     one.add_argument("--epic", metavar="<key>")
     one.add_argument("--not-delivered", action="store_true", help="merged, but in no release yet")
+    one.add_argument("--all", action="store_true", help="also the closed ones")
     command("show", "One ticket with its text and comments.", "key")
     command("next", "The ticket of an epic to work on now, and why others were passed over.", "epic")
 
@@ -255,7 +256,7 @@ def parser():
     return top
 
 
-def chosen(rows, stage=None, epic=None, not_delivered=False):
+def chosen(rows, stage=None, epic=None, not_delivered=False, **_):
     return [row for row in rows if (not stage or row["stage"] == stage)
             and (not epic or row["epic"] == epic.strip().upper()) and (not not_delivered or row["stage"] == "merged")]
 
@@ -306,10 +307,10 @@ def lines_of(op, args, answered):
     """What a person reads for a reply that is ok."""
     if op == "list":
         rows = answered["board"]["tickets"]
-        shown = rows if args.get("stage") or args.get("epic") or args.get("not_delivered") else [r for r in rows if r["open"]]
+        shown = rows if any(map(args.get, ("all", "stage", "epic", "not_delivered"))) else [r for r in rows if r["open"]]
         hidden = len(rows) - len(shown)
         return [line_of(row) for row in shown] + ([] if shown else ["No tickets."]) + (
-            ["%d closed %s not shown: name a --stage or an --epic." % (hidden, "ticket is" if hidden == 1 else "tickets are")]
+            ["%d closed %s not shown: name a --stage or an --epic, or say --all." % (hidden, "ticket is" if hidden == 1 else "tickets are")]
             if hidden else [])
     if op == "show":
         row, text = answered["tickets"][0], answered["text"]

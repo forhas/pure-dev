@@ -31,42 +31,20 @@ for S in $LOCAL/review-and-merge/SKILL.md; do
   assert_has "$n r&m reports DROPPED"            "$S" 'DROPPED'
 done
 
-echo "== Task 5: REVIEW_REPORT three lists =="
-# 2.0.0 removed the legacy ticket/finalize that recorded the three lists.
-assert_has "ticket-system renders Absorbed" "$ND/skills/ticket-system/references/styling.md" 'Absorbed'
-assert_has "ticket-system renders Dropped"  "$ND/skills/ticket-system/references/styling.md" 'Dropped'
-
-echo "== Task 6: epic-update =="
-E=$ND/skills/epic-update/references/with-followups.md
-assert_has   "epic-update sources FILED only"        "$E" 'only the `FILED` list'
-assert_has   "epic-update gate offers Drop"          "$E" 'Drop (with rationale)'
-assert_has   "epic-update records DROPPED"           "$E" 'DROPPED'
-assert_has   "epic-update writes new log line"       "$E" '**Follow-ups dropped**'
-assert_has   "epic-update parses legacy log line"    "$E" '**Follow-ups skipped**'
-assert_lacks "epic-update: SKIPPED no longer blocks" "$E" '`SKIPPED` is empty'
-assert_lacks "epic-update: SKIPPED key removed"      "$E" 'SKIPPED:'
-
 echo "== Task 7: docs and versions =="
 assert_has   "README describes absorb-first"   "$ND/README.md" 'absorb'
 assert_lacks "README drops old epic claim"     "$ND/README.md" 'no follow-ups are outstanding'
-assert_has   "create-task notes file-only"     "$ND/commands/create-task.md" 'already triaged `file`'
 assert_version_above "notion-dev version bumped" "$ND/.claude-plugin/plugin.json" 0.12.2
 assert_has   "spec carries a worked trace"     docs/superpowers/specs/2026-08-28-convergence-design.md 'Appendix: worked trace'
 assert_lacks "issue-log signature drops SKIPPED" "$ND/skills/issue-log/references/signatures.md" 'SKIPPED'
 
 # The spec requires that no plugin invent a synonym for the vocabulary.
 for S in $LOCAL/review-and-merge/SKILL.md \
-         $ND/skills/epic-update/references/with-followups.md; do
+         $ND/skills/epic-update/references/follow-ups.md; do
   n=${S#plugins/}
   assert_lacks "$n avoids synonym 'fold in'"   "$S" 'fold in'
   assert_lacks "$n avoids synonym 'inline it'" "$S" 'inline it'
 done
-
-echo "== legacy skip disclosure =="
-assert_has "epic-update discloses legacy skips" "$E" 'recorded before `0.13.0`'
-assert_has "epic-update comments on the epic"   "$E" 'postComment'
-assert_has "epic-update logs legacy disclosure" "$E" '**Legacy follow-ups closed over**'
-assert_has "epic-update reads its legacy line back" "$E" 'unioned with what the legacy-spelling line yielded'
 
 echo "== review-loop convergence =="
 for S in $LOCAL/review-and-merge/SKILL.md; do

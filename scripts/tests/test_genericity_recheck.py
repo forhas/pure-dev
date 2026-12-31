@@ -61,21 +61,6 @@ class GenericityRecheckTests(unittest.TestCase):
         self.assertEqual(result["changed_lines"], 1)
         self.assertEqual(result["excluded_generated"], {"généré/出力.json": 900})
 
-    def test_meta_routing_cannot_send_work_back_to_the_product_epic(self):
-        for label in ("meta", "META"):
-            packet = base.FollowupPacketTests.packet(self, labels=[label], source_epic="EX-1",
-                destination="epic:EX-1")
-            for config in ({"metaDestination": "epic:EX-1"},
-                           {"destinations": [{"match": "meta", "to": "epic:EX-1"}]}):
-                with self.subTest(label=label, config=config), self.assertRaisesRegex(ValueError, "meta.*source epic"):
-                    recording.followup_body(packet, config)
-            with self.assertRaisesRegex(ValueError, "meta.*source epic"):
-                recording.followup_body({**packet, "destination": "epic"},
-                    {"destinations": [{"match": "meta", "to": "epic"}]})
-            self.assertEqual(scope.route_followup("yes", [label], {})[0], "backlog")
-            recording.followup_body({**packet, "destination": "epic:EX-90"},
-                {"destinations": [{"match": "meta", "to": "epic:EX-90"}]})
-
     def test_fold_parser_preserves_order_and_conflict_instead_of_granting_authority(self):
         pages = [{"key": "EX-2", "text": r"Lands with: \[EX-7\]"},
                  {"key": "EX-3", "text": "Land before EX-7; this is an independent prerequisite."},

@@ -12,6 +12,7 @@ from unittest.mock import patch
 import test_boundaries as boundaries
 from test_lean_workflow import runtime, workflow, account_findings
 import github
+import knowledge
 import recording
 import ticket_model
 import ticket_store
@@ -178,7 +179,7 @@ class TicketWriteTests(unittest.TestCase):
             row.update(verdict=self.VERDICTS[row['id']], citation='cart.py:12 shows it')
         return value
 
-    def record(self, **changes):
+    def record(self, more=(), **changes):
         """The plan of a merged run whose review said VERDICTS."""
         self.board.change(body=TICKET); self.board.accept()
         bound = self.read_ticket()
@@ -194,7 +195,7 @@ class TicketWriteTests(unittest.TestCase):
                               'claim_corrections': ['There are four totals, not three.'],
                               'technical_delta': [{'fact': 'The cart owns the totals.', 'evidence': 'cart.py:3'}]}
         self.rt.publish(key, value); self.rt.consume(key); account_findings(self.rt, key); self.rt.accept(key)
-        facts = self.facts(); runtime.atomic_json(facts, {**runtime.read_json(facts), 'pr_url': self.PR})
+        facts = self.planned = self.facts(); self.reviewer = key; runtime.atomic_json(facts, {**runtime.read_json(facts), 'pr_url': self.PR, **dict(more)})
         self.ops = {p['kind']: p['operation'] for p in workflow.record_plan(self.state, facts, key)['operations']}
         return self.ops
 
@@ -295,6 +296,59 @@ class TicketWriteTests(unittest.TestCase):
         with self.lost_after('/issues'), self.assertRaises(github.Unavailable): workflow.record_run(self.state, operation)
         with self.board.online(): self.assertIn('TEST-2 is in To decide. https://', workflow.record_run(self.state, operation)['receipt'])
         self.assertEqual(len(self.board.world.load()['issues']), 2)
+
+    def epic(self, *followups):
+        """TEST-1 in the epic TEST-40, merged with these findings filed."""
+        epic = self.board.world.add_issue('[TEST-40] Checkout', '## Goal\n\nA till.\n\nDone when:\n- [TEST-1] resolved', labels=['epic'])
+        with self.board.world.edit() as state: state['issues'][str(epic)]['sub_issues'] = [self.board.number]
+        runtime.atomic_json(self.root / 'home/.claude/notion-dev.config.json', {'convergence': {
+            'destinations': [{'match': 'security', 'to': 'epic'}]}})
+        self.record({'epic': 'TEST-40', 'project_root': str(self.root / 'home'), 'followups': list(followups)})
+        return self.ops['epic-record'], epic
+
+    def made(self, title):
+        return next(i for i in self.board.world.load()['issues'].values() if i['title'].endswith(title))
+
+    def test_follow_ups_and_the_epic_log_need_no_question(self):
+        parent, epic = self.epic(boundaries.followup(title='Later [TEST-1] one {{epic-log}}'),
+                                 boundaries.followup(title='Needed', blocks_goal={'value': 'yes', 'reason': 'the goal says so'}),
+                                 boundaries.followup(title='Safe', type='bug', labels=['security'], waits_for=['TEST-1']))
+        built = workflow.record_build(self.state, parent)
+        self.assertEqual([c['operation'].rsplit(':', 1)[1] for c in built['children']], ['follow-up-1', 'follow-up-2', 'follow-up-3', 'epic-log'])
+        with self.board.online(), self.assertRaisesRegex(ValueError, 'make follow-up-2 first'):
+            workflow.record_run(self.state, built['children'][3]['operation'])
+        for number in range(3): workflow.record_next(self.state); self.make(built['children'][number]['operation'])
+        later, needed, safe = map(self.made, ('one {{epic-log}}', 'Needed', 'Safe'))
+        accepted = lambda issue: any(ticket_model.marked(c['body'])[0] == 'accept' for c in issue['comments'])
+        self.assertEqual([accepted(i) for i in (later, needed, safe)], [False, True, True])
+        self.assertIn('Proposed epic: TEST-40', later['body'])
+        self.assertEqual(self.board.world.issue(epic)['sub_issues'], [self.board.number, needed['number'], safe['number']])
+        for _ in range(2):      # the second time changes nothing
+            self.make(built['children'][3]['operation'])
+        [log] = self.board.world.issue(epic)['comments']
+        self.assertEqual(ticket_model.marked(log['body'])[0], 'epic-log')
+        for part in ('### [TEST-1] resolved', self.PR, '- The cart owns the totals.', '(waits for a decision)'): self.assertIn(part, log['body'])
+        [entry] = knowledge.resolution_entries(log['body'])
+        key = lambda issue: issue['title'][1:issue['title'].index(']')]
+        self.assertEqual((entry['key'], entry['goal'], entry['outside']), ('TEST-1', [key(needed)], [key(later), key(safe)]))
+        self.assertEqual(workflow.record_next(self.state)['operation'], self.ops['ticket-status'])
+
+    def test_a_packet_keeps_its_letters_under_the_windows_code_page(self):
+        parent, _ = self.epic(boundaries.followup(title='Café — שלום', goal='Preserve · text'))
+        for argv in (['record-plan', '--state', str(self.state), '--facts', str(self.planned), '--review-worker', self.reviewer],
+                     ['record-build', '--state', str(self.state), '--parent', parent]):
+            done = subprocess.run([sys.executable, workflow.__file__, *argv], capture_output=True, encoding='utf-8',
+                                  env={**os.environ, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'})
+            self.assertEqual(done.returncode, 0, done.stderr)       # a changed payload would be refused
+        self.make(parent + ':child:follow-up-1')
+        self.assertIn('Preserve · text', self.made('Café — שלום')['body'])
+
+    def make(self, operation):
+        with self.board.online(): return workflow.record_run(self.state, operation)
+
+    def test_a_follow_up_with_a_gap_stops_before_the_first_write(self):
+        with self.assertRaisesRegex(ValueError, 'missing goal'): self.epic(boundaries.followup(goal=''))
+        self.assertEqual(self.board.world.load()['writes'], [])
 
     def test_two_runs_of_one_change_never_overlap(self):
         operation = self.child(self.record()['epic-record'], 'close_epic', {'key': 'TEST-9'})
@@ -473,6 +527,9 @@ class TicketWriteTests(unittest.TestCase):
                            ('see #12, dana/shop#7 and GH-3', 'see #~12, dana/shop#~7 and GH-~3'),
                            ('the @decorator and #include <x>', 'the @~decorator and #include <x>'),
                            ('dana@example.com, a @ b, C#, # 5', 'dana@example.com, a @ b, C#, # 5'),
+                           ('_@octocat_, gh-12 and high-3', '_@~octocat_, gh-~12 and high-3'),
+                           ('https://www.npmjs.com/package/@acme/x#1 @x', 'https://www.npmjs.com/package/@acme/x#1 @~x'),
+                           ('(https://example.com/a#3) #4', '(https://example.com/a#3) #~4'),
                            ('`@app.route` and ``a ` #1``, @x', '`@app.route` and ``a ` #1``, @~x'),
                            ('one ` alone @x', 'one ` alone @~x'), ('\\`@x` it', '\\`@~x` it')):
             with self.subTest(text=text): self.assertEqual(quiet(text), want.replace('~', '\u200b'))

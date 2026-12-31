@@ -19,6 +19,18 @@ import test_runtime as support
 from test_runtime import after_begin, typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
 
 
+def followup(**changes):
+    """A filed finding, as a run hands it to its recording."""
+    return {"title": "Bound retry", "type": "improvement", "goal": "Keep failures bounded", "scope": "Worker retry only",
+            "evidence": "The review saw it fail",
+            "verified_facts": [{"fact": "A transient failure is not retried", "citation": "worker.py:42"}],
+            "requirements": [{"text": "Retry a transient failure once", "facts": [1]}],
+            "premises_to_verify": ["The server returns 503 for transient failures"],
+            "hypothesis": ["Wrap the call in the existing retry helper"],
+            "blocks_goal": {"value": "no", "reason": "hardening outside the epic goal"},
+            "acceptance": ["test_transient_retry passes"], **changes}
+
+
 class TicketTests(unittest.TestCase):
     """A run reads its ticket from GitHub, and looks at it once more before the merge."""
     setUp = handoffs.HandoffTests.setUp
@@ -458,7 +470,7 @@ class BoundaryTests(unittest.TestCase):
 
     def epic_plan(self, lane, **extra):
         key = self.reviewed(); path = self.facts()
-        runtime.atomic_json(path, {**runtime.read_json(path), 'epic': 'epic-page', **extra})
+        runtime.atomic_json(path, {**runtime.read_json(path), 'epic': 'TEST-40', 'project_root': str(self.repo), **extra})
         with self.rt.transaction() as data:
             data['lane'] = lane
         return {p['kind']: p for p in workflow.record_plan(self.state, path, key)['operations']}
@@ -467,7 +479,7 @@ class BoundaryTests(unittest.TestCase):
         plan = self.epic_plan('internal')
         epic = plan['epic-record']
         self.assertFalse(epic['requires_children'])
-        self.assertEqual(plan['epic-brief']['target'], 'epic-page')
+        self.assertEqual(plan['epic-brief']['target'], 'TEST-40')
         workflow.record_input(self.state, epic['operation'], begin=True)
         workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic-page entry (internal lane)')
 
@@ -475,7 +487,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertTrue(self.epic_plan('product')['epic-record']['requires_children'])
 
     def test_internal_lane_followups_still_plan_their_writes(self):
-        self.assertTrue(self.epic_plan('internal', followups=[{'title': 'x'}])['epic-record']['requires_children'])
+        self.assertTrue(self.epic_plan('internal', followups=[followup()])['epic-record']['requires_children'])
 
     def child(self, parent, data):
         manifest = self.root / 'writes.json'

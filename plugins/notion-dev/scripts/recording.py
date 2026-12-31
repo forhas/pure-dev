@@ -69,76 +69,71 @@ def pr_body(facts, units=()):
     return "\n\n".join(parts) + "\n"
 
 
-def followup_body(packet, convergence=None):
-    """Render already-approved requirements; missing answers require clarification.
+FOLLOWUP_TEXTS = ("title", "type", "goal", "scope", "evidence")
+FOLLOWUP_LISTS = ("acceptance", "premises_to_verify", "hypothesis", "edge_cases", "open_questions", "surface", "labels", "waits_for")
 
-    This builder does not prove approval, dedup, project schema or provider effects.
-    The existing epic adapter/journal owns those boundaries.
-    """
-    require(isinstance(packet, dict), "follow-up packet must be an object")
-    for name in ("title", "goal", "scope", "evidence", "provenance", "source"):
-        require(isinstance(packet.get(name), str) and packet[name].strip(), "follow-up missing " + name)
-    require(packet.get("decision") == "file", "only approved filed findings use the builder")
-    for name in ("acceptance", "edge_cases", "dependencies", "open_questions", "premises_to_verify", "hypothesis"):
-        require(isinstance(packet.get(name), list) and all(isinstance(v, str) and v.strip() for v in packet[name]), "follow-up missing explicit " + name)
-    from scope import destination_problems, route_followup
+
+def followup_body(packet, convergence, origin):
+    """The ticket of a filed finding: what `create` takes, and `blocks_goal`. `origin`: the run's ticket, its
+    epic or None, and its pull request. Nobody is asked: what a run may not decide waits for the owner."""
+    from scope import is_meta, route_followup
+    from ticket_store import TYPES
+    def filled(value): return isinstance(value, str) and bool(value.strip())
+    require(isinstance(packet, dict), "a follow-up is an object")
+    unknown = set(packet) - {*FOLLOWUP_TEXTS, *FOLLOWUP_LISTS, "blocks_goal", "verified_facts", "requirements", "lands_with"}
+    require(not unknown, "a follow-up has no " + ", ".join(sorted(unknown)))
+    for name in FOLLOWUP_TEXTS:
+        require(filled(packet.get(name)), "follow-up missing " + name)
+    require(not re.match(r"\s*\[" + ticket_model.KEY, packet["title"]), "a follow-up's title has no key: it gets one of its own")
+    require(packet["type"] in TYPES, "a follow-up's type is one of " + ", ".join(TYPES))
+    lists = {name: packet.get(name, []) for name in FOLLOWUP_LISTS}
+    for name, value in lists.items():
+        require(isinstance(value, list) and all(map(filled, value)), name + " is a list of texts")
     goal = packet.get("blocks_goal")
-    require(isinstance(goal, dict) and goal.get("value") in {"yes", "no"}
-            and isinstance(goal.get("reason"), str) and goal["reason"].strip(),
+    require(isinstance(goal, dict) and goal.get("value") in {"yes", "no"} and filled(goal.get("reason")),
             "follow-up needs blocks_goal {value: yes|no, reason}")
-    for name in ("labels", "surface"):
-        require(isinstance(packet.get(name, []), list) and all(isinstance(v, str) and v.strip() for v in packet.get(name, [])),
-                name + " must be a list of nonempty strings")
-    if any(label.casefold() == "meta" for label in packet.get("labels", [])):
-        destination = packet.get("destination")
-        require(destination != "epic", "meta work cannot return to its source epic")
-        if isinstance(destination, str) and destination.startswith("epic:"):
-            require(packet.get("source_epic") and destination != "epic:" + packet["source_epic"],
-                    "meta work needs a known, different destination from its source epic")
-    routed = False
-    if convergence is not None:
-        # With the project's config the destination is computed, not chosen: a routing
-        # rule (e.g. a severity that gates a launch) or meta-work cannot be overridden.
-        expected, why = route_followup(goal["value"], packet.get("labels", []), convergence)
-        require(packet.get("destination") == expected,
-                "destination must be %r (%s), not %r" % (expected, why, packet.get("destination")))
-        routed = not why.startswith(("blocks the epic goal", "does not block"))
-    problems = destination_problems(goal["value"], packet.get("destination"), packet.get("source_epic"), routed)
-    require(not problems, "; ".join(problems))
     # A claim the filer did not verify cannot become a requirement: every requirement
     # cites a verified fact, and unverified directions stay a labelled hypothesis.
-    facts = packet.get("verified_facts")
+    facts, requirements = packet.get("verified_facts"), packet.get("requirements")
     require(isinstance(facts, list) and facts and all(
-        isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k].strip() for k in ("fact", "citation"))
-        for f in facts), "follow-up needs verified_facts [{fact, citation}] (file:line, command output or primary source)")
-    requirements = packet.get("requirements")
+        isinstance(f, dict) and filled(f.get("fact")) and filled(f.get("citation")) for f in facts),
+        "follow-up needs verified_facts [{fact, citation}] (file:line, command output or primary source)")
     require(isinstance(requirements, list) and requirements and all(
-        isinstance(r, dict) and isinstance(r.get("text"), str) and r["text"].strip()
-        and isinstance(r.get("facts"), list) and r["facts"]
+        isinstance(r, dict) and filled(r.get("text")) and isinstance(r.get("facts"), list) and r["facts"]
         and all(isinstance(i, int) and not isinstance(i, bool) and 1 <= i <= len(facts) for i in r["facts"])
         for r in requirements),
         "every requirement cites verified_facts by number; move an unverified claim to premises_to_verify or hypothesis")
-    require(packet["acceptance"] and not packet["open_questions"], "clarify incomplete follow-up; do not invent acceptance or answers")
-    body = "## Requirements\n\n" + packet["goal"] + "\n\nScope: " + packet["scope"] + "\n\n"
-    body += "\n".join("- " + r["text"] + " (verified: " + ", ".join("fact %d" % i for i in r["facts"]) + ")"
-                       for r in requirements)
-    body += "\n\n## Acceptance Criteria\n\n" + "\n".join("- [ ] " + v for v in packet["acceptance"])
-    body += "\n\n## Verified facts\n\n" + "\n".join(
-        "%d. %s — %s" % (i, f["fact"], f["citation"]) for i, f in enumerate(facts, 1))
-    body += "\n\n## Premises to verify\n\n" + ("\n".join("- " + v for v in packet["premises_to_verify"]) or "None.")
-    body += "\n\n## Hypothesis — verify before implementing\n\n" + ("\n".join("- " + v for v in packet["hypothesis"]) or "None.")
-    body += "\n\n## Context\n\n" + packet["evidence"] + "\n\n" + packet["provenance"]
-    body += "\n\nBlocks epic goal: " + goal["value"] + " — " + goal["reason"]
-    if packet.get("surface"):
-        body += "\n\n## Surface\n\n" + "\n".join("- " + v for v in packet["surface"])
-    if packet.get("lands_with"):
-        require(re.fullmatch(r"[A-Z][A-Z0-9]{1,9}-\d+", str(packet["lands_with"])), "lands_with must be a ticket key")
-        body += "\n\nLands with: [" + packet["lands_with"] + "] — fold into that ticket's change when it starts."
-    for name, heading in (("edge_cases", "Edge cases"), ("dependencies", "Blocked by")):
-        body += "\n\n## " + heading + "\n\n" + ("\n".join("- " + v for v in packet[name]) or "None (explicit in accepted finding).")
-    body += "\n\n## Open Questions\n\nNone.\n\n## Source\n\n" + packet["source"] + "\n"
-    return {"title": packet["title"], "body": body, "provenance": packet["provenance"],
-            "blocks_goal": goal["value"], "destination": packet["destination"]}
+    require(lists["acceptance"], "follow-up needs acceptance: what can be observed when it is done")
+    lands = packet.get("lands_with")
+    for key in lists["waits_for"] + ([] if lands is None else [lands]):
+        require(re.fullmatch(ticket_model.KEY, str(key)), "waits_for and lands_with take ticket keys")
+
+    destination, _, accepted = route_followup(goal["value"], lists["labels"], convergence)
+    epic = origin["epic"] if destination == "epic" else destination[5:] if destination.startswith("epic:") else ""
+    meta = is_meta(lists["labels"])
+    if meta and epic == origin["epic"]: epic = ""       # tooling never joins the product epic it was found in
+    joins = bool(accepted and epic)
+    proposed = "" if joins else epic or not meta and origin["epic"]
+
+    def say(text): return quiet(line(text))
+    def items(name): return "\n".join("- " + say(v) for v in lists[name])
+    context = [say(packet["evidence"]), "Found while working on [%s]: %s" % (origin["ticket"], origin["pr_url"]),
+               "Blocks the goal of %s: %s. %s" % (origin["epic"], goal["value"], say(goal["reason"])) if origin["epic"] else "",
+               "Proposed epic: " + proposed if proposed else "",
+               "Lands with: [%s]. Fold it into that ticket's change when that starts." % lands if lands else ""]
+    sections = (
+        ("Requirements", "\n\n".join([say(packet["goal"]), "Scope: " + say(packet["scope"]), "\n".join(
+            "- %s (%s)" % (say(r["text"]), ", ".join("fact %d" % i for i in r["facts"])) for r in requirements)])),
+        ("Acceptance criteria", "\n".join("- [ ] " + say(v) for v in lists["acceptance"])),
+        ("Verified facts", "\n".join("%d. %s — %s" % (i, say(f["fact"]), say(f["citation"])) for i, f in enumerate(facts, 1))),
+        ("Premises to verify", items("premises_to_verify")), ("Hypothesis — verify before implementing", items("hypothesis")),
+        ("Edge cases", items("edge_cases")),
+        # In backticks a path is read as one, also with an @ in it.
+        ("Surface", "\n".join("- " + ("`%s`" % v if not re.search(r"[\s`]", v) else line(v)) for v in lists["surface"])),
+        ("Context", "\n\n".join(filter(None, context))), ("Open questions", items("open_questions")))
+    return {"title": line(packet["title"]), "type": packet["type"], "epic": epic if joins else "", "to_decide": not joins,
+            "waits_for": lists["waits_for"], "blocks_goal": goal["value"] == "yes",
+            "body": "\n\n".join("## %s\n\n%s" % (name, text) for name, text in sections if text) + "\n"}
 
 
 def line(text):
@@ -146,8 +141,9 @@ def line(text):
     return " ".join(text.split()).replace("<!--", "&lt;!--")
 
 
-# Code spans are left out: GitHub neither mentions nor links in them.
-SIGNS = re.compile(r"\\[\\`]|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|((?<![A-Za-z0-9_])@(?=[A-Za-z0-9])|#(?=[0-9])|\bGH-(?=[0-9]))", re.S)
+# Code spans and addresses are left out: GitHub neither mentions nor links in them.
+SIGNS = re.compile(r"\\[\\`]|https?://[^\s<>]+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
+                   r"((?<![A-Za-z0-9])@(?=[A-Za-z0-9])|#(?=[0-9])|(?<![A-Za-z0-9])[Gg][Hh]-(?=[0-9]))", re.S)
 
 
 def quiet(row):
@@ -204,6 +200,31 @@ def criterion_verdicts(source, inventory, review):
     return found, missing
 
 
+def epic_log(data):
+    """The epic's one comment on this resolution. `knowledge.py epic-goal` counts the follow-ups by their keys, and
+    `{{follow-up-1}}` becomes the ticket that the change of that name made."""
+    rows = ["### [%s] resolved — %s" % (data["ticket"], data["merged_at"]), "",
+            "**Done** — " + " ".join(filter(None, [quiet(line(data["title"])), data["pr_url"]]))]
+    rows += ["- " + quiet(line(fact)) for fact in data["done"]]
+    for heading, goal in (("Follow-ups filed", True), ("Follow-ups filed outside the goal", False)):
+        filed = ["{{follow-up-%d}} %s%s" % (i, quiet(re.sub(r"[\[\]]", "", f["title"])), " (waits for a decision)" if f["to_decide"] else "")
+                 for i, f in enumerate(data["followups"], 1) if (f["blocks_goal"] and f["epic"] == data["epic"]) == goal]
+        if filed: rows += ["", "**%s** — %s" % (heading, ", ".join(filed))]
+    return "\n".join(rows)
+
+
+def epic_writes(data, target):
+    """The follow-ups of a run, then the entry on its epic."""
+    calls = [("follow-up-%d" % i, "create", {k: v for k, v in f.items() if k != "blocks_goal"})
+             for i, f in enumerate(data["followups"], 1)]
+    if data["epic"]: calls.append(("epic-log", "comment", {"key": data["epic"], "kind": "epic-log", "text": epic_log(data)}))
+    return children(calls, target)
+
+
+def children(calls, target):
+    return [{"name": name, "target": target, "data": {"ticket_call": {"op": op, "args": args}}} for name, op, args in calls]
+
+
 def ticket_writes(kind, key, target, facts, source="", inventory=None, review=None):
     """(the ticket changes of a planned parent as journal children, criteria that have no box to tick)."""
     if kind == "ticket-status":
@@ -213,5 +234,4 @@ def ticket_writes(kind, key, target, facts, source="", inventory=None, review=No
         calls = [("resolution", "comment", {"kind": "resolution", "text": resolution_comment(facts, inventory, review)})]
         verdicts, missing = criterion_verdicts(source, inventory, review) if review.get("recording") else ({}, [])
         if verdicts: calls.append(("criteria", "tick", {"verdicts": verdicts}))
-    return [{"name": name, "target": target, "data": {"ticket_call": {"op": op, "args": {"key": key, **args}}}}
-            for name, op, args in calls], missing
+    return children([(name, op, {"key": key, **args}) for name, op, args in calls], target), missing

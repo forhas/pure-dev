@@ -355,7 +355,7 @@
           "type": "string",
           "pattern": "^(backlog|related|epic:[A-Z][A-Z0-9]{1,9}-\\d+)$",
           "default": "backlog",
-          "description": "Where a filed follow-up with blocks_goal: no is created: backlog (no parent), related (no parent, linked from the epic's resolution entry) or epic:<KEY>-<n> (a standing debt epic). blocks_goal: yes follow-ups stay children of their epic."
+          "description": "Where a follow-up with blocks_goal: no belongs: backlog or related (the owner decides) or epic:<KEY>-<n> (a standing debt epic). It is created under To decide, with that epic, or the one it was found in, proposed in its text. blocks_goal: yes follow-ups join their epic at once."
         },
         "rateWindow": {
           "type": "integer",
@@ -439,13 +439,13 @@
                 }
               }
             },
-            "description": "Ordered label -> destination rules for filed follow-ups; the first match wins over metaDestination and blocks_goal routing, but meta work may never return to its source product epic. A conflicting destination is rejected, not silently rerouted. Domain-label meaning belongs to the project."
+            "description": "Ordered label -> destination rules for filed follow-ups; the first match wins over metaDestination and blocks_goal routing, and a rule that names an epic puts the follow-up into it at once. Meta work never joins the product epic it was found in: it then waits for a decision. Domain-label meaning belongs to the project."
           },
           "metaDestination": {
             "type": "string",
             "pattern": "^(backlog|related|epic:[A-Z][A-Z0-9]{1,9}-\\d+)$",
             "default": "backlog",
-            "description": "Where a follow-up labelled meta (tooling, CI, knowledge bundle, plugin) is filed: never under the product epic it was found in."
+            "description": "The epic proposed for a follow-up labelled meta (tooling, CI, knowledge bundle, plugin), which waits under To decide. It never joins the product epic it was found in."
           },
           "briefRetrieveShare": {
             "type": "number",

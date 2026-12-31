@@ -21,35 +21,6 @@ def json_file(value, output):
     return {"file": str(path), "sha256": digest(path), "bytes": path.stat().st_size}
 
 
-def followup_file(packet, output, recipe=None, config=None):
-    from recording import followup_body
-    convergence = read_json(config).get("convergence", {}) if config else None
-    rendered = followup_body(read_json(packet), convergence)
-    if recipe:
-        # The adapter supplies live schema/association/approval decisions. Only the
-        # title/content slots are filled here; no inferred provider properties.
-        value = read_json(recipe)
-        require(isinstance(value, dict) and set(value) == {"name", "target", "tool", "input", "title_property"},
-                "recipe requires name/target/tool/input/title_property")
-        require(value["tool"] == "mcp__notion__notion-create-pages", "follow-up recipe requires notion-create-pages")
-        title = value.pop("title_property")
-        args = value["input"]
-        require(isinstance(title, str) and title and isinstance(args, dict)
-                and isinstance(args.get("parent"), dict) and args["parent"]
-                and isinstance(args.get("pages"), list) and len(args["pages"]) == 1,
-                "declare one follow-up page and its actual parent")
-        page = args["pages"][0]
-        require(isinstance(page, dict) and isinstance(page.get("properties"), dict)
-                and title not in page["properties"] and "content" not in page,
-                "title/content are builder-owned; do not supply a second copy")
-        page["properties"][title] = rendered["title"]
-        page["content"] = rendered["body"]
-        rendered = [value]
-    return {**json_file(rendered, output), "instruction":
-            "Use this UTF-8 file directly. A recipe output is ready for record-children --writes. "
-            "Read data.host_call from record-next --begin and dispatch unchanged; never decode through a shell pipe."}
-
-
 def tree_digest(directory):
     root = Path(directory).resolve()
     values = []

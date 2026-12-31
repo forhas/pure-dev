@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from test_lean_workflow import runtime, workflow, ROOT, account_findings
 import corrections
 import recording
 import scope
+import ticket_model
 
 FIXTURE = ROOT / "scripts/fixtures/evaluation"
 
@@ -74,15 +76,6 @@ class FilingRuleTests(unittest.TestCase):
         self.assertTrue(scope.disposition_problems(drop))
         self.assertEqual(scope.disposition_problems({**drop, "reopen_trigger": "customer re-enables path"}), [])
 
-    def test_destination_routes_non_goal_work_off_the_epic(self):
-        self.assertEqual(scope.destination_problems("yes", "epic"), [])
-        self.assertTrue(scope.destination_problems("yes", "backlog"))
-        for good in ("backlog", "related", "epic:EX-90"):
-            self.assertEqual(scope.destination_problems("no", good, "EX-1"), [])
-        self.assertTrue(scope.destination_problems("no", "epic:EX-1", "EX-1"))
-        self.assertTrue(scope.destination_problems("no", "epic"))
-        self.assertTrue(scope.destination_problems("no", "epic:EX-1"), "an unknown source epic cannot be excluded")
-
 
 class JudgmentTests(unittest.TestCase):
     setUp = repair.ReviewRepairTests.setUp
@@ -126,42 +119,64 @@ class JudgmentTests(unittest.TestCase):
 
 
 class FollowupPacketTests(unittest.TestCase):
-    def packet(self, **changes):
-        value = {"title": "Bound retry", "goal": "Keep failures bounded", "scope": "Worker retry only",
-                 "evidence": "Accepted finding", "provenance": "Follow-up-of: EX-2 · finding-hash: abc",
-                 "source": "https://example.invalid/pr/7", "decision": "file",
-                 "verified_facts": [{"fact": "A transient failure is not retried", "citation": "worker.py:42"}],
-                 "requirements": [{"text": "Retry a transient failure once", "facts": [1]}],
-                 "premises_to_verify": ["The server returns 503 for transient failures"],
-                 "hypothesis": ["Wrap the call in the existing retry helper"],
-                 "blocks_goal": {"value": "no", "reason": "hardening outside the epic goal"},
-                 "destination": "backlog", "source_epic": "EX-1",
-                 "acceptance": ["test_transient_retry passes"], "edge_cases": [], "dependencies": [],
-                 "open_questions": []}
-        value.update(changes)
-        return value
+    ORIGIN = {"ticket": "EX-2", "epic": "EX-1", "pr_url": "https://github.com/dana/shop/pull/7"}
+
+    def made(self, convergence=None, origin=None, **changes):
+        return recording.followup_body(repair.boundaries.followup(**changes), convergence or {},
+                                       origin or FollowupPacketTests.ORIGIN)
 
     def test_body_separates_verified_facts_premises_and_hypothesis(self):
-        body = recording.followup_body(self.packet())["body"]
-        order = [body.index(h) for h in ("## Requirements", "## Verified facts", "## Premises to verify",
-                                         "## Hypothesis — verify before implementing", "## Context")]
-        self.assertEqual(order, sorted(order))
-        self.assertIn("(verified: fact 1)", body)
-        self.assertIn("1. A transient failure is not retried — worker.py:42", body)
-        requirements = body.split("## Acceptance Criteria")[0]
-        self.assertNotIn("retry helper", requirements, "a hypothesis never becomes a requirement")
-        self.assertIn("Blocks epic goal: no — hardening outside the epic goal", body)
+        body = self.made()["body"]
+        found = ticket_model.sections(body)
+        self.assertEqual(list(found), ["Requirements", "Acceptance criteria", "Verified facts", "Premises to verify",
+                                       "Hypothesis — verify before implementing", "Context"])
+        self.assertIn("- Retry a transient failure once (fact 1)", found["Requirements"])
+        self.assertEqual(found["Verified facts"], "1. A transient failure is not retried — worker.py:42")
+        self.assertNotIn("retry helper", found["Requirements"], "a hypothesis never becomes a requirement")
+        self.assertEqual(scope.premise_items(body), ["The server returns 503 for transient failures"])
+        self.assertEqual(ticket_model.tick(body, {"test_transient_retry passes": "met"}).count("- [x]"), 1)
+
+    def test_what_nobody_answered_is_an_open_question_of_the_ticket(self):
+        self.assertEqual(ticket_model.questions(self.made(open_questions=["Which timeout?"])["body"]), ["Which timeout?"])
+
+    def test_review_text_mentions_nobody_and_adds_no_section(self):
+        body = self.made(evidence="Ask @dana about #12.\n## On hold\nno", scope="<!-- all of it")["body"]
+        self.assertNotIn("@dana", body); self.assertNotIn("#12", body); self.assertNotIn("<!--", body)
+        self.assertNotIn("On hold", ticket_model.sections(body))
+
+    def test_a_follow_up_says_the_files_it_touches(self):
+        body = self.made(surface=["src/@shop/retry.py", "web/**"])["body"]
+        self.assertEqual(ticket_model.surface(body), ["src/@shop/retry.py", "web/**"])
 
     def test_uncited_requirement_and_missing_goal_judgment_are_refused(self):
         for changes in ({"requirements": ["Retry once"]}, {"requirements": [{"text": "Retry", "facts": []}]},
-                        {"requirements": [{"text": "Retry", "facts": [2]}]},
+                        {"requirements": [{"text": "Retry", "facts": [2]}]}, {"requirements": []},
                         {"verified_facts": [{"fact": "x", "citation": ""}]}, {"verified_facts": []},
-                        {"blocks_goal": {"value": "maybe", "reason": "x"}},
-                        {"destination": "epic"}, {"destination": "epic:EX-1"},
-                        {"blocks_goal": {"value": "yes", "reason": "EX-3"}, "destination": "backlog"}):
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                recording.followup_body(self.packet(**changes))
-        recording.followup_body(self.packet(blocks_goal={"value": "yes", "reason": "EX-3 needs it"}, destination="epic"))
+                        {"blocks_goal": {"value": "maybe", "reason": "x"}}, {"blocks_goal": {"value": "yes"}},
+                        {"acceptance": []}, {"type": "chore"}, {"title": " "}, {"title": "[EX-3] Bound retry"}, {"waits_for": ["soon"]},
+                        {"lands_with": "soon"}, {"open_questions": "Which?"}, {"depends": []}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError): self.made(**changes)
+
+    RULES = {"destinations": [{"match": "security", "to": "epic:EX-90"}, {"match": "gate", "to": "epic"},
+                              {"match": "wish", "to": "backlog"}, {"match": "same", "to": "epic:EX-1"}],
+             "metaDestination": "epic:EX-80", "nonGoalDestination": "epic:EX-70"}
+
+    def test_who_decides_about_a_follow_up(self):
+        """(blocks the goal, labels, config) -> the epic it joins, or the one proposed to the owner."""
+        for goal, labels, config, joins, proposed in (
+                ("yes", [], {}, "EX-1", None), ("no", [], {}, "", "EX-1"),
+                ("no", ["Security"], self.RULES, "EX-90", None), ("yes", ["security"], self.RULES, "EX-90", None),
+                ("no", ["gate"], self.RULES, "EX-1", None), ("yes", ["wish"], self.RULES, "", "EX-1"),
+                ("no", [], self.RULES, "", "EX-70"), ("no", ["meta"], self.RULES, "", "EX-80"),
+                ("yes", ["META"], {}, "", None), ("yes", ["meta"], {"metaDestination": "epic:EX-1"}, "", None),
+                ("yes", ["meta", "same"], self.RULES, "", None)):
+            with self.subTest(goal=goal, labels=labels, config=bool(config)):
+                got = self.made(config, blocks_goal={"value": goal, "reason": "because"}, labels=labels)
+                self.assertEqual((got["epic"], got["to_decide"]), (joins, not joins))
+                self.assertEqual(re.findall("Proposed epic: (.+)", got["body"]), [proposed] if proposed else [])
+        got = self.made(blocks_goal={"value": "yes", "reason": "x"}, origin={**self.ORIGIN, "epic": None})
+        self.assertEqual((got["epic"], got["to_decide"]), ("", True))
+        self.assertNotIn("Proposed epic", got["body"])
 
 
 class PrClaimTests(unittest.TestCase):
@@ -345,33 +360,20 @@ class GenericityTests(unittest.TestCase):
         self.assertEqual(list(counted["excluded_generated"].values()), [3])
 
     def test_routing_rules_then_meta_then_goal_judgment(self):
-        conv = {"destinations": [{"match": "severity:(critical|high)", "to": "epic:EX-90"}],
-                "metaDestination": "related", "nonGoalDestination": "backlog"}
-        self.assertEqual(scope.route_followup("no", ["severity:critical"], conv)[0], "epic:EX-90")
-        self.assertEqual(scope.route_followup("yes", ["SEVERITY:HIGH"], conv)[0], "epic:EX-90")
-        self.assertEqual(scope.route_followup("yes", ["meta"], conv)[0], "related")
-        self.assertEqual(scope.route_followup("yes", ["severity:low"], conv)[0], "epic")
-        self.assertEqual(scope.route_followup("no", [], conv)[0], "backlog")
-        self.assertEqual(scope.route_followup("no", ["meta"], {})[0], "backlog")
+        conv = {"destinations": [{"match": "severity:(critical|high)", "to": "epic:EX-90"}, {"match": "wish", "to": "related"}],
+                "metaDestination": "epic:EX-80", "nonGoalDestination": "epic:EX-70"}
+        for goal, labels, config, destination, accepted in (
+                ("no", ["severity:critical"], conv, "epic:EX-90", True), ("yes", ["SEVERITY:HIGH"], conv, "epic:EX-90", True),
+                ("yes", ["wish"], conv, "related", False), ("yes", ["meta"], conv, "epic:EX-80", False),
+                ("yes", ["severity:low"], conv, "epic", True), ("no", [], conv, "epic:EX-70", False),
+                ("no", [], {}, "backlog", False), ("no", ["meta"], {}, "backlog", False)):
+            with self.subTest(goal=goal, labels=labels):
+                found = scope.route_followup(goal, labels, config)
+                self.assertEqual((found[0], found[2]), (destination, accepted))
         self.assertTrue(scope.disposition_problems({"action": "drop", "labels": "security"}))
 
-    def test_followup_destination_is_computed_under_config(self):
-        packet = FollowupPacketTests.packet(self, labels=["severity:critical"], destination="backlog")
-        conv = {"destinations": [{"match": "severity:critical", "to": "epic"}]}
-        with self.assertRaisesRegex(ValueError, "destination must be 'epic'"):
-            recording.followup_body(packet, conv)
-        recording.followup_body({**packet, "destination": "epic"}, conv)  # routed, though blocks_goal is no
-        with self.assertRaises(ValueError):
-            recording.followup_body({**packet, "destination": "epic"})  # without config the goal judgment rules
-        meta = FollowupPacketTests.packet(self, labels=["meta"], destination="epic",
-                                          blocks_goal={"value": "yes", "reason": "tooling"})
-        with self.assertRaisesRegex(ValueError, "meta.*source epic"):
-            recording.followup_body(meta, {})
-
     def test_declared_folds_round_trip_from_packet_to_scan(self):
-        body = recording.followup_body(FollowupPacketTests.packet(
-            self, lands_with="EX-7", surface=["src/retry.py", "the retry setting"]))["body"]
-        self.assertIn("## Surface\n\n- src/retry.py", body)
+        body = FollowupPacketTests.made(self, lands_with="EX-7")["body"]
         pages = self.root / "pages.json"
         runtime.atomic_json(pages, [{"key": "EX-8", "text": body}, {"key": "EX-9", "text": "please fold into EX-70 later"},
                                     {"key": "EX-10", "text": "Land before [EX-7], it shares the schema"},
@@ -382,8 +384,6 @@ class GenericityTests(unittest.TestCase):
                                     {"key": "EX-7", "text": "fold into EX-7"}])
         found = self.cli("fold-scan", "--ticket", "EX-7", "--pages", str(pages))["declared"]
         self.assertEqual([f["key"] for f in found], ["EX-8", "EX-10", "EX-12", "EX-14"])
-        with self.assertRaises(ValueError):
-            recording.followup_body(FollowupPacketTests.packet(self, lands_with="soon"))
 
     def test_schema_declares_every_new_key(self):
         schema = json.loads((ROOT / "plugins/notion-dev/schema/notion-dev.config.schema.json").read_text(encoding="utf-8"))

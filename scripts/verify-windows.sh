@@ -28,7 +28,7 @@ assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe record
   "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
 assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
   "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
-for f in commands/work.md commands/new-info.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
+for f in commands/work.md commands/new-info.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
   n=$(total_lines "$ND/$f")
   case "$f" in commands/work.md)
     assert_has "$f: interpreter comes from configuration" "$ND/$f" 'knowledge.python'
@@ -161,8 +161,8 @@ assert_has "both platform suites execute the convergence regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_convergence.py'"
 assert_has "both platform suites execute the execution regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_execution.py'"
-assert_has "file payloads are exercised under the Windows code page" \
-  scripts/tests/test_execution.py "'PYTHONIOENCODING': 'cp1252'"
+assert_has "a follow-up keeps its letters under the Windows code page" \
+  scripts/tests/test_scoped_execution.py "'PYTHONIOENCODING': 'cp1252'"
 # git pathspecs are forward-slash on both platforms; a native Windows separator matches nothing
 # and reports zero brief commits instead of failing.
 assert_has "epic-goal hands git a forward-slash brief path" \

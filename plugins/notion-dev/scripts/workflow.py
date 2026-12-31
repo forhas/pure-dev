@@ -335,8 +335,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
             require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
         # The branch the PR will actually target, which is what the implementation
         # must be written and tested against. Every other consumer in this plugin
-        # already reads it this way -- `run-ticket.md`, `epic-doc`, `knowledge`,
-        # `create-task` -- and the legacy flow states the reason outright: with the
+        # already reads it this way -- `run-ticket.md`, `epic-doc`,
+        # `knowledge` -- and the legacy flow states the reason outright: with the
         # two differing, `baseBranch` alone "would misstate the PR's contents". The
         # lean flow has no unconditional pre-implementation sync to catch it later.
         base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
@@ -724,10 +724,22 @@ def record_plan(state, facts_file, review_worker=None):
         facts["knowledge_delta"] = accepted["technical_delta"]
         facts["accepted_claim_corrections"] = accepted["claim_corrections"]
         facts["release_obligations"] = accepted["release_obligations"]
+    from ticket_model import KEY
+    epic, followups = facts.get("epic") or None, facts.get("followups") or []
+    require(epic is None or re.fullmatch(KEY, str(epic)), "epic is the epic's key, or null")
+    if followups:       # made here, so that a gap shows before anything is written
+        from lanes import load_config
+        from recording import followup_body
+        require(facts.get("project_root"), "follow-ups need project_root: its config says where they go")
+        convergence = load_config(facts["project_root"]).get("convergence", {})
+        origin = {"ticket": facts["ticket"], "epic": epic, "pr_url": facts["pr_url"]}
+        followups = [followup_body(packet, convergence, origin) for packet in followups]
     payloads = {
         "ticket-status": {"status": "implemented"},
         "ticket-resolution": {k: facts[k] for k in required if k != "ticket"},
-        "epic-record": {"ticket": facts["ticket"], "epic": facts.get("epic"), "followups": facts.get("followups", [])},
+        "epic-record": {"ticket": facts["ticket"], "epic": epic, "pr_url": facts["pr_url"], "merged_at": facts["merged_at"],
+                        "title": bound_title(state), "followups": followups,
+                        "done": [entry["fact"] if isinstance(entry, dict) else entry for entry in facts.get("knowledge_delta", [])] if reviews else []},
         "cleanup": {"merge_sha": facts["merge_sha"], "worktree": facts.get("worktree"), "branch": facts.get("branch"), "base": facts["base"]},
         "knowledge-delta": {"merge_sha": facts["merge_sha"], "facts": facts.get("knowledge_delta", [])},
         "post-merge-hooks": {"merge_sha": facts["merge_sha"], "hooks": facts.get("hooks", [])},
@@ -751,11 +763,14 @@ def record_plan(state, facts_file, review_worker=None):
         check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
                            "requires_children": name in {"ticket-status", "ticket-resolution"}
-                           or (name == "epic-record" and bool(facts.get("followups")
-                               or (facts.get("epic") and identity.get("lane") != "internal")))
+                           or (name == "epic-record" and bool(followups
+                               or (epic and identity.get("lane") != "internal")))
                            or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}
+
+
+BUILT = {"ticket-status", "ticket-resolution", "epic-record"}     # record-build declares their ticket changes
 
 
 def record_view(state, name, field=None):
@@ -792,8 +807,8 @@ def record_next(state, begin=False):
                         "status": "unknown", "instruction": "Use record-view --name review for the complete legacy evidence; do not infer coverage."}
                 return {"operation": parent["operation"], "target": parent["target"], "action": "plan-children",
                         "kind": parent["kind"], "data": scoped,
-                        "builder": "record-build" if parent["kind"] in {"ticket-status", "ticket-resolution"} else None,
-                        "instruction": "For ticket-status/resolution: record-build. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
+                        "builder": "record-build" if parent["kind"] in BUILT else None,
+                        "instruction": "Run the builder it names. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
             require(hashlib.sha256(Path(binding["path"]).read_bytes()).hexdigest() == binding["sha256"], "child write set changed")
             held = len(refused)
             for child in read_json(binding["path"]):
@@ -820,18 +835,20 @@ def record_next(state, begin=False):
 
 def record_build(state, parent):
     """Freeze the ticket changes of a planned parent, made from the canonical facts."""
-    from recording import ticket_writes
+    from recording import epic_writes, ticket_writes
     current = record_input(state, parent)
     require(current["action"] == "execute", "builder only plans new writes; reconcile existing attempts")
     directory = Path(state).resolve().parent / "record"
     kind = next((p["kind"] for p in read_json(directory / "plan.json") if p["operation"] == parent), None)
-    require(kind in {"ticket-status", "ticket-resolution"},
-            "common builder handles ticket writes; other complete write sets use record-children")
+    require(kind in BUILT, "common builder handles ticket writes; other complete write sets use record-children")
     source, inventory, review = "", None, None
     if kind == "ticket-resolution":
         inventory, review = (record_view(state, name)["data"] for name in ("requirements", "review"))
         if review.get("recording"): source = Path(inventory["source"]).read_text(encoding="utf-8")
-    writes, missing = ticket_writes(kind, read_json(state)["ticket"], current["target"], current["data"], source, inventory, review)
+    if kind == "epic-record":
+        writes, missing = epic_writes(current["data"], current["target"]), []
+        require(writes, "there is nothing to record on an epic")
+    else: writes, missing = ticket_writes(kind, read_json(state)["ticket"], current["target"], current["data"], source, inventory, review)
     path = directory / (kind + "-writes.json")
     if path.exists(): require(read_json(path) == writes, "builder intent changed; reconcile existing plan")
     else: atomic_json(path, writes)
@@ -937,6 +954,18 @@ def ticket_call(state, operation, call):
     return op, args
 
 
+def with_made(state, operation, text):
+    """`{{follow-up-1}}` as a link to the ticket that the change of that name, of the same parent, made."""
+    from ticket_model import KEY
+    latest = {e["operation"]: e for e in read_json(state)["record_journal"]}
+    def link(found):
+        made = latest.get(operation.split(CHILD_SEPARATOR)[0] + CHILD_SEPARATOR + found.group(1))
+        if made is None: return found.group()
+        require(made["outcome"] == "confirmed", "make %s first: this text names its ticket" % found.group(1))
+        return "[%s](%s)" % (re.search(KEY, made["provider_id"]).group(), made["provider_id"].split()[-1])
+    return re.sub(r"\{\{(follow-up-[0-9]+)\}\}", link, text)
+
+
 def change_ticket(state, operation, target, sha, op, args):
     """One journaled ticket change. The store finds what is already done, so running it again is safe and
     is what settles a lost reply."""
@@ -1006,8 +1035,9 @@ def record_run(state, operation):
     """Make a planned ticket change, or run a local hook, after durable begin. No shell interpolation."""
     current = record_input(state, operation)
     if current["action"] != "skip" and is_ticket_call(operation, current["data"]):
-        return change_ticket(state, operation, current["target"], current["data_sha256"],
-                             *ticket_call(state, operation, current["data"]["ticket_call"]))
+        op, args = ticket_call(state, operation, current["data"]["ticket_call"])
+        if op == "comment": args["text"] = with_made(state, operation, args["text"])
+        return change_ticket(state, operation, current["target"], current["data_sha256"], op, args)
     if current["action"] != "execute": return current
     plan = read_json(Path(state).resolve().parent / "record/plan.json")
     kinds = {p["operation"]: p["kind"] for p in plan}
@@ -1996,10 +2026,6 @@ def main():
     p.add_argument("--pr", required=True)
     p = commands.add_parser("review-check"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--worker", required=True)
     p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output"); p.add_argument("--state"); p.add_argument("--config")
-    p = commands.add_parser("followup-body"); p.add_argument("--packet", required=True)
-    p.add_argument("--output", help="write UTF-8 JSON directly instead of returning full body")
-    p.add_argument("--recipe", help="single approved create recipe; fills only title/content and emits record-children input")
-    p.add_argument("--config", help="primary config: the destination is computed from convergence routing, not chosen")
     p = commands.add_parser("failure-modes", help="the project's failure-mode classes for a design review")
     p.add_argument("--config", required=True); p.add_argument("--project", required=True)
     p = commands.add_parser("changed-lines", help="changed lines against a base, excluding declared generated paths")
@@ -2106,13 +2132,6 @@ def main():
         print(guide(args.stage))
         return 0
     elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config, args.state)
-    elif args.command == "followup-body":
-        from recording import followup_body
-        require(not args.recipe or args.output, "--recipe requires --output")
-        if args.output:
-            from execution import followup_file
-            result = followup_file(args.packet, args.output, args.recipe, args.config)
-        else: result = followup_body(json_input(args.packet), read_json(args.config).get("convergence", {}) if args.config else None)
     elif args.command == "failure-modes":
         from scope import failure_mode_classes
         classes, source = failure_mode_classes(read_json(args.config).get("convergence", {}), args.project)

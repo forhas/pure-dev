@@ -783,7 +783,7 @@ class LeanTests(unittest.TestCase):
             "references/lean-intake.md": ["requirements` and `ready", "knowledge.py lock", "Never reset a resumed branch"],
             "skills/review-and-merge/SKILL.md": ["--match-head-commit", "merge-gate", "code_review", "correction-needed", "pr_gate.py\" check --project", "`passed: false` blocks", "review-findings.md", "reviewer-recovery.md"],
             "references/record.md": ["record-plan", "record-summary", "--outcome attempted", "EACH configured hook", "pull --ff-only", "LOCK_HELD: true"],
-            "skills/epic-update/SKILL.md": ["references/with-followups.md", "CHILDREN", "already-complete matching entry", "query error", "Omit empty"],
+            "skills/epic-update/SKILL.md": ["record-build", "`rehome` empty and `errors` empty", "Exit 2 is a failed read", "whose ticket was dropped", "tickets close-epic"],
             "references/review-findings.md": ["workflow.py verify", "correction-needed", "No second sweep", "A label never waives"],
             "references/reviewer-recovery.md": ["pre-call baseline", "15 minutes", "never licenses ignoring late review", "required provider approval"],
             "references/runtime.md": ["question --worker", "answer --worker", "--seconds 60", "accept --worker", "confirm termination", "--depends"]}

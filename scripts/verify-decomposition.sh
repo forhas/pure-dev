@@ -23,25 +23,11 @@ fi
 # Each rule is only as real as the helper call the instruction routes to.
 assert_has "epic-update decides closure from the goal helper" \
   $ND/skills/epic-update/SKILL.md 'knowledge.py epic-goal --epic <KEY>-<n> --brief'
-assert_has "re-home needs the user's confirmation" \
-  $ND/skills/epic-update/SKILL.md 'only after the user confirms'
 assert_has "an open external line is reported, not gating: only ticket items gate" \
-  $ND/skills/epic-update/SKILL.md 'Only ticket items gate it'
-assert_has "goal met with an empty rehome list closes in either mode" \
-  $ND/skills/epic-update/SKILL.md 'With an empty `rehome` list, close'
-assert_has "the resolution entry records external_open" \
-  $ND/skills/epic-update/SKILL.md '<external_open>'
-assert_has "the resolution entry separates non-goal follow-ups" \
-  $ND/skills/epic-update/references/with-followups.md '**Follow-ups filed outside the goal** —'
-assert_has "approved follow-ups route non-goal work off the epic" \
-  $ND/skills/epic-update/references/approved-followup.md 'create the page with NO epic'
+  $ND/skills/epic-update/SKILL.md 'An open `external:` line never holds an epic open'
 assert_has "judgments are validated with the configured threshold" \
   $ND/references/review-accounting.md 'judge-findings --worker <id> --judgments <file> --config <primary-config>'
 assert_has "mandatory absorb forbids filing" $ND/references/review-findings.md 'Mandatory absorb — filing is not allowed'
-assert_has "the create-task fast path renders through the verified builder" \
-  $ND/commands/create-task.md 'followup-body --packet <packet.json> --output <body.json>'
-assert_has "the create-task parent follows the computed destination" \
-  $ND/commands/create-task.md "result's computed \`destination\`, never the invocation's \`--parent\`"
 assert_has "intake records premise checks before planning" $ND/references/lean-intake.md 'runtime.py premises'
 assert_has "run-ticket applies the scope rules to its plan" $ND/references/run-ticket.md 'references/scope.md'
 assert_has "run-ticket renders the PR body with its config" $ND/references/run-ticket.md '--config <config>'
@@ -57,8 +43,6 @@ assert_has "the reviewer contract charges its own sibling sweep" $ND/scripts/run
 assert_has "design review reads the project's failure-mode classes" $ND/references/scope.md 'workflow.py failure-modes --config <primary-config>'
 assert_has "criterion 3 is measured without generated paths" $ND/references/review-findings.md 'workflow.py changed-lines'
 assert_has "intake scans for declared folds" $ND/references/lean-intake.md 'workflow.py fold-scan'
-assert_has "approved follow-ups compute their destination from config" \
-  $ND/skills/epic-update/references/approved-followup.md '--config <primary-config>`'
 assert_has "a spec change writes the re-scope thread" $ND/skills/epic-doc/references/note.md '**Re-scope pending** —'
 assert_has "record prunes on the token overrun too" $ND/skills/epic-doc/references/record.md 'or over its retrieve-token share'
 assert_has "the brief budget follows the retrieve budget" $ND/references/scope.md '--retrieve-budget <knowledge.retrieveBudget>'
@@ -66,10 +50,9 @@ assert_has "the config schema declares the convergence knobs" $ND/schema/notion-
 assert_has "fold discovery does not mistake title search for body search" $ND/references/scope.md 'title/property search is NOT body'
 assert_has "folds retain scoped approval" $ND/references/scope.md 'obtain explicit scoped approval'
 assert_has "folds consolidate complete requirements" $ND/references/scope.md 'consolidate ALL requirements/constraints/AC'
-assert_has "current resolution is evaluated before epic closure" $ND/skills/epic-update/SKILL.md 'Before evaluating closure'
-assert_has "pending spec change vetoes closure" $ND/skills/epic-update/SKILL.md 'recommendation: rescope'
-assert_has "legacy filing also obeys spec-change veto" $ND/skills/epic-update/references/with-followups.md 'recommendation: rescope'
-assert_has "closure preserves follow-up routing" $ND/skills/epic-update/SKILL.md 'apply the same label/meta routing'
+assert_has "a spec change of this resolution reaches the goal reading" $ND/skills/epic-update/SKILL.md 'add the `Re-scope pending` thread to that copy'
+assert_has "a follow-up's place is computed, never chosen" $ND/references/scope.md '`scope.route_followup`, at `record-plan`'
+assert_has "a pending spec change vetoes closure" $ND/scripts/knowledge.py '"rescope" if result["rescope_pending"] and open_epic else'
 assert_has "breakdown scopes shared history" $ND/skills/task-breakdown/SKILL.md 'do not copy the full'
 assert_lacks "file count does not force ticket splitting" $ND/skills/task-breakdown/SKILL.md '>8 files'
 exit $(( fails > 0 ))

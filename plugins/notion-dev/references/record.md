@@ -15,8 +15,8 @@ Confirm the PR is MERGED using GitHub; capture full merge SHA, actual base, stra
 timestamp and URL. Load the retained ticket metadata, structured independent review,
 verification receipts and compact technical decisions. Do not reconstruct them from chat.
 
-Resolve any interactive FILED follow-up decisions BEFORE acquiring the primary lock. Pass only
-approved FILED items to creation; ABSORBED, DROPPED and externally BLOCKED items are not new tickets.
+With FILED items, first read `${CLAUDE_PLUGIN_ROOT}/skills/epic-update/references/follow-ups.md` and write their
+packets; ABSORBED, DROPPED and externally BLOCKED items are not new tickets.
 Missing/unknown filing history cannot mean no follow-ups. Preserve it and reconcile the PR record.
 
 Save immutable `record-facts.json` beside runtime state with observed facts only; requirements,
@@ -25,7 +25,7 @@ review and verification are not in it (`record-plan --review-worker` selects the
 {
  "ticket":"<key>","ticket_url":"<url>","pr_url":"<url>","merge_sha":"<full SHA>",
  "base":"<actual base>","strategy":"<strategy>","merged_at":"<timestamp>",
- "epic":"<page id or null>","followups":[],
+ "epic":"<key of the epic it is in now, from `tickets show`, or null>","followups":[],
  "knowledge_delta":[{"fact":"<new durable fact>","evidence":"<source/commit reference>"}],
  "worktree":"<owned worktree>","branch":"<owned branch>","hooks":["<configured skills in order>"],
  "epic_url":"<actual epic URL or null>","brief_path":"<actual brief path or null>",
@@ -33,7 +33,7 @@ review and verification are not in it (`record-plan --review-worker` selects the
 }
 ```
 An empty knowledge delta is legitimate; do not invent a knowledge change to fill a field.
-Store additional approved filing decisions and existing outcome reports by reference.
+Store existing outcome reports by reference.
 
 Acquire `knowledge.py lock take --run <invocation> --section record --wait 3600`.
 On failure stop with the actual lock owner/cause. Report stale-lock recovery.
@@ -137,8 +137,7 @@ confirmed or explicitly not applicable; never hide partial effects behind a conf
 
 ## 3. Operation meanings and order
 
-**Planning reads** are allowed BEFORE begin. For epic-record, read the live epic/filing inputs
-first, then declare the complete write set as `ticket_call` children. For a configured Skill hook, declare a child with `host_call.name: "Skill"`
+**Planning reads** are allowed BEFORE begin. For a configured Skill hook, declare a child with `host_call.name: "Skill"`
 and the exact configured `input` (skill and arguments). Begin before invoking Skill, capture that
 exchange, then verify the hook's actual git/provider effects before confirmation. The Skill
 launch acknowledgement alone is not completion, and does not certify unobserved nested effects.
@@ -148,12 +147,10 @@ launch acknowledgement alone is not completion, and does not certify unobserved 
 2. **ticket-resolution:** `record-build` again: one comment for people, from the accepted review, and the
    acceptance criteria that the review verified. Write no comment of your own beside it.
    `criteria_without_a_box` could not be ticked: report them.
-3. **epic-record:** invoke epic-update with retained ticket/epic identity, REVIEW_REPORT,
-   approved FILING_DECISIONS, REPO_ROOT and LOCK_HELD; its Route section picks the path. Capture
-   EPIC_REPORT and actual created ticket URLs. Missing epic is an explicit no-op. On the
-   `internal` lane with no approved FILED items, do not invoke it: confirm the operation as
-   `no epic-page entry (internal lane)`. When the ticket's parent passes epic-update step 1,
-   step 7's EPIC_REPORT is then
+3. **epic-record:** with an epic or a follow-up, invoke epic-update with RUNTIME_STATE, this operation, the
+   facts and REPO_ROOT; its output is EPIC_REPORT. With neither, confirm it as `no epic`. On the
+   `internal` lane without follow-ups do not invoke it: confirm the operation as
+   `no epic entry (internal lane)`. With an epic, step 7's EPIC_REPORT is then
    `EPIC-UPDATE: skipped (internal lane)` plus `EPIC: [<KEY>-<n>] <name> · <url>`, else `none`.
 4. **cleanup:** first confirm MERGED and check the exact owned worktree/branch. Preserve a
    surviving PLAN/context artifact outside it. Do not force-remove dirty work or another
@@ -199,7 +196,7 @@ Runtime summary is the canonical operational measurement; do not ask another mod
 
 **Cross-epic facts.** A fact this run established that changes an epic other than this
 ticket's is never written by this routine: never
-write another epic's brief or Notion page here, and
+write another epic's brief or ticket here, and
 never invoke `/notion-dev:new-info` through the Skill tool. Collect only a fact with evidence;
 an inference without any stays in context.md. The final report carries
 one `NEW-INFO:` block, `NEW-INFO: none` when empty, otherwise per fact:

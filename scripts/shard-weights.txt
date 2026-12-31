@@ -36,9 +36,8 @@ verify-lanes.sh 3
 verify-load-budget.sh 3
 verify-release-metrics.sh 3
 verify-continuous-execution.sh 2
-verify-epic-status.sh 2
 verify-mirror.sh 2
 verify-retirement.sh 2
 verify-dependencies.sh 1
 verify-python-floor.sh 1
-verify-ticket-system.sh 1
+verify-new.sh 1

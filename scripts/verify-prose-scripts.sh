@@ -88,41 +88,9 @@ assert_present "a stale branch is found by its PR state, \`--state all\`" "$CO" 
 
 echo "== notion_config.py =="
 NC=$ND/scripts/notion_config.py
-TCFG=$ND/skills/ticket-system/references/config.md
-TSK=$ND/skills/ticket-system/SKILL.md
 unit test_notion_config "primary config from a worktree, defaults, filled maps, resolved set, schema usability and signatures, CLI"
-assert_present "config.md makes the one \`notion_config.py\` \`resolve\` call with \`--schema\`" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/notion_config\.py" resolve --project "\$REPO_ROOT" --schema <file>$'
-assert_present "ticket-system resolves its config through \`notion_config.py\` \`resolve\`" "$TSK" 1 "$(total_lines "$TSK")" \
-  'Resolve the configuration with `notion_config\.py resolve`'
 RT=$ND/scripts/runtime.py
-FE=$ND/skills/ticket-system/references/find-epics.md
 assert_present "a run reads its ticket only from its own project: \`Store\` of the \`config\`" "$RT" 1 "$(total_lines "$RT")" 'store = Store\(Path\(config\)\.resolve\(\)\.parent\)'
-assert_present "findEpics filters by \`scopeProperties\`" "$FE" 1 "$(total_lines "$FE")" 'When `scopeProperties` is configured, add each'
-assert_absent "findEpics never filters by \`staticProperties\`" "$FE" 1 "$(total_lines "$FE")" 'staticProperties'
-FT=$ND/skills/ticket-system/references/fetch-ticket.md
-assert_present "fetchTicket aborts on pinned \`scopeProperties\`" "$FT" 1 "$(total_lines "$FT")" 'abort here if any pinned `scopeProperties`'
-assert_absent "fetchTicket never aborts on \`staticProperties\`" "$FT" 1 "$(total_lines "$FT")" 'staticProperties'
-assert_absent "config.md no longer spells out the statusMap defaults" "$TCFG" 1 "$(total_lines "$TCFG")" '^inProgress  → "In Progress"$'
-# The call applies the property-name defaults and every usability check (test_notion_config); the
-# reference says to use its output and keeps only the rules the call cannot apply, each pinned here.
-assert_absent "config.md no longer spells out a property-name default" "$TCFG" 1 "$(total_lines "$TCFG")" '\(default `"'
-assert_present "config.md: use the call's values, never re-derive a default or usability by hand" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  'one records\. Use these values; never re-derive a default, a map entry or a property.s usability$'
-assert_present "config.md: \`usable: null\` on the parent relation is checked, not guessed" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  '^by hand\. `usable: null` on the parent relation means its target is not comparable: check it\.$'
-assert_present "config.md: an unusable parent relation is never written to or filtered on" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  'no operation ever writes to or filters on it'
-assert_present "config.md: an unusable epic marker is never queried" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  '[*][*]no operation queries the property[*][*]'
-assert_present "config.md: the plugin writes only \`inProgress\` and \`implemented\`" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  '^The plugin actively [*][*]writes[*][*] only `inProgress`.* and `implemented`'
-assert_present "config.md: resolved-set membership is case-insensitive" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  'matches any member, case-insensitively'
-assert_present "config.md: an option the live database lacks never matches, wrong in the safe direction" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  'simply never matches.*Wrong in the safe direction'
-assert_present "config.md: headings match ignoring trailing Notion attributes" "$TCFG" 1 "$(total_lines "$TCFG")" \
-  'ignoring trailing Notion attributes'
 assert_present "the resolved set is \`implemented\`, \`done\`, \`cancelled\`" "$NC" 1 "$(total_lines "$NC")" '^RESOLVED = \("implemented", "done", "cancelled"\)$'
 assert_present "an unknown parent relation target is usable null, never a guessed \`wrong-type\`" "$NC" 1 "$(total_lines "$NC")" \
   '^            usable = entry\["self_referential"\]          # None: unknown, never a guessed wrong-type$'
@@ -132,14 +100,11 @@ assert_present "an unusable property carries its \`missing-property:\` or \`wron
 # Dry-run findings (LAST, notion-dev 3.0.0): each guard names the mechanism, not the prose around it.
 DRY_ND=plugins/notion-dev
 DRY_INIT=$DRY_ND/commands/init.md
-DRY_STY=$DRY_ND/skills/ticket-system/references/styling.md
 DRY_RI=$DRY_ND/scripts/review_inputs.py
 DRY_REC=$DRY_ND/scripts/recording.py
 DRY_WF=$DRY_ND/scripts/workflow.py
 assert_present "init stages \`.mcp.json\` only when \`git check-ignore\` says it is not ignored" "$DRY_INIT" 1 "$(total_lines "$DRY_INIT")" \
   '^git check-ignore -q \.mcp\.json [|][|] git add \.mcp\.json'
-assert_present "styling writes a colored heading as an \`<h2 color\` block tag" "$DRY_STY" 1 "$(total_lines "$DRY_STY")" \
-  '^Write headings as `<h2 color="blue">Tasks</h2>`'
 assert_present "review-inputs adopts the live body when only the host session link differs (\`attribution_only\`)" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
   '^        attribution_only[(]frozen[.]read_bytes'
 assert_present "review-inputs freezes the live body in the branch that tests \`attributed\`" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
@@ -155,8 +120,6 @@ assert_present "review-accounting asks for the phrase alone as the whole message
   '^phrase, alone as the whole message, only if they authorize it'
 assert_present "capture cites the PR only for a refused source, never \`--no-verify\`" "$DRY_ND/skills/knowledge/references/capture.md" 1 "$(total_lines "$DRY_ND/skills/knowledge/references/capture.md")" \
   'cite the PR only, never `--no-verify`'
-assert_present "create-ops: a bare file name ending in \`.md\` is written as inline code" "$DRY_ND/skills/ticket-system/references/create-ops.md" 1 "$(total_lines "$DRY_ND/skills/ticket-system/references/create-ops.md")" \
-  'bare file name ending in `[.]md`'
 assert_present "claim initialises submodules through \`init_submodules\`" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
   '^                submodules = init_submodules[(]worktree[)]$'
 assert_present "release-metrics takes \`--workflow\` for the catch-up script" "scripts/analysis/release-metrics.py" 1 "$(total_lines scripts/analysis/release-metrics.py)" \

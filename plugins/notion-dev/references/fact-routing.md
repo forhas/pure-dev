@@ -9,7 +9,7 @@ Never invoke `/notion-dev:new-info` through the Skill tool from a ticket run (th
 it while the run's marker is live), and never read `commands/new-info.md` to route a fact from
 anywhere but step 4 below.
 
-Why the gate exists: a routed fact writes to every affected epic's brief, its Notion page,
+Why the gate exists: a routed fact writes to every affected epic's brief, its issue,
 its tickets and the knowledge bundle, which later runs read as true until superseded. So a
 fact is routed only after an independent check of its evidence, the decision is computed by
 `workflow.py fact-route` rather than by this run, and a human-sourced fact still reaches no
@@ -27,8 +27,7 @@ fact would be routed:
             "epics": ["STO-184"]}]}
 ```
 
-For a fact resting on Notion state, `evidence` carries the absolute path of the captured
-snapshot (step 2). `epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects
+For a fact resting on a ticket, `evidence` names its key and url. `epics` is `["unknown"]` when the block says `unknown`. `prepare` rejects
 anything else: an id twice, an empty field, an epic that is not a logical key.
 
 ## 2. Check them independently
@@ -41,11 +40,8 @@ Dispatch `notion-dev:fact-checker` for the returned packet under `references/run
 **Dispatch contract**: the compact instruction, runtime path, plugin root, interpreter, the
 objective *check each fact's evidence and classify its source*, and its permissions —
 **read-only**: `git` and `gh` reads, files at a named commit, a read-only command re-run;
-never a write, a push, a broadcast or a mutating API, and **never a Notion fetch**: it has no
-MCP access. A fact whose evidence is Notion state names a captured snapshot in its `evidence`
-(the run's `ticket.md` or a record-snapshot file under the runtime directory); the checker reads
-only that. No snapshot means `unverifiable` with citation `notion evidence not in packet`,
-as does mail, chat or a meeting: step 3 leaves it to the owner.
+never a write, a push, a broadcast or a mutating API; it has no MCP access. Evidence it cannot
+reach that way (mail, chat, a meeting) is `unverifiable`: step 3 leaves it to the owner.
 It gets nothing else from this run: not context.md, not the plan, not this
 conversation. Its packet's `fact_rules` are its whole brief, and they are the anti-circularity
 rule as well: a document this ticket's own pull request committed proves only what it
