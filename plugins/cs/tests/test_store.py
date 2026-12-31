@@ -45,3 +45,19 @@ class StoreTest(HomeCase):
         self.assertEqual(sorted(r["id"] for r in good), ["good", "old"])
         self.assertEqual([p.stem for p in damaged], ["m1", "m2", "m3"])
         self.assertEqual(store.load("old")["state"], "open")
+
+    def test_two_threads_write_one_file(self):
+        failed = []
+
+        def write(n):
+            try:
+                for _ in range(60):
+                    store.write_json(self.tmp / "one.json", {"n": n})
+            except OSError as e:
+                failed.append(e)
+        threads = [threading.Thread(target=write, args=(n,)) for n in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(failed, [])

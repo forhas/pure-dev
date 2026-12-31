@@ -6,16 +6,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
-import urllib.error
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import card, cli, opener, projects, server, store, topics
+from cs_tool import card, cli, opener, projects, store, topics
 from tests.base import ROOT, HomeCase
 
 FIXTURE = ROOT / "tests" / "fixtures" / "card-basic.json"
@@ -385,129 +382,3 @@ class OpenerTest(HomeCase):
         with mock.patch("cs_tool.opener.platform", return_value="windows"):
             self.assertEqual(opener.prompt_command("C:\\a", "say it"),
                              "Set-Location -LiteralPath 'C:\\a'; claude 'say it'")
-
-
-class ServerCardTest(RepoCase):
-    def setUp(self):
-        super().setUp()
-        self.now = time.time()  # closing times come from the real clock
-        for target, value in (("cs_tool.topics.runtime", lambda *a: {}),
-                              ("cs_tool.opener.new_terminal", mock.Mock(return_value=None)),
-                              ("cs_tool.summarize.run_claude", mock.Mock(side_effect=RuntimeError("offline")))):
-            p = mock.patch(target, value)
-            p.start()
-            self.addCleanup(p.stop)
-        self.root = self.repo()
-        self.add("a", cwd=self.root, repo_root=self.root, topic="Work")
-        self.srv = server.Server(idle=30, first_idle=30, poll=0.1, clock=lambda: self.now)
-        threading.Thread(target=self.srv.run, daemon=True).start()
-        self.addCleanup(self.srv.stop)
-
-    def post(self, body):
-        req = urllib.request.Request("http://127.0.0.1:%d/api" % self.srv.port, data=json.dumps(body).encode(),
-                                     headers={"X-Cs-Key": self.srv.key})
-        try:
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return r.status, json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            with e:
-                return e.code, json.loads(e.read() or b"{}")
-
-    def wait(self, ready):
-        deadline = time.time() + 8
-        while time.time() < deadline:
-            data = self.srv.payload()
-            shown = data.get("cards", {}).get(self.root)
-            if shown is not None and ready(shown):
-                return shown
-            self.srv.wake.set()
-            time.sleep(0.05)
-        self.fail("card not ready: %r" % self.srv.payload().get("cards"))
-
-    def runs(self):
-        return (self.tmp / "count").read_text().count("x") if (self.tmp / "count").exists() else 0
-
-    def counting(self):
-        self.provider(self.root, "open(%r, 'a').write('x')\nsys.stdout.buffer.write(open(%r, 'rb').read())"
-                      % (str(self.tmp / "count"), str(FIXTURE)))
-
-    def test_projects_are_listed_and_selecting_one_shows_its_card(self):
-        self.provider(self.root)
-        self.wait_projects()
-        self.assertEqual(self.post({"action": "card", "project": self.root})[0], 200)
-        shown = self.wait(lambda c: c["sections"])
-        self.assertEqual(shown["sections"][0]["title"], "In flight")
-        self.assertEqual(shown["actions"][0]["label"], "Talk it through")
-        self.assertIn("claude", shown["actions"][0]["command"])
-        self.assertTrue(shown["since"])
-        self.post({"action": "done", "id": "a"})
-        self.wait(lambda c: c["sections"][-1]["title"] == "Closed topics")
-
-    def wait_projects(self):
-        self.srv.update()
-        self.assertEqual(self.srv.payload()["projects"], [{"id": self.root, "name": "demo"}])
-
-    def test_a_project_with_only_closed_topics_stays_in_the_selector(self):
-        self.post({"action": "done", "id": "a"})
-        self.wait_projects()
-        self.assertEqual([t["closed"] for t in self.srv.payload()["topics"]], [True])
-
-    def test_the_provider_runs_at_most_once_a_minute_and_mark_seen_runs_it_again(self):
-        self.counting()
-        self.post({"action": "card", "project": self.root})
-        first = self.wait(lambda c: not c["loading"])
-        self.now += 30
-        self.post({"action": "card", "project": self.root})
-        time.sleep(0.5)
-        self.assertEqual(self.runs(), 1)
-        self.now += 31
-        self.post({"action": "card", "project": self.root})
-        self.wait(lambda c: not c["loading"] and self.runs() == 2)
-        self.post({"action": "seen", "project": self.root})
-        self.wait(lambda c: not c["loading"] and c["since"] != first["since"] and self.runs() == 3)
-
-    def test_a_slow_provider_does_not_block_and_a_failure_is_one_line(self):
-        self.provider(self.root, "import time; time.sleep(1.5); sys.exit(2)")
-        started = time.time()
-        self.post({"action": "card", "project": self.root})
-        self.post({"action": "add", "text": "while it runs"})
-        self.assertLess(time.time() - started, 1.2)
-        shown = self.wait(lambda c: c["error"])
-        self.assertEqual((shown["error"], shown["sections"], shown["actions"]), ("exit code 2", [], []))
-
-    def test_no_provider_is_no_card(self):
-        self.assertEqual(self.post({"action": "card", "project": self.root})[0], 200)
-        self.srv.update()
-        self.assertEqual(self.srv.payload()["cards"], {})
-
-    def test_an_action_opens_the_prompt_in_the_main_checkout(self):
-        self.provider(self.root)
-        self.post({"action": "card", "project": self.root})
-        self.wait(lambda c: c["actions"])
-        with mock.patch("cs_tool.opener.platform", return_value="windows"):
-            code, body = self.post({"action": "card_action", "project": self.root, "index": 0})
-        self.assertEqual((code, body["ok"]), (200, True))
-        self.assertEqual(opener.new_terminal.call_args[0][0],
-                         {"cwd": self.root, "repo_root": self.root, "prompt": "/notion-dev:status"})
-
-    def test_bad_card_requests(self):
-        self.provider(self.root)
-        self.post({"action": "card", "project": self.root})
-        self.wait(lambda c: c["actions"])
-        for body in ({"action": "card_action", "project": self.root, "index": 1},
-                     {"action": "card_action", "project": self.root, "index": -1},
-                     {"action": "card_action", "project": self.root, "index": True},
-                     {"action": "card_action", "project": self.root, "index": "0"},
-                     {"action": "card_action", "project": self.root},
-                     {"action": "card", "project": str(self.tmp)},
-                     {"action": "seen", "project": 4},
-                     {"action": "add", "text": "x", "due": "soon"},
-                     {"action": "add", "text": "x", "project": str(self.tmp)}):
-            self.assertEqual(self.post(body)[0], 400, body)
-        self.assertFalse(opener.new_terminal.called)
-
-    def test_add_note_with_due_and_project(self):
-        code, _ = self.post({"action": "add", "text": "later", "due": "2099-01-01", "project": self.root})
-        self.assertEqual(code, 200)
-        rec = next(r for r in store.all_records()[0] if r["kind"] == "note")
-        self.assertEqual((rec["due"], rec["project"]), ("2099-01-01", self.root))

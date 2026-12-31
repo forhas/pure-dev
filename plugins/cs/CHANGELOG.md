@@ -2,6 +2,27 @@
 
 Newest first.
 
+## 2.0.0
+
+- **The window shows matters instead of a list of sessions.** A matter holds everything that serves one
+  outcome, with its state, whose move it is and one next step. An overview opens first; the plan shows
+  every open ticket under its epic.
+- **A review sorts the project**: which session to continue in, which can close, and what a closing
+  session must hand over. It runs only when something changed. `cs` drops every
+  proposal that points to no real fact. In a notion-dev project it reads the project's mail or Slack,
+  unsent drafts included, and **sends those texts to Claude under your account** (README, Data and privacy).
+- **Copy and close** gives the details of a closing session to the one you continue in, with your next
+  prompt there.
+- **Fixes to approve**: tickets, epics, stopped runs and knowledge that no longer match what happened. One
+  session applies what you ticked.
+- **Start** a ticket, **finish** a stopped run and **read a draft** from the window. Start and Finish ask
+  first, and closing can be undone.
+- Notes can be edited, and a session's title or next step stays yours across reviews.
+- **Removed**: the project card in the window and its **Mark seen** button. `cs card` still prints it.
+
+The window needs notion-dev 4.2.0 for tickets, mail and runs. With an older one it says so and sorts
+sessions and notes only.
+
 ## 1.1.0
 
 - **`cs` records its own failures** in `~/.claude/cs/issues.md`, one section per signature: hook,

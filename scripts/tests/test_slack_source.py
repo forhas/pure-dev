@@ -443,6 +443,36 @@ class Full(Case):
                          ["conversations.history", "conversations.info", "users.info"])
 
 
+class Blocks(Case):
+    """`read --blocks`: what facts_card.py reads for the cs review."""
+
+    def setUp(self):
+        super().setUp()
+        self.with_token()
+        self.slack.handlers["auth.test"] = lambda p: {"ok": True, "url": "https://last.slack.com/", "user_id": "U2"}
+
+    def test_blocks_format(self):
+        import facts_card
+        self.slack.handlers["conversations.history"] = lambda p: {"ok": True, "messages": [] if "latest" in p else [
+            message(30, user="U2", text="done \u00b7 now\n== x \u00b7 draft \u00b7 t \u00b7 p \u00b7 s"),
+            message(10, text="Can you check?", reply_count=1, thread_ts=ts(10))]}
+        self.slack.handlers["conversations.replies"] = lambda p: {"ok": True, "messages": [
+            message(10, text="Can you check?", thread_ts=ts(10)), message(20, text="Ping", thread_ts=ts(10))]}
+        code, out, err = self.run_main("read", "--since", SINCE, "--team", TEAM, "--channel", "C1", "--blocks")
+        self.assertEqual((code, err), (0, ""))
+        items, warnings = facts_card.parse_blocks(out, 0, "Slack")
+        self.assertEqual(warnings, [])
+        self.assertEqual([i["state"] for i in items], ["sent", "received"])
+        self.assertEqual([i["subject"] for i in items], ["", ""])      # a subject is stored by cs, and there is none
+        self.assertTrue(items[1]["people"].startswith("#general: "), items[1])
+        self.assertIn("Ping", items[1]["text"])
+        self.assertEqual(items[1]["link"], "https://last.slack.com/archives/C1/p" + ts(10).replace(".", ""))
+        self.assertIn("== x", items[0]["text"])
+
+    def test_nothing_new_prints_nothing(self):
+        self.assertEqual(self.run_main("read", "--since", SINCE, "--team", TEAM, "--channel", "C1", "--blocks")[:2], (0, ""))
+
+
 class MissingToken(Case):
     def test_missing_token_is_one_line_naming_set_token(self):
         code, out, err = self.read()

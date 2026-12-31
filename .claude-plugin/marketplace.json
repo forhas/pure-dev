@@ -17,7 +17,7 @@
     {
       "name": "cs",
       "source": "./plugins/cs",
-      "description": "One list of the open topics across your Claude Code sessions: what each waits on, what you do next, and how to get back into it."
+      "description": "A window that sorts your Claude Code sessions into matters: what is your move, what waits for whom, which session to continue in and which can close."
     }
   ]
 }

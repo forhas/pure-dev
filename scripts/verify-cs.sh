@@ -68,6 +68,12 @@ assert_present "the window reports its own script errors" "$CS/cs_tool/ui.html" 
 assert_present "the harvest always reads this machine's \`~/.claude/cs/issues.md\`" .claude/skills/feedback-harvest/SKILL.md 1 \
   "$(total_lines .claude/skills/feedback-harvest/SKILL.md)" '[*][*]This machine.s `~/[.]claude/cs/issues[.]md` is always a source[*][*]'
 
+echo "== the review =="
+UI=$CS/cs_tool/ui.html
+assert_present "the Claude call of a review gets no \`--tools\`" "$CS/cs_tool/summarize.py" 1 "$(total_lines "$CS/cs_tool/summarize.py")" '"--tools", ""'
+assert_absent "the window never turns text into markup (\`innerHTML\`)" "$UI" 1 "$(total_lines "$UI")" 'innerHTML|insertAdjacentHTML|document[.]write'
+assert_present "the README says that unsent drafts go to Claude" "$CS/README.md" 1 "$(total_lines "$CS/README.md")" 'unsent drafts included[*][*]'
+
 echo "== the hook wrapper, executed =="
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

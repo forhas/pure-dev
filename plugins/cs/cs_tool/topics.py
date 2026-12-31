@@ -79,6 +79,7 @@ def view(rec, states, today=None) -> dict:
         "folder": rec["cwd"], "updated": rec["updated"],
         "runtime": live["state"] if live else ("unknown" if states is None else "stopped"),
         "manual_action": bool(rec["manual_next"]), "manual_status": bool(rec["manual_status"]),
+        "carry": [{"title": c.get("title", ""), "facts": c.get("facts", [])} for c in rec["carry"]],
         "command": opener.manual_command(rec),
     }
 

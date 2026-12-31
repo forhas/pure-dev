@@ -54,17 +54,27 @@ def _prompt(sid, payload):
         store.update(sid, close)
         return DONE_REPLY
     facts = _facts(payload)
+    carried = []
 
     def add(rec):
         rec = rec or store.new_record(sid)
         rec.update(facts)
+        carried[:], rec["carry"] = rec["carry"], []
         rec["state"] = "open"
         rec["first_prompt"] = rec["first_prompt"] or text[:500]
         store.add_turn(rec, "user", text)
         return rec
 
     store.update(sid, add)
-    return ""
+    return _carry(carried)
+
+
+def _carry(entries) -> str:
+    """The details of sessions the owner closed in favour of this one, for this prompt only."""
+    parts = ['The developer closed the session "%s" and goes on here. It knew:\n%s' % (
+        e["title"], "\n".join("- " + f for f in e["facts"])) for e in entries if e.get("facts")]
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                                              "\n\n".join(parts)}}) if parts else ""
 
 
 def _stop(sid, payload):

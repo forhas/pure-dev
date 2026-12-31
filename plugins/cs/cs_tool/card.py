@@ -47,42 +47,62 @@ def run_provider(root, since):
 def _run_provider(root, since):
     if not has_provider(root):
         return None
+    argv, problem = command(root, "argv")
+    if problem:
+        return {"error": problem}
+    result, _, problem = execute(root, argv + ["--since", since, "--root", str(root)], TIMEOUT)
+    if problem:
+        return {"error": problem}
+    if not isinstance(result, dict) or result.get("version") != 1:
+        return {"error": "unsupported card version"}
+    return result if _renderable(result) else {"error": "invalid card"}
+
+
+def command(root, key):
+    """(argv, problem): the command the provider file names under key. (None, None) if it names none."""
     if _linked(root):
-        return {"error": "card-provider.json path contains a symlink"}
+        return None, "card-provider.json path contains a symlink"
     if _tracked(root):      # it names a program to run: only one written on this machine counts
-        return {"error": "card-provider.json is tracked by git"}
+        return None, "card-provider.json is tracked by git"
     try:
         info = json.loads((Path(root) / PROVIDER).read_text(encoding="utf-8-sig"))
-        argv = info["argv"]
-        if info["version"] != 1 or not (isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)):
+        if info["version"] != 1:
+            raise ValueError
+        if key != "argv" and key not in info:
+            return None, None
+        argv = info[key]
+        if not (isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError):
-        return {"error": "bad card-provider.json"}
+        return None, "bad card-provider.json"
     if any(a.endswith(".py") and not os.path.exists(os.path.join(str(root), a)) for a in argv):
-        return {"error": "the provider's plugin version is gone; start a Claude Code session in %s to republish it"
-                         % projects.name(str(root))}
+        return None, ("the provider's plugin version is gone; start a Claude Code session in %s to republish it"
+                      % projects.name(str(root)))
+    return argv, None
+
+
+def execute(root, argv, timeout):
+    """(parsed JSON, kind of problem, problem). The problem may quote the command's last error line; the kind
+    never does."""
     # Files, not pipes: a grandchild that holds a pipe open must not outlast the timeout.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            code = subprocess.run(argv + ["--since", since, "--root", str(root)], stdin=subprocess.DEVNULL,
-                                  stdout=out, stderr=err, cwd=str(root), env=opener.clean_env(),
-                                  timeout=TIMEOUT, creationflags=opener.NO_WINDOW).returncode
+            code = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=str(root),
+                                  env=opener.clean_env(), timeout=timeout,
+                                  creationflags=opener.NO_WINDOW).returncode
         except subprocess.TimeoutExpired:
-            return {"error": "timed out after %s s" % TIMEOUT}
+            return None, "timeout", "timed out after %s s" % timeout
         except (OSError, ValueError) as e:
-            return {"error": "did not start (%s)" % e}
+            return None, "not-started", "did not start (%s)" % e
         out.seek(0)
         err.seek(0)
         if code:
             lines = err.read().decode("utf-8", "replace").strip().splitlines()
-            return {"error": "exit code %s%s" % (code, ": " + lines[-1][:200] if lines else "")}
+            return None, "exit-code", "exit code %s%s" % (code, ": " + lines[-1][:200] if lines else "")
         try:
-            result = json.loads(out.read().decode("utf-8"))
+            return json.loads(out.read().decode("utf-8")), None, None
         except ValueError:
-            return {"error": "invalid JSON"}
-    if not isinstance(result, dict) or result.get("version") != 1:
-        return {"error": "unsupported card version"}
-    return result if _renderable(result) else {"error": "invalid card"}
+            return None, "invalid-json", "invalid JSON"
 
 
 def _renderable(result) -> bool:

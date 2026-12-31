@@ -7,15 +7,17 @@ what each topic is, who it waits on, what you do next, and one click to go back 
 cs ui
 ```
 
-opens a window with three groups: **Needs you**, **Waiting for someone else** and **Nothing left to do**.
-Each topic shows one short next action. Select it for the details. **Open** takes you into the session.
-`cs` prints the same groups in the terminal.
+opens a window with one project at a time. It does not list sessions. It lists **matters**: a
+matter is one outcome with everything that serves it, such as its sessions, notes, mails, ticket and
+pull requests. For each one you see where it stands, whose move it is and the one next step.
 
-Pick a project at the top to see only its topics. For a project set up with
-[notion-dev](../notion-dev/), its **project card** shows above them: what is in flight, what each
-epic does next, open tickets, what was done and what came in by mail or Slack since your last look.
+`cs` finds out by itself which sessions belong together, which can be closed and which tickets are
+out of step. It proposes, you approve. **Nothing is closed, sent or changed until you say so.**
 
-A topic stays on the list until **you** close it.
+`cs` alone prints your open sessions and notes in the terminal.
+
+For a project set up with [notion-dev](../notion-dev/), the window also knows its tickets, epics,
+pull requests, and its mail or Slack. Without it, `cs` sorts your sessions and notes only.
 
 ## Requirements
 
@@ -73,20 +75,47 @@ Restart open Claude Code sessions afterwards. Then you may delete the old clone,
 
 ## The window
 
-| You see | Meaning |
-|---|---|
-| Group | What the work waits for: you, someone else, or nothing |
-| Pulsing green dot | Claude is working in this session now |
-| Solid green dot | The session is open in a terminal |
-| Hollow dot | The session is not running |
+The left side lists the project's matters; the right side shows the one you select.
 
-- **Open** brings the session's terminal to the front. If the session is not running, it opens a new
-  terminal in the right folder and resumes it. It never starts a second copy of a running session.
-- **Open manually** (folded, in the details) has the complete command to paste into a terminal, for when
-  Open does not work. Use it only if the session is not running, or you get a second copy.
-- **Done** closes a topic. The message at the bottom has Undo for a few seconds; "Show closed" has Reopen.
-- **Edit next action** and **Change status** replace Claude's text with yours until you remove it.
-- **Add note** adds a topic with no session, with an optional due date and project.
+| On the left | What it holds |
+|---|---|
+| **Overview** | One sentence on where the project stands, your moves, and what was done since your last look |
+| **Your move** | Matters you can act on now |
+| **Waiting for** a name | Matters that wait for that person |
+| **Parked** | Matters put off on purpose |
+| **Fixes to approve** | Sessions and notes to close, and tickets, epics, runs and knowledge that no longer match what happened |
+| **Plan** | Every open ticket under its epic, and those without one |
+| **Closed** | Sessions and notes you closed, with **Reopen** |
+
+In a matter:
+
+- **The next step** has one button: read a draft, open the session, open the pull request, start the
+  ticket or finish a stopped run. **Edit** replaces the text, or whose move it is, with your own
+  words. A review keeps them.
+- **Read draft** shows an unsent mail as it is now. `cs` never sends mail.
+- **Continue in this session** is the one to go on in. **Also open** stays as it is.
+- **Sessions you can close** have nothing left to do. If one knows something that the session you
+  continue in lacks, the button is **Copy and close**: it shows what it copies, and Claude gets those
+  details with your next prompt there. Until then they are listed under that session.
+- **Why?** lists the mails, tickets and sessions a statement rests on, with dates.
+- Select a session's name for its details, its folder, **Edit next action**, **Change status**, **Move
+  to another matter**, and **Open manually** with the command to paste.
+- The dot pulses green while Claude works in the session, is solid green when it is open in a terminal,
+  and hollow when it is not running.
+
+**Closing** a session keeps its transcript. The message at the bottom has Undo for a few seconds.
+
+**Fixes.** Untick what you disagree with, then **Apply**. Sessions and notes close at once. For the
+rest one Claude session opens and applies them (`/notion-dev:align`). It checks each fix again first;
+one that no longer fits comes back with the reason. **Not this** removes a proposal until its facts change.
+
+**Start** on a ticket first says what it does. It opens a Claude Code session that builds the ticket,
+opens a pull request, has it reviewed and merges it. A ticket that cannot start says why.
+
+**Open** brings the session's terminal to the front. If the session is not running, it opens a new
+terminal in the right folder and resumes it. It never starts a second copy of a running session.
+
+**Talk it through** opens a session that goes through the project with you.
 
 The window uses Chrome or Edge without tabs. A small server runs on your computer while the window is
 open and stops about 15 seconds after you close it.
@@ -100,30 +129,32 @@ open and stops about 15 seconds after you close it.
 With Windows Terminal, Open brings its window to the front but cannot select the tab. From WSL it finds a
 session only if its tab is the selected one.
 
-## Projects and the project card
+## The review
 
-The selector at the top lists **All projects** and each project your topics belong to. A project
-is the main checkout of a topic's folder, so a ticket worktree counts as its repo.
+A **review** is a Claude call (Sonnet, no tools) that sorts the project from the facts `cs` collected.
+`cs` then checks what the answer proposes: a verdict or fix that points to no real fact is dropped, a
+next step that does keeps its text but gets no button, a session that is working now is never offered
+for closing, and an unsent draft alone never closes a session or changes a ticket. The describing
+sentences are Claude's own and are not checked; the evidence under each matter shows what they rest
+on.
 
-When a repo publishes a card (notion-dev does, from `/notion-dev:init` on), picking the project
-shows the card above its topics. `cs` runs the repo's card program, renders what it prints and
-knows nothing else about it. The window runs the program at most once a minute per project
-(`cs card` runs it every time), with a 20 second limit, and costs no tokens. If it fails, the card says `card unavailable: <reason>` and the topics
-show as usual. A repo without a card just shows its topics.
+- It runs when you open the project and something changed, at most every 30 minutes. **Refresh** runs it
+  at once if something changed. If nothing did, nothing is sent.
+- Between reviews the window still updates by itself; the top line says how many things changed since.
+- If a review fails, the last one stays and a line says why.
+- A very large project does not fit into one review. The oldest work is left out, and a line says what.
+- It takes about half a minute. For each session whose details should move to another one, the review
+  makes one more call that reads that session. Clicking **Copy and close** makes none.
 
-`cs` adds two sections of its own: **Due** (this project's notes due within 7 days) and **Closed
-topics** (closed since your last look). The notion-dev README says what the other sections show
-and where they come from.
+A project is the main checkout of a session's folder, so a ticket worktree counts as its repo. The
+selector at the top also has **All projects** and **No project**. "Since your last look" stays fixed
+while you read; opening the project again after more than two hours away starts a new visit.
 
-- **Since your last look.** The card header says "since <date>". That date stays fixed while you
-  read, so nothing disappears under you. Picking the project again after more than two hours away
-  starts a new visit. **Mark seen** starts one now. The first visit looks back 7 days.
-- **Talk it through** (or any other button the card offers) opens a new terminal in the project's
-  main checkout running `claude "/notion-dev:status"`: a normal session that starts from the same
-  card. Where Open is not supported, it shows the command to paste instead.
+## The project card in the terminal
 
-`cs card` prints the card of the project of the current folder; `cs card <project>` any known
-project. It uses the same visit as the window.
+`cs card` prints a short summary of the current folder's project: what is in flight, each epic's next
+ticket, what came in, and your notes due within 7 days. `cs card <project>` does it for any known
+project. It asks Claude nothing. The notion-dev README says where each section comes from.
 
 ## Notes and reminders
 
@@ -136,10 +167,11 @@ cs add "renew the certificate" --due 2027-02-01 --project BTC-Gateway
 
 - With no `--project`, the note belongs to the project of the current folder (none outside a repo).
   `--project` takes the name of a project `cs` already lists.
-- Before its due date it sits under **Waiting** with its date. On the day it moves to **Needs
-  you**, marked due, and later overdue.
-- It shows in that project's card under **Due** from 7 days before.
-- Close it with **Done** or `cs done <n>`.
+- In the terminal list it sits under **Waiting** until its date, then under **Needs you**, marked due,
+  and later overdue.
+- In the window it belongs to a matter. From 7 days before its date the matter shows the date, and on
+  the day the matter becomes your move.
+- Close it with **Done** in the window or `cs done <n>`.
 
 ## Daily use
 
@@ -174,7 +206,7 @@ close it.
 
 1. The hooks save your prompts and Claude's replies for each session to a small JSON file. This
    uses no tokens. Nothing depends on a clean shutdown.
-2. When you run `cs`, or when the window opens or gets focus, it asks Haiku to update the status, next
+2. When you run `cs`, or when the window opens, gets focus or reviews a project, it asks Haiku to update the status, next
    action and details of sessions that changed. Sessions where Claude still works are skipped. The call runs without your project context (about 1,000 input tokens plus the new
    turns, per changed session). It adds nothing to your sessions.
 3. If that call fails or takes more than 45 seconds, the list still prints and the saved turns are used next time.
@@ -182,8 +214,8 @@ close it.
 
 ## What is not listed
 
-- Background sessions (`claude --bg`) and headless runs (`claude -p`, Agent SDK). A notion-dev
-  project's card shows its background epic runs under **In flight**.
+- Background sessions (`claude --bg`) and headless runs (`claude -p`, Agent SDK). `cs card` shows a
+  notion-dev project's background epic runs under **In flight**.
 - Subagents.
 - A session with no prompt from you (for example, only `/config`).
 - Cloud sessions and sessions on other machines.
@@ -203,12 +235,20 @@ known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. T
   transcripts do.
 - Each record keeps at most 16,000 characters of text since the last summary.
 - Summaries send that text to Claude, under the account you are signed in with.
+- **A review sends the project's facts to Claude, under the same account**: session summaries, notes,
+  tickets, epic plans, pull requests, and the texts of the last 30 days from the project's mail or Slack
+  source, **unsent drafts included**. A source without a `review` command sends the lines its `read`
+  command prints. For a session whose details should move to another one, it also sends that session's
+  transcript, at most the newest 60,000 characters. To keep a source out, remove it from the project's `.claude/notion-dev.config.json`.
+- Mail and chat texts are not kept on disk (they pass through a temporary file that is deleted at
+  once). `cs` keeps only the review's own sentences to disk, and for each
+  message it cites the date, the names and the subject.
 - The window's server accepts connections only from your own computer and needs a random key that
   changes at every start.
-- A project card runs the program named in that repo's `.claude/notion-dev/card-provider.json`,
+- The window and `cs card` run the programs named in that repo's `.claude/notion-dev/card-provider.json`,
   from the repo's folder and never through a shell. The window runs it only for projects your
   records belong to. A `card-provider.json` that git tracks is refused: only one written on your
-  machine can name a program.
+  machine can name one.
 - `cleanupPeriodDays` controls how long Claude Code keeps transcripts. A topic can only be resumed
   while its transcript exists. Do not lower this value.
 
@@ -234,7 +274,7 @@ keeps your records and `cleanupPeriodDays`. Delete `~/.claude/cs` to remove the 
 |---|---|
 | Something failed or looks wrong | `cs issues`; add what you saw with `/cs:report`. |
 | A session does not appear | `~/.claude/cs/errors.log`; `/hooks` inside Claude Code shows the cs hooks. Run `cs import`. |
-| Open does nothing useful | Expand the topic and use "Open manually". |
+| Open does nothing useful | Select the session's name and use "Open manually". |
 | The window does not open | `cs ui` prints an address if it finds no Chrome or Edge. See `~/.claude/cs/errors.log`. |
 | `cs` not found | Run `/cs:setup`. Check `~/.local/bin` is on `PATH`; open a new terminal. |
 | `cs install` says to run `/cs:setup` | `cs` is a plugin now. Run `/cs:setup` inside Claude Code. |
@@ -242,8 +282,10 @@ keeps your records and `cleanupPeriodDays`. Delete `~/.claude/cs` to remove the 
 | PowerShell blocks `cs.ps1` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `/done` got a reply from Claude | The hook did not run: it needs Python 3.10+ as `python3`, `python` or `py -3`. Use `cs done <n>`. |
 | `/hooks` lists the cs hooks twice | A standalone install's hooks are still in `~/.claude/settings.json`. Run `/cs:setup`. |
-| `card unavailable: …` | The reason names it. In that repo, run `/notion-dev:init` again, or start a session there once (it rewrites the card's pointer). |
-| No card for a notion-dev project | The repo needs `/notion-dev:init` from notion-dev 4.0.0 or later. |
+| `card unavailable: …`, or "Tickets, mail and runs could not be read" | The reason names it. In that repo, run `/notion-dev:init` again, or start a session there once (it rewrites the card's pointer). |
+| "This project's notion-dev is too old" | The window needs notion-dev 4.2.0 or later. Update it, then start a session in that repo once. |
+| "… does not say what was sent and what is still a draft" | The project's source has no `review` command. See [Sources](../notion-dev/README.md#sources). |
+| A review put a session under the wrong matter | **Move to another matter** in the session's details. Reviews keep it there. |
 | `warning: damaged record skipped` | Delete that file, then run `cs import`. |
 | `cs ui` in WSL: `Exec format error: '…chrome.exe'` | WSL cannot start Windows programs. See [Windows programs do not start from WSL](#windows-programs-do-not-start-from-wsl). |
 
@@ -299,4 +341,4 @@ From `plugins/cs`:
 python -m unittest discover -s tests
 ```
 
-The repository's `scripts/verify-cs.sh` runs the same suite. Design and plans: `docs/superpowers/`.
+`python -m tests.demo` serves the window with invented data. The repository's `scripts/verify-cs.sh` runs the same suite. Design and plans: `docs/superpowers/`.

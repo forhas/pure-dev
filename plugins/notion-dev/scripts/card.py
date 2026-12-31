@@ -171,7 +171,7 @@ def worktree_items(root, markers):
         if marker and marker.get("state") in ("running", "stopped"):
             continue                    # its ticket-run item already reports it
         item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") == "complete":
+        if marker and marker.get("state") in ("complete", "dismissed"):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
                         note="merged; worktree left behind")
         else:
@@ -678,14 +678,15 @@ def publish(root):
     # An existing file is one executable (a Windows path may hold spaces); else words, `py -3`.
     words = [python] if os.path.isfile(python) else python.split()
     argv = [slashed(word) for word in words + [os.path.abspath(__file__)]]
+    facts = argv[:-1] + [slashed(Path(os.path.abspath(__file__)).with_name("facts_card.py"))]
     pointer = root / ".claude" / "notion-dev" / "card-provider.json"
     current = read_object(pointer) or {}
-    if current.get("version") == 1 and current.get("argv") == argv:
+    if current.get("version") == 1 and current.get("argv") == argv and current.get("facts") == facts:
         return
     from runtime import atomic_json          # lazy: the card itself needs neither
     from workflow import local_dir
     local_dir(root)                          # creates the self-ignoring directory
-    atomic_json(pointer, {"version": 1, "argv": argv,
+    atomic_json(pointer, {"version": 1, "argv": argv, "facts": facts,
                           "written": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
 
 

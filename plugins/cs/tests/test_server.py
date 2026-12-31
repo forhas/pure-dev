@@ -56,14 +56,14 @@ class ServerTest(HomeCase):
         self.assertEqual(self.status_of("/events?k=wrong"), 403)
         self.assertEqual(self.status_of("/?k=" + self.srv.key), 200)
         self.assertEqual(self.status_of("/?k=" + self.srv.key, {"Host": "evil.example"}), 403)
-        self.assertEqual(self.post({"action": "done", "id": "a"}, key="wrong")[0], 403)
-        self.assertEqual(self.post({"action": "done", "id": "a"}, headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.post({"action": "close", "ids": ["a"]}, key="wrong")[0], 403)
+        self.assertEqual(self.post({"action": "close", "ids": ["a"]}, headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(store.load("a")["state"], "open")
 
-    def test_done_many_and_reopen(self):
+    def test_close_many_and_reopen(self):
         self.add("a")
         self.add("b")
-        self.assertEqual(self.post({"action": "done", "ids": ["a", "b"]})[0], 200)
+        self.assertEqual(self.post({"action": "close", "ids": ["a", "b"]})[0], 200)
         self.assertEqual([store.load(i)["state"] for i in "ab"], ["done", "done"])
         self.post({"action": "reopen", "ids": ["a"]})
         self.assertEqual([store.load(i)["state"] for i in "ab"], ["open", "done"])
@@ -81,7 +81,7 @@ class ServerTest(HomeCase):
 
     def test_bad_requests(self):
         self.add("a")
-        for body in ({"action": "run"}, {"action": "done", "id": "../x"}, {"action": "done", "id": "missing"},
+        for body in ({"action": "run"}, {"action": "close", "ids": ["../x"]}, {"action": "close", "ids": ["missing"]},
                      {"action": "status", "id": "a", "status": "x"}, {"action": "next", "id": "a", "text": 5},
                      {"action": "add", "text": " "}, [1]):
             self.assertEqual(self.post(body)[0], 400, body)
@@ -167,6 +167,18 @@ class ServerTest(HomeCase):
         self.thread.join(8)
         self.assertFalse(self.thread.is_alive())
         self.assertFalse((store.home() / "ui.json").exists())
+
+    def test_the_server_waits_for_a_running_review(self):
+        srv = server.Server(idle=0, first_idle=0, poll=0.05)
+        srv.pages.entries["/x"] = {"state": "reviewing", "facts": None, "at": None, "asked": False, "judge": True, "since": "2026-01-01T00:00:00Z"}
+        with mock.patch.object(srv.pages, "views", lambda *_: {}):
+            thread = threading.Thread(target=srv.run, daemon=True)
+            thread.start()
+            thread.join(0.6)
+            self.assertTrue(thread.is_alive())
+            srv.pages.entries["/x"]["state"] = "idle"
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
 
     def test_failed_refresh_shows_a_warning_and_keeps_topics(self):
         self.add("a", topic="First", turns=[{"seq": 1, "role": "user", "text": "x"}], seq=1)

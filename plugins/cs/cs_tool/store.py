@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -17,6 +18,11 @@ SETUP_COMMAND = re.compile(r"\s*/cs:setup(\s|$)")
 
 def home() -> Path:
     return Path(os.environ.get("CS_HOME") or Path.home() / ".claude" / "cs")
+
+
+def config_dir() -> Path:
+    """Claude Code's own folder."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def _sessions() -> Path:
@@ -35,7 +41,9 @@ def new_record(sid, kind="session"):
             "status": "", "person": "", "action": "", "later": [], "context": "", "refs": [],
             "manual_status": "", "manual_person": "",
             # A note's due date (YYYY-MM-DD) and project (main checkout). closed_at: when it was closed.
-            "due": "", "project": "", "closed_at": 0}
+            "due": "", "project": "", "closed_at": 0,
+            # Details of closed sessions that this one gets with its next prompt: {"from", "title", "facts"}.
+            "carry": []}
 
 
 def add_turn(rec, role, text):
@@ -123,7 +131,7 @@ def add_note(text, due=None, project=None):
 
 
 def write_json(path: Path, data):
-    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
+    tmp = path.with_name("%s.%d-%d.tmp" % (path.name, os.getpid(), threading.get_ident()))
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     _retry(lambda: os.replace(tmp, path))
 

@@ -26,16 +26,16 @@ the previous summary unless the new turns show they are done."""
 FIELDS = ("topic", "status", "person", "action", "later", "context", "refs")
 
 
-def run_claude(prompt: str) -> str:
+def run_claude(prompt: str, system=SYSTEM, model="haiku", timeout=60) -> str:
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("claude not found on PATH")
     env = dict(opener.clean_env(), CS_INTERNAL="1")
     p = subprocess.run(
-        [exe, "-p", "--model", "haiku", "--no-session-persistence", "--safe-mode", "--tools", "",
-         "--strict-mcp-config", "--system-prompt", SYSTEM, "--output-format", "json"],
+        [exe, "-p", "--model", model, "--no-session-persistence", "--safe-mode", "--tools", "",
+         "--strict-mcp-config", "--system-prompt", system, "--output-format", "json"],
         input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=store.home(), env=env, timeout=60,
+        cwd=store.home(), env=env, timeout=timeout,
         creationflags=opener.NO_WINDOW)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or p.stdout).strip()[:200] or "claude failed")

@@ -37,6 +37,7 @@ RESOLVE_SECONDS = 60             # `resolve` runs from /notion-dev:init, not fro
 PAGE = 200
 TEXT_LIMIT = 120
 FULL_DEADLINE_SECONDS = 60       # `read --full` is run by the report, outside the card's cap
+BLOCKS_DEADLINE_SECONDS = 50    # under the 60 s facts_card.py gives a source
 MESSAGE_LIMIT = 4000             # characters of one message in `--full`
 TOTAL_LIMIT = 25000              # all of `--full`: Claude Code cuts a command's output near 30,000
 NOTES_ROOM = 800                 # of that, kept for the `-- ` lines
@@ -402,15 +403,29 @@ def fitted(blocks, room):
     return out, 0, 0, trimmed
 
 
-def read_full(team, since, channels, dms, seconds, lookback):
+def as_block(channel, place, root, messages, link, oldest, names, me):
+    """(latest activity, text) of one thread in the source block format of `facts_card.parse_blocks`."""
+    flat = lambda value: " ".join(CONTROL.sub(" ", str(value)).split()).replace(" \u00b7 ", " - ")
+    people = ", ".join(dict.fromkeys(flat(named(names, lambda _, m=m: names.author(m), m.get("user") or "bot"))
+                                     for m in messages))
+    state = "sent" if me and messages[-1].get("user") == me else "received"
+    header = "== " + " \u00b7 ".join(["%s-%s" % (channel, root), state, moment(messages[-1]["ts"]),
+                                      "%s: %s" % (flat(place), people),
+                                      ""])        # a chat has no subject, and cs stores subjects: no text goes there
+    rows = [rendered(m, oldest, names, []) for m in messages]
+    return float(messages[-1]["ts"]), "\n".join([header] + (["link: " + link] if link else []) + rows)
+
+
+def read_full(team, since, channels, dms, seconds, lookback, as_blocks=False):
     deadline = time.monotonic() + seconds
     token = read_token(team)
     oldest = since.timestamp()
     start = oldest - lookback * 86400
     names = Names(token, deadline)
-    collected, incomplete, base = [], None, ""
+    collected, incomplete, base, me = [], None, "", ""
     try:
-        base = str(call("auth.test", {}, token, deadline).get("url") or "")
+        account = call("auth.test", {}, token, deadline)
+        base, me = str(account.get("url") or ""), str(account.get("user_id") or "")
         places = [(channel, None) for channel in channels] + dm_channels(dms, token, deadline)
         # Every place's period first, then old threads, so a timeout reaches those last.
         for channel, user in places:
@@ -433,8 +448,14 @@ def read_full(team, since, channels, dms, seconds, lookback):
             threads.setdefault(message.get("thread_ts") or message["ts"], []).append(message)
         for root, messages in threads.items():
             link = base and "%s/archives/%s/p%s" % (base.rstrip("/"), channel, root.replace(".", ""))
-            blocks.append(block(place, root, messages, link, oldest, names, cut))
+            blocks.append(as_block(channel, place, root, messages, link, oldest, names, me) if as_blocks
+                          else block(place, root, messages, link, oldest, names, cut))
     blocks.sort(key=lambda b: b[0], reverse=True)
+    if as_blocks:                               # facts_card.py applies the size limit over all sources
+        out = [text for _, text in blocks] + ([incomplete] if incomplete else [])
+        if out:
+            print("\n".join(out))
+        return
     out, left_blocks, left_messages, trimmed = fitted(blocks, TOTAL_LIMIT - NOTES_ROOM)
     shortened = sum(any(row in text for text in out) for row in cut)
     if shortened or trimmed:
@@ -517,6 +538,7 @@ def main(argv=None):
     reading.add_argument("--channel", action="append", default=[], help="channel id; repeatable")
     reading.add_argument("--dm", action="append", default=[], help="user id; repeatable")
     reading.add_argument("--full", action="store_true", help="whole messages by thread, for the report")
+    reading.add_argument("--blocks", action="store_true", help="whole threads in the format of a source's `review`")
     reading.add_argument("--lookback-days", type=int, default=LOOKBACK_DAYS,
                          help="with --full: how old a thread may be and still show new replies")
     reading.add_argument("--deadline", type=float, help="seconds for the whole read")
@@ -529,9 +551,10 @@ def main(argv=None):
     if args.command == "read" and not (args.channel or args.dm):
         parser.error("nothing to read: give --channel or --dm")
     try:
-        if args.command == "read" and args.full:
-            read_full(args.team, args.since, args.channel, args.dm, args.deadline or FULL_DEADLINE_SECONDS,
-                      args.lookback_days)
+        if args.command == "read" and (args.full or args.blocks):
+            read_full(args.team, args.since, args.channel, args.dm,
+                      args.deadline or (BLOCKS_DEADLINE_SECONDS if args.blocks else FULL_DEADLINE_SECONDS),
+                      args.lookback_days, args.blocks)
         elif args.command == "read":
             read(args.team, args.since, args.channel, args.dm, args.deadline or DEADLINE_SECONDS)
         elif args.command == "set-token":
