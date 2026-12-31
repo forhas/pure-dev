@@ -1,6 +1,6 @@
 # Phases — one ticket, a fresh session per phase
 
-`run-ticket.md` reads this file with `--phase build`, `finish-run.md` always.
+For a build (`--phase build`), and for every review and recording.
 
 ## Which sessions run a ticket
 
