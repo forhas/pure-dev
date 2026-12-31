@@ -1,6 +1,6 @@
 # One window for projects: tickets on GitHub, the Board, and four commands (design)
 
-Date: 2026-12-31. Status: draft, waiting for the owner's approval.
+Date: 2026-12-31. Status: approved by the owner 2026-12-31.
 Builds on `2026-12-31-cs-review-window-design.md` and `2026-12-27-project-card-design.md`. Where they disagree, this document wins.
 Reference mockup (invented data): `assets/2026-12-31-ticket-board-mockup.html`. Open it in a browser. Where it and this text differ, the text wins.
 
@@ -171,6 +171,7 @@ Left list: **Today**, **Board**, then the matters as now (Needs you, Waiting for
 ### Board
 
 1. **Where we stand.** One row per active epic: title, goal, progress ("9 of 14 done"), what is running, what is in the way, and one sentence from the last review. Epics not started are folded below.
+   **Other work** follows in the same block: every matter without a ticket, with its state, whose move it is and its next step. Work does not need an issue to be followed, and nothing asks the owner to make one.
 2. **Start next.** Tickets that can start, best first, each with the reason and Start.
 3. **In progress.** With its session, pull request, and Open session or Finish it.
 4. **To decide.** Accept, Accept into an epic, or Drop, on the row.
@@ -197,7 +198,7 @@ The overview sentence; the moves that need the owner; the first three of Start n
 ### The matters rule
 
 - Work that has a ticket or epic appears once, under that name. A ticket in an epic belongs to its epic's matter; a ticket without an epic is its own. Opening the matter opens the page above, with the matter's next step on top.
-- Loose things stay matters until they are finished. **Make it a ticket** opens `new` with the matter's text in a file; when the ticket exists, the matter's sessions and notes hang on it.
+- Work without a ticket is followed all the same: it stays a matter, in the left list, in Today when it needs the owner, and under Other work on the Board, until it is finished. **Make it a ticket** is offered, never required. It opens `new` with the matter's text in a file; when the ticket exists, the matter's sessions and notes hang on it.
 - The review is told the rule and judges one matter per epic **(call)**: if anything in it needs the owner, it is under Needs you with that step, and its text says who else is waited for. Code takes the title from the ticket and joins two matters with the same key; of two steps the owner typed, the newer stays and the other becomes a note.
 - "Move to" and notes per matter keep working, and a manual placement wins.
 
@@ -248,7 +249,7 @@ It joins the epic only when accepted, so it neither holds the epic open nor gets
    | Delivered, or any other finished status | Delivered or done, without a release |
    | Cancelled | Dropped |
    | In progress, with no run on this machine | Can start, with a note |
-   | Backlog and other open statuses | **Open question for the owner**: Can start, or To decide |
+   | Backlog and other open statuses | In an epic: Can start. Without an epic: To decide (the owner's decision) |
 
    All imported tickets are accepted unless they land in To decide. Goals and "Done when" lists come from the epic briefs.
 5. Uses GitHub's issue import call, which keeps the original dates. It was tested on 2026-12-31 and works, but GitHub does not document it. The fallback is normal creation at GitHub's limit of about 500 an hour, original dates in the text. `@names` and `#numbers` in old text are neutralized, so nobody is notified and nothing links by accident.
