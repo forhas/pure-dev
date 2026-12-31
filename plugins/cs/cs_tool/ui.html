@@ -675,7 +675,7 @@ $("add").addEventListener("click", () => { $("addform").hidden = false; $("addpr
 $("addcancel").addEventListener("click", () => { $("addform").hidden = true; });
 $("addform").addEventListener("submit", async e => { e.preventDefault(); if ($("addtext").value.trim() && (await api({action: "add", text: $("addtext").value, due: $("adddue").value, project: $("addproj").value})).ok) { $("addtext").value = ""; $("adddue").value = ""; $("addform").hidden = true; } });
 $("toast").lastElementChild.addEventListener("click", () => { $("toast").hidden = true; if (undo) undo(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (form) form = null; else if (ask) ask = null; else if (expanded) expanded = null; else return; draw(true); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("keys").open) { if (!$("addform").hidden) $("addform").hidden = true; else if (form) form = null; else if (ask) ask = null; else if (expanded) expanded = null; else return; draw(true); } });
 document.addEventListener("selectionchange", () => { if (pending && !form && !String(getSelection())) draw(); });
 document.addEventListener("visibilitychange", () => api({action: "visible", value: !document.hidden}));
 addEventListener("focus", refresh);

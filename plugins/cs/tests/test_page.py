@@ -102,6 +102,15 @@ await press("Edit"); document.activeElement = null; key("j", "KeyJ"); out.editin
         self.assertEqual((out["hebrew"], out["caps"], out["search"], out["editing"]),
                          ("Export timeouts", "Second payment provider", True, "Export timeouts"))
 
+    def test_escape_closes_the_note_form_and_only_the_open_key_list(self):
+        out = self.run_page("""
+const esc = () => listeners["doc-keydown"]({key: "Escape", target: {}, preventDefault() {}});
+$("addform").hidden = true; await $("add").on.click({}); out.open = !$("addform").hidden; $("addtext").value = "Call Dana"; esc();
+out.closed = $("addform").hidden; out.kept = $("addtext").value;
+await nav("Export timeouts"); await press("Edit"); $("keys").open = true; esc(); out.editing = buttons().includes("Cancel");
+$("keys").open = false; esc(); out.done = !buttons().includes("Cancel");""")
+        self.assertEqual(out, {"open": True, "closed": True, "kept": "Call Dana", "editing": True, "done": True})
+
     def test_buttons_say_what_they_do(self):
         out = self.run_page("""
 const tips = {}; const read = () => { for (const b of all(pane(), e => e.tag === "button" && /^(b|b p|link)$/.test(e.attrs.class))) tips[b.textContent] = b.attrs["data-tip"] || ""; };
