@@ -25,10 +25,14 @@ it selects, always with the whole shape; a real query must select these fields u
          comments{pageInfo nodes{databaseId author{login} editor{login}|null body createdAt updatedAt}}}
 
 A world also: `calls` (every argv), `writes` ([method, path, body] of every non-GET request that
-arrived, with the full path), `fail_next` = n (the next n calls fail before anything happens), `lose_reply` = k (the
+attempted, refused ones
+included, with the full path), `fail_next` = n (the next n calls fail before anything happens), `lose_reply` = k (the
 k-th write from now is made and its reply lost), `refuse(...)`, `signed_out`, `viewer`,
 `visibility`, `page_size`, `import_available`, `import_fails` (titles), `import_pending` (calls an
 import stays pending).
+
+Each call holds the world's lock from reading it to saving it, as GitHub takes changes one at a time.
+A bug in this file is answered as HTTP 418 "fake gh crashed: ...", which nothing else sends.
 """
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -38,6 +42,9 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
+import time
+import traceback
 from urllib.parse import parse_qsl, unquote, urlencode
 
 WORLD = "NOTION_DEV_FAKE_GITHUB_WORLD"
@@ -66,6 +73,7 @@ def new_state(repo):
             "clock": "2026-12-01T00:00:00Z", "signed_out": False, "fail_next": 0, "lose_reply": 0,
             "calls": [], "writes": [], "refusals": [], "collaborators": [repo.split("/")[0]],
             "issues": {}, "next_number": 1, "next_comment": 9000, "labels": {}, "milestones": {},
+            "next_milestone": 1,
             "refs": {"refs/heads/main": root},
             "commits": {root: {"message": "root", "tree": sha_of("tree"), "parents": []}},
             "imports": {}, "import_available": True, "import_fails": [], "import_pending": 1}
@@ -74,25 +82,46 @@ def new_state(repo):
 class World:
     def __init__(self, path, repo="dana/shop"):
         object.__setattr__(self, "path", Path(path))
-        if not self.path.exists():
-            self.save(new_state(repo))
+        with self.lock():
+            if not self.path.exists():
+                self.save(new_state(repo))
 
     def env(self):
         return {"NOTION_DEV_GH_FAKE": str(Path(__file__).resolve()), WORLD: str(self.path)}
 
     def load(self):
-        return json.loads(self.path.read_text(encoding="utf-8"))
+        return json.loads(patiently(lambda: self.path.read_text(encoding="utf-8")))
 
     def save(self, state):
-        temporary = self.path.with_name(self.path.name + ".tmp")
-        temporary.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(str(temporary), str(self.path))
+        handle, temporary = tempfile.mkstemp(dir=str(self.path.parent), suffix=".tmp")
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(state))
+        patiently(lambda: os.replace(temporary, str(self.path)))
+
+    @contextmanager
+    def lock(self):
+        name = str(self.path) + ".lock"
+        end = time.monotonic() + 30
+        while True:
+            try:
+                os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except (FileExistsError, PermissionError):  # Windows: the latter while it is being removed
+                if time.monotonic() > end:
+                    raise RuntimeError("fake gh: the world stayed locked: " + name)
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            os.remove(name)
 
     @contextmanager
     def edit(self):
-        state = self.load()
-        yield state
-        self.save(state)
+        """Not re-entrant: the helpers below must not be called inside it."""
+        with self.lock():
+            state = self.load()
+            yield state
+            self.save(state)
 
     def __getattr__(self, name):
         if name in PLAIN:
@@ -137,6 +166,28 @@ class World:
             comment = make_comment(world, world["issues"][str(number)], body, user)
             comment["editor"] = editor
             return comment["id"]
+
+
+def patiently(action):
+    """Windows refuses to replace or open a file for the instant another process holds it."""
+    for attempt in range(200):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == 199:
+                raise
+            time.sleep(0.01)
+
+
+def only(method, *allowed):
+    if method not in allowed:
+        raise Refuse(404, "Not Found")
+
+
+def need(body, field):
+    if body.get(field) in (None, ""):
+        raise Refuse(422, 'Invalid request.\n\n"%s" wasn\'t supplied.' % field)
+    return body[field]
 
 
 def now(world):
@@ -188,6 +239,13 @@ def check_text(title, body):
         raise Refuse(422, "Validation Failed: title is missing")
     if body and len(body) > BODY_LIMIT:
         raise Refuse(422, "Validation Failed: body is too long (maximum is %d characters)" % BODY_LIMIT)
+
+
+def check_state(body):
+    if body.get("state_reason") not in (None, "completed", "not_planned", "duplicate", "reopened"):
+        raise Refuse(422, "Please specify a valid state reason.")
+    if "state" in body and body["state"] not in ("open", "closed"):
+        raise Refuse(422, "Validation Failed: state is invalid")
 
 
 def milestone_number(world, value):
@@ -304,6 +362,7 @@ def issues_route(world, method, parts, query, body, headers):
             issue["milestone"] = milestone
             return 201, view(world, issue)
     if parts[:1] == ["comments"] and len(parts) == 2:
+        only(method, "GET", "PATCH", "DELETE")
         for issue in issues.values():
             for comment in issue["comments"]:
                 if str(comment["id"]) != parts[1]:
@@ -312,14 +371,16 @@ def issues_route(world, method, parts, query, body, headers):
                     issue["comments"].remove(comment)
                     return 204, None
                 if method == "PATCH":
-                    check_text(None, body.get("body"))
+                    check_text(None, need(body, "body"))
                     comment.update(body=body["body"], editor=world["viewer"], updated_at=now(world))
                 return 200, comment_view(comment)
         raise Refuse(404, "Not Found")
     issue = found(issues, parts[0] if parts else "")
     tail = parts[1:]
     if not tail:
+        only(method, "GET", "PATCH")
         if method == "PATCH":
+            check_state(body)
             check_text(body.get("title"), body.get("body"))
             if "milestone" in body:
                 issue["milestone"] = milestone_number(world, body["milestone"])
@@ -335,22 +396,22 @@ def issues_route(world, method, parts, query, body, headers):
             issue["updated_at"] = now(world)
         return 200, view(world, issue)
     if tail == ["comments"]:
+        only(method, "GET", "POST")
         if method == "POST":
-            check_text(None, body.get("body"))
-            if not body.get("body"):
-                raise Refuse(422, "Validation Failed: body is missing")
+            check_text(None, need(body, "body"))
             comment = make_comment(world, issue, body["body"], None)
             issue["updated_at"] = comment["created_at"]
             return 201, comment_view(comment)
         return 200, [comment_view(c) for c in issue["comments"]]
     if tail[0] == "labels":
-        if method == "DELETE" and len(tail) == 2:
+        only(method, *(("DELETE",) if len(tail) == 2 else ("GET", "POST", "PUT")))
+        if method == "DELETE":
             match = [name for name in issue["labels"] if name.lower() == tail[1].lower()]
             if not match:
                 raise Refuse(404, "Label does not exist")
             issue["labels"].remove(match[0])
-        elif method in ("POST", "PUT"):
-            set_labels(world, issue, (issue["labels"] if method == "POST" else []) + body["labels"])
+        elif method != "GET":
+            set_labels(world, issue, (issue["labels"] if method == "POST" else []) + need(body, "labels"))
         if method != "GET":
             issue["updated_at"] = now(world)
         return 200, [{"name": name} for name in issue["labels"]]
@@ -371,8 +432,7 @@ def sub_issues_route(world, method, issue, tail, body):
     if method == "POST" and tail == ["sub_issues"]:
         child = by_id(world, body.get("sub_issue_id"))
         if child["number"] in children:
-            raise Refuse(422, "An error occurred while adding the sub-issue to the parent issue. "
-                              "Issue may not contain duplicate sub-issues")
+            raise Refuse(422, "Sub issue may only have one parent")
         if reaches(world, child["number"], issue["number"], "sub_issues"):
             raise Refuse(422, "Sub issue may not create a circular dependency")
         if child["parent"] and not body.get("replace_parent"):
@@ -412,7 +472,7 @@ def blocked_route(world, method, issue, tail, body):
     if method == "POST" and not tail:
         blocker = by_id(world, body.get("issue_id"))["number"]
         if blocker in blockers:
-            raise Refuse(422, "Validation Failed: dependency already exists")
+            raise Refuse(422, "Target issue has already been taken")
         if reaches(world, blocker, issue["number"], "blocked_by"):
             raise Refuse(422, "Validation Failed: this would create a circular dependency")
         blockers.append(blocker)
@@ -432,12 +492,14 @@ def labels_route(world, method, parts, query, body, headers):
     if not parts:
         if method == "GET":
             return 200, [shape(name) for name in labels]
+        only(method, "GET", "POST")
         if method == "POST":
-            if body["name"].lower() in (name.lower() for name in labels):
+            if need(body, "name").lower() in (name.lower() for name in labels):
                 raise Refuse(422, "Validation Failed: already_exists")
             labels[body["name"]] = {"color": body.get("color", "ededed"), "description": body.get("description")}
             return 201, shape(body["name"])
-    name = parts[0] if parts else ""
+    only(method, "GET", "PATCH", "DELETE")
+    name = parts[0]
     found(labels, name)
     if method == "DELETE":
         del labels[name]
@@ -454,17 +516,20 @@ def milestones_route(world, method, parts, query, body, headers):
     milestones = world["milestones"]
     taken = lambda title: any(m["title"] == title for m in milestones.values())
     if not parts:
+        only(method, "GET", "POST")
         if method == "GET":
             state = query.get("state", "open")
             return 200, [m for m in milestones.values() if state in ("all", m["state"])]
         if method == "POST":
             if not body.get("title") or taken(body["title"]):
                 raise Refuse(422, "Validation Failed: title already_exists or is missing")
-            number = len(milestones) + 1
+            number = world["next_milestone"]
+            world["next_milestone"] += 1
             milestones[str(number)] = {"number": number, "title": body["title"], "state": body.get("state", "open"),
                                        "description": body.get("description"), "due_on": body.get("due_on")}
             return 201, milestones[str(number)]
-    milestone = found(milestones, parts[0] if parts else "")
+    only(method, "GET", "PATCH", "DELETE")
+    milestone = found(milestones, parts[0])
     if method == "PATCH":
         if body.get("title", milestone["title"]) != milestone["title"] and taken(body["title"]):
             raise Refuse(422, "Validation Failed: title already_exists")
@@ -486,10 +551,11 @@ def git_route(world, method, parts, query, body, headers):
             trees = [EMPTY_TREE] + [c["tree"] for c in commits.values()]
             if body.get("tree") not in trees or any(p not in commits for p in body.get("parents", [])):
                 raise Refuse(422, "Tree SHA does not exist")
-            commit = {"message": body["message"], "tree": body["tree"], "parents": body.get("parents", [])}
+            commit = {"message": need(body, "message"), "tree": body["tree"], "parents": body.get("parents", [])}
             sha = sha_of([commit, now(world)])
             commits[sha] = commit
             return 201, commit_view(world, sha)
+        only(method, "GET")
         return 200, commit_view(world, parts[-1])
     if kind == "matching-refs" and method == "GET":
         return 200, [ref_view(world, ref) for ref in sorted(refs) if ref.startswith(name)]
@@ -557,8 +623,10 @@ def import_route(world, method, parts, query, body, headers):
     if method == "GET" and len(parts) == 2:
         return 200, import_view(world, parts[1])
     if method == "POST" and len(parts) == 1:
-        if not isinstance(body.get("issue"), dict):
-            raise Refuse(422, "Validation Failed: issue is missing")
+        if not isinstance(need(body, "issue"), dict):
+            raise Refuse(422, "Validation Failed: issue is invalid")
+        for comment in body.get("comments", []):
+            need(comment, "body")
         ident = len(world["imports"]) + 1
         world["imports"][str(ident)] = {"id": ident, "status": "pending", "wait": world["import_pending"],
                                         "posted": len(world["calls"]), "request": body}
@@ -680,6 +748,11 @@ def parse_argv(argv):
 def handle(world, argv, text):
     method, endpoint, headers = parse_argv(argv)
     body = json.loads(text) if text.strip() else {}
+    path, _, query = endpoint.partition("?")
+    query = dict(parse_qsl(query))
+    write = method != "GET" and path != "graphql"
+    if write:
+        world["writes"].append([method, path, body])
     if world["signed_out"]:
         print("To get started with GitHub CLI, please run:  gh auth login", file=sys.stderr)
         return 4
@@ -691,17 +764,12 @@ def handle(world, argv, text):
         value = {"message": message} if status != 200 else {"data": None,
                                                             "errors": [{"type": kind, "message": message}]}
         return reply(status, value, extra, message)
-    path, _, query = endpoint.partition("?")
-    query = dict(parse_qsl(query))
     if path == "graphql":
         try:
             return reply(200, {"data": graphql(world, body.get("query", ""), body.get("variables") or {})})
         except Refuse as error:
             return reply(200, {"data": None, "errors": [{"type": error.kind, "message": error.message}]},
                          message=error.message)
-    write = method != "GET"
-    if write:
-        world["writes"].append([method, path, body])
     try:
         status, value = rest(world, method, path, query, body, headers)
     except Refuse as error:
@@ -729,10 +797,15 @@ def main():
         print("fake gh: unsupported " + repr(argv), file=sys.stderr)
         return 1
     text = sys.stdin.read()
-    with world.edit() as state:
-        finish_imports(state)
-        state["calls"].append(argv)
-        return handle(state, argv, text)
+    try:
+        with world.edit() as state:
+            finish_imports(state)
+            state["calls"].append(argv)
+            return handle(state, argv, text)
+    except Exception as error:
+        traceback.print_exc()
+        message = "fake gh crashed: %r" % (error,)
+        return reply(418, {"message": message}, message=message)
 
 
 if __name__ == "__main__":

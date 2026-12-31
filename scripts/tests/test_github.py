@@ -1,6 +1,8 @@
 """github.py against fake_github: the transport, and the GitHub behaviour the fake stands for."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -107,10 +109,45 @@ class TransportTest(Base):
         with self.assertRaises(github.Unavailable) as caught:
             self.issue()
         self.assertGreater((caught.exception.until - datetime.now(timezone.utc)).total_seconds(), 100)
-        self.world.refuse(200, "API rate limit exceeded", {"x-ratelimit-reset": "1900000000"}, kind="RATE_LIMITED")
+        self.world.refuse(200, "API rate limit exceeded",
+                          {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000"}, kind="RATE_LIMITED")
         with self.assertRaises(github.Unavailable) as caught:
             self.gh.graphql("query Viewer { viewer { login } }", {})
-        self.assertIsNotNone(caught.exception.until)
+        self.assertEqual(datetime.fromtimestamp(1900000000, timezone.utc), caught.exception.until)
+
+    def test_a_limit_with_requests_left_waits_a_minute(self):
+        self.world.refuse(403, "You have exceeded a secondary rate limit.",
+                          {"x-ratelimit-remaining": "4000", "x-ratelimit-reset": "1900000000"})
+        with self.assertRaises(github.Unavailable) as caught:
+            self.gh.viewer()
+        self.assertLess(abs((caught.exception.until - datetime.now(timezone.utc)).total_seconds() - 60), 30)
+
+    def test_a_mutation_and_a_server_error_on_a_change_are_not_repeated(self):
+        self.world.fail_next = 3
+        with self.assertRaises(github.Unavailable):
+            self.gh.graphql("mutation Close { x }", {})
+        self.assertEqual(1, len(self.world.calls))
+        self.world.fail_next = 0
+        self.world.refuse(502, "Bad Gateway")
+        with self.assertRaisesRegex(github.Unavailable, "502"):
+            self.issue()
+        self.assertEqual(2, len(self.world.calls))
+
+    def test_timeout(self):
+        late = mock.patch.object(github.subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 60))
+        with late as run:
+            with self.assertRaisesRegex(github.Unavailable, "in time"):
+                self.gh.viewer()
+            self.assertEqual(3, run.call_count)
+            with self.assertRaisesRegex(github.Unavailable, "in time"):
+                self.issue()
+            self.assertEqual(4, run.call_count)
+
+    def test_an_empty_graphql_reply(self):
+        empty = subprocess.CompletedProcess([], 0, "HTTP/2.0 200 OK\n\n", "")
+        with mock.patch.object(github.subprocess, "run", return_value=empty):
+            with self.assertRaises(github.Unavailable):
+                self.gh.graphql("query Viewer { viewer { login } }", {})
 
     def test_a_plain_refusal(self):
         self.assertEqual("Not Found", self.rejected(404, "GET", "issues/9"))
@@ -125,6 +162,77 @@ class TransportTest(Base):
 
 
 class FakeTest(Base):
+    def test_concurrent_changes_are_all_kept(self):
+        with ThreadPoolExecutor(12) as pool:
+            made = list(pool.map(lambda i: self.issue("[SHOP-%d] x" % i)["number"], range(12)))
+        self.assertEqual(list(range(1, 13)), sorted(made))
+        self.assertEqual((12, 12), (len(self.world.calls), len(self.world.writes)))
+        self.assertEqual(12, len(self.gh.rest("GET", "issues")))
+
+    def test_states_and_reasons(self):
+        self.issue("x" * 257)
+        closed = self.gh.rest("PATCH", "issues/1", {"state": "closed", "state_reason": "not_planned"})
+        self.assertEqual("not_planned", closed["state_reason"])
+        self.assertEqual("completed", self.gh.rest("PATCH", "issues/1", {"state": "closed"})["state_reason"])
+        self.assertEqual("Please specify a valid state reason.", self.rejected(
+            422, "PATCH", "issues/1", {"title": "y", "state_reason": "nonsense"}))
+        self.rejected(422, "PATCH", "issues/1", {"state": "merged"})
+        self.assertEqual("x" * 257, self.gh.rest("GET", "issues/1")["title"])
+
+    def test_one_parent_and_one_blocker_each(self):
+        one, two, child = [self.issue("[SHOP-%d] x" % index)["id"] for index in range(1, 4)]
+        self.post("issues/1/sub_issues", {"sub_issue_id": child})
+        for parent in (1, 2):
+            self.assertEqual("Sub issue may only have one parent", self.rejected(
+                422, "POST", "issues/%d/sub_issues" % parent, {"sub_issue_id": child}))
+        self.post("issues/2/sub_issues", {"sub_issue_id": child, "replace_parent": True})
+        self.assertEqual(2, self.gh.rest("GET", "issues/3/parent")["number"])
+        self.assertEqual([], self.gh.rest("GET", "issues/1/sub_issues"))
+        self.post("issues/1/dependencies/blocked_by", {"issue_id": two})
+        self.assertEqual("Target issue has already been taken", self.rejected(
+            422, "POST", "issues/1/dependencies/blocked_by", {"issue_id": two}))
+
+    def test_milestone_numbers_are_not_reused(self):
+        self.issue()
+        self.rejected(422, "PATCH", "issues/1", {"milestone": 5})
+        first = self.post("milestones", {"title": "1"})["number"]
+        second = self.post("milestones", {"title": "2"})["number"]
+        self.gh.rest("DELETE", "milestones/%d" % first)
+        third = self.post("milestones", {"title": "3"})["number"]
+        self.assertEqual((1, 2, 3), (first, second, third))
+        self.assertEqual("2", self.gh.rest("GET", "milestones/%d" % second)["title"])
+
+    def test_unsupported_methods(self):
+        self.issue()
+        self.post("issues/1/comments", {"body": "c"})
+        self.post("milestones", {"title": "1"})
+        self.post("labels", {"name": "a"})
+        commit = self.post("git/commits", {"message": "m", "tree": fake_github.EMPTY_TREE, "parents": []})
+        for method, path in (("DELETE", "issues/1"), ("PUT", "issues"), ("DELETE", "issues/1/comments"),
+                             ("PUT", "issues/comments/9001"), ("POST", "labels/a"), ("POST", "milestones/1"),
+                             ("DELETE", "git/commits/" + commit["sha"]), ("POST", ""), ("PATCH", "issues/1/labels")):
+            self.rejected(404, method, path)
+
+    def test_refused_attempts_are_writes(self):
+        self.world.fail_next = 1
+        with self.assertRaises(github.Unavailable):
+            self.issue()
+        self.world.refuse(403, "no")
+        self.rejected(403, "POST", "issues", {"title": "x"})
+        self.rejected(422, "POST", "issues", {})
+        self.assertEqual(["POST"] * 3, [write[0] for write in self.world.writes])
+
+    def test_a_missing_field_is_refused_and_a_crash_is_not_the_network(self):
+        self.issue()
+        comment = self.post("issues/1/comments", {"body": "c"})
+        for method, path in (("POST", "labels"), ("POST", "issues/1/labels"), ("POST", "git/commits"),
+                             ("PATCH", "issues/comments/%d" % comment["id"])):
+            self.rejected(422, method, path, {})
+        self.rejected(422, "POST", "import/issues", {"issue": {"title": "t"}, "comments": [{}]})
+        with self.world.edit() as state:
+            del state["labels"]
+        self.assertIn("fake gh crashed", self.rejected(418, "GET", "labels"))
+
     def test_issues_and_labels(self):
         first = self.issue(labels=["type: feature", "on hold"])
         pull = self.world.add_pull("Cart", head="ticket/SHOP-1-cart")

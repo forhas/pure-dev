@@ -43,7 +43,7 @@ def limited(headers):
     now = datetime.now(timezone.utc)
     if headers.get("retry-after", "").isdigit():
         until = now + timedelta(seconds=int(headers["retry-after"]))
-    elif headers.get("x-ratelimit-reset", "").isdigit():
+    elif headers.get("x-ratelimit-remaining") == "0" and headers.get("x-ratelimit-reset", "").isdigit():
         until = datetime.fromtimestamp(int(headers["x-ratelimit-reset"]), timezone.utc)
     else:
         until = now + timedelta(minutes=1)  # GitHub's advice for a limit that names no time
@@ -79,7 +79,9 @@ class GitHub:
         """The `data` of one query or mutation."""
         read = not query.lstrip().startswith("mutation")
         headers, value = self._call("POST", "graphql", {"query": query, "variables": variables}, read)
-        errors = (value or {}).get("errors")
+        if not isinstance(value, dict):
+            raise Unavailable("GitHub sent an empty reply (network)")
+        errors = value.get("errors")
         if errors:
             kind = errors[0].get("type")
             if kind == "RATE_LIMITED":
