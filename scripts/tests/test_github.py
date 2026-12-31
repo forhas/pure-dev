@@ -169,6 +169,11 @@ class FakeTest(Base):
         self.assertEqual((12, 12), (len(self.world.calls), len(self.world.writes)))
         self.assertEqual(12, len(self.gh.rest("GET", "issues")))
 
+    def test_a_leftover_lock_is_a_crash_not_the_network(self):
+        Path(str(self.world.path) + ".lock").touch()
+        with mock.patch.dict(os.environ, {fake_github.LOCK_WAIT: "0.1"}):
+            self.assertIn("stayed locked", self.rejected(418, "GET", "labels"))
+
     def test_states_and_reasons(self):
         self.issue("x" * 257)
         closed = self.gh.rest("PATCH", "issues/1", {"state": "closed", "state_reason": "not_planned"})

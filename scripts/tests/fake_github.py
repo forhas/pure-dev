@@ -48,6 +48,7 @@ import traceback
 from urllib.parse import parse_qsl, unquote, urlencode
 
 WORLD = "NOTION_DEV_FAKE_GITHUB_WORLD"
+LOCK_WAIT = "NOTION_DEV_FAKE_GITHUB_WAIT"  # seconds a call waits for the world's lock (30)
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 API = "https://api.github.com/"
 BODY_LIMIT = 65536
@@ -101,7 +102,7 @@ class World:
     @contextmanager
     def lock(self):
         name = str(self.path) + ".lock"
-        end = time.monotonic() + 30
+        end = time.monotonic() + float(os.environ.get(LOCK_WAIT, 30))
         while True:
             try:
                 os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -113,7 +114,7 @@ class World:
         try:
             yield
         finally:
-            os.remove(name)
+            patiently(lambda: os.remove(name))  # Windows: a virus scanner may still hold it
 
     @contextmanager
     def edit(self):
@@ -791,13 +792,13 @@ def handle(world, argv, text):
 def main():
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", newline="\n")
-    world = World(os.environ[WORLD])
     argv = sys.argv[1:]
     if argv[:1] != ["api"]:
         print("fake gh: unsupported " + repr(argv), file=sys.stderr)
         return 1
     text = sys.stdin.read()
     try:
+        world = World(os.environ[WORLD])
         with world.edit() as state:
             finish_imports(state)
             state["calls"].append(argv)
