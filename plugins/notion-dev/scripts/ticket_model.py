@@ -22,8 +22,8 @@ import re
 COMMENTS = """comments(first:50%s){pageInfo{hasNextPage endCursor}
   nodes{databaseId author{login} editor{login} body createdAt updatedAt lastEditedAt}}"""
 ISSUE = """number databaseId title body state stateReason url author{login} createdAt updatedAt closedAt
-  labels(first:100){nodes{name}} milestone{title} parent{number} subIssues(first:100){nodes{number}}
-  blockedBy(first:100){nodes{number title state stateReason}} """
+  labels(first:100){nodes{name}} milestone{title} parent{number repository{nameWithOwner}} subIssues(first:100){nodes{number}}
+  blockedBy(first:100){nodes{number title state stateReason repository{nameWithOwner}}} """
 QUERY = """query Tickets($owner:String!,$name:String!,$cursor:String){viewer{login}
   repository(owner:$owner,name:$name){issues(first:100,after:$cursor,states:[OPEN,CLOSED]){
   pageInfo{hasNextPage endCursor} nodes{""" + ISSUE + COMMENTS % "" + "}}}}"
@@ -44,19 +44,28 @@ MAX_NUDGES = 2
 # ---- text ----
 
 SECTIONS = ("Requirements", "Acceptance criteria", "Context", "Open questions", "On hold", "Goal")
-HEADING_RE = re.compile(r"^ {0,3}#{1,2}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
-FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-MARKER_RE = re.compile(r"^<!-- notion-dev:([a-z-]+) (\S+) -->\s*$")
-COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
-BULLET = r"(?:[-*+]|[0-9]+[.)])"
+BULLET = r"(?:[-*+]|[0-9]{1,9}[.)])"
+ITEM_RE = re.compile(BULLET + r"( +|$)")
+HEADING_RE = re.compile(r"(#{1,6})(?: |$)")
+FENCE_RE = re.compile(r"(`{3,}|~{3,})(.*)$")
+IDENT = r"[A-Za-z0-9:._-]{1,200}"
+MARKER_RE = re.compile(r"<!-- notion-dev:([a-z-]+) (" + IDENT + r") -->\s*$")
+CREATE_RE = re.compile(r"<!-- notion-dev:create " + IDENT + r" -->\s*$")
 TICK_RE = re.compile(r"^(\s*" + BULLET + r"\s+)\[[ xX]\](?=\s|$)")
 DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict recorded)(?: — .*)?$")
 DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
+LISTED_RE = re.compile(r"\s*" + BULLET + r"(?:\s|$)")
+NAMED_RE = re.compile(r"\[[A-Z][A-Z0-9]{1,9}-[0-9]+\]")
 
 
 def marker(kind, ident):
-    """The hidden line that names a comment's kind and run. An acceptance's id is the fingerprint."""
-    return "<!-- notion-dev:%s %s -->" % (kind, ident)
+    """The hidden line that names a comment's kind and run, or the request that created an issue. The id is
+    1 to 200 of the characters A-Z a-z 0-9 : . _ - (a fingerprint for `accept`; 32 hex characters or an
+    engine operation id for `create`)."""
+    line = "<!-- notion-dev:%s %s -->" % (kind, ident)
+    if not MARKER_RE.match(line):
+        raise ValueError("not a marker: " + line)
+    return line
 
 
 def marked(text):
@@ -69,25 +78,76 @@ def _lines(body):
     return (body or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
+def _shown(text):
+    """The text without its closed HTML comments."""
+    parts, at = [], 0
+    while True:
+        start = text.find("<!--", at)
+        end = text.find("-->", start + 4) if start >= 0 else -1
+        if end < 0:
+            return "".join(parts) + text[at:]
+        parts.append(text[at:start])
+        at = end + 3
+
+
 def _name(heading):
-    heading = heading.rstrip(" :")
+    heading = heading.strip()
+    bare = heading.rstrip("#")
+    heading = (bare if bare != heading and bare[-1:] in ("", " ", "\t") else heading).rstrip(" \t:")
     return next((name for name in SECTIONS if name.lower() == heading.lower()), heading)
 
 
 def _spans(lines):
-    """[(name, start, end)] of every section, heading line included. A code fence holds no heading."""
-    heads, fence = [], ""
-    for index, line in enumerate(lines):
-        mark = FENCE_RE.match(line)
-        if fence:
-            if mark and mark.group(1).startswith(fence) and not mark.group(2).strip():
-                fence = ""
-        elif mark and not (mark.group(1)[0] == "`" and "`" in mark.group(2)):
-            fence = mark.group(1)
-        else:
-            head = HEADING_RE.match(line)
-            if head:
-                heads.append((_name(head.group(1)), index))
+    """[(name, start, end)] of every section, heading line included.
+
+    A section starts at a "#" or "##" heading outside lists, code fences and HTML comments. "On hold" is
+    not accepted text, so it ends sooner: at any heading GitHub shows, underlined ones included."""
+    heads, items = [], []       # items: the content columns of the list items we are in
+    block, width = "", 0        # what closes the open fence or comment, and the column of its list item
+    para, depth = None, 0       # first line of the open paragraph, and how many list items hold it
+    for index, raw in enumerate(lines):
+        line = raw.expandtabs(4).rstrip()
+        at = len(line) - len(line.lstrip(" "))
+        if not line:
+            para = None
+            continue
+        if block and at >= width:
+            text = line[at:]
+            if "-->" in text if block == "-->" else (
+                    at - width <= 3 and text.startswith(block) and not text.strip(block[0])):
+                block = ""
+            continue
+        block = ""
+        while items and at < items[-1]:
+            items.pop()
+        base, held = items[-1] if items else 0, bool(heads) and heads[-1][0] == "On hold"
+        if para is not None and len(items) == depth and at - base <= 3 and set(line[at:]) in ({"-"}, {"="}):
+            if held:
+                heads.append((_name(lines[para]), para))
+            para = None
+            continue
+        while at - base <= 3:
+            item = ITEM_RE.match(line, at)
+            if not item:
+                break
+            gap, para = len(item.group(1)), None
+            base = item.end() if 1 <= gap <= 4 else item.end() - gap + 1
+            items.append(base)
+            at = item.end()
+        text = line[at:]
+        if at - base > 3 or not text:
+            continue
+        heading, fence = HEADING_RE.match(text), FENCE_RE.match(text)
+        if text.startswith("<!--"):
+            block, width, para = "" if "-->" in text else "-->", base, None
+        elif fence and not (text[0] == "`" and "`" in fence.group(2)):
+            block, width, para = fence.group(1), base, None
+        elif heading:
+            if held or len(heading.group(1)) <= 2 and not items:
+                heads.append((_name(text[heading.end(1):]), index))
+            para = None
+        elif para is None:
+            para, depth = index, len(items)
     ends = [index for _, index in heads[1:]] + [len(lines)]
     return [(name, start, end) for (name, start), end in zip(heads, ends)]
 
@@ -96,33 +156,38 @@ def sections(body):
     """Name -> text. Known names come back in our spelling; one that occurs twice is joined."""
     lines, found = _lines(body), {}
     for name, start, end in _spans(lines):
-        text = "\n".join(line for line in lines[start + 1:end] if not MARKER_RE.match(line)).strip("\n").rstrip()
+        text = "\n".join(line for line in lines[start + 1:end] if not CREATE_RE.match(line)).strip("\n").rstrip()
         found[name] = "\n\n".join(part for part in (found.get(name), text) if part)
     return found
 
 
 def with_section(body, name, text):
     """The body with that section holding `text`, at the end if it is new; no text removes it."""
-    lines, name, text = _lines(body), _name(name), (text or "").strip()
+    lines, name, text = _lines(body), _name(name), "\n".join(_lines(text)).strip()
     spans = [(start, end) for found, start, end in _spans(lines) if found == name]
     if not spans and not text:
         return body
     first = spans[0][0] if spans else len(lines)
+    taken = {index for start, end in spans for index in range(start, end)}
     before, after, hidden = [], [], []
     for index, line in enumerate(lines):
-        if MARKER_RE.match(line):
+        if CREATE_RE.match(line):
             hidden.append(line)  # markers go last, also those that stood in the section
-        elif not any(start <= index < end for start, end in spans):
+        elif index not in taken:
             (before if index < first else after).append(line)
     block = "## %s\n\n%s" % (name, text) if text else ""
     parts = ["\n".join(before).rstrip(), block, "\n".join(after).strip("\n").rstrip(), "\n".join(hidden)]
-    return "\n\n".join(part for part in parts if part)
+    made = "\n\n".join(part for part in parts if part)
+    if text and sections(made).get(name) != text:
+        raise ValueError('This cannot be saved as the "%s" section: a code fence (```) or hidden comment is not '
+                         "closed, or the new text has headings of its own." % name)
+    return made
 
 
 def questions(body):
     """The open questions, one string each; "None", "-" and the like are none."""
     found, joined = [], False
-    for line in _lines(COMMENT_RE.sub("", sections(body).get("Open questions", ""))):
+    for line in _lines(_shown(sections(body).get("Open questions", ""))):
         item = re.match(r"^ ?" + BULLET + r"(?:\s+|$)(.*)$", line)
         text = re.sub(r"^\[[ xX]\]\s+", "", (item.group(1) if item else line).strip())
         if not line.strip():
@@ -153,13 +218,18 @@ def tick(body, verdicts):
     return "\n".join(lines) if changed else body
 
 
-def fingerprint(title, body):
-    """Over the whole title, key included, and what the body asks for. Ticks, line ends, blank lines,
-    the "On hold" section and hidden markers do not count."""
+def requirements(body):
+    """The text the owner accepts and a run is bound to: the body without the "On hold" section and the
+    `create` marker. Any other hidden comment is part of it."""
     lines = _lines(body)
     held = {index for name, start, end in _spans(lines) if name == "On hold" for index in range(start, end)}
-    kept = [TICK_RE.sub(r"\1[ ]", line.rstrip()) for index, line in enumerate(lines)
-            if line.strip() and index not in held and not MARKER_RE.match(line)]
+    return "\n".join(line for index, line in enumerate(lines)
+                     if index not in held and not CREATE_RE.match(line)).strip("\n")
+
+
+def fingerprint(title, body):
+    """Over the whole title, key included, and `requirements`. Ticks, line ends and blank lines do not count."""
+    kept = [TICK_RE.sub(r"\1[ ]", line.rstrip()) for line in requirements(body).split("\n") if line.strip()]
     return hashlib.sha256("\n".join([title.strip()] + kept).encode("utf-8", "replace")).hexdigest()
 
 
@@ -196,7 +266,10 @@ def logical(lines):
 
 
 def done_when(lines):
-    """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent."""
+    """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent.
+
+    Prose ends the list. A later line that looks like an item, or names a ticket, is an error: a
+    condition that is not read must never count as met."""
     gs, ge = region(lines, "## Goal")
     if gs is None:
         return None, []
@@ -204,10 +277,17 @@ def done_when(lines):
     start = next((i for i, ln in enumerate(body) if ln.strip() == "Done when:"), None)
     if start is None:
         return None, []
-    items, errors = [], []
-    for s in logical(body[start + 1:]):
-        if not s.startswith("- "):
-            break
+    items, errors, listed, ended = [], [], [], False
+    for line in body[start + 1:]:
+        if line.startswith("- ") and not ended:
+            listed.append(line)
+        elif LISTED_RE.match(line) or NAMED_RE.search(line):
+            errors.append("unparsed Done when item: %s" % line.strip()[:60])
+        elif line[:1] in (" ", "\t") and not ended:
+            listed.append(line)
+        elif line.strip():
+            ended = True
+    for s in logical(listed):
         m = DONE_TICKET_RE.match(s)
         if m:
             items.append({"kind": "ticket", "key": m.group(1), "required": m.group(2)})
@@ -253,7 +333,7 @@ def goal_state(lines, state):
 def goal(body, tickets):
     """An epic's goal text and the state of its "Done when" list. `tickets` are the epic's own: no
     other ticket can satisfy a line."""
-    lines = ["## Goal"] + _lines(COMMENT_RE.sub("", sections(body).get("Goal", "")))
+    lines = ["## Goal"] + _lines(_shown(sections(body).get("Goal", "")))
     children = [{"key": t["key"], "status_class": "open" if t["open"] else "resolved"}
                 for t in sorted(tickets, key=lambda t: t["open"])]  # of two with one key, the open one counts
     found = goal_state(lines, {"children": children})
@@ -283,6 +363,18 @@ def _number(key):
 
 def _login(person):
     return ((person or {}).get("login") or "").lower()
+
+
+def _foreign(linked, node):
+    """A link can lead to an issue of another repository, whose number and key mean nothing here."""
+    there = (linked.get("repository") or {}).get("nameWithOwner")
+    return bool(there) and not node["url"].lower().startswith("https://github.com/%s/" % there.lower())
+
+
+def _blocker(linked, node, project_key):
+    key, title = ("", linked["title"]) if _foreign(linked, node) else _split(linked["title"], project_key)
+    return {"key": key, "title": title, "open": linked["state"] == "OPEN",
+            "dropped": linked["state"] != "OPEN" and linked["stateReason"] in ("NOT_PLANNED", "DUPLICATE")}
 
 
 def _acceptance(node, owner):
@@ -340,7 +432,7 @@ def _read(node, claims, settings, me):
     labels = [label["name"].lower() for label in node["labels"]["nodes"]]
     comments = [(marked(c["body"])[0], c) for c in node["comments"]["nodes"]]
     key, title = _split(node["title"], settings["key"])
-    held = claims.get(key) if key else None
+    held, hold = claims.get(key) if key else None, sections(node["body"]).get("On hold", "")
     pull = r"https://github\.com/%s/pull/[0-9]+" % re.escape(settings["repo"])
     times = [c["updatedAt"] for kind, c in comments if kind in WORK_KINDS] + ([held["at"]] if held else [])
     ticket = {
@@ -348,10 +440,8 @@ def _read(node, claims, settings, me):
         "type": next((name[5:].strip() for name in labels if name.startswith("type:")), ""),
         "epic": "", "is_epic": bool(key) and "epic" in labels, "stage": "", "open": node["state"] == "OPEN",
         "accepted": _acceptance(node, settings["owner"]) if key else "no", "pinned": "pinned" in labels,
-        "waits_for": [{"key": _split(b["title"], settings["key"])[0], "open": b["state"] == "OPEN",
-                       "dropped": b["state"] != "OPEN" and b["stateReason"] in ("NOT_PLANNED", "DUPLICATE")}
-                      for b in node["blockedBy"]["nodes"]],
-        "hold": sections(node["body"]).get("On hold", "") if "on hold" in labels else "",
+        "waits_for": [_blocker(b, node, settings["key"]) for b in node["blockedBy"]["nodes"]],
+        "hold": hold if "on hold" in labels else "",
         "questions": questions(node["body"]), "release": (node["milestone"] or {}).get("title") or "",
         "claim": {"machine": held["machine"], "at": held["at"],
                   "mine": all(held[name] == me[name] for name in ("machine", "checkout"))} if held else None,
@@ -361,10 +451,13 @@ def _read(node, claims, settings, me):
         "updated": node["updatedAt"], "closed": node["closedAt"] or "",
         "text_sha": fingerprint(node["title"], node["body"]), "problem": "",
         "id": node["databaseId"], "body": node["body"] or "", "order": []}
+    if hold and "on hold" not in labels and ticket["accepted"] == "yes":
+        ticket["accepted"] = "changed"  # the fingerprint does not cover that section
     ticket["stage"] = _stage(ticket, labels, node["stateReason"], settings["delivers"])
     if ticket["open"] and "delivered" in labels:
         ticket["problem"] = "It is marked as delivered but still open."
-    parent, children = (node["parent"] or {}).get("number"), [c["number"] for c in node["subIssues"]["nodes"]]
+    parent = node["parent"] and not _foreign(node["parent"], node) and node["parent"]["number"] or None
+    children = [c["number"] for c in node["subIssues"]["nodes"]]
     return ticket, parent, children
 
 
@@ -524,13 +617,14 @@ def _why_not(row):
         return row["problem"]
     if _elsewhere(row):
         return "in progress on %s since %s" % (row["claim"]["machine"], row["claim"]["at"])
+    if row["accepted"] == "changed":
+        return "its text changed since you accepted it"
     if row["stage"] == "to-decide":
-        return ("its text changed since you accepted it" if row["accepted"] == "changed" else
-                "not accepted yet" if row["key"] else "it has no number yet")
+        return "not accepted yet" if row["key"] else "it has no number yet"
     if row["stage"] == "needs-detail":
         return "it has %s" % _plural(len(row["questions"]), "open question")
     if row["stage"] == "blocked":
-        return "waits for " + " and ".join(b["key"] or "an issue without a number"
+        return "waits for " + " and ".join(b["key"] or '"%s"' % b["title"]
                                            for b in row["waits_for"] if b["open"])
     if row["stage"] == "on-hold":
         return "on hold" + (": " + row["hold"] if row["hold"] else "")
@@ -544,6 +638,9 @@ def next_in(board, epic):
     row = next((e for e in board["epics"] if e["key"] == epic), None)
     if not row or row["stage"] != "open":
         return {"key": "", "skipped": [], "reason": "%s is %s" % (epic, row["stage"] if row else "not an epic")}
+    problem = next((t["problem"] for t in board["tickets"] if t["key"] == epic and t["problem"]), "")
+    if problem:
+        return {"key": "", "skipped": [], "reason": problem}
     place = {key: index for index, key in enumerate(row["order"])}
     inside = sorted((t for t in board["tickets"] if t["epic"] == epic and t["open"] and not t["is_epic"]),
                     key=lambda t: (place.get(t["key"], len(place)), _number(t["key"])))

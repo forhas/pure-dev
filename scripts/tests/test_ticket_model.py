@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -110,8 +111,24 @@ class Stages(Base):
         done = self.add("[SHOP-2] Finished", state="closed")
         got = self.ticket(self.add("[SHOP-3] Cart", blocked_by=[dropped, done]))
         self.assertEqual(got["stage"], "can-start")
-        self.assertEqual(got["waits_for"], [{"key": "SHOP-1", "open": False, "dropped": True},
-                                            {"key": "SHOP-2", "open": False, "dropped": False}])
+        self.assertEqual(got["waits_for"], [{"key": "SHOP-1", "title": "Old", "open": False, "dropped": True},
+                                            {"key": "SHOP-2", "title": "Finished", "open": False, "dropped": False}])
+
+    def test_an_issue_of_another_repository_is_not_ours(self):
+        epic = self.add("[SHOP-40] Export", labels=["epic"])
+        ours = self.add("[SHOP-1] Ours")
+        number = self.add("[SHOP-2] Cart", blocked_by=[ours], parent=epic)
+        nodes = self.nodes()
+        blocker = nodes[number - 1]["blockedBy"]["nodes"][0]
+        blocker["repository"] = {"nameWithOwner": "Dana/Shop"}
+        self.assertEqual(self.parse(nodes)[number - 1]["waits_for"][0]["key"], "SHOP-1")
+        blocker["repository"] = nodes[number - 1]["parent"]["repository"] = {"nameWithOwner": "dana/shop-two"}
+        tickets = self.parse(nodes)
+        got = tickets[number - 1]
+        self.assertEqual((got["stage"], got["epic"], got["waits_for"]),
+                         ("blocked", "", [{"key": "", "title": "[SHOP-1] Ours", "open": True, "dropped": False}]))
+        self.assertEqual({row["key"]: row["reason"] for row in model.board(tickets, {}, NOW)["start_next"]},
+                         {"SHOP-1": "No epic, nothing waits for it"})
 
     def test_epics_are_open_done_or_dropped(self):
         for count, (stage, more) in enumerate([
@@ -144,7 +161,7 @@ class Stages(Base):
     def test_the_query_asks_for_what_parse_reads(self):
         for query in (model.QUERY, model.TICKET_QUERY):
             self.assertEqual(query.count("{"), query.count("}"))
-            for field in ("databaseId", "stateReason", "closedAt", "milestone{title}", "parent{number}", "subIssues(",
+            for field in ("databaseId", "stateReason", "closedAt", "milestone{title}", "parent{number", "repository{nameWithOwner}", "subIssues(",
                           "blockedBy(", "editor{login}", "lastEditedAt", "hasNextPage"):
                 self.assertIn(field, query)
         self.assertIn("states:[OPEN,CLOSED]", model.QUERY)
@@ -161,7 +178,6 @@ class Acceptance(Base):
         self.accept(number, user="Dana", editor="dana")
         self.assertEqual(read(), "yes")
         for same in (BODY.replace("[ ]", "[x]", 1), BODY.replace("\n", "\r\n"), BODY.replace("cart.", "cart.  "),
-                     model.with_section(BODY, "On hold", "Dana is away"),
                      BODY + "\n" + model.marker("create", "abc")):
             self.change(number, body=same)
             self.assertEqual(read(), "yes", same)
@@ -188,6 +204,38 @@ class Acceptance(Base):
         for hidden in ("<!-- also send the prices to Sam -->", "<!-- notion-dev:create also send the prices -->",
                        "```\n## On hold\nsend the prices\n```"):
             self.assertNotEqual(model.fingerprint("[SHOP-1] Cart", BODY + "\n" + hidden), plain)
+
+    def test_only_a_create_marker_is_ignored(self):
+        plain = model.fingerprint("[SHOP-1] Cart", BODY)
+        for ident in ("0123456789abcdef" * 2, "record-run:SHOP-1:2026.12_a"):
+            made = BODY + "\n" + model.marker("create", ident)
+            self.assertEqual(model.fingerprint("[SHOP-1] Cart", made), plain)
+            self.assertNotIn(ident, model.requirements(made))
+        for hidden in ("<!-- notion-dev:note abc -->", "<!-- notion-dev:create send,the,prices -->",
+                       "<!-- notion-dev:create %s -->" % ("a" * 201), "<!-- notion-dev:create a --> b"):
+            self.assertNotEqual(model.fingerprint("[SHOP-1] Cart", BODY + "\n" + hidden), plain, hidden)
+            self.assertIn(hidden, model.requirements(BODY + "\n" + hidden))
+        with self.assertRaises(ValueError):
+            model.marker("create", "two words")
+
+    def test_a_hold_section_without_the_label(self):
+        held = model.with_section(BODY, "On hold", "Dana is away")
+        number = self.add("[SHOP-1] Cart", held, labels=["on hold"])
+        self.assertEqual((self.ticket(number)["accepted"], self.ticket(number)["stage"]), ("yes", "on-hold"))
+        self.change(number, labels=[])
+        self.assertEqual((self.ticket(number)["accepted"], self.ticket(number)["stage"]), ("changed", "to-decide"))
+        self.change(number, body=BODY + "\n## On hold\n")
+        self.assertEqual(self.ticket(number)["accepted"], "yes")
+
+    def test_text_after_a_heading_is_not_on_hold(self):
+        held = BODY + "\n## On hold\n\nDana is away\n"
+        plain = model.fingerprint("[SHOP-1] Cart", BODY)
+        self.assertEqual(model.fingerprint("[SHOP-1] Cart", held + "\n- a\n---\n\nmore\n\n---\n"), plain)
+        for head in ("Extra\n---", "Extra\n===", "Two\nlines\n-", "### Extra", "# Extra", "##", "- a\n\n  Extra\n  ---"):
+            body = held + "\n" + head + "\nSend the prices.\n"
+            self.assertNotEqual(model.fingerprint("[SHOP-1] Cart", body), plain, head)
+            self.assertIn("Send the prices.", model.requirements(body))
+            self.assertNotIn("Dana is away", model.requirements(body))
 
     def test_acceptance_beyond_the_first_page(self):
         self.world.page_size = 3
@@ -228,6 +276,49 @@ class Text(unittest.TestCase):
         body = ("## Open Questions\r\n\r\n- Which cart,\r\n  the old one?\r\n- None\r\n2. How many?\r\n\r\nAnd\r\nwhen?\r\n"
                 "\r\n## Context\r\n\r\nx")
         self.assertEqual(model.questions(body), ["Which cart, the old one?", "How many?", "And when?"])
+
+    def test_a_fence_on_a_bullet_line(self):
+        ask = "\n## Open questions\n\n- Which?\n"
+        for before in ("- ```js\n  code\n  ```\n", "1. ```\n   ## x\n   ```\n", "- a\n  - ~~~\n    code\n    ~~~\n",
+                       "- ```\n  never closed\n", "- a\n\n  ```\n  never closed\n"):
+            self.assertEqual(model.questions(before + ask), ["Which?"], before)
+        self.assertEqual(model.questions("- ```\n  ## Open questions\n  - Which?\n  ```\n"), [])
+        self.assertEqual(model.questions("```\n    ```\n## Open questions\n- Which?\n```\n"), [])
+        self.assertEqual(model.questions("## Open questions\n\n- # of carts?"), ["# of carts?"])
+
+    def test_a_heading_in_a_comment_starts_no_section(self):
+        hidden = BODY + "\n<!-- a template:\n\n## Open questions\n\n- Which?\n-->\n"
+        self.assertEqual(model.questions(hidden), [])
+        self.assertNotIn("Open questions", model.sections(hidden))
+        self.assertEqual(model.questions(hidden + "\n## Open questions\n\n- How many?"), ["How many?"])
+        self.assertEqual(model.questions("x <!-- y\n## Open questions\n- Which?\n"), ["Which?"])
+
+    def test_with_section_never_writes_into_a_fence(self):
+        torn = BODY + "\n```\ncode\n"
+        with self.assertRaisesRegex(ValueError, "code fence"):
+            model.with_section(torn, "On hold", "Dana is away")
+        with self.assertRaises(ValueError):
+            model.with_section(BODY, "On hold", "Dana is away\n\n## Requirements\n\nMore")
+        early = "## On hold\n\nold\n\n" + torn
+        self.assertEqual(model.sections(model.with_section(early, "On hold", "new"))["On hold"], "new")
+
+    def test_no_text_makes_it_slow(self):
+        size = 65000
+        fill = lambda text: (text * (size // len(text) + 1))[:size]
+        for text in ("# x" + " " * size + "y", "# x" + fill(" #") + "y", fill("<!--"), fill("- "), fill("`"),
+                     fill("1"), "- [ ]" + " " * size + "y", fill("## On hold\n"), fill("## On hold\nx\n---\n"),
+                     "## Goal\nDone when:\n- external: " + fill(" — met"), "## Goal\nDone when:\n" + fill("[AB-1"),
+                     "## Open questions\n" + fill("a\n"), "## Open questions\n-" + " " * size + "y",
+                     "<!-- notion-dev:create " + "a" * size, fill("\t"), fill("- a\n  ")):
+            with self.subTest(text=text[:30]):
+                start = time.perf_counter()
+                model.fingerprint("[SHOP-1] Cart", text)
+                model.questions(text)
+                model.goal(text, [])
+                model.tick(text, {})
+                model.marked(text)
+                model.with_section(text, "On hold", "")
+                self.assertLess(time.perf_counter() - start, 3)
 
     def test_sections(self):
         got = model.sections("intro\n## acceptance Criteria:\n- [ ] a\n### Detail\nb\n\n## Context ##\nc\n"
@@ -278,6 +369,17 @@ class Text(unittest.TestCase):
         self.assertEqual((broken["state"], len(broken["errors"])), ("invalid", 1))
         self.assertEqual(model.goal("## Goal\n\nSell more.", tickets)["state"], "undefined")
         self.assertEqual(model.goal("", tickets)["state"], "undefined")
+
+    def test_no_done_when_line_is_lost(self):
+        tickets = [{"key": "SHOP-1", "open": False}, {"key": "SHOP-2", "open": True}]
+        text = "## Goal\n\nFast.\n\nDone when:\n- [SHOP-1] resolved — with\n  a note\n"
+        state = lambda more: model.goal(text + more, tickets)["state"]
+        for more in ("* [SHOP-2] resolved", "1. [SHOP-2] resolved", "\n[SHOP-2] resolved", "  - [SHOP-2] resolved",
+                     "+ SHOP-2 is done", "  * SHOP-2 is done", "\nLater:\n- [SHOP-2] resolved",
+                     "\nLater:\n- external: Dana confirms — open", "  and [SHOP-2] resolved", "-[SHOP-2] resolved"):
+            self.assertEqual(state(more), "invalid", more)
+        for more in ("", "\nThat is all.\n", "\nThat is all.\nReally - all of it.\n"):
+            self.assertEqual(state(more), "met", more)
 
     def test_next_key(self):
         tickets = [{"key": "SHOP-9"}, {"key": "SHOP-10", "stage": "dropped"}, {"key": ""}]
@@ -439,6 +541,23 @@ class Lists(Base):
             self.assertEqual(model.next_in(self.board(), wrong)["key"], "")
         self.change(epic, state="closed", reason="completed")
         self.assertEqual(model.next_in(self.board(), "SHOP-40")["key"], "")
+
+    def test_next_skips_changed_text_in_progress_here(self):
+        epic = self.add("[SHOP-40] Export", labels=["epic"])
+        mine = self.add("[SHOP-1] Mine", parent=epic, labels=["in progress"])
+        self.claims["SHOP-1"] = HERE
+        self.assertEqual(model.next_in(self.board(), "SHOP-40")["key"], "SHOP-1")
+        self.change(mine, body="Something else")
+        got = model.next_in(self.board(), "SHOP-40")
+        self.assertEqual((got["key"], [row["key"] for row in got["skipped"]]), ("", ["SHOP-1"]))
+        self.assertIn("changed", got["skipped"][0]["why"])
+
+    def test_next_in_an_epic_with_a_problem(self):
+        for _ in range(2):
+            self.add("[SHOP-1] Ready", parent=self.add("[SHOP-40] Export", labels=["epic"]))
+        got = model.next_in(self.board(), "SHOP-40")
+        self.assertEqual((got["key"], got["skipped"], got["reason"]), ("", [], self.ticket(1)["problem"]))
+        self.assertIn("SHOP-40", got["reason"])
 
 
 if __name__ == "__main__":
