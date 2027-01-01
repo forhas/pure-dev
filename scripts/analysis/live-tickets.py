@@ -44,6 +44,7 @@ import ticket_model as model  # noqa: E402
 from ticket_store import Refused, Store  # noqa: E402
 
 PREFIX = "zz-ticket-probe-"
+LOOK_FOR = 45       # seconds, for a repository that GitHub does not show
 LIMIT, CHILD_LIMIT = 10 * 60, 7 * 60     # seconds for all parts, and for one command: a resumed import may wait for minutes
 TIMES = ("updated", "last_activity")       # not compared: GitHub moves them up to 5 s after a comment was edited
 BODY = "## Requirements\n\nA cart for %s.\n\n## Acceptance criteria\n\n- [ ] It adds\n- [ ] It removes\n"
@@ -89,6 +90,14 @@ def refused(call, words):
     raise Wrong("it was not refused")
 
 
+def put(text):
+    """Prints, if there is still somebody who reads: what has to be done afterwards does not depend on it."""
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 class Counted(github.GitHub):
     """The plugin's own way to GitHub. It counts the writes, and ends when the check is stopped."""
     writes = 0
@@ -115,14 +124,17 @@ class Probe:
             return
         with printing:
             self.good, self.bad = self.good + good, self.bad + (not good)
-            reason = re.sub(r"\b%s\b/?" % re.escape(self.login), "", " ".join(str(reason).split()))[:600]
-            print("%-6s %s%s%s" % ("ok" if good else "FAILED", text, "" if took is None else " (%.0f s)" % took,
-                                   ": " + reason if reason else ""), flush=True)
+            put("%-6s %s%s%s" % ("ok" if good else "FAILED", text, "" if took is None else " (%.0f s)" % took,
+                                 ": " + self.plain(reason) if reason else ""))
+
+    def plain(self, reason):
+        """In one line, and without the login."""
+        return re.sub(r"\b%s\b/?" % re.escape(self.login), "", " ".join(str(reason).split()))[:600]
 
     # ---- the repository ----
 
     def create(self):
-        print("The repository of this run: " + self.name, flush=True)
+        put("The repository of this run: " + self.name)
         self.tried = True
         made = gh("repo", "create", self.repo, "--private", "--add-readme", "--description", self.mark)
         expect(made.returncode == 0, "the repository was not created: " + made.stderr)
@@ -141,14 +153,41 @@ class Probe:
         expect(done.returncode == 0, "GitHub did not say whether it is there: " + done.stderr)
         return json.loads(done.stdout.replace("\r\n", "\n").partition("\n\n")[2])
 
-    def delete(self):
-        """Only what this run created: the name, the description and the time have to fit. Returns what was done."""
-        there = self.found()
-        if there is None:           # asked twice: a creation that was interrupted can show a moment later
+    def shown(self):
+        """The same, but looked for over some time: one whose creation was cut off or not answered can show later."""
+        end = time.monotonic() + LOOK_FOR
+        while True:
+            try:
+                there, problem = self.found(), None
+            except Wrong as error:
+                there, problem = None, error
+            if there:
+                return there
+            if time.monotonic() >= end:
+                if problem:
+                    raise problem
+                return None
             time.sleep(3)
-            there = self.found()
-        if there is None:
-            return "no repository was created"
+
+    def end(self, leave):
+        """Deletes the repository, and returns (whether that is as it should be, what to print). It prints nothing and raises
+        nothing."""
+        if not self.tried:
+            return True, ""
+        command = "gh repo delete %s --yes" % self.name     # gh takes a name alone as one of the signed-in login
+        try:
+            there = self.shown()
+            if there is None:
+                return False, "FAILED the repository %s: GitHub does not show it. If it does later, remove it with: %s" % (self.name, command)
+            if leave:
+                return True, "The repository stays. Remove it with: " + command
+            self.delete(there)
+            return True, "ok     the repository is deleted"
+        except Exception as error:
+            return False, "FAILED the repository %s is not deleted: %s\nRemove it with: %s" % (self.name, self.plain(told(error)), command)
+
+    def delete(self, there):
+        """Only what this run created: the name, the description and the time have to fit."""
         expect(self.name.startswith(PREFIX) and there["full_name"] == self.repo and there["description"] == self.mark
                and there["private"] and model._when(there["created_at"]) >= self.began - timedelta(minutes=5),
                "this run did not create it")
@@ -156,7 +195,7 @@ class Probe:
         expect(done.returncode == 0, done.stderr)
         for _ in range(5):
             if self.found() is None:
-                return "the repository is deleted"
+                return
             time.sleep(1)
         raise Wrong("it is still there")
 
@@ -565,7 +604,13 @@ def sweep(folder):
 SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name)]
 
 
+def deaf():
+    for number in SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+
+
 def interrupted(number, frame):
+    deaf()          # the first one ends the run, and no other one may end the deletion
     raise KeyboardInterrupt(signal.Signals(number).name)
 
 
@@ -577,13 +622,13 @@ def main():
     leave = parser.parse_args().leave
     user = gh("api", "-i", "user")
     if user.returncode:
-        print("`gh` cannot be used: " + user.stderr.strip())
+        put("`gh` cannot be used: " + user.stderr.strip())
         return 2
     head, _, text = user.stdout.replace("\r\n", "\n").partition("\n\n")
     scopes = re.search(r"(?im)^x-oauth-scopes:(.*)$", head)
     if scopes and scopes.group(1).strip() and "delete_repo" not in scopes.group(1) and not leave:
-        print("`gh` may not delete a repository here, so none was created: run `gh auth refresh -s delete_repo` first, or "
-              "say --leave and remove the repository yourself afterwards.")
+        put("`gh` may not delete a repository here, so none was created: run `gh auth refresh -s delete_repo` first, or "
+            "say --leave and remove the repository yourself afterwards.")
         return 2
 
     folder, began, why = Path(tempfile.mkdtemp(prefix="live-tickets-")).resolve(), time.monotonic(), ""
@@ -598,29 +643,26 @@ def main():
     except Exception as error:
         why = told(error)
     finally:
-        for number in SIGNALS:
-            signal.signal(number, signal.SIG_IGN)
-        if why:
-            probe.line(False, "the check", why)
-        good, bad = probe.good, probe.bad       # what the parts still find while their repository goes is no news
+        try:
+            deaf()
+        except KeyboardInterrupt as error:
+            why = "stopped by %s" % error
         stopping.set()
         for process in list(children):
             process.kill()
-        command = "gh repo delete %s --yes" % probe.repo
-        if leave:
-            print("The repository stays. Remove it with: " + command)
-        elif probe.tried:
-            try:
-                print("ok     " + probe.delete())
-            except Exception as error:
-                bad += 1
-                print("FAILED the repository %s is not deleted: %s\nRemove it with: %s" % (probe.repo, " ".join(str(error).split()), command))
-        sweep(folder)
-    print("%d ok, %d failed, %.0f s" % (good, bad, time.monotonic() - began), flush=True)
+        try:
+            right, said = probe.end(leave)
+        finally:
+            sweep(folder)
+    # Only now: a print can wait for ever for a reader that does not read.
+    good, bad = probe.good, probe.bad + bool(why) + (not right)
+    if why:
+        put("FAILED the check: " + probe.plain(why))
+    if said:
+        put(said)
+    put("%d ok, %d failed, %.0f s" % (good, bad, time.monotonic() - began))
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    code = main()
-    sys.stdout.flush()
-    os._exit(code)      # a part that hangs does not hold the process
+    os._exit(main())      # a part that hangs does not hold the process
