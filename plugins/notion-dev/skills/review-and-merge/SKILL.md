@@ -82,9 +82,8 @@ sweep before the final evidence boundary, including independent review of any re
 ## 3. One combined independent internal review
 
 Record runtime stage `internal-review` and update the owned marker.
-This replaces separate whole-branch-code and completeness agents. It is also
-the local fallback when the external seat is unavailable; do not run another overlapping local
-agent first. Its obligations include code quality, not only AC checking.
+This is also the local fallback when the external seat is unavailable; do not run another
+overlapping local agent first. Its obligations include code quality, not only AC checking.
 
 Before the first internal review, read the ticket again with
 `runtime.py --state "$RUNTIME_STATE" ticket --config <primary-config>` and reconcile the inventory.
@@ -145,6 +144,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md
 completion pass, plus caller `--pre-merge-check` and configured `git.preMergeChecks`. Consume current evidence; a phase change alone needs no new
 suite. Any check that changes source/claims invalidates relevant evidence and returns
 through review.
+
+Then, also after a first full review, run `runtime.py --state "$RUNTIME_STATE" resolve-citations
+--worker <accepted-review-id> --citations <citations.json>` (`references/runtime.md`): `merge-gate` refuses without it.
 
 Read `references/merge-turn.md`, then merge inside the turn (Bash timeout 600000 ms):
 ```bash

@@ -47,6 +47,12 @@ RAM=plugins/notion-dev/skills/review-and-merge/SKILL.md
 assert_order "merge: \`refresh --worker\` looks at the ticket again, before \`merge-gate\` and the merge" "$RAM" 1 "$(total_lines "$RAM")" \
   refresh 'runtime[.]py --state "[$]RUNTIME_STATE" refresh --worker <accepted-review-id>`' \
   gate 'merge-gate --worker <accepted-review-id>' merge '^   gh pr merge <pr>'
+assert_order "merge: the accepted review's \`resolve-citations\` runs before the turn, and so before \`merge-gate\`" "$RAM" \
+  "$(find_line "$RAM" 1 "$(total_lines "$RAM")" '^## 4[.] ')" "$(total_lines "$RAM")" \
+  resolve 'run `runtime[.]py --state "[$]RUNTIME_STATE" resolve-citations$' \
+  worker '^--worker <accepted-review-id> --citations <citations[.]json>`' \
+  turn 'workflow[.]py" merge-turn take' \
+  gate 'merge-gate --worker <accepted-review-id>'
 assert_has "every new worker carries the current \`RESULT_CONTRACT_VERSION\`" \
   plugins/notion-dev/scripts/runtime.py '"contract_version": RESULT_CONTRACT_VERSION,'
 assert_has "review audits have an explicit contract version" plugins/notion-dev/scripts/runtime.py 'RESULT_CONTRACT_VERSION = 5'
