@@ -349,6 +349,40 @@ class AwaitReviewTests(RepoBase):
         self.assertEqual(workflow.await_review(self.project, 41, None, seconds=0),
                          {"changed": False, "reviews": 0, "comments": 0})
 
+    RUNNING = ('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"status":"running"},'
+               '"security_review":{"status":null}} -->\n<summary><strong>Codex Review Summary</strong>: \U0001f504 Running</summary>')
+    DONE = RUNNING.replace('"running"', '"completed"').replace("\U0001f504 Running", "\u2705 Completed")
+
+    def comment(self, body, edited, number=7):
+        self.world({"issue_comments": [{"id": number, "created_at": iso(50), "updated_at": edited, "body": body}]})
+
+    def test_the_answer_can_be_an_edit_of_a_comment_that_was_seen(self):
+        for first in (self.RUNNING, self.DONE, "a comment of a person"):
+            self.comment(first, iso(40))
+            workflow.review_seen(self.project, 41)
+            self.assertFalse(workflow.await_review(self.project, 41, None, seconds=0)["changed"])
+            self.comment(self.DONE, iso(10))
+            for since in (None, iso(30)):                   # made before `since`, edited after it
+                self.assertEqual(workflow.await_review(self.project, 41, since, seconds=0),
+                                 {"changed": True, "reviews": 0, "comments": 1})
+
+    def test_the_started_comment_alone_is_no_answer(self):
+        workflow.review_seen(self.project, 41)
+        self.comment(self.RUNNING, iso(40))
+        self.assertEqual(workflow.await_review(self.project, 41, None, seconds=0),
+                         {"changed": False, "reviews": 0, "comments": 0, "running": True})
+        self.comment(self.DONE, iso(10))
+        self.assertTrue(workflow.await_review(self.project, 41, None, seconds=0)["changed"])
+        self.world({"issue_comments": [{"id": 7, "created_at": iso(50), "updated_at": iso(40), "body": self.RUNNING}],
+                    "reviews": [{"id": 1, "submitted_at": iso(5)}]})            # its review is an answer, whatever the cell says
+        self.assertTrue(workflow.await_review(self.project, 41, None, seconds=0)["changed"])
+
+    def test_a_snapshot_without_times_still_works(self):
+        self.comment("a comment of a person", iso(40))
+        seen = self.dir / "old.json"
+        seen.write_text(json.dumps({"reviews": [], "issue_comments": [7], "review_comments": []}), encoding="utf-8")
+        self.assertFalse(workflow.await_review(self.project, 41, None, seconds=0, seen_file=seen)["changed"])
+
     def test_a_slow_gh_never_outlives_the_budget(self):
         self.world({"delay": 5})
         with patch.object(workflow, "AWAIT_MARGIN_SECONDS", 1):

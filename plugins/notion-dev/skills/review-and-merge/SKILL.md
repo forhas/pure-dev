@@ -54,7 +54,7 @@ and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed
 
 Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: nothing new, run again):
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr>` (reads that snapshot).
-On `changed`, read all pages of review summaries, inline comments and issue comments. For
+`running`: Codex has started and will answer, so wait on. On `changed`, read all pages of review summaries, inline comments and issue comments. For
 Copilot use the REST requested_reviewers endpoint, not `gh pr view reviewRequests`, to tell
 slow from absent. A trigger error has an unknown outcome: reread its effects before retrying;
 never blind-retry a mutating API call.

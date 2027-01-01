@@ -1673,6 +1673,8 @@ AWAIT_MARGIN_SECONDS = 30   # every read and retry of a call ends by `--seconds`
 AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no change" or green
 AWAIT_RETRY_SECONDS = 5
 TRIGGERS = {"@codex review"}  # the request itself is not a response to it
+# Codex says in one comment that it has started, and edits its answer into the same comment.
+STARTED = re.compile(r"<!-- codex-review-state:v1 .*\"status\"\s*:\s*\"running\"|<strong>Codex Review Summary</strong>:\W*Running\b")
 CI_GREEN = {"success", "skipped", "neutral"}
 SEEN_KINDS = ("reviews", "issue_comments", "review_comments")
 
@@ -1764,12 +1766,18 @@ def seen_path(project, pr):
     return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")
 
 
+def edit_of(item):
+    """What changes when a review or a comment is edited: its time, or its text where GitHub gives no time."""
+    return item.get("updated_at") or hashlib.sha256(str(item.get("body") or "").encode("utf-8")).hexdigest()
+
+
 def review_seen(project, pr, output=None):
     """The ids of every review and comment on the PR now: `await-review`'s snapshot."""
     output = output or seen_path(project, pr)
     items = review_items(project, pr, time.monotonic() + AWAIT_MAX_SECONDS)
     seen = {kind: sorted({i.get("id") for i in items[kind] if i.get("id") is not None}, key=str) for kind in SEEN_KINDS}
-    atomic_json(Path(output), seen)
+    edits = {kind: {str(i["id"]): edit_of(i) for i in items[kind] if i.get("id") is not None} for kind in SEEN_KINDS}
+    atomic_json(Path(output), dict(seen, edits=edits))
     return {"seen": str(output), **{kind: len(ids) for kind, ids in seen.items()}}
 
 
@@ -1778,7 +1786,8 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
     at most `seconds`; one result either way.
 
     New means: an id missing from `seen_file` (the `review-seen` snapshot taken before the
-    trigger), and, with `since`, created at or after it (inclusive: one-second stamps). The
+    trigger) or edited since, and, with `since`, made or edited at or after it (inclusive: one-second
+    stamps). Codex's comment that it has started is no answer yet: alone it gives `running`. The
     snapshot is what re-arms the wait: an earlier unrelated comment is in it, so it never wakes
     the caller again. The trigger comment itself never counts.
     """
@@ -1786,7 +1795,7 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
         seen_file = seen_path(project, pr)
     require(since or seen_file, "await-review needs the review-seen snapshot (run review-seen --pr " + str(pr) +
             " before the trigger) or --since")
-    seen = {kind: set() for kind in SEEN_KINDS}
+    seen, edits = {kind: set() for kind in SEEN_KINDS}, {}
     if seen_file:
         try:
             data = read_json(Path(seen_file))
@@ -1795,6 +1804,7 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
         require(isinstance(data, dict) and all(isinstance(data.get(k, []), list) for k in SEEN_KINDS),
                 "--seen-file " + str(seen_file) + " is not a review-seen snapshot")
         seen = {kind: set(data.get(kind, [])) for kind in SEEN_KINDS}
+        edits = data.get("edits") if isinstance(data.get("edits"), dict) else {}     # {}: a snapshot of an older version
     if since:
         try:
             since = utc_time(since)
@@ -1811,11 +1821,19 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
 
     def read(budget_end):
         items = review_items(project, pr, budget_end)
-        fresh = lambda kind, stamp: [i for i in items[kind] if i.get("id") not in seen[kind] and after(i.get(stamp))]
+
+        def fresh(kind, stamp):
+            told = edits.get(kind) or {}
+            edited = lambda i: str(i.get("id")) in told and told[str(i["id"])] != edit_of(i)
+            return [i for i in items[kind] if (i.get("id") not in seen[kind] or edited(i)) and after(i.get("updated_at") or i.get(stamp))]
         reviews = fresh("reviews", "submitted_at")
         issue = [c for c in fresh("issue_comments", "created_at") if str(c.get("body") or "").strip() not in TRIGGERS]
+        running = [c for c in issue if STARTED.search(str(c.get("body") or ""))]
+        issue = [c for c in issue if c not in running]
         inline = fresh("review_comments", "created_at")
-        return {"changed": bool(reviews or issue or inline), "reviews": len(reviews), "comments": len(issue) + len(inline)}
+        changed = bool(reviews or issue or inline)
+        return dict({"changed": changed, "reviews": len(reviews), "comments": len(issue) + len(inline)},
+                    **({"running": True} if running and not changed else {}))
     return await_poll(seconds, read, lambda value, _: value["changed"])
 
 
