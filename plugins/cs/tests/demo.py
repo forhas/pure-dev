@@ -3,6 +3,7 @@
     python3 -m tests.demo [scene]    serves the window with it (nothing of the real cs is read or written)
 
 The scenes are other Boards: shop (the default), small (the one of the tests), empty, big, offline, unread.
+In shop the first save of the text of SHOP-46 finds a newer one, and a new ticket called "refuse" is refused.
 """
 import json
 import os
@@ -129,7 +130,7 @@ def shop():
         _ticket(57, "Warn when the disk is almost full", "to-decide", days=2),
         _ticket(58, "Ask before deleting old exports", "to-decide", days=1),
         _ticket(31, "Export button does nothing on a phone", "to-decide", key="", type=""),
-        _ticket(66, "Orders without a customer", "to-decide", problem="This issue could not be read."),
+        _ticket(66, "Orders without a customer", "to-decide", problem="This issue could not be read.", text_sha=""),
         _ticket(43, "Show the customer when an export will be ready", "merged", "SHOP-40", 3),
         _ticket(44, "Log the reason when an export times out", "merged", "SHOP-40", 5),
         _ticket(41, "Measure how long exports take", "delivered", "SHOP-40", 19, release="3.4.8"),
@@ -142,10 +143,12 @@ def shop():
         rows.append(_ticket(number, title, "open", is_epic=True))
         return dict({"key": "SHOP-%d" % number, "title": title, "goal": goal, "done_when": [], "order": [t["key"] for t in inside], "goal_state": "open", "goal_errors": [],
                      "done": sum(not t["open"] for t in inside), "total": len(inside), "active": active, "url": rows[-1]["url"], "stage": "open"}, **more)
-    epics = [epic(40, "Export timeouts", "No customer waits for an export without knowing why.", True),
+    epics = [epic(40, "Export timeouts", "No customer waits for an export without knowing why.", True, done_when=[
+                 {"kind": "ticket", "key": "SHOP-43", "text": "resolved", "met": True}, {"kind": "ticket", "key": "SHOP-46", "text": "resolved", "met": False},
+                 {"kind": "external", "key": "", "text": "Dana confirms the time window", "met": False}]),
              epic(12, "Second payment provider", "Payments keep working when one provider is down.", True, done_when=[dana]),
              epic(60, "Checkout redesign", "Checkout fits on one page.", False),
-             epic(65, "Delivery prices", "", False, goal_state="invalid", goal_errors=["\u201cSHOP-59 looks good\u201d names no state"])]
+             epic(65, "Delivery prices", "", False, goal_state="invalid", goal_errors=["unparsed Done when item: SHOP-59 looks good"])]
     return {"version": 2, "repo": "example/shop", "synced": _days_ago(0), "owner": "example", "delivers": True, "tickets": rows, "epics": epics,
             "start_next": [{"key": "SHOP-46", "reason": "1 ticket waits for it"}, {"key": "SHOP-14", "reason": "1 ticket waits for it"},
                            {"key": "SHOP-59", "reason": "Next in SHOP-65, which has 1 ticket left"}, {"key": "SHOP-52", "reason": "No epic, nothing waits for it"}],
@@ -172,12 +175,46 @@ def empty():
 SCENES = {"shop": shop, "small": small, "empty": empty, "big": big, "offline": lambda: dict(shop(), synced=_days_ago(.13)), "unread": lambda: None}
 
 
+TEXT = """## Requirements
+
+When an export fails, it runs **once more** after a minute. The customer hears about it only if the second try fails too, see SHOP-47.
+
+## Acceptance criteria
+
+- [x] A failed export runs again exactly once
+- [ ] The log shows both tries
+  - with the time of each
+  - and the reason
+- [ ] The customer gets one message, not two
+
+## Context
+
+The worker stops at `export/run.py:88`. [The log of Dec 9](https://example.com/logs/9) shows it:
+
+```
+21:04:11 export 5512 failed: timeout after 30 s
+21:04:11 mail sent to customer
+```
+
+> Dana: "We get the same mail twice a night."
+"""
+TEXTS = {
+    "SHOP-46": TEXT, "SHOP-57": "The server was full on Dec 20, and nobody knew before the exports stopped.\n\nA mail at 90 % is enough.",
+    "SHOP-61": "## Requirements\n\nAddress, delivery and payment are on one page.\n\n## Acceptance criteria\n\n- [ ] One page\n- [ ] It works without an account",
+    "SHOP-59": "## דרישות\n\nהלקוח רואה את מחיר המשלוח לפני התשלום, גם במסך checkout הקטן.\n\n"
+               "## קריטריונים\n\n- [x] המחיר מופיע ליד הכתובת\n- [ ] משלוח חינם מסומן ב-`FREE`\n\n```\nshipping.price(order)\n```",
+    "SHOP-52": "\n\n".join("## Part %d\n\n%s\n\n- %s\n- %s" % (n, "The resizer still runs for every picture, although nothing reads its files any more. " * 4, "Remove `resize_%d.py` and its tests" % n, "Look for links to the old names") for n in range(1, 9)),
+    "SHOP-40": "## Goal\n\nNo customer waits for an export without knowing why.\n\nDone when:\n- [SHOP-43] resolved\n- [SHOP-46] resolved\n- external: Dana confirms the time window — open\n\n## Context\n\nThe mails of December.",
+    "SHOP-65": "## Goal\n\nDone when:\n- SHOP-59 looks good"}
+STAGES = {"ready": "can-start", "to-decide": "to-decide", "in-progress": "in-progress", "merged": "merged", "dropped": "dropped"}
+
+
 class Tickets:
-    """The provider's `tickets` command for the demo: takes 3 seconds for a change, knows the changes of the Board, and
+    """The provider's `tickets` command for the demo: takes 3 seconds for a change and one for a text, keeps what is changed, and
     refuses SHOP-58, whose text \u201csomebody\u201d changed."""
 
     def __init__(self, scene="small", seconds=3):
-        self.board, self.seconds = SCENES[scene](), seconds
+        self.board, self.seconds, self.texts, self.raced, self.made = SCENES[scene](), seconds, dict(TEXTS), False, {}
         self.offline = "GitHub cannot be reached. Check the connection." if scene in ("offline", "unread") else ""
 
     def list(self):
@@ -187,38 +224,138 @@ class Tickets:
 
     @staticmethod
     def reply(ok, message="", tickets=(), board=None, text=None, undo=None):
-        return {"version": 1, "ok": ok, "message": message, "tickets": list(tickets), "board": board, "text": text, "undo": undo}
+        return {"version": 1, "ok": ok, "message": message, "tickets": json.loads(json.dumps(list(tickets))), "board": board, "text": text, "undo": undo}
 
     def find(self, key):
         return next((t for t in self.board["tickets"] if (t["key"] or "#%d" % t["number"]) == key), None)
+
+    def text(self, row):
+        body = self.texts.get(row["key"], "%s.\n\n- [ ] It works" % row["title"])
+        said = [("dana", "", "Thank you. Our accountant asks about it every week."), ("example", "implementation", "Built in `export/run.py`.\n\n- one retry\n- one mail"), ("example", "accept", "Accepted.")]
+        return {"title": row["title"], "body": body, "seen": str(hash((row["title"], body))), "sections": {}, "comments": [
+            {"by": by, "at": _days_ago(8 - n), "kind": kind, "text": text} for n, (by, kind, text) in enumerate(said) if kind != "implementation" or row["prs"] or not row["open"]]}
 
     def __call__(self, root, body, timeout):
         op, args = body["op"], body["args"]
         if op == "list":
             return self.list(), None
+        if self.offline:
+            return self.reply(False, self.offline), None
         rows = [self.find(key) for key in args.get("keys") or [args.get("key")]]
         if op == "show" and rows[0]:
-            text = "## Requirements\n\n%s.\n\n## Acceptance criteria\n\n- [ ] It works.\n" % rows[0]["title"]
-            return self.reply(True, tickets=rows, text={"title": rows[0]["title"], "body": text, "seen": "demo", "sections": {}, "comments": [
-                {"by": "dana", "at": rows[0]["updated"], "kind": "", "text": "Thank you."}]}), None
+            time.sleep(self.seconds / 3)
+            return self.reply(True, tickets=rows, text=self.text(rows[0])), None
         time.sleep(self.seconds)
-        if op not in ("move", "accept", "deliver") or not all(rows):
+        if op != "create" and not all(rows):
+            return self.reply(False, "There is no such ticket."), None
+        if args.get("key") == "SHOP-58" or args.get("title") == "refuse":
+            return self.reply(False, "The text of SHOP-58 changed since you saw it: read the newer text and accept that."
+                              if op != "create" else "The text has 70,000 characters and GitHub takes 65,536: make it shorter."), None
+        change = getattr(self, "_" + op, None)
+        if not change:
             return self.reply(False, "The demo cannot do this."), None
-        if args.get("key") == "SHOP-58":
-            return self.reply(False, "The text of SHOP-58 changed since you saw it: read the newer text and accept that."), None
-        stages, row = {"ready": "can-start", "to-decide": "to-decide", "in-progress": "in-progress", "merged": "merged", "dropped": "dropped"}, rows[0]
-        undo = {"can-start": "ready"}.get(row["stage"], row["stage"])
-        for t in rows:
-            t["stage"] = "delivered" if op == "deliver" else "can-start" if op == "accept" else stages[args["to"]]
-            t.update(open=t["stage"] not in ("merged", "dropped", "delivered"), release=args.get("release", ""), closed=_days_ago(0),
-                     accepted="no" if t["stage"] == "to-decide" else "yes", key=t["key"] or "SHOP-67", epic=args.get("epic") or t["epic"])
+        done = change(args, rows[0], rows)
+        if isinstance(done, dict):
+            return done, None
+        message, undo = done
+        for t in rows if rows[0] else ():
+            t["updated"] = _days_ago(0)
         ready = [t["key"] for t in self.board["tickets"] if t["stage"] == "can-start"]
         self.board["start_next"] = [e for e in self.board["start_next"] if e["key"] in ready]
         self.board["start_next"] += [{"key": k, "reason": "No epic, nothing waits for it"} for k in ready if k not in [e["key"] for e in self.board["start_next"]]]
-        said = "Delivered in %s: %s." % (args["release"], ", ".join(args["keys"])) if op == "deliver" else "%s %s." % (
-            row["key"], {"can-start": "can start", "to-decide": "is in To decide"}.get(row["stage"], "is " + row["stage"]))
-        back = {"op": "move", "args": {"key": row["key"], "to": undo, **({"seen": row["text_sha"]} if undo == "ready" else {})}}
-        return self.reply(True, said, json.loads(json.dumps(rows)), undo=back if op != "deliver" and undo in stages else None), None
+        for e in self.board["epics"]:
+            inside = [t for t in self.board["tickets"] if t["epic"] == e["key"]]
+            e.update(done=sum(t["stage"] in ("merged", "delivered", "done") for t in inside), total=sum(t["stage"] != "dropped" for t in inside))
+        return self.reply(True, message, rows if rows[0] else [self.board["tickets"][-1]], undo=undo and {"op": undo[0], "args": dict(undo[1], key=(rows[0] or self.board["tickets"][-1])["key"])}), None
+
+    def _to(self, t, stage, **more):
+        t.update(stage=stage, open=stage not in ("merged", "delivered", "dropped", "done"), closed=_days_ago(0), **more)
+        t["accepted"] = "no" if stage == "to-decide" else "yes"
+
+    def _accept(self, args, row, rows):
+        row["key"] = row["key"] or "SHOP-67"
+        self._to(row, "can-start", epic=args.get("epic") or row["epic"])
+        return row["key"] + " can start.", ("move", {"to": "to-decide"})
+
+    def _move(self, args, row, rows):
+        was = {"can-start": "ready", "open": "ready"}.get(row["stage"], row["stage"])
+        self._to(row, "open" if row["is_epic"] and args["to"] == "ready" else STAGES[args["to"]])
+        return "%s is %s." % (row["key"] or "It", STAGES[args["to"]].replace("-", " ")), ("move", {"to": was, **({"seen": row["text_sha"]} if was == "ready" else {})}) if was in STAGES else None
+
+    def _deliver(self, args, row, rows):
+        for t in rows:
+            self._to(t, "delivered", release=args["release"])
+        return "Delivered in %s: %s." % (args["release"], ", ".join(args["keys"])), None
+
+    def _create(self, args, row, rows):
+        number = self.made.get(args["once"])
+        if not number:
+            number = self.made[args["once"]] = max(t["number"] for t in self.board["tickets"]) + 1
+            self.board["tickets"].append(_ticket(number, args["title"], "to-decide", days=0, type=args["type"], created=_days_ago(0)))
+            self.texts["SHOP-%d" % number] = args["body"]
+        return "SHOP-%d is in To decide." % number, ("move", {"to": "dropped"})
+
+    def _edit(self, args, row, rows):
+        was = self.text(row)
+        if "seen" in args:
+            if row["key"] == "SHOP-46" and not self.raced:
+                self.raced = True
+                self.texts["SHOP-46"] = TEXT.replace("after a minute", "after five minutes").replace("- [ ] The log shows both tries", "- [ ] The log shows both tries\n- [ ] Dana can switch it off")
+            if args["seen"] != self.text(row)["seen"]:
+                return self.reply(False, "The text of %s changed since you opened it: put your change into the newer text and save again." % row["key"], text=self.text(row))
+        row["title"] = args.get("title", row["title"])
+        self.texts[row["key"]] = args.get("body", was["body"])
+        if "epic" in args:
+            row["epic"] = "" if args["epic"] == "none" else args["epic"]
+        row["type"] = args.get("type", row["type"])
+        for e in self.board["epics"]:
+            if e["key"] == row["key"]:
+                e["title"] = row["title"]
+                for d in e["done_when"]:
+                    d["met"] = d["met"] if d["kind"] == "ticket" else "- external: %s — met" % d["text"] in self.texts[row["key"]]
+        return row["key"] + " is saved.", ("edit", {"title": was["title"], "body": was["body"], "seen": self.text(row)["seen"]}) if "seen" in args else None
+
+    def _hold(self, args, row, rows):
+        row.update(stage="on-hold", hold=args["reason"])
+        return "%s is on hold: %s." % (row["key"], args["reason"]), ("resume", {})
+
+    def _resume(self, args, row, rows):
+        why = row["hold"]
+        row.update(stage="can-start", hold="")
+        return row["key"] + " can start.", ("hold", {"reason": why})
+
+    def _block(self, args, row, rows):
+        row["waits_for"] += [{"key": k, "title": self.find(k)["title"], "open": True, "dropped": False} for k in args["by"]]
+        row["stage"] = "blocked" if row["stage"] == "can-start" else row["stage"]
+        return "%s waits for %s." % (row["key"], ", ".join(args["by"])), ("unblock", {"by": args["by"]})
+
+    def _unblock(self, args, row, rows):
+        row["waits_for"] = [w for w in row["waits_for"] if w["key"] not in args["by"]]
+        row["stage"] = "can-start" if row["stage"] == "blocked" and not row["waits_for"] else row["stage"]
+        return row["key"] + " can start.", ("block", {"by": args["by"]})
+
+    def _order(self, args, row, rows):
+        if "pin" in args:
+            row["pinned"] = args["pin"]
+            return "%s is %s." % (row["key"], "pinned" if args["pin"] else "not pinned"), ("order", {"pin": not args["pin"]})
+        line = next(e for e in self.board["epics"] if e["key"] == row["epic"])["order"]
+        line.remove(row["key"])
+        line.insert(line.index(args["before"]), row["key"])
+        return "%s comes right before %s." % (row["key"], args["before"]), None
+
+    def _close_epic(self, args, row, rows):
+        inside = [t for t in self.board["tickets"] if t["epic"] == row["key"] and t["open"]]
+        if inside and not args.get("open_tickets"):
+            return self.reply(False, "It still has open tickets.")
+        for t in inside:
+            if args["open_tickets"] == "keep":
+                t["epic"] = ""
+            else:
+                self._to(t, "dropped")
+        self._to(row, "done")
+        next(e for e in self.board["epics"] if e["key"] == row["key"])["stage"] = "done"
+        rows += inside
+        return row["key"] + " is done.", None if inside else ("move", {"to": "ready"})
 
 
 def payload(folder):

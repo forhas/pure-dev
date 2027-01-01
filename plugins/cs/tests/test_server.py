@@ -1,3 +1,4 @@
+import http.client
 import json
 import threading
 import time
@@ -179,6 +180,33 @@ class ServerTest(HomeCase):
             srv.pages.entries["/x"]["state"] = "idle"
             thread.join(5)
             self.assertFalse(thread.is_alive())
+
+    def test_a_change_goes_on_when_the_window_closes(self):
+        """The server leaves with the last window, but not before the change is made."""
+        from cs_tool import card
+        began, go, made = threading.Event(), threading.Event(), []
+
+        def request(root, body, timeout):
+            if body["op"] == "list":
+                return {"version": 1, "ok": False, "message": "No.", "tickets": [], "board": None, "text": None, "undo": None}, None
+            began.set()
+            go.wait(20)
+            made.append(body["args"]["title"])
+            return {"version": 1, "ok": True, "message": "", "tickets": [], "board": None, "text": None, "undo": None}, None
+
+        with mock.patch.object(card, "request", request), mock.patch("cs_tool.projects.known", lambda: ["/x"]):
+            window = self.get("/events?k=" + self.srv.key)
+            body = {"action": "ticket", "project": "/x", "op": "create", "args": {"title": "Count", "type": "bug", "body": "", "to_decide": True, "once": "a1"}}
+            sending = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=10)
+            sending.request("POST", "/api", json.dumps(body), {"X-Cs-Key": self.srv.key, "Content-Type": "application/json"})
+            self.assertTrue(began.wait(10))
+            sending.close()
+            window.close()
+            self.thread.join(2.5)       # it idles out after half a second
+            self.assertTrue(self.thread.is_alive())
+            go.set()
+            self.thread.join(10)
+        self.assertEqual((made, self.thread.is_alive()), (["Count"], False))
 
     def test_failed_refresh_shows_a_warning_and_keeps_topics(self):
         self.add("a", topic="First", turns=[{"seq": 1, "role": "user", "text": "x"}], seq=1)
