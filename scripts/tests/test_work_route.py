@@ -227,6 +227,16 @@ class RouteTests(Repo, Pulls):
         self.assertEqual(found["action"], "refuse")
         self.assertIn("finish it there", found["why"])
 
+    def test_a_damaged_run_is_damaged_on_windows_too(self):
+        """What is no path there was taken for a path of WSL, and the run could not be cleared."""
+        self.add("SHOP-1")
+        with mock.patch.object(workflow, "on_windows", return_value=True):
+            for wrong in (5, ["x"], {"a": 1}, True):
+                self.run_marker(runtime_state=wrong)
+                self.assertIn("damaged", self.go()["why"], repr(wrong))
+            self.run_marker(runtime_state="/home/dana/state.json")
+            self.assertIn("started from WSL: finish it there", self.go()["why"])
+
     # ---- pull requests
 
     def test_an_open_pull_request_is_reviewed(self):

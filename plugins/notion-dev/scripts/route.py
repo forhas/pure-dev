@@ -73,8 +73,8 @@ def run_here(root, key):
     require(isinstance(marker, dict) and isinstance(marker.get("branch") or "", str), "the record of the run of %s is damaged: %s" % (key, path))
     if marker.get("state") not in ("running", "stopped"):
         return {}, {}, bool(marker)
-    where = str(marker.get("runtime_state") or marker.get("worktree") or "")
-    if where and other_system(where):       # first: from here its files only look lost
+    where = marker.get("runtime_state") or marker.get("worktree")
+    if other_system(where):                 # first: from here its files only look lost
         raise Elsewhere("it was started from %s: finish it there" % other_system(where))
     require(marker.get("flow") == "lean", "the " + str(marker.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
     file = marker.get("runtime_state")

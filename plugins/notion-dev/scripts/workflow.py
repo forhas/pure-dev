@@ -103,10 +103,16 @@ def windows_path(path):
     return re.match(r"[A-Za-z]:[\\/]|\\\\", str(path)) is not None
 
 
+def on_windows():
+    return os.name == "nt"
+
+
 def other_system(path):
-    """"Windows" or "WSL" when this path is of the other system of a shared checkout, else ""."""
-    windows = windows_path(path)
-    return "" if windows == (os.name == "nt") else "Windows" if windows else "WSL"
+    """"Windows" or "WSL" when this is a path of the other system of a shared checkout, else "". What is no
+    absolute path of either, such as a damaged record holds, belongs to neither."""
+    if not isinstance(path, str): return ""
+    if on_windows(): return "WSL" if re.match(r"/(?!/)", path) else ""
+    return "Windows" if windows_path(path) else ""
 
 
 def require_same_platform(path, ticket):

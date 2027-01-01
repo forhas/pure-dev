@@ -592,6 +592,16 @@ class LeanTests(unittest.TestCase):
         workflow.remove_worktree(self.repo, tree)
         self.assertFalse(tree.exists())
 
+    def test_only_a_path_of_the_other_system_is_of_the_other_system(self):
+        theirs = {True: ("WSL", ("/home/dana/shop/state.json", "/mnt/c/shop")),
+                  False: ("Windows", ("C:\\shop\\state.json", "C:/shop", "\\\\server\\share"))}
+        for here, (name, paths) in theirs.items():
+            with patch.object(workflow, "on_windows", return_value=here):
+                for path in paths:
+                    self.assertEqual(workflow.other_system(path), name, path)
+                for path in theirs[not here][1] + (None, "", 5, True, [], ["/x"], ["C:\\x"], {"/a": 1}, "state.json", "//server/share"):
+                    self.assertEqual(workflow.other_system(path), "", repr(path))
+
     def test_windows_paths_include_unc_shares(self):
         for path in ("C:\\Users\\x\\repo", "c:/Users/x/repo", "\\\\server\\share\\repo-worktrees\\t", "\\\\?\\C:\\repo"):
             self.assertTrue(workflow.windows_path(path), path)
