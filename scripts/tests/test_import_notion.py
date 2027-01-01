@@ -5,10 +5,13 @@ from datetime import timedelta
 import io
 import json
 import os
+from pathlib import Path
 import platform
 import re
+import shutil
 import stat
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -630,12 +633,12 @@ class RunTests(Base):
 
     def second(self):
         """The same project on another machine, with the same draft."""
-        import shutil
-        shutil.rmtree(str(self.folder / "other"), ignore_errors=True)
-        shutil.copytree(str(self.root), str(self.folder / "other"))
+        # A new folder each time: Windows does not delete git's read-only files.
+        folder = Path(tempfile.mkdtemp(prefix="other-", dir=str(self.folder))) / "shop"
+        shutil.copytree(str(self.root), str(folder))
         with contextlib.suppress(FileNotFoundError):
-            (self.folder / "other/.claude/notion-dev/import.json").unlink()
-        other = move.Move(self.folder / "other")
+            (folder / ".claude/notion-dev/import.json").unlink()
+        other = move.Move(folder)
         other.store.me = {"machine": "laptop", "checkout": "/other"}
         return other
 
@@ -701,7 +704,7 @@ class RunTests(Base):
         for other.take_over in (False, True):
             with self.assertRaisesRegex(Refused, r"(?s)possible at once.*From \d{4}-\d\d-\d\d \d\d:\d\d on") as caught:
                 other.run()
-            self.assertIn(str(self.root), str(caught.exception))
+            self.assertIn(os.path.normcase(str(self.root)), str(caught.exception))    # as the claim names it
 
     def long_waits(self):
         """What makes a run sleep for most of an hour, with an import on its way."""
