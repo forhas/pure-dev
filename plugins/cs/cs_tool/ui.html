@@ -1087,7 +1087,7 @@ function textEditor(t) {
   const newer = () => { const text = textOf(key).text; if (text && sameText(text, f.was)) f.seen = text.seen; return text && !sameText(text, f.was) ? text : null; };
   const fate = () => row().is_epic || !row().open ? "" : row().accepted === "yes" ? (row().group === "in-progress" ? "Work on it has begun with the text as it was: tell its session what you changed. " : "") + "The ticket stays accepted, with your new text."
     : row().accepted === "changed" ? "After saving, accept it again: the text is no longer the one you accepted." : "It stays in To decide until you accept it.";
-  const done = say => { keepDraft(key, null, at); if (say) toast(say); if (form === f) { form = null; draw(true, "edit" + key); } else redraw(); };
+  const done = say => { keepDraft(key, null, at); if (say) toast(say); if (form === f) { form = null; draw(true, away() ? "" : "edit" + key); } else redraw(); };
   async function save(over) {
     const busy = busyWith(key), text = newer();
     if (busy || form !== f) return;
@@ -1101,7 +1101,7 @@ function textEditor(t) {
       const out = await sendTicket("edit", {...args, seen: f.seen}, DOING.edit, at, "go");
       if (!out?.ok) {
         if (out?.text) refused.delete(at + "\n" + key); else { f.sent = {title: f.title, body: whole}; if (typed.get(at + "\n" + key)) keepDraft(key, words(), at); }
-        if (form === f) draw(true, newer() ? "newer" : "go");      // not on a button that overwrites: Enter can come twice
+        if (form === f) draw(true, away() ? "" : newer() ? "newer" : "go");      // not on a button that overwrites: Enter can come twice
         return;
       }
     }
@@ -1344,7 +1344,7 @@ async function closeEpic(f, rows) {
     underway.delete(epic);
     const reply = await send("close_epic", {key: f.id}, DOING.close_epic);
     if (!reply?.ok) return stop(reply, 0, "its last step", "The epic was not closed.");
-    if (form === f) { form = null; draw(true, "step"); }
+    if (form === f) { form = null; draw(true, away() ? "" : "step"); }
   } finally { steps--; underway.delete(epic); redraw(); }
 }
 /* A condition outside the tickets is one line of the text; the owner says when it is met. */
@@ -1453,7 +1453,7 @@ function newTicketForm() {
       if (!out?.ok) return f.beside();
     }
     keepDraft("new", null, at);
-    if (form === f) { form = null; landed = made ? nameOf(made) : ""; resetLook(); wide.add("to-decide"); show("board", "itboard"); }
+    if (form === f) { form = null; landed = made && !away() ? nameOf(made) : ""; resetLook(); wide.add("to-decide"); show("board", "itboard", away()); }
   }
   async function write() {
     if (busy()) return;
@@ -1464,7 +1464,7 @@ function newTicketForm() {
     underway.delete(at + "\nwrite");
     if (!out.ok) { if (out.command) commands.set("write", out.command); return f.beside(); }
     commands.delete("write"); keepDraft("new", null, at); toast(out.message);
-    if (form === f) { form = null; show("board", "itboard"); }
+    if (form === f) { form = null; show("board", "itboard", away()); }
   }
   const leave = () => {
     const mine = words();
@@ -1490,10 +1490,10 @@ const query = () => $("q").value.trim().toLowerCase();
 const matches = t => !query() || [t.title, t.action, t.person, t.context, t.worktree, ...t.later, ...t.refs].join(" ").toLowerCase().includes(query());
 const found = m => !query() || [m.title, m.key, m.state, m.person, m.next.text].join(" ").toLowerCase().includes(query()) || m.members.some(r => topic(r.id) && matches(topic(r.id)));
 
-function show(id, at) {
+function show(id, at, stay) {
   const made = landed;
   cur = id; expanded = null; form = null; ask = null;
-  draw(true, at || (id.startsWith("ticket:") ? "step" : id === "new" ? "newtitle" : "it" + id));
+  draw(true, stay ? "" : at || (id.startsWith("ticket:") ? "step" : id === "new" ? "newtitle" : "it" + id));
   if (made && !landed || at && document.activeElement?.dataset?.k === at) return;      // at the new row, or back at the row the owner came from
   if (innerWidth <= 820) $("pane").scrollIntoView(); else $("pane").scrollTop = 0;
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -1608,7 +1608,7 @@ function draw(force, focusKey) {
   if (!drawn.has(form)) form = null;
   if (!drawn.has(ask)) ask = null;
   if (key) [...document.querySelectorAll("[data-k]")].find(e => e.dataset.k === key)?.focus({preventScroll: !focusKey});
-  if (landed && cur === "board" && drawn.has(landed)) { const row = spots().find(e => e.dataset.k === "tt" + landed); landed = ""; row?.focus(); row?.scrollIntoView?.({block: "center"}); return; }
+  if (landed && cur === "board" && drawn.has(landed)) { const row = spots().find(e => e.dataset.k === "tt" + landed); landed = ""; if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) row?.focus(); row?.scrollIntoView?.({block: "center"}); return; }
   const now = document.activeElement;
   if (typing && now && now !== typing && now.dataset?.k === key && typeof typing.selectionStart === "number") now.setSelectionRange(typing.selectionStart, typing.selectionEnd);
   if (place >= 0 && document.activeElement?.dataset?.k !== key) { const left = spots(); (left.find(e => e.dataset.k === draw.from) || left[Math.min(place, left.length - 1)])?.focus({preventScroll: true}); }  // what had the focus is gone: back to where it came from, or near
@@ -1619,6 +1619,8 @@ function draw(force, focusKey) {
   if (moved()) scrollBy(0, moved());
 }
 
+/* Whether the focus is beside the page, where the owner may be typing by now: an answer that comes does not take it away. */
+const away = () => { const on = document.activeElement; return !!on && on !== document.body && !$("pane").contains(on); };
 /* Draws also beside a question of the Board, which keeps its text, the focus and the cursor. Only an open list or selected text waits. */
 function redraw() {
   let list = false;

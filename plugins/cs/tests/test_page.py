@@ -1216,6 +1216,21 @@ await $("new").on.click({}); type("newtitle", "Count"); await save(); out.new = 
         self.assertNotIn("saved", out["held"])
         self.assertIn("Not saved. No.", out["refused"])
 
+    def test_an_answer_never_takes_the_focus_out_of_a_note_or_a_search(self):
+        out = self.close("""const at = () => Object.keys(ids).find(k => ids[k] === document.activeElement) || document.activeElement?.dataset.k || ""; out.at = {}; hold(); const ok = more => ({ok: true, message: "ok", tickets: [{...ticketOf("SHOP-57"), ...more}]});
+const finish = async () => { while (gates.length) { await answer(ok()); await settle(); } };
+for (const beside of ["addtext", "q", null, "pane"]) { const name = String(beside), go = () => { if (beside !== "pane") document.activeElement = beside && $(beside); }; out.at[name] = [];
+  await open("SHOP-40"); await press("Close epic\u2026"); submit(); await settle(); go(); await finish(); out.at[name].push(at());
+  await open("SHOP-46"); await press("Edit"); type("etext", "Mine " + name); save(); await settle(); go(); await answer({ok: false, message: "No."}); await settle(); out.at[name].push(at());
+  field("editor").on.submit({preventDefault() {}}); await settle(); go(); await finish(); out.at[name].push(at());
+  await $("new").on.click({}); type("newtitle", "Count"); onGitHub = {...TEXT, title: "Count", body: ""}; save(); await settle(); go(); await finish(); out.at[name].push(at()); onGitHub = {...TEXT}; await open("SHOP-46"); if (has("Discard")) await press("Discard"); }
+fetch = real; show("board"); field("findticket").focus(); landed = "SHOP-58"; draw(true); out.find = at();""")
+        for name in ("addtext", "q"):
+            self.assertEqual(out["at"][name], [name] * 4)
+        for name in ("null", "pane"):
+            self.assertEqual(out["at"][name], ["step", "go", "editSHOP-46", "ttSHOP-57"], name)
+        self.assertEqual(out["find"], "findticket")
+
     def test_a_second_click_on_save_makes_nothing(self):
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); hold(); save(); save(); await settle(); out.n = tickets().length; out.says = field("editor").textContent; receive(JSON.parse(JSON.stringify(data))); out.still = field("newtitle").readOnly;""")
         self.assertEqual((out["n"], out["still"]), (1, True))
