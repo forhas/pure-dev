@@ -128,8 +128,9 @@ It reads the epic from GitHub and prints `batches` (tickets where none waits for
 `## Surface` lists are disjoint, `parallel.hotFiles` included, at most `max_concurrent` each; a ticket
 without a list runs alone; one that was begun here goes first) and `skipped` (`key`, `why`; also what may
 touch the files of a ticket that is live elsewhere) — never second-guess them. Show the skipped
-lines and go on: never accept a ticket, that is the owner's decision. No batches → §7, with
-`reason` when there is one.
+lines and go on: never accept a ticket, that is the owner's decision. It also asks `epic-goal`, with the
+brief on origin (`references/scope.md`, Selection): on a `goal.recommendation` of `close` or `rescope` only
+what was begun goes on. Tell the owner `goal.notes`. No batches → §7, with `reason` when there is one.
 `needs_owner` is not empty → launch nothing: a ticket that was begun waits for the owner. End the run (§7)
 as `stopped`, with each `key` and `why` as a question `to: owner` in the result. `/notion-dev:work <key>`
 asks it and goes on; then `/notion-dev:work <epic> --all --parallel` continues the epic.
