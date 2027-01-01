@@ -303,6 +303,23 @@ class StateTests(ProjectBase):
         self.assertEqual(again["open"], [launched["session"]])
         self.assertEqual(len([c for c in self.calls() if c[:1] == ["--bg"]]), 1)
 
+    def test_a_run_that_the_owner_cleared_is_no_longer_waited_on(self):
+        started = coordinator.start(self.project, "STO-1", "a", False)
+        named, unnamed = [coordinator.record_launch(started["state"], "phase", "/notion-dev:work STO-1", ticket, None, phase="build",
+                                                           role="build-product")["session"] for ticket in ("STO-7", None)]
+        runs = Path(started["marker"]).parent
+        def cleared(key, minutes, **more):
+            (runs / (key + ".json")).write_text(json.dumps(dict(more, run=key, state="dismissed",
+                                                dismissed_at=coordinator.stamp(time.time() + 60 * minutes))), encoding="utf-8")
+        cleared("STO-7", -5)            # an earlier run of the ticket
+        cleared("STO-8", 5, claude_session=unnamed)
+        self.assertEqual(coordinator.start(self.project, "STO-1", "a", False)["open"], [named])
+        cleared("STO-7", 5)
+        self.assertEqual(coordinator.start(self.project, "STO-1", "a", False)["open"], [])
+        state = json.loads(Path(started["state"]).read_text(encoding="utf-8"))
+        self.assertEqual([l["verdict"] for l in state["launches"]], ["declined", "declined"])
+        self.assertEqual(coordinator.live_phases(state), [])        # both places are free again
+
     def test_remediation_bound_is_two_per_ticket(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
         launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)

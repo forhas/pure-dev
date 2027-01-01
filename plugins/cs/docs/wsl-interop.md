@@ -6,7 +6,7 @@
 OSError: [Errno 8] Exec format error: '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe'
 ```
 
-Since 1.0.1 it prints the window's address instead, with a line that names this section. **Open**
+Since 1.0.1 it prints the window's address instead, with a line that names this page. **Open**
 and **Talk it through** fail the same way ("No terminal opened").
 
 WSL's interop, which starts Windows programs, is not registered. `systemd=true` in `/etc/wsl.conf`

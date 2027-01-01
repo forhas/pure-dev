@@ -22,6 +22,7 @@ sys.path.insert(0, str(SCRIPTS))
 import card
 import setup_project
 import ticket_model
+from runtime import SCHEMA
 
 SINCE = "2026-01-01T00:00:00Z"
 ORDER = ["In flight", "Waiting", "Look at", "Epics", "In progress", "To decide", "Start next", "Cannot start",
@@ -352,10 +353,18 @@ class InflightItemTests(Repo):
                                      "launches": [{"ticket": "STO-42"}]}), encoding="utf-8")
         self.marker("coordinator-STO-67", run="coordinator-STO-67", state="running", heartbeat=iso(5 * 60),
                     claude_session="abc", state_path=str(state))
-        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5 * 60))
+        runtime = self.root / ".claude/notion-dev/runtime/STO-42/state.json"
+        begun = lambda schema: write(runtime, json.dumps({"schema": schema, "events": [{"wall": 1767000000.0}]}))
+        begun(SCHEMA)
+        self.marker("STO-42", state="stopped", phase="implementation", heartbeat=iso(5 * 60), flow="lean", runtime_state=str(runtime))
         item = self.only()
         self.assertEqual((item["kind"], item["resume"]), ("epic-run", "/notion-dev:work STO-67 --all"))
         self.assertEqual(item["tickets"], ["STO-42"])
+        begun(5)                        # of notion-dev 4: the epic run cannot go on with it, so it needs its own line
+        self.assertEqual([(i["kind"], i.get("ticket")) for i in self.items()], [("epic-run", None), ("ticket-run", "STO-42")])
+        self.worktree("STO-42")
+        self.marker("STO-42", state="dismissed", merged=False, heartbeat=iso(5 * 60))
+        self.assertEqual([(i["kind"], i.get("ticket")) for i in self.items()], [("epic-run", None), ("leftover-worktree", "STO-42")])
 
     def test_live_epic_run_names_its_session_without_promising_attach(self):
         self.marker("coordinator-STO-67", run="coordinator-STO-67", state="running", heartbeat=iso(6),

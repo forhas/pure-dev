@@ -130,14 +130,14 @@ class AppWindowTest(HomeCase):
             started = opener.app_window("http://127.0.0.1:1/x")
         return started, err.getvalue(), popen.call_count
 
-    def test_wsl_browser_that_cannot_start_points_to_the_readme(self):
+    def test_wsl_browser_that_cannot_start_points_to_the_page(self):
         started, err, tries = self.run_window("wsl")
         self.assertFalse(started)
         self.assertEqual(tries, 4)  # Chrome and Edge under both roots, each tried once
         self.assertEqual(len(err.splitlines()), 1)
         self.assertIn("Exec format error", err)
         self.assertIn("interop", err)
-        self.assertIn(opener.WSL_INTEROP_HELP, err)
+        self.assertIn('"%s" (docs/wsl-interop.md of cs)' % opener.WSL_INTEROP_HELP, err)
 
     def test_windows_browser_that_cannot_start_falls_back_quietly(self):
         started, err, _ = self.run_window("windows")

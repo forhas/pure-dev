@@ -158,7 +158,7 @@ def app_window(url) -> bool:
     issues.record("window:no-browser", "degraded", "cs ui", "a Chrome or Edge window",
                   failure or "no Chrome or Edge found", "only the window's address was printed")
     if failure and where == "wsl":
-        print("cs ui: %s. WSL interop may be off: see \"%s\" in the cs README." % (failure, WSL_INTEROP_HELP),
+        print("cs ui: %s. WSL interop may be off: see \"%s\" (docs/wsl-interop.md of cs)." % (failure, WSL_INTEROP_HELP),
               file=sys.stderr)
     return False
 

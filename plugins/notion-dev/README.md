@@ -248,11 +248,12 @@ Write no passwords, keys or customer data into a ticket.
 
 About ten minutes for a project, most of it waiting.
 
-1. **Finish open runs, still on 4.x.** One that is only stopped cannot go on after the update. You clear it under **Fixes** in `cs`;
-   its branch stays.
+1. **Finish open runs, still on 4.x.** A ticket that is only stopped cannot go on after the update.
 2. Update both plugins ([how](#install)).
-3. Run `/reload-plugins`. `/cs:setup` is not needed again on a machine that had it.
-4. In the project, run `/notion-dev:setup --from-notion`.
+3. Start a new session in the project. `/cs:setup` is not needed again on a machine that had it.
+4. Run `/notion-dev:setup --from-notion`.
+5. After the move, clear stopped runs under **Fixes** in `cs`. Their branches stay. An epic run (`--all`) is not cleared: once the
+   stopped tickets it started are, `/notion-dev:work <epic> --all` goes on with it.
 
 You need a Notion key that can only read; you type it into your own terminal, never into the chat. Then you see a preview of every ticket and
 everything that could be lost, and nothing is written before your one yes. Numbers, texts, comments, epics, order, "blocked by" and
@@ -268,7 +269,7 @@ the last 4.x release, and a machine has one version for all its projects. On the
 
 ```
 /plugin marketplace remove pure-dev
-/plugin marketplace add forhas/pure-dev@notion-dev-v4.2.1
+/plugin marketplace add forhas/pure-dev#notion-dev-v4.2.1
 /plugin install notion-dev@pure-dev
 /plugin install cs@pure-dev
 ```
@@ -282,7 +283,7 @@ That also gives you the `cs` window of that time, and the old command names. To 
 /plugin install cs@pure-dev
 ```
 
-Run `/reload-plugins` after either of the two.
+Start a new session after either of the two.
 
 With cs 3 and a project still on notion-dev 4, the window works, without the Board: a quiet line on the Overview says so.
 

@@ -910,15 +910,23 @@ def save(path, value):
 
 
 def runs(root):
-    """(runs that are live here, those that stopped), each as a sentence."""
-    now, live, still = datetime.now(timezone.utc), [], []
+    """(the keys of the runs that are live here, what the owner must know about each one that stopped)."""
+    now, live, still = datetime.now(timezone.utc), [], {}
     for item in card.inflight(root, now)["items"]:
         name = item.get("ticket") or item.get("epic")
         if str(item.get("note") or "").startswith("running in"):
             live.append(name)
         elif item["kind"] in ("ticket-run", "epic-run"):
-            still.append(name)
-    return live, still
+            still[name] = item
+    return live, [after_move(item, [key for key in item.get("tickets", []) if key in still]) for item in still.values()]
+
+
+def after_move(item, launched):
+    if item["kind"] == "ticket-run":
+        return ("%s has an unfinished run here, which cannot go on after the move. Finish it with notion-dev 4 first, or "
+                "clear it afterwards under Fixes in cs: its branch stays." % item["ticket"])
+    return "%s has an unfinished epic run here. It can go on after the move: %s.%s" % (
+        item["epic"], item["resume"], " First clear the stopped runs it started, under Fixes in cs: %s." % ", ".join(launched) if launched else "")
 
 
 def must_be_quiet(root):
@@ -1014,8 +1022,7 @@ def _preview(root, given, repo, owner, delivers, token, notion):
     if viewer.lower() != owner.lower():
         draft.stops.append("`gh` is signed in as %s, but the owner is %s: only the owner can move the tickets." % (viewer, owner))
     _, still = runs(root)
-    draft.problems += ["%s has an unfinished run here, which cannot go on after the move. Finish it with notion-dev 4 first, or "
-                       "clear it afterwards under Fixes in cs: its branch stays." % name for name in still]
+    draft.problems += still
     branch = card.dictionary(settings.get("git")).get("prTargetBranch") or card.dictionary(settings.get("git")).get("baseBranch") or "main"
     card.git(["fetch", "-q", "origin", branch], root)
     ok, behind, _ = card.git(["rev-list", "--count", "HEAD..origin/" + branch], root)

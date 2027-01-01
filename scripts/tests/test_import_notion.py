@@ -602,6 +602,23 @@ class PreviewTests(Base):
         self.assertIn("SHOP-7 has an unfinished run here, which cannot go on after the move.", said)
         self.assertNotIn("/notion-dev:work", said)
 
+    def test_an_epic_run_goes_on_and_names_the_runs_to_clear_first(self):
+        runs, state = self.root / ".claude/notion-dev/runs", self.root / ".claude/notion-dev/coordinator/SHOP-1-x.json"
+        for folder in (runs, state.parent):
+            folder.mkdir(parents=True, exist_ok=True)
+        (runs / "coordinator-SHOP-1.json").write_text(json.dumps({"state": "stopped", "state_path": str(state)}), encoding="utf-8")
+        state.write_text(json.dumps({"status": "stopped", "launches": [{"ticket": "SHOP-6"}, {"ticket": "SHOP-7"}]}), encoding="utf-8")
+        (runs / "SHOP-6.json").write_text(json.dumps({"state": "complete"}), encoding="utf-8")
+        line = "SHOP-1 has an unfinished epic run here. It can go on after the move: /notion-dev:work SHOP-1 --all."
+        self.assertRegex(self.preview(), "(?m)" + re.escape(line) + "$")
+        old = self.root / ".claude/notion-dev/runtime.json"
+        old.write_text(json.dumps({"schema": 5}), encoding="utf-8")
+        (runs / "SHOP-7.json").write_text(json.dumps({"state": "stopped", "flow": "lean", "runtime_state": str(old)}), encoding="utf-8")
+        said = self.preview()
+        self.assertIn(line + " First clear the stopped runs it started, under Fixes in cs: SHOP-7.", said)
+        self.assertIn("SHOP-7 has an unfinished run here, which cannot go on after the move.", said)
+        self.assertNotIn("SHOP-1 has an unfinished run", said)
+
     def test_a_public_repository(self):
         self.world.visibility = "public"
         self.assertRegex(self.preview(), "PUBLIC: everybody on the internet")

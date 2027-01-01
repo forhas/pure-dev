@@ -11,7 +11,8 @@ Tickets are issues in the project's GitHub repository. Notion is gone.
 
 - **A project whose tickets are in Notion stops working** until they are moved: `/notion-dev:setup --from-notion` (README, Moving from
   Notion). A project that stays on Notion needs 4.x, and one machine has one version for all projects (README, Staying on Notion).
-- **Finish open runs before the update.** One that is only stopped cannot go on with 5.0.0: clear it under **Fixes** in `cs`; its branch stays.
+- **Finish open runs before the update.** A ticket that is only stopped cannot go on with 5.0.0: after the move, clear it under **Fixes** in
+  `cs`; its branch stays. Then `/notion-dev:work <epic> --all` goes on with an epic run that was stopped.
 - **Commands have new names.** `create-task` is now `/notion-dev:new`; `ticket`, `next-task`, `finalize` and `run-epic` are
   `/notion-dev:work`; `init` is `/notion-dev:setup`. The old ones are deleted.
 - **Everybody who can read the repository can read its tickets.** Setup says who that is, and asks first when the repository is public.

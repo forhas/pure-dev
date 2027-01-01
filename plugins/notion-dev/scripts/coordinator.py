@@ -338,6 +338,21 @@ def pending_facts(state):
             if f.get("verdict") == "accepted" and not f.get("launched")]
 
 
+def settle_cleared(state):
+    """A ticket run that the owner cleared is over: its session is not waited on and holds no place."""
+    from card import read_object
+    for launch in state["launches"]:
+        if launch.get("verdict") is not None:
+            continue
+        if launch.get("ticket"):
+            marker = read_object(paths(state["root"], state["epic"])[0].parent / (launch["ticket"] + ".json"))
+        else:                                # `wait` had not named its ticket yet
+            marker = run_marker(state["root"], launch["session"])
+        if marker and marker.get("state") == "dismissed" and epoch(marker.get("dismissed_at")) > epoch(launch["launched"]):
+            launch["verdict"] = "declined"
+            launch["notes"].append({"verdict": "declined", "note": "the owner cleared its run", "at": stamp()})
+
+
 def start(project, epic, session, non_interactive):
     """Begin or resume this epic's coordinator run; one live coordinator per epic per machine.
 
@@ -381,6 +396,7 @@ def start(project, epic, session, non_interactive):
             state = read_json(state_path)
             if adopted:
                 state.setdefault("adopted", []).append({"from": adopted, "by": session, "at": stamp()})
+            settle_cleared(state)
             state.update(status="running", cause=None, non_interactive=non_interactive, session=session)
         else:
             invocation = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + os.urandom(4).hex()

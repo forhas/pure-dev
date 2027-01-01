@@ -389,6 +389,21 @@ class FactsTests(FactsRepo):
         Store(self.root).move("STO-1", "merged")
         self.assertEqual(align.clearable(self.root, "STO-1"), {"key": "STO-1", "pr": 7})
 
+    def test_a_stopped_run_of_an_older_version_can_be_cleared_though_an_epic_run_started_it(self):
+        epic = self.add("STO-1", labels=["epic"])
+        self.add("STO-2", parent=epic)
+        state = self.root / ".claude/notion-dev/coordinator/STO-1-x.json"
+        write(state, json.dumps({"epic": "STO-1", "status": "stopped", "launches": [{"ticket": "STO-2"}]}))
+        self.marker("coordinator-STO-1", state="stopped", heartbeat=iso(5000), state_path=str(state))
+        self.recording("STO-2", None, schema=5)
+        body = self.facts()
+        self.assertEqual([(r["key"], r["kind"], r["clearable"]) for r in body["runs"]], [("STO-1", "epic-run", False), ("STO-2", "ticket-run", True)])
+        self.assertTrue([w for w in body["warnings"] if w.startswith("STO-2: ") and "notion-dev 4.x" in w])
+        self.assertEqual(route.route(self.root, "STO-1", "build", unattended=True)["action"], "refuse")
+        workflow.dismiss_run(str(self.root), "STO-2", 0, "x")
+        found = route.route(self.root, "STO-1", "build", unattended=True)
+        self.assertEqual((found["action"], found["key"], found["then"]), ("pick", "STO-2", "start"))
+
     def test_unmerged_work_is_named_before_and_after_the_run_is_cleared(self):
         tree = self.root.parent / "repo-worktrees" / "Demo-STO-1"
         run("worktree", "add", "-q", "-b", "ticket/STO-1", str(tree), cwd=self.root)

@@ -128,6 +128,13 @@ def epic_run(epic, marker, now):
     return item, tickets
 
 
+def goes_on(root, ticket, marker):
+    """Whether the epic run that launched this ticket can go on with it, so that its own line says enough. Not one that
+    was cleared, and not one that no version here can go on with: clearing is its only way out."""
+    from align import lost                   # lazy: it imports this module
+    return marker.get("state") != "dismissed" and not (marker.get("state") in ("running", "stopped") and lost(root, ticket))
+
+
 def ticket_item(ticket, marker, now):
     item = {"kind": "ticket-run", "ticket": ticket, "state": marker.get("state"), "phase": marker.get("phase"),
             "age_days": days(marker, now), "label": ticket + " " + str(marker.get("state")), "note": None}
@@ -196,6 +203,7 @@ def inflight(root, now=None):
         if body is not None and not path.stem.startswith("preflight-"):
             markers[path.stem] = body
     items, launched = epic_runs(local, markers, now)
+    launched = {ticket for ticket in launched if goes_on(root, ticket, markers.get(ticket, {}))}
     for ticket, marker in markers.items():
         if (TICKET_MARKER.fullmatch(ticket) and not ticket.startswith("coordinator-")
                 and marker.get("state") in ("running", "stopped") and ticket not in launched):
