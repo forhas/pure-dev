@@ -194,7 +194,7 @@ assert_has "coordinator.py reads a Windows process's liveness from its exit code
 assert_has "coordinator.py never runs a claude.cmd/.bat shim through cmd.exe: it runs the shim's target" \
   plugins/notion-dev/scripts/coordinator.py '        return shim_target(found)'
 assert_has "the live probe resolves claude through coordinator.py, never the bare name Windows Python cannot find" \
-  scripts/analysis/probe-background-sessions.sh '    return coordinator.claude_command()      # exactly what run-epic will run'
+  scripts/analysis/probe-background-sessions.sh '    return coordinator.claude_command()      # exactly what work --all will run'
 assert_has "the coordinator's stop-guard test runs Git Bash through \`bash_exe\`, never System32's WSL stub" \
   scripts/tests/test_coordinator.py '    from runtime import bash_exe'
 assert_has "the fake claude CLI writes UTF-8 like the real one, whatever the console code page" \
@@ -243,6 +243,14 @@ assert_has "the tickets command tries python3, python and py in turn" \
   "$ND/bin/tickets" 'for candidate in python3 python py; do'
 assert_has "the tickets command sets \`MSYS_NO_PATHCONV\`, so a title starting with / is never rewritten to a path" \
   "$ND/bin/tickets" 'export MSYS_NO_PATHCONV=1'
+SHELLTESTS=$(mktemp)
+# What Git Bash does to arguments, line ends and stdin shows only in a real call.
+if (cd scripts/tests && PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=cp1252 ${KNOWLEDGE_PY:-python3} -m unittest test_tickets_shell) >"$SHELLTESTS" 2>&1; then
+  ok "the tickets command: a Hebrew title, one that starts with /, paths with spaces, and rpc with CRLF on stdin"
+else
+  cat "$SHELLTESTS"; bad "the tickets command: a Hebrew title, one that starts with /, paths with spaces, and rpc with CRLF on stdin"
+fi
+rm -f "$SHELLTESTS"
 assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Parallel ticket picking — `claimed-elsewhere` stays a run outcome, the rebase at
 # the merge gate, per-invocation run ids and the `new-info --pr` epic-branch rebase;
-# and 2.0's run-epic --parallel: script waits, compatible batches, the merge turn.
+# and 2.0's work --all --parallel: script waits, compatible batches, the merge turn.
 # 2.0.0 removed the legacy ticket/next-task marker prose this also pinned; the lean
 # claim and marker live in workflow.py and are unit-tested (verify-lean-workflow.sh).
 #

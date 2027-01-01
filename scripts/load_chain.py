@@ -58,7 +58,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 # by ) ] " ' .
 SENTENCE_END = re.compile(r"(?:(?<=[^\d\s][.!?])(?<!e\.g\.)(?<!i\.e\.)|(?<=[.!?][)\]\"']))\s+(?=[A-Z`*(\[])")
 CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
-# A sentence that records an issue-log signature (`missing-property:prProperty`) is a failure
+# A sentence that records an issue-log signature (`partial:epic-update`) is a failure
 # branch: the signature names the condition it is recorded on.
 SIGNATURE = re.compile(r"`(?!notion-dev:)[a-z]+(?:-[a-z]+)*:[A-Za-z0-9<>_-]+`")
 # Not a reading instruction: "never/not read", "read by", "read-only", and a past-tense report

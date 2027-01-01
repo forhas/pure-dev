@@ -26,7 +26,7 @@ Read-only. It writes nothing and runs before any worktree exists.
    `git ls-tree -r --name-only origin/<epicBranch> -- <knowledge.dir>/epic/` filtered to
    `<KEY>-<n>-*.md`. Missing → bootstrap **in memory** exactly as `epic-doc` "Bootstrap"
    describes, its seed search now also covering `<knowledge.dir>/epic/`; return the brief alone
-   with `BOOTSTRAP: true` and `SEED: <path>` or `SEED: notion`, and skip step 3. A failing
+   with `BOOTSTRAP: true` and `SEED: <path>` or `SEED: issue`, and skip step 3. A failing
    fetch or an `ls-tree` error — no network, no such branch — is not "missing": it takes step 5's
    degrade path, since a bundle that cannot be reached must not be reported as absent.
 3. One call, which exports the bundle at `origin/<epicBranch>` to a temporary directory itself

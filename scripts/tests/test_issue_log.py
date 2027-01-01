@@ -17,10 +17,10 @@ import issue_log
 from runtime import Invalid
 
 SCRIPT = ROOT / "plugins/notion-dev/scripts/issue_log.py"
-EVIDENCE = {"expected": '`parentTaskProperty` "Parent task" present, self-referential relation',
-            "observed": "property absent from live database",
-            "effect": "epic linkage skipped; ticket resolved without a Resolution Log entry",
-            "context": {"idProperty": "unique_id", "db": "…a41f9c", "epicProperty": "present"}}
+EVIDENCE = {"expected": '`tickets close_epic` closes an epic whose goal is met',
+            "observed": "refused, although the ticket shows the goal met",
+            "effect": "epic left open; ticket recorded without the close",
+            "context": {"op": "close_epic", "exit": "1", "stage": "open"}}
 # The header and entry exactly as issue-log's SKILL.md specified them before this script existed.
 HEADER = """# notion-dev runtime issues
 
@@ -35,18 +35,18 @@ not a complete account of everything that went wrong: a run killed mid-flight
 leaves nothing behind to record its own death. A short file is not evidence of
 a healthy run.
 """
-ENTRY = """## missing-property:parentTaskProperty
+ENTRY = """## error:tickets
 **Kind**: degraded · **Occurrences**: 1
 **First seen**: 2026-08-02T14:32Z (notion-dev 0.9.0)
 **Last seen**: 2026-08-02T14:32Z (notion-dev 0.9.0)
-**Where**: /notion-dev:ticket → epic-update step 1
-**Expected**: `parentTaskProperty` "Parent task" present, self-referential relation
-**Observed**: property absent from live database
-**Effect**: epic linkage skipped; ticket resolved without a Resolution Log entry
-**Context**: idProperty=unique_id · db=…a41f9c · epicProperty=present
+**Where**: /notion-dev:work → epic-update step 1
+**Expected**: `tickets close_epic` closes an epic whose goal is met
+**Observed**: refused, although the ticket shows the goal met
+**Effect**: epic left open; ticket recorded without the close
+**Context**: op=close_epic · exit=1 · stage=open
 """
-SIG = "missing-property:parentTaskProperty"
-WHERE = "/notion-dev:ticket → epic-update step 1"
+SIG = "error:tickets"
+WHERE = "/notion-dev:work → epic-update step 1"
 
 
 class Repo(unittest.TestCase):
@@ -88,11 +88,11 @@ class WriteTests(Repo):
 
     def test_a_new_signature_appends_after_a_blank_line(self):
         self.record()
-        self.record("mcp-unavailable:notion", evidence={"expected": "the notion MCP server answers",
-                                                        "observed": "server not registered", "effect": "aborted"},
-                    kind="failed", where="/notion-dev:ticket Phase 1")
+        self.record("unavailable:github", evidence={"expected": "GitHub answers",
+                                                        "observed": "not signed in", "effect": "aborted"},
+                    kind="failed", where="/notion-dev:work Phase 1")
         text = self.text()
-        self.assertTrue(text.startswith(HEADER + "\n" + ENTRY + "\n## mcp-unavailable:notion\n"))
+        self.assertTrue(text.startswith(HEADER + "\n" + ENTRY + "\n## unavailable:github\n"))
         self.assertIn("**Context**: none\n", text)
 
     def test_duplicate_headings_update_the_last_and_never_add_a_third(self):
@@ -109,18 +109,18 @@ class WriteTests(Repo):
         self.assertIn("**Last seen**: 2026-09-01T00:00Z", last)
 
     def test_a_signature_prefix_is_not_a_match(self):
-        self.record("mcp-unavailable:notion-never-registered", kind="failed")
-        result = self.record("mcp-unavailable:notion", kind="failed")
+        self.record("unavailable:github-signed-out", kind="failed")
+        result = self.record("unavailable:github", kind="failed")
         self.assertEqual(result["recorded"], "appended")
 
     def test_note_lands_in_its_own_section_and_still_increments(self):
         self.record()
-        self.record("mcp-unavailable:notion", kind="failed")
+        self.record("unavailable:github", kind="failed")
         note = "**Recurrence, 2026-08-09.** A second consumer of the same defect.\n\n### Detail\nwider window"
         result = self.record(now="2026-08-09T00:00Z", note=note)
         self.assertEqual(result["occurrences"], 2)
         text = self.text()
-        own, other = text.split("## mcp-unavailable:notion\n")
+        own, other = text.split("## unavailable:github\n")
         self.assertIn("**Recurrence, 2026-08-09.**", own)
         self.assertIn("### Detail\nwider window\n", own)
         self.assertNotIn("Recurrence", other)
@@ -178,12 +178,12 @@ class LockTests(Repo):
         issue_log.write_atomic = slow
         self.addCleanup(setattr, issue_log, "write_atomic", original)
         threads = [threading.Thread(target=self.record, args=(sig,))
-                   for sig in ("mcp-unavailable:notion", "abort:project-scope")]
+                   for sig in ("unavailable:github", "abort:project-scope")]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        for sig in (SIG, "mcp-unavailable:notion", "abort:project-scope"):
+        for sig in (SIG, "unavailable:github", "abort:project-scope"):
             self.assertIn("## " + sig + "\n", self.text())
         self.assertFalse((self.log.parent / issue_log.LOCK_NAME).exists())
 
@@ -218,14 +218,14 @@ class ValidationTests(Repo):
                  "absolute-path": "could not read /home/user/repo/.claude",
                  "windows-path": "could not read C:\\Users\\x\\repo",
                  "uuid": "page 1c2b3a4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d not found",
-                 "notion-id": "page 1c2b3a4d5e6f4a1b9c8d7e6f5a4b3c2d not found",
+                 "record-id": "page 1c2b3a4d5e6f4a1b9c8d7e6f5a4b3c2d not found",
                  "slack-id": "posted to channel C04ABCD1234"}
         for pattern, value in cases.items():
             with self.subTest(pattern=pattern):
                 self.assertIn(pattern, self.refused("observed", value))
 
     def test_context_values_and_where_are_screened(self):
-        self.assertIn("email", self.refused("context", {"assigneeProperty": "a@b.io"}))
+        self.assertIn("email", self.refused("context", {"reviewer": "a@b.io"}))
         with self.assertRaisesRegex(Invalid, "url"):
             self.record(where="https://x.example/ticket")
 
@@ -254,9 +254,9 @@ class ValidationTests(Repo):
 
     def test_closed_vocabularies(self):
         with self.assertRaisesRegex(Invalid, "kind"):
-            self.record(kind="mcp-unavailable")
+            self.record(kind="unavailable")
         with self.assertRaisesRegex(Invalid, "signature"):
-            self.record("mcp-unavailable:notion [never registered]")
+            self.record("unavailable:github [never registered]")
         with self.assertRaisesRegex(Invalid, "context key"):
             self.record(evidence=dict(EVIDENCE, context={"title": "x"}))
         with self.assertRaisesRegex(Invalid, "expected"):

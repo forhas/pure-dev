@@ -6,13 +6,13 @@ A [Claude Code plugin marketplace](https://docs.claude.com/en/docs/claude-code/p
 
 | Plugin | What it does |
 |---|---|
-| [`cs`](plugins/cs/) | A window that sorts your work in Claude Code, project by project: what is your move, what waits for whom, which session to continue in and which ones can close. |
-| [`notion-dev`](plugins/notion-dev/) | Development from Notion tickets: `create-task` → `ticket` (or `run-epic` for a whole epic) → review → merge → recording on the epic. It gives `cs` the project's tickets, runs and mail, and `/notion-dev:status` for catching up. |
+| [`cs`](plugins/cs/) | A window for each project: a Board with its tickets, and your sessions, mail and pull requests sorted by whose move it is. |
+| [`notion-dev`](plugins/notion-dev/) | Development from tickets in the project's GitHub issues: `/notion-dev:new` writes one, `/notion-dev:work` builds it, has it reviewed, merges it and records what was learned. It gives `cs` the tickets, runs and mail. |
 
 How they fit: `cs` tracks every session, ticket work or not, in every project. notion-dev runs
 the ticket and epic work in its repos and tells `cs` the facts: tickets, epics, unfinished runs, pull
 requests, and what came in by mail or Slack. The `cs` window sorts them together with your sessions,
-and starts notion-dev's commands when you ask: build a ticket, apply fixes, or **Talk it through**
+changes tickets when you click, and starts notion-dev's commands when you ask: build a ticket, or **Talk it through**
 (`/notion-dev:status`). Neither plugin needs the other.
 
 Each plugin's README covers its prerequisites, configuration, and usage in detail.
@@ -28,7 +28,7 @@ Inside Claude Code:
 ```
 
 Run `/reload-plugins` (or restart Claude Code), then `/cs:setup` once per machine and
-`/notion-dev:init` in each repo.
+`/notion-dev:setup` in each repo.
 
 Or from a local clone:
 
@@ -36,7 +36,8 @@ Or from a local clone:
 /plugin marketplace add /absolute/path/to/pure-dev
 ```
 
-Upgrading notion-dev from 3.x: see its
+Tickets still in Notion, or a project that stays there: see
+[Moving from Notion](plugins/notion-dev/README.md#moving-from-notion). From 3.x:
 [Upgrading from 3.x](plugins/notion-dev/README.md#upgrading-from-3x).
 
 ## notion-dev release tags

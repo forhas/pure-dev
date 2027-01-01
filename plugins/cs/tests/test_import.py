@@ -49,10 +49,10 @@ class ImportTest(HomeCase):
         self.assertIsNone(store.load("su"))
 
     def test_skill_command_counts_as_a_prompt(self):
-        self.write("sk", [user("<command-message>x</command-message>\n<command-name>/notion-dev:ticket</command-name>\n"
-                               "<command-args>STO-1</command-args>")])
+        self.write("sk", [user("<command-message>x</command-message>\n<command-name>/notion-dev:work</command-name>\n"
+                               "<command-args>SHOP-1</command-args>")])
         self.assertEqual(self.run_import(), (1, 0))
-        self.assertEqual(store.load("sk")["first_prompt"], "/notion-dev:ticket STO-1")
+        self.assertEqual(store.load("sk")["first_prompt"], "/notion-dev:work SHOP-1")
 
     def test_import_is_idempotent_and_keeps_done(self):
         self.write("good", [user("a")])

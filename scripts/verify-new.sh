@@ -87,14 +87,9 @@ assert made["to_decide"] and not made["epic"] and "Proposed epic: SHOP-40" in ma
 PY
 then ok "follow-ups: the script takes the packet as documented"; else bad "follow-ups: the script takes the packet as documented"; fi
 
-echo "== the Notion adapter is gone =="
-for path in commands/create-task.md skills/ticket-system skills/input-source skills/ticket-interviewer; do
-  if [ -e "$ND/$path" ]; then bad "gone: $path"; else ok "gone: $path"; fi
-done
-# issue-log still speaks of Notion until it is rewritten.
+echo "== nothing speaks of the Notion adapter (its files: verify-retirement.sh) =="
 left=$(grep -rnE 'ticket-system|create-task|ticket-interviewer|input-source|fetchTicket|findEpics|appendToSection|postComment|refreshEpicTasks|listEpicChildren|startEpic|updateStatus' \
-  "$ND/commands" "$ND/skills" "$ND/references" "$ND/agents" --include='*.md' |
-  grep -vE '^[^:]*/(skills/issue-log/|references/convergence)' || true)
+  "$ND/commands" "$ND/skills" "$ND/references" "$ND/agents" --include='*.md' || true)
 if [ -z "$left" ]; then ok "no instruction names an operation of the adapter"; else bad "no instruction names an operation of the adapter: $left"; fi
 
 echo

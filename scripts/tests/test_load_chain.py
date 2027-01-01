@@ -22,7 +22,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/rare.md` only for the rare branch.
 (When it applies, read `references/rare.md` too.) Read `references/sub.md` always.
 Never read `${CLAUDE_PLUGIN_ROOT}/references/forbidden.md` here.
 Status values are read-only; see `references/readonly.md`.
-Run `/notion-dev:other` next; invoke `notion-dev:sk` to review.
+Run `/notion-dev:status` next; invoke `notion-dev:sk` to review.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" guide --stage alpha
@@ -162,7 +162,7 @@ class LoadChain(unittest.TestCase):
             "Through epic-doc, refresh the brief.",
             "Invoke router record with the report.",
             "Triage was decided by `notion-dev:review-and-merge` `## 2`.",
-            "Record `missing-property:prProperty` via issue-log.",
+            "Record `partial:epic-update` via issue-log.",
             "Runs `knowledge.py touched` on each.",
             "Fetch the ticket with ticket-system first.",
             "Use router `fetchTicket` with the key.",

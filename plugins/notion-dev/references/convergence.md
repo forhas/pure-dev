@@ -2,7 +2,7 @@
 
 This slice targets repeated completeness work after branch/body mutations, unregistered
 flow reviewers, and repeated context transport. It does not replace the knowledge graph,
-change Notion schemas, relax requirements, or skip configured validation. All changes
+change ticket data, relax requirements, or skip configured validation. All changes
 belong to notion-dev; use synthetic projects to exercise them.
 
 ```text

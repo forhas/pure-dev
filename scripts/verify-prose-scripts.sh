@@ -98,7 +98,6 @@ assert_present "review-inputs adopts the live body when only the host session li
   '^        attribution_only[(]frozen[.]read_bytes'
 assert_present "review-inputs freezes the live body in the branch that tests \`attributed\`" "$DRY_RI" 1 "$(total_lines "$DRY_RI")" \
   '^    if not frozen[.]exists[(][)] or ours or attributed:$'
-assert_absent "recording names no Notion tool: a ticket is written through the store" "$DRY_REC" 1 "$(total_lines "$DRY_REC")" 'mcp__notion'
 assert_present "record-receipt takes the host's exact call (\`actual == expected\`)" "$DRY_WF" 1 "$(total_lines "$DRY_WF")" \
   '^    require[(]actual == expected,'
 

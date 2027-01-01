@@ -26,21 +26,14 @@ brief + live children → select + check full candidate → ticket-title-seeded 
 | Recovery | record-children and record-outcome use the existing journal | Unknown needs readback; confirmed children never replay; actual targets and frozen digests |
 | Completion | complete validates journal/workers/ownership/owned lock and sets phase + state | Stop protection stays on until this boundary; explicit resume preserves budgets |
 
-The freshness helper accepts the Notion MCP page-fetch JSON format, including its text-content
-envelope. It is not a general Notion SDK. An unrecognized/incomplete response stops with an
-actionable error rather than guessing. The host must supply the actual provider response and
-call ID: standard-library code cannot attest a network request or detect deliberate forged
-capture. All body text is retained, even in plugin-named sections. Only configured status/PR
-properties and transport metadata are excluded from requirement comparison. Own pre-review
-bookkeeping is captured before freezing the first internal review.
+The refresh reads the ticket from GitHub itself: nothing is captured or passed in by hand. It compares the
+text, and it also stops when the ticket is no longer accepted, was closed or dropped, or is claimed elsewhere.
+Changed text needs `ticket`, the inventory and a review again.
 
-**Disposition: `blocked`.** Attestation is an external limit: the Notion MCP fetch returns no
-signed response, so no local helper can prove a request happened. A provider-signed fetch
-response would unblock it; until then the receipt fails closed on missing or incomplete capture.
-
-Version boundaries are explicit: a pre-schema-5 runtime is refused before any write (removed in
-2.0.0; notion-dev 1.x finishes it). New invocations get schema 5 and new workers result
-contract 5; prepared workers keep their frozen contract. Do not reset state, edit published evidence, or create a new invocation to replenish review budgets.
+Version boundaries are explicit: a runtime of an older schema is refused before any write, and the refusal
+names the release that can finish it (1.x for a run from before 2.0.0, 4.x for one that read its ticket from
+Notion). Prepared workers keep their frozen contract. Do not reset state, edit published evidence, or
+create a new invocation to replenish review budgets.
 
 ## Verification and next live comparison
 

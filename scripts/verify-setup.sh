@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# `/notion-dev:setup` and the move from Notion: the scripts against recorded shapes and a fake
-# GitHub, and what the instructions must say around them. A standing invariant.
+# `/notion-dev:setup` and the move from Notion: the setup script against a fake GitHub, and
+# what the instructions must say around both. The move itself runs in verify-import-notion.sh and
+# verify-import-run.sh. A standing invariant.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,7 +20,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-setup.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 echo "== the unit tests =="
-suites="test_setup_project test_import_notion"
+suites="test_setup_project"
 for suite in $suites; do
   (PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "$suite" >"$tmp/$suite.log" 2>&1
    echo $? >"$tmp/$suite.rc") &

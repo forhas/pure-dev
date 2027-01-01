@@ -6,6 +6,8 @@
 # one message naming 1.x as the version that can finish an old run.
 # notion-dev 4.0.0 retired the project-manager agent Carlos; the card, the ticket list
 # and /notion-dev:status took his jobs, and no live file names him.
+# notion-dev 5.0.0 moved the tickets to GitHub: the Notion skills are gone, and `new`, `work` and `setup` took
+# the jobs of six commands. What may still name them: verify-no-notion.sh.
 #
 # Run from anywhere: ./scripts/verify-retirement.sh
 set -uo pipefail
@@ -26,13 +28,14 @@ echo "== retired paths stay deleted =="
 # assert.sh has no file-existence helper; absence is the plain test.
 for path in "$ND/references/legacy" "$ND/skills/flow-triage" "$ND/skills/plan-review" \
             "$ND/skills/local-code-review" "$ND/agents/carlos.md" "$ND/hooks/carlos-hook.sh" \
-            "$ND/scripts/carlos.py" scripts/verify-carlos.sh scripts/tests/test_carlos.py; do
+            "$ND/scripts/carlos.py" scripts/verify-carlos.sh scripts/tests/test_carlos.py \
+            "$ND/skills/ticket-system" "$ND/skills/input-source" "$ND/skills/ticket-interviewer"; do
   if [ -e "$path" ]; then bad "retired path is gone: $path"; else ok "retired path is gone: $path"; fi
 done
 
 echo "== entry points refuse with the retirement message =="
 assert_has "route: a run of a removed build flow is refused through \`RETIRED\`" "$ND/scripts/route.py" 'build flow was " + RETIRED)'
-for name in ticket next-task finalize run-epic; do
+for name in ticket next-task finalize run-epic create-task init; do
   if [ -e "$ND/commands/$name.md" ]; then bad "the command is gone: $name"; else ok "the command is gone: $name"; fi
 done
 assert_has "review-and-merge: a pre-schema-5 runtime stops with the retirement message" \

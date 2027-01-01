@@ -63,9 +63,8 @@ and not the other is broken, not partially done.
 **On Windows that means Git Bash**, not PowerShell. Claude Code's Bash tool shells through
 Git for Windows there, whatever terminal the session was launched from — so a plugin command
 never executes as PowerShell, and a user running Claude Code from a PowerShell window is
-already covered. `plugins/notion-dev/commands/init.md` probes for it (`uname -s` starting
-`MINGW` or `MSYS`) and names the Windows install routes; `plugins/notion-dev/README.md` states
-it as a prerequisite. Do not write PowerShell, and do not add a second command form for it.
+already covered. `plugins/notion-dev/commands/setup.md` says so and names the Windows install
+routes; `plugins/notion-dev/README.md` states it as a prerequisite. Do not write PowerShell, and do not add a second command form for it.
 
 What this rules out, each of which has cost a real client run:
 
@@ -76,7 +75,7 @@ What this rules out, each of which has cost a real client run:
   `$PYBIN` rather than `date -d`, so it reads the same clock and format `knowledge.py` writes.
 - **Assuming `python3`.** Windows installs provide `python`, not `python3`. Every
   `knowledge.py` invocation goes through the `knowledge.python` config key that
-  `/notion-dev:init` records; the literal `python3` in the instructions stands for that key,
+  `/notion-dev:setup` records; the literal `python3` in the instructions stands for that key,
   and each command that uses it says so.
 - **Platform line endings.** Anything generated must be LF on both. `knowledge.py` forces LF
   and UTF-8 on stdout and stderr; the repo-wide `.gitattributes` (`* text=auto eol=lf`) keeps

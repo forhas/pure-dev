@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Epic docs — the per-epic markdown brief and /notion-dev:next-task.
+# Epic docs — the per-epic markdown brief and its use by /notion-dev:work.
 #
 # Spec: docs/superpowers/specs/2026-09-13-epic-doc-design.md
 #
@@ -7,8 +7,8 @@
 # reads one markdown brief from origin/<base> (skills/epic-doc, `read`), and every
 # resolution rewrites that brief and commits it straight to base (`record`) —
 # after the draft report is composed, before the closeout workspace pass, under
-# the three assertions the post-merge hooks already use. /notion-dev:next-task
-# reads the same brief and delegates the recommended ticket to /notion-dev:ticket.
+# the three assertions the post-merge hooks already use. /notion-dev:work <epic>
+# reads the same brief before it picks a ticket.
 #
 # Every one of those is prose, and prose reverts by accident. Like
 # verify-post-merge-ordering.sh this asserts a standing invariant: no baseline,
@@ -169,7 +169,6 @@ assert_has "signature registry has the \`partial:epic-doc\` row" "$SIG" '| `part
 # ---------------------------------------------------------------------------
 echo "== README and release =="
 # ---------------------------------------------------------------------------
-assert_has "README documents \`/notion-dev:next-task\`" "$README" '`/notion-dev:next-task'
 assert_has "README has the Knowledge bundle section"      "$README" '### Knowledge bundle'
 assert_has "README documents \`knowledge.dir\`"           "$README" '`knowledge.dir`'
 assert_has "README tree lists epic-doc"                  "$README" 'epic-doc/'

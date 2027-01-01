@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tickets on GitHub: the transport, the model, the store and the `tickets` command, and what makes
-# the command reachable. A standing invariant.
+# Tickets on GitHub: the transport, the model and the `tickets` command, and what makes the command
+# reachable. The store has its own two harnesses, verify-ticket-store.sh and verify-ticket-repeat.sh.
+# A standing invariant.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "== the unit tests =="
 # Side by side, each into its own file, so the output stays readable.
-suites="test_github test_ticket_model test_ticket_store test_tickets"
+suites="test_github test_ticket_model test_tickets"
 for suite in $suites; do
   (PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest "$suite" >"$tmp/$suite.log" 2>&1
    echo $? >"$tmp/$suite.rc") &

@@ -128,8 +128,8 @@ echo "== policy paths that admit an epic run =="
 assert_has "review-accounting admits a \`/notion-dev:work --all\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a relay by `/notion-dev:work --all`'
 assert_has "new-info: a \`/notion-dev:work --all\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "\`/notion-dev:work --all\` background launch on the owner's explicit yes"
 assert_has "fact-routing: a handed-off fact can reach new-info through a \`/notion-dev:work --all\` launch" "$ND/references/fact-routing.md" 'or through a launch by `/notion-dev:work --all`'
-assert_has "README documents \`/notion-dev:run-epic\`" "$ND/README.md" '| `/notion-dev:run-epic <epic-id>` |'
-assert_lacks "README no longer offers \`--depth\` on next-task" "$ND/README.md" 'next-task <epic> --depth'
+assert_has "README documents \`/notion-dev:work\` with \`--all\`" "$ND/README.md" '| `/notion-dev:work <epic> --all`'
+assert_lacks "README offers no \`--depth\`" "$ND/README.md" '--depth'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "verify-coordinator: all checks passed"; else echo "verify-coordinator: $fails check(s) failed"; fi

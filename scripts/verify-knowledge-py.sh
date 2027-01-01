@@ -348,7 +348,7 @@ lk release-71 0 release --run STO-71
 # The stale threshold itself, pinned from both sides. The year-2000 owner above is broken by
 # any threshold at all, so it says nothing about which one ships — and the value is
 # load-bearing in three places that all assume 60 minutes: the `record` section's `--wait 3600`
-# bound, `ticket.md`'s "bounded by the hour" note, and the two rationale comments in
+# bound, the "bounded by the hour" note of the ticket run, and the two rationale comments in
 # `scripts/verify-primary-lock.sh`. A `record` waiter passes `--wait 3600`, so a threshold below
 # that lets a waiter break a lock a live `record` section still holds — the exact regression
 # PR #47 raised the constant to prevent, and which reverting it would otherwise ship silently.
@@ -433,7 +433,7 @@ rm -rf "$LK"
 # A run launched from a linked worktree must take the PRIMARY checkout's lock. Resolving the
 # default from `git rev-parse --show-toplevel` gives the worktree, and two writers holding two
 # different lock directories while committing to one checkout is no mutual exclusion at all.
-# `/notion-dev:ticket`'s stop path is exactly this caller: it prefixes its git calls with
+# `/notion-dev:work`'s stop path is exactly this caller: it prefixes its git calls with
 # `-C $REPO_ROOT` because its own cwd is the worktree, and it passes no `--root`.
 WT=$(mktemp -d)
 WG="git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false"

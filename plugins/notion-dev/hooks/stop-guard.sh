@@ -50,7 +50,7 @@
 #     across a run, in two disjoint windows.
 #
 #     Carrying the count across the handover was considered and rejected. It
-#     would have `ticket.md` renaming a file whose name is this hook's private
+#     would have the intake renaming a file whose name is this hook's private
 #     business — including the sanitised session id — which is a worse
 #     coupling than the bound is worth. And the reset is arguably the correct
 #     behaviour: three refusals in Phase 1 are about a run that kept trying to

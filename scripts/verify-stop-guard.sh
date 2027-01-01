@@ -317,7 +317,7 @@ rm -f "$M2" "$RUNS/.stop-guard-AAA-1--sess-1"
 
 # --- the two round-2 regressions ---------------------------------------------
 # 45 minutes old: past the 30-minute window the first draft shipped, well inside
-# `ticket.md`'s 2-hour rule. A Phase 7 review loop runs 3-20 minutes per round
+# a ticket run's 2-hour rule. A Phase 7 review loop runs 3-20 minutes per round
 # for up to 15 rounds, so a marker this age at a phase boundary is the ORDINARY
 # case, not an abandoned run — and it is the boundary the reported stop happened
 # at. Under the short window the guard would have watched it stop.
@@ -437,7 +437,7 @@ expect_silent "preflight marker written \`stopped\` by a Phase 1 stop path: sile
   "$(guard)"
 # Filenames are unique per invocation now, so nothing else would ever remove a
 # stopped one. Unlike `<KEY>-<id>.json` it has no readers: 1.2's resume
-# protocol and `/notion-dev:next-task` both look up the `<KEY>-<id>` name.
+# protocol and `/notion-dev:work` both look up the `<KEY>-<id>` name.
 [ ! -f "$PFM" ] && ok "...and it is swept off disk, not left to age out over the staleness window" \
                 || bad "a stopped preflight marker survived the sweep"
 reset; rm -f "$PFM"; marker stopped true
@@ -481,12 +481,12 @@ case "$out" in
   *) bad "fourth stop: expected the give-up message, got: ${out:0:70}" ;;
 esac
 
-# THE ROUND-2 FINDING. A second `/notion-dev:ticket` in the same session must
+# THE ROUND-2 FINDING. A second `/notion-dev:work` in the same session must
 # not inherit the first invocation's spent counter. Keyed by the session alone
 # both runs write one filename, the counter survives pruning because its
 # marker exists and is `running`, and every Phase 1 stop of the second run is
 # allowed immediately — the enforcement present and silently off.
-# `/notion-dev:next-task` runs tickets back-to-back in one session.
+# A session can run tickets back-to-back in one session.
 reset; preflight "STO-355"
 guard >/dev/null; guard >/dev/null; guard >/dev/null     # spend the cap
 out=$(guard)

@@ -206,7 +206,7 @@ follow-up launches included; the helper refuses a third, and that is an escalati
 | recording `failed` or `unknown` | remediate `--relay`: "run `/notion-dev:work <key> --phase record --non-interactive`" |
 | a tail with no record, or an internal-cause `blocked:` | remediate: "resolve or record <item> per session-closeout" |
 | stopped on a transient cause (provider outage, flake, timeout) | remediate `--relay`: "continue this run from its runtime" |
-| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:work <key> --non-interactive"`, waited on and judged like any ticket |
+| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:work <key> --non-interactive"`, waited on and judged like any ticket. One that waits for the owner's decision starts only after their yes: escalate it with its key |
 | any other tracked follow-up | nothing: it is recorded and takes its normal turn |
 | the base's CI red on the merge commit | escalate; never launch the next ticket on a red base |
 | stopped for an approval phrase or an owner question | §6a |

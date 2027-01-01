@@ -399,6 +399,33 @@ if [ -f "$IL" ]; then
 
   assert_present "issue-log: the discriminator is subject to the same redaction rules as the signature" \
     "$IL" 1 "$L" 'subject to every redaction'
+
+  # A name that is cited but not in the registry groups nothing, and a class nobody lists cannot be looked up.
+  echo "== notion-dev issue-log — the registry and what cites it =="
+  SIG=plugins/notion-dev/skills/issue-log/references/signatures.md
+  work=$(mktemp -d "${TMPDIR:-/tmp}/verify-runtime-feedback.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  L1=$(find_line "$IL" 1 "$L" '^[|] Class [|] Use [|]$')
+  L2=$(find_line "$IL" $((${L1:-0} + 1)) "$L" '^$')
+  sed -n "$((${L1:-1} + 2)),${L2:-1}p" "$IL" | sed 's/^|\([^|]*\)|.*/\1/' | grep -oE '[a-z]+(-[a-z]+)*' >"$work/classes"
+  classes=$(tr '\n' '|' <"$work/classes"); classes=${classes%|}
+  sed -n 's/^| `\([^`]*\)` |.*/\1/p' "$SIG" >"$work/rows"
+  if [ -s "$work/classes" ] && [ -s "$work/rows" ]; then ok "the classes and the registry were read"
+  else bad "the classes and the registry were read"; classes=${classes:--}; fi
+  sort "$work/rows" | uniq -d >"$work/twice"
+  assert_absent "no signature has two rows" "$work/twice" 1 "$(total_lines "$work/twice")" '.'
+  grep -vE "^($classes):[A-Za-z0-9_][A-Za-z0-9_-]*\$" "$work/rows" >"$work/odd"
+  assert_absent "every registered signature has a class from the list" "$work/odd" 1 "$(total_lines "$work/odd")" '.'
+  # Cited: in backticks in an instruction, in quotes in a script. The skill itself shows examples.
+  {
+    grep -rhoE "\`($classes):[a-z][A-Za-z0-9-]*\`" plugins/notion-dev/commands plugins/notion-dev/references \
+      plugins/notion-dev/agents plugins/notion-dev/skills --include='*.md' --exclude-dir=issue-log
+    grep -hoE "\"($classes):[a-z][A-Za-z0-9-]*\"" plugins/notion-dev/scripts/*.py
+  } | tr -d '`"' | sort -u >"$work/cited"
+  if [ -s "$work/cited" ]; then ok "cited signatures were found"; else bad "cited signatures were found"; fi
+  grep -vxFf "$work/rows" "$work/cited" >"$work/unknown"
+  assert_absent "every cited signature has a row" "$work/unknown" 1 "$(total_lines "$work/unknown")" '.'
+  for file in odd unknown; do sed 's/^/        /' "$work/$file"; done
 fi
 
 # ---------------------------------------------------------------------------

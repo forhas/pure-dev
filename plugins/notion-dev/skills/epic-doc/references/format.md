@@ -15,7 +15,7 @@ status: stable
 epic: STO-60
 generated: { by: notion-dev:epic-doc, at: 2026-09-13T00:00:00Z }
 sources:
-  - { id: epic, resource: "<notion url>", title: "[STO-60] Wallet Indexing" }
+  - { id: epic, resource: "<epic url>", title: "[STO-60] Wallet Indexing" }
 ---
 # [STO-60] Wallet Indexing
 Seeded from docs/STO-67-release-plan.md (last at a1b2c3d) · 2026-09-13

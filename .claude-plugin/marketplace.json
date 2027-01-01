@@ -12,12 +12,12 @@
     {
       "name": "notion-dev",
       "source": "./plugins/notion-dev",
-      "description": "Notion-backed development workflow: tickets and epics built end to end (worktree, implementation, review, merge, recording), with /notion-dev:status for catching up and deciding what's next."
+      "description": "Development from tickets in your project's GitHub issues: a ticket or an epic is built end to end (worktree, implementation, review, merge, recording), and /notion-dev:status says what comes next."
     },
     {
       "name": "cs",
       "source": "./plugins/cs",
-      "description": "A window that sorts your Claude Code sessions into matters: what is your move, what waits for whom, which session to continue in and which can close."
+      "description": "A window for your work with Claude Code: a Board with each project's tickets, and your sessions sorted into matters, with whose move it is and which session to continue in or close."
     }
   ]
 }

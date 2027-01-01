@@ -119,14 +119,14 @@ assert_lacks "notion-dev README no longer promises \`unexpected:run-ended-mid-ph
 # The guard's coverage claim is the part a user acts on. Left at "from Phase 2
 # on", the README would describe a rule that covers every phase and a mechanism
 # that covers most of them, with nothing saying which phases are which.
-assert_has "notion-dev README: the whole of \`/notion-dev:ticket\` carries a marker, Phase 1 included" \
-  "$NDREADME" 'The whole of `/notion-dev:ticket` carries a marker, including Phase 1'
+assert_has "notion-dev README: the whole of a ticket run carries a marker, intake included" \
+  "$NDREADME" 'The whole of a ticket run carries a marker, intake included'
 assert_has "notion-dev README names the preflight marker shape, \`runs/preflight-<session>-<invocation>.json\`" \
   "$NDREADME" '`runs/preflight-<session>-<invocation>.json`'
 assert_has "notion-dev README says the per-invocation token stops a second run inheriting the counter" \
   "$NDREADME" "inheriting the first one's spent counter"
-assert_has "notion-dev README: Phase 2.1 deletes it the moment it writes the other" \
-  "$NDREADME" 'Phase 2.1 deletes it the'
+assert_has "notion-dev README: the claim retires it when it writes the other" \
+  "$NDREADME" 'the claim retires it'
 assert_has "notion-dev README: every stop before the handover writes \`state: stopped\` into it first" \
   "$NDREADME" 'writes `state: stopped` into the'
 assert_has "notion-dev README: the two shapes count separately, so a run can spend the cap twice" \

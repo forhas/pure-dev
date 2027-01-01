@@ -6,10 +6,8 @@ description: Use when picking up the notion-dev and cs runtime issue logs and ac
 # feedback-harvest — read the issue logs by mechanism, not by recall
 
 `notion-dev:issue-log` writes a runtime deviation into every client repo at the moment it
-happens. Nothing reads those logs by mechanism. The one harvest that has happened was by hand,
-and its fingerprint is still in the tree — `plugins/notion-dev/commands/ticket.md` cites
-"Measured on `notion-dev` 0.20.2: BTC-Gateway STO-77 wrote no `review-report-STO-77.md` at
-all" — while every other entry in that same file went unread.
+happens. Nothing else reads those logs by mechanism. The first harvest was done by hand: one
+entry of a client's log was acted on, and every other entry in that same file went unread.
 
 The cost of that asymmetry is not lost feedback. It is **feedback harvested selectively and
 invisibly**: nothing records which entries were considered and rejected, so a well-reasoned
@@ -149,7 +147,7 @@ behaviour at all.
 
 Group across clients by signature, then **confirm or split** by reading both `Observed` fields.
 `issue-log` dedups per repo, so the same signature in two logs may be one condition or two.
-`mcp-unavailable:notion` is the live example: in one client the server registered and its tool
+`mcp-unavailable:notion`, a name from before notion-dev 5.0.0, is the measured example: in one client the server registered and its tool
 listing timed out; in the other no tool was ever registered at all. Same name, two conditions.
 
 A split needs a **distinct identity**, not just a distinct paragraph. Append a short
@@ -202,7 +200,7 @@ entry produces the wrong disposition.
 
 1. "Not the plugin's bug" is not the same as **no plugin change**. One entry says outright
    that the worktree is created correctly and that gitignored files are gitignored by design —
-   *and* that a one-line note in `ticket.md` Phase 2.1 would remove the ambiguity cheaply,
+   *and* that a one-line note in the ticket instructions would remove the ambiguity cheaply,
    because the failure looks like a deploy regression right before a merge gate. Evaluate every
    host-caused or client-setup-caused entry for a documentation fix before dismissing it.
 
@@ -276,8 +274,8 @@ today:
 
 The gate applies `notion-dev:issue-log`'s **Forbidden, without exception** list verbatim:
 ticket titles, ticket bodies, any part of a ticket's content, pull request titles, descriptions
-or contents, diffs, code, Notion user ids, email addresses, personal names, full database ids,
-full page ids, absolute filesystem paths, and URLs of any kind.
+or contents, diffs, code, user ids and logins, email addresses, personal names, full ids of any
+service's records, absolute filesystem paths, and URLs of any kind.
 
 **The forbidden list is the gate, not the per-field whitelist.**
 Kept: the signature, `Kind`, occurrence counts, timestamps, plugin versions, and ticket keys.

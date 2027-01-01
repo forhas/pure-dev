@@ -526,9 +526,9 @@ class StartTest(FixesCase):
         self.assertEqual(self.opened, [])
 
     def test_a_provider_that_wants_the_pull_request_gets_it(self):
-        found = dict(self.found, prompts=dict(self.found["prompts"], finish="/notion-dev:finalize {pr}"))
+        found = dict(self.found, prompts=dict(self.found["prompts"], finish="/other:finish {pr}"))
         self.start("finish", "SHOP-51", found)
-        self.assertEqual(self.opened, ["/notion-dev:finalize 216"])
+        self.assertEqual(self.opened, ["/other:finish 216"])
 
     def test_the_board_is_newer_than_the_facts(self):
         board = json.loads(json.dumps(BOARD))
