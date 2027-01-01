@@ -460,6 +460,15 @@ class ViewTest(BoardCase):
         shown = self.boards.view(self.root, [], (), {"SHOP-51"})
         self.assertEqual([t["key"] for t in shown["tickets"] if t["finish"]], ["SHOP-51"])
 
+    def test_a_run_to_finish_is_never_among_the_done(self):
+        key = next(t["key"] for t in self.look()["tickets"] if t["group"] == "done")
+        matter = {"id": "m1", "title": "m1", "key": key, "state": "s", "move": "you", "person": "", "next": {"text": "Finish it", "target": "run:" + key}, "evidence": []}
+        view = lambda *more: self.boards.view(self.root, [], [matter], *more)
+        group = lambda shown: next(t["group"] for t in shown["tickets"] if t["key"] == key)
+        before, shown = view(), view({key})
+        self.assertEqual((group(before), len(before["other"])), ("done", 1))
+        self.assertEqual((group(shown), shown["other"]), ("in-progress", []))
+
     def test_the_provider_says_what_is_under_way(self):
         rows = self.provider_.board["tickets"]
         rows += [ticket("SHOP-20", key="SHOP-60", number=60, under_way=True),

@@ -234,7 +234,8 @@ class Boards:
         sessions, newest = _sessions(project, records)
         shown = board or EMPTY
         starts = {e["key"] for e in shown["start_next"]}
-        ended_ones = {name_of(row) for row in shown["tickets"] if _group(row, starts) == "done"}
+        group = lambda row: _group(row, starts, unfinished)
+        ended_ones = {name_of(row) for row in shown["tickets"] if group(row) == "done"}
         names = {name_of(row) for row in shown["tickets"]} - ended_ones
         under = {ident: key for key in [*ended_ones, *names] for ident in sessions.get(key, [])}     # an open one counts more
 
@@ -245,11 +246,11 @@ class Boards:
             if m["id"] == judge.UNSORTED or key in names or not shown["synced"] and KEY.fullmatch(key):
                 return False
             return key not in ended_ones or bool(m["next"]["text"]) and not (alone and m["move"] == "parked")
-        ready = {row["key"] for row in shown["tickets"] if _group(row, starts) == "start-next"}
+        ready = {row["key"] for row in shown["tickets"] if group(row) == "start-next"}
         begun = {row["epic"] for row in shown["tickets"] if under_way(row)}
         synced = _seconds(shown["synced"])
         return {**shown,
-                "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts),
+                "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else group(row),
                                  finish=row["key"] in unfinished, seen=seen.get(row["key"], ""))
                             for row in shown["tickets"]],
                 "epics": [dict(e, goal_state=e.get("goal_state") or "", closable=e["stage"] == "open" and e.get("goal_state") != "invalid",
@@ -323,10 +324,11 @@ def _sessions(project, records):
     return ids, newest
 
 
-def _group(row, starts) -> str:
-    """The one group of the Board that shows this ticket, so that none is shown twice or nowhere."""
+def _group(row, starts, unfinished) -> str:
+    """The one group of the Board that shows this ticket, so that none is shown twice or nowhere. A run to finish
+    never hides among the done."""
     if not row["open"]:
-        return "merged" if row["stage"] == "merged" else "done"
+        return "merged" if row["stage"] == "merged" else "in-progress" if row["key"] in unfinished else "done"
     if under_way(row):
         return "in-progress"
     if row["stage"] in ("to-decide", "needs-detail"):

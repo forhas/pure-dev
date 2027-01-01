@@ -538,6 +538,23 @@ t.sessions = []; out.before = look(); t.seen = iso(2); t.claim.at = iso(0); out.
         self.assertEqual(out["row"].count("Merged"), 1)
         self.assertIn("2 to finish", out["board"])
 
+    def test_a_finished_ticket_whose_run_stopped_is_in_sight(self):
+        next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-43").update(finish=True, stage="done", group="in-progress", claim={"machine": "x", "mine": True, "at": ""})
+        out = self.on_board("""out.row = row("SHOP-43").textContent; out.buttons = buttons(row("SHOP-43")); out.rows = all(pane(), e => e.dataset.k === "ttSHOP-43").length; out.running = text().includes("Running: " + ticketOf("SHOP-43").title);
+show("ticket:SHOP-43"); out.step = field("step").textContent;""")
+        self.assertEqual((out["buttons"][-1], out["rows"], out["running"]), ("Finish it", 1, False))
+        self.assertNotIn("Done", out["row"])
+        self.assertNotIn("On this computer", out["row"])
+        self.assertNotIn("In progress", out["step"])
+        self.assertIn("Finish its recording", out["step"])
+
+    def test_a_run_to_finish_is_the_first_of_the_merged(self):
+        rows = [t for t in self.page["board"]["tickets"] if t["group"] == "merged"]
+        last = min(rows, key=lambda t: t["closed"])
+        last["finish"] = True
+        out = self.on_board("""out.first = inLane("merged", board().tickets)[0].key;""")
+        self.assertEqual(out["first"], last["key"])
+
     def test_a_dropped_ticket_no_longer_holds_up_another(self):
         board = demo.shop()
         next(t for t in board["tickets"] if t["key"] == "SHOP-46")["waits_for"] = [{"key": "SHOP-18", "title": "", "open": False, "dropped": True}]

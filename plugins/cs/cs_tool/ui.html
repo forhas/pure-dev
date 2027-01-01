@@ -725,14 +725,14 @@ function about(t) {
     t.group === "start-next" && (opened.has(mark(t.key)) ? "You opened a session for it" : next && next.reason),
     t.group === "to-decide" && !t.problem && (!t.key ? "Has no number yet: accepting gives it one" : isoDay(t.created) && "Written on " + isoDay(t.created)),
     t.seen && !(session && isLive(session)) && "A session works on it, last seen " + ago(t.seen),
-    t.group === "in-progress" && [
+    t.group === "in-progress" && t.open && [
       session && isLive(session) && h("span", {}, h("span", {class: "dot " + session.runtime, "aria-hidden": "true"}), RUNTIME[session.runtime]),
       t.claim && "On " + (t.claim.mine ? "this computer" : t.claim.machine) + (isoDay(t.claim.at) && " since " + since(t.claim.at))],
     t.hold && ["On hold: ", auto(t.hold)],
     on.length > 0 && h("span", {}, "Waits for ", waitsFor(on, nameOf(t))),
     wait.filter(w => w.dropped).map(w => "No longer waits for " + (w.key || w.title) + ", which was dropped"),
     t.open && t.questions.length > 0 && h("span", {}, count(t.questions.length, "open question") + ": ", auto(t.questions[0])),
-    !t.open && !(t.finish && t.stage === "merged") && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
+    !t.open && !t.finish && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
     pulls(t)].map(x => Array.isArray(x) && typeof x[0] === "string" ? h("span", {}, x) : x);
 }
 
@@ -792,7 +792,7 @@ function inLane(id, tickets) {
   if (id === "start-next") rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   if (id === "in-progress") rows.sort((a, b) => needsYou(b) - needsYou(a) || recent("last_activity")(a, b));
   if (id === "to-decide") rows.sort(recent("created"));
-  if (id === "merged" || id === "done") rows.sort(recent("closed"));
+  if (id === "merged" || id === "done") rows.sort((a, b) => b.finish - a.finish || recent("closed")(a, b));
   return rows;
 }
 /* The first rows of a long list, and a button for the rest. */
@@ -834,7 +834,7 @@ function deliverForm(on) {
 /* How far an epic is, and what is running, what comes next and what is in the way. */
 const epicBar = e => e.total ? [e.done + " of " + e.total + " done", h("div", {class: "bar", "aria-hidden": "true"}, h("i", {style: "width:" + e.done / e.total * 100 + "%"}))] : h("span", {class: "mut"}, "No tickets yet");
 function epicNow(e, alone) {
-  const inside = board().tickets.filter(t => t.epic === e.key && t.group), of = id => inLane(id, inside), running = of("in-progress"), next = of("start-next"), blocked = of("blocked");
+  const inside = board().tickets.filter(t => t.epic === e.key && t.group), of = id => inLane(id, inside), running = of("in-progress").filter(t => t.open), next = of("start-next"), blocked = of("blocked");
   const first = (label, list) => list.length > 0 && h("span", {}, label + " ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": label + e.key, "data-tip": nameOf(list[0]), onclick: () => show("ticket:" + nameOf(list[0]))}, list[0].title), list.length > 1 && " and " + (list.length - 1) + " more");
   const held = blocked.filter(t => t.hold), waiting = blocked.filter(t => !t.hold && t.waits_for.some(w => w.open)), on = [...new Map(waiting.flatMap(t => t.waits_for.filter(w => w.open).map(w => [w.key || w.title, w]))).values()];
   const way = [waiting.length > 0 && h("span", {}, count(waiting.length, "ticket waits", "tickets wait") + " for ", waitsFor(on, e.key, 2)), held.length > 0 && held.length + " on hold",
@@ -1224,7 +1224,7 @@ function ticketStep(t) {
     merged: [false, "The customer does not have it yet"], blocked: [false, t.hold || t.stage === "on-hold" ? t.hold || "It waits, without a reason" : on ? "Another ticket comes first" : "It cannot start now"],
   }[t.group] || [false, {delivered: "The customer has it", dropped: "It will not be done"}[t.stage] || "It is done"];
   const release = t.group === "merged" && !t.problem && change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", keys: new Set([t.key])}; draw(true, "release"); }, "b p", off(), "Say in which release the customer got it");
-  return stepPanel(nameOf(t), {"in-progress": "session", merged: "done", done: "done", blocked: "parked", "start-next": "next"}[t.group] || "you", mine, t.group === "in-progress" ? STAGES["in-progress"] : t.text_sha ? STAGES[t.stage] || t.stage : "Not readable", say,
+  return stepPanel(nameOf(t), {"in-progress": "session", merged: "done", done: "done", blocked: "parked", "start-next": "next"}[t.group] || "you", mine, t.group === "in-progress" && t.open ? STAGES["in-progress"] : t.text_sha ? STAGES[t.stage] || t.stage : "Not readable", say,
     [known.length > 0 && !(t.group === "done" && known.length < 2) && h("p", {}, known), t.group === "needs-detail" && h("ul", {}, t.questions.map(q => h("li", {}, q)))], [release, t.open && (t.hold || t.stage === "on-hold") && !t.problem && change("Take off hold", "offhold", () => sendTicket("resume", {key: t.key}, DOING.edit)), t.problem ? onGitHub("Look at it on GitHub", t, "b p", "look" + nameOf(t)) : actsOf(t)]);
 }
 
@@ -1279,7 +1279,7 @@ function detailsBlock(t) {
       open && [t.hold || t.stage === "on-hold" ? "Change" : "Put on hold\u2026", () => { const why = h("input", {"aria-label": "Why it is on hold", "data-k": "value", dir: "auto", placeholder: "What does it wait for?", maxlength: 500, value: form.value, style: "flex:1 1 260px", oninput: () => { form.value = why.value; keepDraft("hold:" + key, why.value.trim() ? {reason: why.value} : null); }}); return why; },
         v => v ? ["hold", {reason: v}] : toast("Write a reason first."), t.hold || ""]),
     open && row("dorder", "Order", t.pinned ? "Pinned: it comes first in Start next" : h("span", {class: "mut"}, "Its usual place in Start next"), null, t.pinned ? quick("Unpin", "pin", "order", {pin: false}, DOING.edit) : quick("Pin", "pin", "order", {pin: true}, DOING.edit)),
-    !t.problem && row("dstage", "Stage", STAGES[t.group === "in-progress" ? "in-progress" : t.stage] + (t.release && t.stage === "delivered" ? " in " + t.release : ""), ["Change", () => pickFrom("Stage", stages, form.value), v => ["move", {to: v}, "Moving\u2026"], stages[0][0], t.group === "in-progress" && "A session that works on it is not told."]));
+    !t.problem && row("dstage", "Stage", STAGES[t.group === "in-progress" && t.open ? "in-progress" : t.stage] + (t.release && t.stage === "delivered" ? " in " + t.release : ""), ["Change", () => pickFrom("Stage", stages, form.value), v => ["move", {to: v}, "Moving\u2026"], stages[0][0], t.group === "in-progress" && "A session that works on it is not told."]));
 }
 
 function workBlock(t) {
@@ -1395,7 +1395,7 @@ function goalBlock(t, e, entry) {
   const met = d => d.kind === "external" && entry.text ? outsideLine(entry.text, d, true) >= 0 || outsideLine(entry.text, d, false) < 0 && d.met : d.met;
   const items = e.done_when.map((d, i) => {
     const on = met(d), x = d.key && ticketOf(d.key), line = d.kind === "external" && entry.text && t.open ? outsideLine(entry.text, d, on) : -1;
-    return h("div", {class: "dw"}, tickBox(on), h("div", {}, d.key ? [x ? showTicket(d.key, "dw" + i) : d.key, " ", x && auto(x.title), " ", h("span", {class: "mut sm"}, x ? STAGES[x.group === "in-progress" ? "in-progress" : x.stage] : "Not in this project")] : [auto(d.text), " ", h("span", {class: "mut sm"}, "Outside the tickets")]),
+    return h("div", {class: "dw"}, tickBox(on), h("div", {}, d.key ? [x ? showTicket(d.key, "dw" + i) : d.key, " ", x && auto(x.title), " ", h("span", {class: "mut sm"}, x ? STAGES[x.group === "in-progress" && x.open ? "in-progress" : x.stage] : "Not in this project")] : [auto(d.text), " ", h("span", {class: "mut sm"}, "Outside the tickets")]),
       h("div", {class: "acts"}, line >= 0 && !editing && change(on ? "Not met" : "Mark as met", "met" + i, () => { const lines = entry.text.body.split("\n"); lines[line] = "- external: " + d.text + " \u2014 " + (on ? "open" : "met"); sendTicket("edit", {key, body: lines.join("\n"), seen: entry.text.seen}, DOING.edit, project, "met" + i); }, "link", off() || busy || (entry.stale || entry.loading ? "The text is being read." : ""))));
   });
   return h("section", {class: "block"}, head("Goal", "you", "", 0, !editing && [t.open && change("Work on it with Claude", "ai" + key, toggle("improve" + key, "doimprove" + key), "link"), entry.text && !mine && change("Edit", "edit" + key, () => startEdit(key), "b", off() || busy || "", "Change the title, the goal and the rest of the text")]),
