@@ -77,11 +77,12 @@ assert_present "finish-run: \`--phase review\` stops after a confirmed merge wit
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase review` runs steps .* stops after a confirmed merge: result `phase-done`, `merge_sha`'
 assert_present "finish-run: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
-# The rule is hard-wrapped over two lines: one anchor per line, in order, so each clause is pinned.
-assert_order "finish-run: on the \`internal\` lane recording writes no epic-page entry, and captures knowledge only when the session learned something" \
+# The rule is hard-wrapped over three lines: one anchor per line, in order, so each clause is pinned.
+assert_order "finish-run: on the \`internal\` lane \`epic-update\` runs only for follow-ups, and knowledge is captured only when the session learned something" \
   "$FIN" 1 "$(total_lines "$FIN")" \
   lane 'On the `internal` lane \(runtime `lane`\)$' \
-  rule '^   write no epic-page entry .*capture knowledge only when the session learned something'
+  rule '^   `epic-update` runs only for follow-ups .*knowledge is captured only$' \
+  when '^   when the session learned something[.]$'
 # #108: an internal child of an epic still updates that epic's brief. epic-doc stops only on
 # `EPIC-UPDATE: none`, so the internal lane must hand it `skipped` with the epic's identity.
 REC=$ND/references/record.md
