@@ -75,6 +75,7 @@ PACKET_LIMIT = 900000   # bytes: an import request may have one megabyte
 LOST_WAIT, LOST_PAUSE = 5 * 60, 2    # seconds: an import shows within 3, or later on a bad day
 DRAFT = 2               # the shape of import-draft.json
 RUNNING = "refs/notion-dev/import"
+STOPS = "So this one stops. Let the other one end; then `run` here once more shows whether all is there. Nothing is made twice."
 STAMP_EVERY = 25 * 60   # seconds; a run that waits longer than this says in between that it lives
 DEAD_AFTER = timedelta(hours=2)     # longer than any wait of a live run (65 minutes at most) and than any late import
 OURS = ("epic", "on hold", "delivered", "in progress")          # labels that mean something, with "type: …"
@@ -1223,7 +1224,7 @@ class Move:
             if error.status != 422:
                 raise
             who = self.holder()[1]
-            raise Refused((self.elsewhere(who) if who else "Another run was quicker.") + " So this one stops.")
+            raise Refused((self.elsewhere(who) if who else "Another run was quicker.") + " " + STOPS)
         self.next_stamp = now() + timedelta(seconds=STAMP_EVERY)
 
     @staticmethod
@@ -1237,7 +1238,7 @@ class Move:
         sha = self.running()
         if not sha or sha not in self.stamps:
             who = self.holder()[1]
-            raise Refused((self.elsewhere(who) if who else "The move was taken over from elsewhere.") + " So this one stops.")
+            raise Refused((self.elsewhere(who) if who else "The move was taken over from elsewhere.") + " " + STOPS)
         return sha
 
     def let_go(self, otherwise="`run` once more does that."):
@@ -1270,7 +1271,7 @@ class Move:
                 foreign = [t for t in self.tickets if t["key"] in self.items and page_of(
                     self.nodes[t["number"]], self.viewer) != self.items[t["key"]]["page"]]
                 if foreign:
-                    raise Refused("The repository has an issue [%s] that this move did not make: %s" % (foreign[0]["key"], foreign[0]["url"]))
+                    raise Refused("The repository has an issue [%s] that this move did not make: %s (give it another title there, then `run` again)" % (foreign[0]["key"], foreign[0]["url"]))
                 self.create()
                 self.collect()
                 self.look()
@@ -1513,7 +1514,7 @@ class Move:
             wrong.append("Notion has %d tickets and epics, GitHub has %d of them." % (len(rows), len(ours)))
         wrong += self.notion_since(source, rows, nameless)
         drafted = {item["page"] for item in self.items.values()}
-        wrong += ['"%s" is on GitHub, but not in the preview: %s' % (card.clean(node["title"], 80), node["url"])
+        wrong += ['"%s" is on GitHub, but not in the preview: %s (if it does not belong here any more, delete it there; else it can stay)' % (card.clean(node["title"], 80), node["url"])
                   for node in self.nodes.values() if page_of(node, self.viewer) not in drafted | {None, ""}]
         for key in creation_order(self.items):
             item = self.items[key]
@@ -1700,7 +1701,7 @@ def main(argv=None):
             one.add_argument("--owner", default="", help="the GitHub login that accepts tickets; default: gh's")
             one.add_argument("--delivers", choices=("yes", "no"), help="whether merged work is delivered in releases")
         if name == "run":
-            one.add_argument("--take-over", action="store_true", help="the owner said that the run on the other machine is dead")
+            one.add_argument("--take-over", action="store_true", help="the owner said that the run on the other machine, or in the other folder, is dead")
             one.add_argument("--public-ok", action="store_true", help="the owner said that everybody may read the tickets")
         if name == "finish":
             one.add_argument("--anyway", action="store_true", help="the owner accepted what `verify` found")

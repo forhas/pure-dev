@@ -783,7 +783,7 @@ class RunTests(Base):
                                 other.run()
                             writes.append(len(self.world.writes))
                     self.watch(during)
-                    with self.assertRaisesRegex(Refused, "this one stops"):
+                    with self.assertRaisesRegex(Refused, "this one stops.*`run` here once more"):
                         self.run_move()
                     self.assertEqual(len(self.world.writes), writes[0])
                     other.run()
@@ -804,7 +804,7 @@ class RunTests(Base):
                             other.run()
                         writes.append(len(self.world.writes))
                 self.watch(during)
-                with self.assertRaisesRegex(Refused, "this one stops"):
+                with self.assertRaisesRegex(Refused, "this one stops.*`run` here once more"):
                     self.run_move()
                 self.assertEqual((len(self.world.writes), len(self.everything())), (writes[0], 10))
 
@@ -1167,7 +1167,7 @@ class VerifyTests(Base):
         self.notion.keep(10, 1, 2, 3, 4, 5, 6, 20, 8)
         self.preview()
         self.run_move()
-        self.wrong(r"SHOP-7.* is on GitHub, but not in the preview: https://github.com/dana/shop/issues/\d+")
+        self.wrong(r"SHOP-7.* is on GitHub, but not in the preview: https://github.com/dana/shop/issues/\d+ .*delete")
 
     def test_the_order_of_an_epic(self):
         with self.world.edit() as state:

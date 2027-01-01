@@ -782,22 +782,48 @@ def reported_block(launch, since):
     return reported.get("signature") if reported.get("since") == since else None
 
 
+def epic_goal(root, config, found):
+    """`knowledge.py epic-goal` of an epic just read, with its brief as it is on origin."""
+    import card
+    import knowledge
+    import ticket_model
+    branches, rules, bundle = (card.dictionary(config.get(name)) for name in ("git", "convergence", "knowledge"))
+    branch, folder = branches.get("prTargetBranch") or branches.get("baseBranch"), (bundle.get("dir") or "knowledge") + "/epic/"
+    require(branch, "the settings name no `git.baseBranch`: run /notion-dev:setup")
+
+    def git(*args):
+        ok, out, error = card.git(list(args), root)
+        require(ok, "the epic's brief on origin/%s could not be read: %s" % (branch, error))
+        return out
+    git("fetch", "origin", branch)
+    ref, prefix = "origin/" + branch, folder + found["epic"]["key"] + "-"
+    brief = next((name for name in git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref, "--", folder).splitlines()
+                  if name.startswith(prefix) and name.endswith(".md")), None)
+    given = {"window": rules.get("rateWindow"), "threshold": rules.get("rateThreshold"), "budget": rules.get("briefBudget"),
+             "retrieve_budget": bundle.get("retrieveBudget"), "retrieve_share": rules.get("briefRetrieveShare")}
+    return knowledge.epic_goal(git("show", ref + ":" + brief) if brief else "", ticket_model.goal_lines(found["body"]), found, found["log"],
+                               **{name: value for name, value in given.items() if value is not None})
+
+
 def compatible(project, epic):
     """`--parallel`: the epic's tickets that may be started, as `parallel.batches` with the project's
     hotFiles and maxConcurrent, why the others may not,
     and why none may when the epic itself is in the way. A ticket that was begun here goes first; one that needs
     the owner is in `needs_owner`, and then there are no batches. Nothing runs beside a ticket that a live session
-    or another machine works on, unless both name their files and share none."""
+    or another machine works on, unless both name their files and share none. An epic whose goal is met, or that
+    has to be planned again first, begins nothing new: `goal` holds the recommendation of `epic-goal`."""
     import ticket_model
     from route import begun_in
     from ticket_store import Refused, Store
     from workflow import primary
-    settings, epic = parallel.settings(lanes.load_config(primary(project))), epic.strip().upper()
-    store = Store(project)
-    board = store.load()
-    if epic not in [row["key"] for row in board["epics"]]:
-        raise Refused(epic + " is not an epic.")
-    closed = ticket_model.closed_to_work(board, epic)
+    root, epic = primary(project), epic.strip().upper()
+    config = lanes.load_config(root)
+    settings, store = parallel.settings(config), Store(project)
+    found = store.epic(epic)
+    board, closed = store.board, ticket_model.closed_to_work(store.board, epic)
+    goal = {} if closed else epic_goal(root, config, found)
+    ended = {"close": "the goal of %s is met: `tickets close-epic %s --open-tickets keep|drop` closes it" % (epic, epic),
+             "rescope": "%s has to be planned again before its next ticket (references/scope.md, Selection)" % epic}.get(goal.get("recommendation"), "")
     files = {row["key"]: {"surface": ticket_model.surface(store.by_number[row["number"]]["body"])}
              for row in ticket_model.in_order(board, epic)}        # read now: `begun_in` reads single tickets again
     begun, passed, elsewhere, asked = [], {}, [], []
@@ -816,11 +842,15 @@ def compatible(project, epic):
             passed[row["key"]] = "%s is being worked on, and the two may touch the same files (see their `## Surface`)" % beside
     asking = {row["key"] for row in asked}
     found, skipped = ticket_model.together(board, epic, [key for key in begun if key not in passed], passed)
+    if ended:       # what was begun is still finished
+        found = [row for row in found if row["key"] in begun]
     tickets = [{"key": row["key"], "waits_for": [] if row["key"] in begun else [b["key"] for b in row["waits_for"] if b["open"]],
                 **files[row["key"]]} for row in found]
     return {"batches": [] if asked else parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
             "max_concurrent": settings["max_concurrent"], "skipped": [row for row in skipped if row["key"] not in asking],
-            "needs_owner": asked, "reason": closed}
+            "needs_owner": asked, "reason": closed or ended,
+            "goal": {"recommendation": goal["recommendation"], "rehome": [row["key"] for row in goal["rehome"]],
+                     "notes": goal["errors"] + goal["rescope_pending"] + goal["release"]["warnings"]} if goal else None}
 
 
 def workspace(project, ticket):

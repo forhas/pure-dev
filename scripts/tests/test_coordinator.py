@@ -1206,8 +1206,13 @@ class CliTests(ProjectBase):
     def test_cli_compatible_prints_batches(self):
         (self.project / ".claude").mkdir(exist_ok=True)
         (self.project / ".claude/notion-dev.config.json").write_text(json.dumps(
-            {"project": {"key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True},
+            {"project": {"key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}, "git": {"baseBranch": "main"},
              "parallel": {"maxConcurrent": 2, "hotFiles": ["**/package.json"]}}), encoding="utf-8")
+        git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=str(self.project), check=True)
+        git("commit", "-q", "--allow-empty", "-m", "init")
+        git("init", "-q", "--bare", str(self.dir / "origin.git"))
+        git("remote", "add", "origin", str(self.dir / "origin.git"))
+        git("push", "-q", "origin", "HEAD:refs/heads/main")
         world = fake_github.World(self.dir / "github.json")
         epic = world.add_issue("[SHOP-40] Export", labels=["epic"])
 
@@ -1231,7 +1236,8 @@ class CliTests(ProjectBase):
         # `docs/**` can hold a package.json, so SHOP-3 and SHOP-2 both reach the hot file and split.
         self.assertEqual(json.loads(done.stdout), {"batches": [["SHOP-1"], ["SHOP-2"], ["SHOP-3"], ["SHOP-4"]],
                                                    "max_concurrent": 2, "skipped": [{"key": "SHOP-5", "why": "not accepted yet"}],
-                                                   "needs_owner": [], "reason": ""})
+                                                   "needs_owner": [], "reason": "",
+                                                   "goal": {"recommendation": "continue", "rehome": [], "notes": []}})
         refused = run("SHOP-1")
         self.assertEqual((refused.returncode, json.loads(refused.stderr)["error"]), (2, "SHOP-1 is not an epic."))
         with world.edit() as state:

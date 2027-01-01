@@ -55,7 +55,7 @@ class RouteTests(Repo, Pulls):
     def setUp(self):
         super().setUp()
         write(self.root / ".claude/notion-dev.config.json", json.dumps(
-            {"project": {"key": "SHOP"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}}))
+            {"project": {"key": "SHOP"}, "git": {"baseBranch": "main"}, "tickets": {"repo": "dana/shop", "owner": "dana", "delivers": True}}))
         self.world = fake_github.World(Path(self.temp.name) / "github.json")
         self.online()
 
@@ -588,6 +588,43 @@ class RouteTests(Repo, Pulls):
         batches, skipped, asked = self.parallel()
         self.assertEqual((batches, asked, list(skipped)), ([], [], ["SHOP-1", "SHOP-2", "SHOP-3"]))
         self.assertIn("SHOP-1", skipped["SHOP-3"])
+
+    def goal(self):
+        """SHOP-1 is done and the only line of the goal; SHOP-2 and SHOP-3 could start."""
+        self.surfaces(t1="web/**", t2="api/**", t3="docs/**")
+        self.change(2, state="closed", reason="completed")
+        self.change(1, body="## Goal\n\nSell.\n\nDone when:\n- [SHOP-1] resolved\n")
+
+    def test_parallel_begins_nothing_new_once_the_goal_is_met(self):
+        self.goal()
+        found = coordinator.compatible(self.root, "SHOP-5")
+        self.assertEqual((found["batches"], found["needs_owner"]), ([], []))
+        self.assertEqual((found["goal"]["recommendation"], found["goal"]["rehome"]), ("close", ["SHOP-2", "SHOP-3"]))
+        self.assertIn("tickets close-epic SHOP-5", found["reason"])
+        Store(self.root).claim("SHOP-3", "r1")      # what was begun is finished first
+        self.run_marker("SHOP-3")
+        self.assertEqual(self.parallel()[0], [["SHOP-3"]])
+
+    def test_parallel_reads_the_brief_on_origin(self):
+        """A pending re-scope is known there only, not in this checkout."""
+        self.goal()
+        clone = Path(self.temp.name) / "clone"
+        run("clone", "-q", "-b", "main", str(self.bare), str(clone), cwd=self.root)
+        write(clone / "knowledge/epic/SHOP-50-other.md", "## Open threads\n\n")
+        write(clone / "knowledge/epic/SHOP-5-cart.md", "## Open threads\n\n- **Re-scope pending** \u2014 guests pay too\n")
+        run("add", "-A", cwd=clone)
+        run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "brief", cwd=clone)
+        run("push", "-q", "origin", "main", cwd=clone)
+        found = coordinator.compatible(self.root, "SHOP-5")
+        self.assertEqual((found["batches"], found["goal"]["recommendation"]), ([], "rescope"))
+        self.assertIn("guests pay too", " ".join(found["goal"]["notes"]))
+        self.assertIn("SHOP-5", found["reason"])
+
+    def test_parallel_does_not_take_a_failed_fetch_for_a_missing_brief(self):
+        self.goal()
+        run("remote", "set-url", "origin", str(Path(self.temp.name) / "gone.git"), cwd=self.root)
+        with self.assertRaisesRegex(workflow.Invalid, "could not be read"):
+            coordinator.compatible(self.root, "SHOP-5")
 
     def test_an_epic_first_records_what_is_merged_and_goes_on_past_what_was_dropped(self):
         number = self.begun()
