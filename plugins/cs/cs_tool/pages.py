@@ -94,7 +94,7 @@ class Pages:
             fixes.results(project, now)
             stored = review.load(project)
         page = review.present(stored, found, records, states, now=now)
-        unfinished = {r["key"] for r in found["runs"] if judge._Check.unfinished(r)} if found else ()
+        unfinished = {r["key"] for r in found["runs"] if judge.unfinished(r)} if found else ()
         closed = [line["text"] for s in card.cs_sections(project, entry["since"], records) if s["title"] == "Closed topics"
                   for line in s["lines"]]
         page.update(

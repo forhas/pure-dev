@@ -146,6 +146,11 @@ def restore(review, facts, previous, pinned):
     review["matters"] = [m for m in review["matters"] if m["members"] or checker.stands_alone(m)]
 
 
+def unfinished(run) -> bool:
+    """Whether the work is merged, but the run stopped before it recorded the result."""
+    return run["pr_merged"] and not run["clearable"] and not run["live"]
+
+
 class _Check:
     def __init__(self, facts):
         self.facts = facts
@@ -249,11 +254,7 @@ class _Check:
             return target.startswith("pr:") and bool(row)
         if kind == "start_ticket":
             return target.startswith("ticket:") and bool(row) and not (row["resolved"] or row["claimed"] or row["blocked"])
-        return kind == "finish_run" and target.startswith("run:") and bool(row) and self.unfinished(row)
-
-    @staticmethod
-    def unfinished(run):
-        return run["pr_merged"] and not run["clearable"] and not run["live"]
+        return kind == "finish_run" and target.startswith("run:") and bool(row) and unfinished(row)
 
     # ---- verdicts
 
@@ -304,7 +305,7 @@ class _Check:
             if not (shaped and cited and self.possible(kind, args)):
                 self.dropped += 1
                 run = self.by_id.get("run:" + args["key"]) if shaped and kind in ("clear_run", "set_ticket_status") else None
-                if matter and run and self.unfinished(run):
+                if matter and run and unfinished(run):
                     ids[matter]["next"] = {"text": "Finish recording the merged work", "kind": "finish_run", "target": run["id"]}
                 continue
             args = dict(args, fact=_line(args["fact"], 500)) if kind == "add_fact" else args
@@ -328,7 +329,7 @@ class _Check:
             run = self.by_id.get("run:" + args["key"])      # finishing the run sets the status, and records the work
             return (bool(ticket) and not epic and not ticket["resolved"] and args["status"] in STATUSES
                     and not (args["status"] == "merged" and args["key"].startswith("#"))       # it has no number yet
-                    and not (run and self.unfinished(run)))
+                    and not (run and unfinished(run)))
         if kind == "close_epic":
             # Without a goal_state: "next" names a list of goals only if some are open or unreadable.
             return (bool(epic) and epic["open"] and (

@@ -14,10 +14,12 @@ STUB = r"""
 class El {
   constructor(tag) { this.tag = tag; this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.on = {}; this.dataset = {}; this.value = ""; this.hidden = false; this.disabled = false; this.checked = false; this._text = ""; }
   append(...c) { this.children.push(...c); if (this.tag === "textarea") this.value = this.textContent; }
-  replaceChildren(...c) { this.children = c; this._text = ""; }
+  replaceChildren(...c) { const was = this.children, on = document.activeElement, holds = list => list.some(x => typeof x !== "string" && all(x, e => e === on).length); this.children = c; this._text = ""; if (on instanceof El && holds(was) && !holds(c)) document.activeElement = null; }
   setAttribute(k, v) { this.attrs[k] = v; if (k === "data-k") this.dataset.k = v; if (["value", "checked", "disabled", "hidden"].includes(k)) this[k] = v === "" ? true : v; if (k === "selected") this.selected = true; }
+  removeAttribute(k) { delete this.attrs[k]; } click() { return this.on.click({}); }
   addEventListener(k, f) { this.on[k] = f; }
   focus() { document.activeElement = this; } blur() { document.activeElement = null; }
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
   scrollIntoView() {} animate() { animated += 1; } matches() { return false; } showModal() { this.open = true; }
   prepend(...c) { this.children.unshift(...c); } get parentElement() { return this._parent || (this._parent = new El("div")); }
   get textContent() { return this._text + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); }
@@ -29,7 +31,8 @@ let animated = 0;
 const ids = {}, sent = [], listeners = {}, store = {}, answers = {};
 globalThis.document = {getElementById: i => ids[i] || (ids[i] = new El("div")), createElement: t => new El(t), createElementNS: (_, t) => new El(t),
   addEventListener: (k, f) => { const before = listeners["doc-" + k]; listeners["doc-" + k] = e => { before?.(e); f(e); }; },
-  querySelectorAll: q => q === "#items .item" ? all($("items"), e => e.attrs.class === "item") : [], activeElement: null, hidden: false};
+  querySelectorAll: q => q === "#items .item" ? all($("items"), e => e.attrs.class === "item")
+    : q === "#pane [data-k]" ? all($("pane"), e => e.dataset.k) : q === "[data-k]" ? [...all($("items"), e => e.dataset.k), ...all($("pane"), e => e.dataset.k)] : [], activeElement: null, hidden: false};
 globalThis.location = {search: "?k=x"};
 globalThis.localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }};
 globalThis.innerWidth = 1280; globalThis.matchMedia = () => ({matches: calm}); let calm = false; globalThis.scrollTo = () => {};
@@ -393,6 +396,7 @@ const said = () => $("toast").firstElementChild.textContent;
 /* The next changes answer only when release(reply) is called. */
 const gates = [], hold = () => { const real = fetch; fetch = (u, o) => JSON.parse(o.body).action === "ticket" ? (real(u, o), new Promise(go => gates.push(go))) : real(u, o); };
 const tap = (label, where) => { press(label, where); return tick(); };
+const find = v => { findTicket.value = v; findTicket.on.input(); }, field = name => all(pane(), e => e.dataset.k === name)[0], type = (name, v) => { const f = field(name); f.value = v; f.on.input(); return f; };
 const answer = async reply => { gates.shift()({json: async () => reply}); await tick(); await tick(); };
 await nav("Board");
 """ + check)
@@ -420,7 +424,7 @@ out.epics = all(section("Where we stand"), e => e.attrs.class === "st").map(e =>
             self.assertIn(part, out["epics"][1])
         self.assertIn("“Done when” list cannot be read", out["epics"][3])
         self.assertIn("names no state", out["epics"][3])
-        self.assertIn("nothing has happened for 3 days", out["nudge"])
+        self.assertIn("SHOP-51 is merged. Only its recording is left.", out["nudge"])
 
     def test_other_work_opens_its_matter(self):
         out = self.on_board("""out.stand = section("Where we stand").textContent; await press("New shipping rates"); out.at = cur;""")
@@ -442,7 +446,7 @@ out.b = Object.fromEntries(Object.keys(out.t).map(k => [k, buttons(row(k)).slice
         board = demo.shop()
         next(t for t in board["tickets"] if t["key"] == "SHOP-46")["waits_for"] = [{"key": "SHOP-18", "title": "", "open": False, "dropped": True}]
         self.show(board)
-        self.assertIn("SHOP-18 was dropped, so it no longer waits for it", self.on_board("""out.t = row("SHOP-46").textContent;""")["t"])
+        self.assertIn("No longer waits for SHOP-18, which was dropped", self.on_board("""out.t = row("SHOP-46").textContent;""")["t"])
 
     def test_begun_work_whose_text_changed_can_be_accepted_again(self):
         board = demo.shop()
@@ -575,7 +579,7 @@ out.off = b.map(e => [e.attrs["aria-disabled"], e.attrs["data-tip"]]); for (cons
 
     def test_search_and_epic_filter_reach_every_group(self):
         out = self.on_board("""const keys = () => all(pane(), e => (e.attrs.class || "") === "k").map(e => e.textContent);
-const find = v => { findTicket.value = v; findTicket.on.input(); }, epic = v => { pickEpic.value = v; pickEpic.on.change(); };
+const epic = v => { pickEpic.value = v; pickEpic.on.change(); };
 find("SHOP-4"); out.key = keys(); find("nothing like it"); out.none = text(); await press("Show everything"); out.all = keys().length;
 epic("SHOP-60"); out.epic = keys(); out.stand = section("Where we stand").textContent; epic("-"); out.no = keys(); pick(P); await nav("Board"); out.reset = keys().length;""")
         self.assertEqual(out["key"], ["SHOP-46", "SHOP-43", "SHOP-44", "SHOP-47", "SHOP-45", "SHOP-41"])
@@ -625,6 +629,122 @@ $("addform").hidden = true; listeners["doc-keydown"]({key: "Escape", target: {},
         self.assertIn("Open in a terminal", out["row"])
         self.assertEqual(out["sent"], {"action": "open", "id": "pay"})
         self.assertIn("claude --resume pay", out["ask"])
+
+    def test_a_question_stays_in_view_and_never_holds_refreshes_back(self):
+        out = self.on_board("""const key = k => listeners["doc-keydown"]({key: k, target: {}, preventDefault() {}}); $("addform").hidden = true;
+await press("Into an epic\u2026", row("SHOP-57")); find("upgrade"); out.kept = [!!asked(), !!row("SHOP-57"), !!row("SHOP-58")]; await press("Cancel"); out.hidden = !row("SHOP-57"); find("");
+await press("Start", row("SHOP-46")); find("upgrade"); out.start = [!!asked(), !!row("SHOP-46")]; await press("Cancel"); find("");
+await press("Mark delivered\u2026"); find("upgrade"); out.deliver = [!!asked(), !!row("SHOP-43"), !!row("SHOP-44")]; await press("Cancel"); find("");
+await press("Into an epic\u2026", row("SHOP-57")); DATA.pages[P].board.tickets = DATA.pages[P].board.tickets.filter(t => t.key !== "SHOP-57"); draw(true); out.gone = [form, !!asked()];
+DATA.pages[P].board.tickets.find(t => t.key === "SHOP-58").title = "A newer title"; receive(DATA); out.fresh = row("SHOP-58").textContent; key("j"); out.at = cur;""")
+        self.assertEqual((out["kept"], out["hidden"], out["start"], out["deliver"]), ([True, True, False], True, [True, True], [True, True, True]))
+        self.assertEqual(out["gone"], [None, False])
+        self.assertIn("A newer title", out["fresh"])
+        self.assertNotEqual(out["at"], "board")
+
+    def test_a_question_far_down_a_long_group_is_shown(self):
+        self.show(demo.big())
+        out = self.on_board("""const n = () => all(lane("start-next"), e => (e.attrs.class || "") === "k").length, far = inLane("start-next", board().tickets)[30].key;
+ask = "start" + far; draw(true); out.n = n(); out.asked = asked().textContent.includes(far);""")
+        self.assertEqual((out["n"], out["asked"]), (9, True))
+
+    def test_a_change_that_ends_is_shown_beside_an_open_question(self):
+        out = self.on_board("""hold(); await tap("Accept", row("SHOP-57")); await tap("Drop", row("SHOP-61")); await press("Mark delivered\u2026"); const f = type("release", "3.4"); f.focus(); f.setSelectionRange(1, 2);
+await answer({ok: true, message: ""}); out.row = row("SHOP-57").textContent; const now = field("release"); out.typed = [now.value, document.activeElement === now, now.selectionStart, now.selectionEnd];
+await press("Cancel"); await press("Into an epic\u2026", row("#31")); field("into").value = "SHOP-60"; field("into").on.change(); field("into").focus();
+await answer({ok: false, message: "No."}); out.second = row("SHOP-61").textContent; out.epic = [form.epic, document.activeElement === field("into")];""")
+        self.assertNotIn("Accepting", out["row"])
+        self.assertEqual(out["typed"], ["3.4", True, 1, 2])
+        self.assertIn("Not done. No.", out["second"])
+        self.assertEqual(out["epic"], ["SHOP-60", True])
+
+    def test_the_list_after_a_change_is_shown_beside_an_open_question(self):
+        out = self.on_board("""const fresh = f => { const d = JSON.parse(JSON.stringify(data)); f(d.pages[P].board); receive(d); };
+await press("Into an epic\u2026", row("#31")); field("into").focus(); fresh(b => { b.changing = [{op: "accept", keys: ["SHOP-57"]}]; }); out.during = row("SHOP-57").textContent;
+fresh(b => { b.changing = []; }); out.after = row("SHOP-57").textContent; fresh(b => { Object.assign(b.tickets.find(t => t.key === "SHOP-57"), {stage: "can-start", group: "start-next"}); });
+out.moved = lane("start-next").textContent; out.kept = [form.id, document.activeElement === field("into")];""")
+        self.assertIn("Accepting", out["during"])
+        self.assertNotIn("Accepting", out["after"])
+        self.assertIn("SHOP-57", out["moved"])
+        self.assertEqual(out["kept"], ["#31", True])
+
+    def test_another_project_keeps_what_was_chosen_for_the_delivery(self):
+        out = self.on_board("""const box = field("tickSHOP-44"); box.checked = false; box.on.change(); await press("Mark delivered\u2026"); type("release", "3.4.9");
+pick("*"); pick(P); await nav("Board"); out.ticks = ["SHOP-43", "SHOP-44"].map(k => field("tick" + k).checked); await press("Mark delivered\u2026"); out.typed = field("release").value; out.asked = asked().textContent;
+hold(); submit(); await tick(); await answer({ok: true, message: ""}); await press("Mark delivered\u2026"); out.after = field("release").attrs.value;""")
+        self.assertEqual((out["ticks"], out["typed"], out["after"]), ([True, False], "3.4.9", ""))
+        self.assertIn("get SHOP-43?", out["asked"])
+
+    def test_every_recent_change_can_be_undone_on_its_row(self):
+        out = self.on_board("""hold(); const t = k => DATA.pages[P].board.tickets.find(x => x.key === k), undo = (k, to) => ({op: "move", args: {key: k, to}}), moved = (k, stage, group) => { Object.assign(t(k), {stage, group, open: stage !== "dropped"}); receive(DATA); return [{...t(k)}]; };
+await tap("Accept", row("SHOP-57")); await tap("Drop", row("SHOP-61"));
+await answer({ok: true, message: "SHOP-57 can start.", tickets: moved("SHOP-57", "can-start", "start-next"), undo: undo("SHOP-57", "to-decide")});
+await answer({ok: true, message: "SHOP-61 is dropped.", tickets: moved("SHOP-61", "dropped", "done"), undo: undo("SHOP-61", "to-decide")});
+out.b = ["SHOP-57", "SHOP-61", "SHOP-58"].map(k => buttons(row(k)).includes("Undo")); out.tip = all(row("SHOP-57"), e => e.textContent === "Undo")[0].attrs["data-tip"];
+await tap("Undo", row("SHOP-57")); out.sent = tickets().pop(); out.during = row("SHOP-57").textContent; await answer({ok: true, message: "", tickets: moved("SHOP-57", "to-decide", "to-decide"), undo: undo("SHOP-57", "ready")});
+moved("SHOP-61", "in-progress", "in-progress"); out.after = ["SHOP-57", "SHOP-61"].map(k => buttons(row(k)).includes("Undo"));
+DATA.pages[P].board.nudges = [{kind: "epic-complete", key: "SHOP-12", text: "Complete.", since: ""}]; for (const x of DATA.pages[P].board.tickets) if (x.epic === "SHOP-12") x.epic = ""; DATA.pages[P].board.epics.find(e => e.key === "SHOP-12").closable = true; receive(DATA);
+await tap("Close epic"); Object.assign(t("SHOP-12"), {open: false}); await answer({ok: true, message: "Closed.", tickets: moved("SHOP-12", "done", ""), undo: undo("SHOP-12", "open")}); out.epic = buttons(row("SHOP-12")).includes("Undo");""")
+        self.assertEqual(out["b"], [True, True, False])
+        self.assertIn("SHOP-57 can start.", out["tip"])
+        self.assertEqual(out["sent"], ["move", {"key": "SHOP-57", "to": "to-decide"}])
+        self.assertIn("Undoing\u2026", out["during"])
+        self.assertEqual((out["after"], out["epic"]), ([False, False], True))
+
+    def test_every_control_has_its_own_key_and_a_refresh_keeps_the_focus(self):
+        check = """const seen = new Set(), controls = () => all(pane(), e => ["a", "button", "input", "select", "textarea", "summary"].includes(e.tag));
+const read = where => { const keys = controls().map(e => e.dataset.k || "none: " + e.textContent); for (const [i, k] of keys.entries()) if (k.startsWith("none") || keys.indexOf(k) !== i) seen.add(where + " " + k); };
+read("board"); wide.add("start-next"); wide.add("done"); expanded = "pay"; ask = "start" + (board().start_next[0] || {}).key; form = {kind: "into", id: nameOf(board().tickets.find(t => t.group === "to-decide" && !t.epic && !t.problem)), epic: ""}; draw(true); read("questions");
+form = null; ask = "nudgefinish" + board().nudges[0]?.key; draw(true); read("nudge"); await press("Mark delivered\u2026"); read("deliver");
+const few = board().tickets.length < 100;
+for (const t of board().tickets.filter(t => few || t.is_epic)) { show("ticket:" + nameOf(t)); read(nameOf(t)); }
+for (const m of page().matters) { show(m.id); for (const r of m.members) { expanded = r.id; draw(true); read(m.id); } } for (const x of ["home", "fixes", "closed"]) { show(x); read(x); }
+show("board"); if (few) for (const e of controls()) { const k = e.dataset.k, i = spots().indexOf(spots().find(x => x.dataset.k === k)); spots()[i].focus(); receive(DATA); if (e.tag !== "select" && spots().indexOf(document.activeElement) !== i) seen.add("moved " + k); }
+out.bad = [...seen];"""
+        for scene in (demo.shop(), demo.big()):
+            for t in scene["tickets"][:6]:
+                t["prs"] = ["https://github.com/example/shop/pull/7", "https://github.com/example/api/pull/7"]
+            for key in ("SHOP-13", "SHOP-17"):
+                for t in scene["tickets"]:
+                    if t["key"] == key:
+                        t["sessions"] = ["pay"]
+            self.show(scene)
+            for t in self.page["board"]["tickets"]:
+                if t["key"] in ("SHOP-13", "SHOP-17"):
+                    t["sessions"] = ["pay"]
+            self.assertEqual(self.on_board(check)["bad"], [])
+
+    def test_an_open_question_goes_off_when_github_goes_away(self):
+        out = self.on_board("""const lose = on => { const fresh = JSON.parse(JSON.stringify(data)); fresh.pages[P].board.offline = on ? "GitHub cannot be reached." : ""; receive(fresh); }, off = k => field(k).attrs["aria-disabled"];
+await press("Start", row("SHOP-46")); lose(true); out.start = off("dostartSHOP-46"); await field("dostartSHOP-46").on.click({}); lose(false); out.back = off("dostartSHOP-46") || ""; await press("Cancel");
+await press("Mark delivered\u2026"); type("release", "3.5"); lose(true); out.deliver = [off("go"), field("release").value]; await submit(); out.still = !!asked(); lose(false); await press("Cancel");
+await press("Into an epic\u2026", row("#31")); lose(true); out.into = off("go"); await submit(); out.sent = sent.filter(x => ["ticket", "start"].includes(x.action)).length;""")
+        self.assertEqual((out["start"], out["back"], out["deliver"], out["still"], out["into"], out["sent"]), ("true", "", ["true", "3.5"], True, "true", 0))
+
+    def test_the_delivery_holds_the_tickets_it_was_opened_with(self):
+        out = self.on_board("""await press("Mark delivered\u2026"); out.before = asked().textContent;
+Object.assign(DATA.pages[P].board.tickets.find(t => t.key === "SHOP-57"), {group: "merged", stage: "merged", open: false}); draw(true); out.after = asked().textContent; out.tick = field("tickSHOP-57").checked;
+type("release", "   "); await submit(); out.none = [tickets().length, asked().textContent, document.activeElement === field("release")];
+const box = field("tickSHOP-57"); box.checked = true; box.on.change(); type("release", "4"); await submit(); out.sent = tickets()[0][1].keys;""")
+        self.assertIn("these 2 tickets", out["before"])
+        self.assertIn("these 2 tickets", out["after"])
+        self.assertFalse(out["tick"])
+        self.assertEqual((out["none"][0], out["none"][2]), (0, True))
+        self.assertIn("Write the release first.", out["none"][1])
+        self.assertEqual(sorted(out["sent"]), ["SHOP-43", "SHOP-44", "SHOP-57"])
+
+    def test_a_merged_ticket_is_finished_from_its_nudge(self):
+        board = demo.shop()
+        board["nudges"] = [{"kind": "stale", "key": "SHOP-51", "text": "SHOP-51 is in progress, but nothing has happened for 3 days.", "since": demo._days_ago(3)}]
+        self.show(board)
+        out = self.on_board("""const n = all(pane(), e => e.attrs.class === "nudge")[0]; out.text = n.textContent; await press("Finish it", n); await press("Finish SHOP-51"); out.sent = last("start");""")
+        self.assertIn("SHOP-51 is merged. Only its recording is left.", out["text"])
+        self.assertNotIn("nothing has happened", out["text"])
+        self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("finish", "SHOP-51"))
+
+    def test_what_is_in_the_way_is_named(self):
+        out = self.on_board("""out.tips = all(section("Where we stand"), e => e.tag === "button" && ["SHOP-13", "SHOP-14"].includes(e.textContent)).map(e => e.attrs["data-tip"]);""")
+        self.assertEqual(out["tips"], ["Charge cards through the second provider", "Send refunds to the provider that took the payment"])
 
     def test_a_project_without_tickets_has_no_board(self):
         self.page["board"] = None

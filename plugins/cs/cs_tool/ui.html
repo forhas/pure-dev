@@ -148,7 +148,7 @@ label.k{cursor:pointer;margin:-13px -14px -13px -18px;padding:13px 14px 13px 18p
 .pr{font-size:14px;font-weight:600;padding-top:3px} .bar{height:7px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:6px} .bar i{display:block;height:100%;background:var(--run)} .move{display:flex;gap:7px;align-items:flex-start} .move .i{margin-top:2px} .move.you .i{color:var(--youtext)} .move.parked{color:var(--mut)}
 .back{margin:-12px 0 14px -9px}
 .when-list li{padding:10px 18px} .when-list li+li{border-top:1px solid var(--line)}
-.ask{padding:16px 18px;margin:0 18px 16px;border-radius:10px;background:var(--youwash);display:flex;flex-wrap:wrap;gap:10px} .next+.ask{margin:10px 0} .ask p{flex:1 0 100%} .ask .cmd{flex:1 0 100%}
+.ask{padding:16px 18px;margin:0 18px 16px;border-radius:10px;background:var(--youwash);display:flex;flex-wrap:wrap;gap:10px} .next+.ask,.nudge+.ask{margin:10px 0} .ask p{flex:1 0 100%} .ask .cmd{flex:1 0 100%}
 .talk{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:28px} .talk .cmd{flex:1 0 100%}
 .wait i{display:block;height:15px;border-radius:7px;background:var(--line);margin:12px 0} .wait i:nth-child(2){width:78%} .wait i:nth-child(3){width:52%}
 #tip{position:fixed;inset:auto;margin:0;border:0;padding:8px 12px;max-width:290px;border-radius:8px;background:oklch(.17 .015 172);color:oklch(.98 .005 172);font-size:13.5px;line-height:1.45;pointer-events:none;box-shadow:0 2px 8px oklch(.1 .02 172/.35)} #tip kbd{margin-left:8px;border-color:oklch(.5 .02 172);background:none;color:inherit}
@@ -280,7 +280,7 @@ const TIPS = {
   "Add detail": "See what this does, then confirm", "Hide": "Hide the command", "Back to the Board": "Return to the list",
   "Change status": "Say whose move this session is", "Let the review decide": "Drop your own words and use the review's"};
 const button = (label, key, onclick, cls = "b", props = {}) => h("button", {class: cls, "data-k": key, "data-tip": TIPS[label], "aria-description": TIPS[label], type: "button", onclick, ...props}, label);
-const outside = (label, url, cls = "b") => /^https:\/\//.test(url || "") && h("a", {class: cls, href: url, target: "_blank", rel: "noopener noreferrer"}, label);
+const outside = (label, url, cls, key) => /^https:\/\//.test(url || "") && h("a", {class: cls, "data-k": key, href: url, target: "_blank", rel: "noopener noreferrer"}, label);
 const dot = state => h("span", {class: "dot " + state, role: "img", "aria-label": RUNTIME[state], "data-tip": RUNTIME[state]});
 const fold = (key, summary, cls, open, ...inside) => h("details", {class: cls, open: folds.has(key) ? folds.get(key) : open,
   ontoggle: e => { folds.set(key, e.target.open); }}, h("summary", {"data-k": key}, summary), ...inside);
@@ -295,8 +295,8 @@ async function copy(text) {
 
 function why(key, ids) {
   const rows = (ids || []).map(i => page().evidence[i]).filter(Boolean);
-  return rows.length > 0 && fold("why" + key, "Why?", "fold", false, h("ul", {}, rows.map(e => h("li", {},
-    [e.date, e.kind + (e.state ? " (" + e.state + ")" : "")].filter(Boolean).join(" \u00b7 ") + ": ", outside(e.label, e.link, "") || e.label))));
+  return rows.length > 0 && fold("why" + key, "Why?", "fold", false, h("ul", {}, rows.map((e, i) => h("li", {},
+    [e.date, e.kind + (e.state ? " (" + e.state + ")" : "")].filter(Boolean).join(" \u00b7 ") + ": ", outside(e.label, e.link, "", "ev" + i + ":" + key) || e.label))));
 }
 
 // ---- the page of a project
@@ -381,16 +381,18 @@ async function readDraft(id) {
   draw(true);
 }
 async function save(body) { if ((await api(body)).ok) { form = null; draw(true); } }
-const cancel = () => button("Cancel", "cancel", () => { form = null; draw(true); });
+/* Every form has one, so it also tells `draw` that the form is on the page. */
+const drawn = new Set();
+const cancel = () => drawn.add(form) && button("Cancel", "cancel", () => { form = null; draw(true); });
 
 // ---- a matter
 
 function askBox(key, explain, label, kind, target) {
-  return ask === key && h("div", {class: "ask"}, h("p", {}, explain), button(label, "do" + key, () => begin(kind, target, key), "b p"),
+  return ask === key && drawn.add(key) && h("div", {class: "ask"}, h("p", {}, explain), change(label, "do" + key, () => begin(kind, target, key), "b p"),
     button("Cancel", "no" + key, () => { ask = null; draw(true); }), commands.has(key) && commandBox(key, commands.get(key)));
 }
 const startAsk = key => askBox("start" + key, "This opens a new Claude Code session in a terminal. It builds " + key + " in its own worktree, opens a pull request, has it reviewed and merges it.", "Start " + key, "start", key);
-const finishAsk = key => askBox("finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key);
+const finishAsk = (key, at = "") => askBox(at + "finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key);
 
 function nextStep(m) {
   const {text, kind, target} = m.next, known = page().evidence[target] || {}, draft = drafts.get(target), key = target.split(":").pop();
@@ -398,9 +400,9 @@ function nextStep(m) {
   if (editing) return matterForm(m);
   const acts = [
     kind === "read_draft" && button(draft ? "Hide draft" : "Read draft", "draft", () => readDraft(target), "b p"),
-    kind === "read_draft" && outside("Open in mail", known.link),
+    kind === "read_draft" && outside("Open in mail", known.link, "b", "mail"),
     kind === "open_session" && button("Open session", "opn", () => openSession(key), "b p"),
-    kind === "open_pr" && outside("Open PR", known.link, "b p"),
+    kind === "open_pr" && outside("Open PR", known.link, "b p", "pr"),
     kind === "start_ticket" && button("Start", "askstart" + key, () => { ask = ask ? null : "start" + key; draw(true, "dostart" + key); }, "b p"),
     kind === "finish_run" && button("Finish it", "askfinish" + key, () => { ask = ask ? null : "finish" + key; draw(true, "dofinish" + key); }, "b p")];
   const line = m.move === "person" ? "Waiting for " + m.person : m.move === "parked" ? "Parked" : "Your move";
@@ -419,7 +421,7 @@ function matterForm(m) {
   const move = h("select", {"aria-label": "Whose move", "data-k": "mmove", onchange: () => { form.move = move.value; person.hidden = move.value !== "person"; }},
     MOVES.map(([k, name]) => h("option", {value: k, selected: k === form.move}, name)));
   return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "type", project, matter: m.id, next: form.text === form.was ? "" : form.text, move: form.move, person: form.person}); }},
-    text, move, person, h("button", {class: "b p"}, "Save"), cancel(),
+    text, move, person, h("button", {class: "b p", "data-k": "save"}, "Save"), cancel(),
     m.typed && button("Let the review decide", "mauto", () => save({action: "type", project, matter: m.id, next: "", move: "", person: ""}), "link"));
 }
 
@@ -451,7 +453,7 @@ function details(t, m) {
 function textForm(t) {
   const text = h("textarea", {rows: 2, "aria-label": "Next action", "data-k": "edit", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text ?? t.action);
   return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "next", id: t.id, text: text.value}); }},
-    text, h("button", {class: "b p"}, "Save"), cancel(), t.manual_action && button("Use Claude's text", "ea", () => save({action: "next", id: t.id, text: ""}), "link"));
+    text, h("button", {class: "b p", "data-k": "save"}, "Save"), cancel(), t.manual_action && button("Use Claude's text", "ea", () => save({action: "next", id: t.id, text: ""}), "link"));
 }
 function statusForm(t) {
   const person = h("input", {placeholder: "Who?", "aria-label": "Person", "data-k": "person", maxlength: 60,
@@ -459,7 +461,7 @@ function statusForm(t) {
   const select = h("select", {"aria-label": "Status", "data-k": "status", onchange: () => { form.status = select.value; person.hidden = select.value !== "other"; }},
     GROUPS.map(([k, name]) => h("option", {value: k, selected: k === (form.status ?? t.group)}, name)));
   return h("form", {class: "form", onsubmit: e => { e.preventDefault(); save({action: "status", id: t.id, status: select.value, person: person.value}); }},
-    select, person, h("button", {class: "b p"}, "Save"), cancel(), t.manual_status && button("Let Claude decide", "sa", () => save({action: "status", id: t.id, status: ""}), "link"));
+    select, person, h("button", {class: "b p", "data-k": "save"}, "Save"), cancel(), t.manual_status && button("Let Claude decide", "sa", () => save({action: "status", id: t.id, status: ""}), "link"));
 }
 
 function sessionRow(r, m) {
@@ -480,7 +482,7 @@ function sessionRow(r, m) {
 function noteForm(body) {
   const text = h("textarea", {rows: 3, "aria-label": "Note", placeholder: "What do you need to remember?", "data-k": "ntext", maxlength: 1000, oninput: () => { form.text = text.value; }}, form.text);
   const due = h("input", {type: "date", "aria-label": "Due date", value: form.due, "data-k": "ndue", oninput: () => { form.due = due.value; }});
-  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); if (form.text.trim()) save({...body, text: form.text, due: form.due}); }}, text, due, h("button", {class: "b p"}, "Save"), cancel());
+  return h("form", {class: "form", onsubmit: e => { e.preventDefault(); if (form.text.trim()) save({...body, text: form.text, due: form.due}); }}, text, due, h("button", {class: "b p", "data-k": "save"}, "Save"), cancel());
 }
 function notesOf(m, notes) {
   const adding = form && form.kind === "newnote" && form.id === m.id;
@@ -502,7 +504,7 @@ function matterPage(m) {
   const going = sessions.filter(r => r.verdict === "continue"), closing = sessions.filter(r => r.verdict === "close" || r.verdict === "merge"), rest = sessions.filter(r => r.verdict === "keep");
   const fixes = page().fixes.filter(f => f.matter === m.id), key = page().evidence["ticket:" + m.key] || {};
   const list = (title, sign, some, extra) => some.length > 0 && h("section", {class: "block"}, head(title, sign, "", 0, extra), some.map(r => sessionRow(r, m)));
-  return [m.key && h("p", {class: "key"}, outside(m.key, key.link, "") || m.key), h("h2", {}, m.title), m.state && h("p", {class: "state"}, m.state), why(m.id, m.evidence),
+  return [m.key && h("p", {class: "key"}, outside(m.key, key.link, "", "mk") || m.key), h("h2", {}, m.title), m.state && h("p", {class: "state"}, m.state), why(m.id, m.evidence),
     (m.next.text || m.next.kind !== "none" || real(m)) && nextStep(m),
     list("Continue in this session", "session", going), list(going.length || closing.length ? "Also open" : sessions.length === 1 ? "The session" : "Sessions", "session", rest),
     list(closing.length === 1 ? "A session you can close" : closing.length + " sessions you can close", "done", closing, closing.length > 1 && button("Close all " + closing.length, "closeall", () => closeRows(closing), "link")),
@@ -564,9 +566,10 @@ const LANES = [["start-next", "Start next", "next", "now"], ["in-progress", "In 
 const STAGES = {"to-decide": "To decide", "needs-detail": "Needs detail", "can-start": "Can start", blocked: "Blocked", "on-hold": "On hold", "in-progress": "In progress",
   merged: "Merged, not delivered", delivered: "Delivered", done: "Done", dropped: "Dropped", open: "Open epic"};
 const DOING = {accept: "Accepting\u2026", deliver: "Marking as delivered\u2026", close_epic: "Closing\u2026"};
-const ROWS = 8;     // a longer group shows these first
+const UNDOING = "Undoing\u2026", ROWS = 8;     // a longer group shows these first
 const wide = new Set(), leftOut = new Set(), opened = new Set(), underway = new Map(), refused = new Map(), turns = [];
-let flying = 0, release = "";
+const releases = new Map(), undos = new Map();     // by project; by ticket, for the rest of the session
+let flying = 0;
 
 const board = () => page().board;
 const nameOf = t => t.key || "#" + t.number;
@@ -605,25 +608,35 @@ async function sendTicket(op, args, say, at = project) {
   draw(true, i < 0 ? "tt" + (args.key || args.keys[0]) : same[i + 1] || same[i - 1] || "tt" + args.key);
   const out = await inTurn(() => api({action: "ticket", project: at, op, args}));
   for (const n of names) underway.delete(n);
-  if (out.ok) toast(out.message, out.undo && (() => sendTicket(out.undo.op, out.undo.args, "Undoing\u2026", at)));
-  else refused.set(reason, {group, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
-  draw();
+  if (out.ok) {
+    const name = out.undo && out.undo.args.key, now = (out.tickets || []).find(t => nameOf(t) === name) || (out.tickets || [])[0];
+    if (say === UNDOING) undos.delete(names[0]); else if (now && out.undo) undos.set(at + "\n" + nameOf(now), {...out.undo, stage: now.stage, text: out.message});
+    toast(out.message, out.undo && (() => sendTicket(out.undo.op, out.undo.args, UNDOING, at)));
+  } else refused.set(reason, {group, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
+  redraw();
   return out;
 }
+/* The change that can be taken back on the row of the ticket, as long as the ticket is where that change put it. */
+const undoOf = t => { const back = undos.get(mark(nameOf(t))); return back && back.stage === t.stage && back; };
 
 /* Why nothing can be changed now, or "". */
-const off = () => !connected ? "The window has lost its server. Run \"cs ui\" again." : board().offline ? "The tickets cannot be reached, so nothing can be changed now." : "";
-function change(label, key, onclick, cls = "b", no = off()) {
-  return button(label, key, no ? () => toast(no) : onclick, cls, no ? {"aria-disabled": "true", "data-tip": no, "aria-description": no} : {});
+const off = () => !connected ? "The window has lost its server. Run \"cs ui\" again." : (page().board || {}).offline ? "The tickets cannot be reached, so nothing can be changed now." : "";
+function change(label, key, onclick, cls = "b", no = off(), tip = TIPS[label]) {
+  return button(label, key, no ? () => toast(no) : onclick, cls, {"aria-disabled": no ? "true" : null, "data-tip": no || tip, "aria-description": no || tip});
 }
-const showTicket = key => button(key, "to" + key, () => show("ticket:" + key), "ref", {"data-tip": (ticketOf(key) || {}).title});
+/* Forms send with this button. It stays in place when it cannot send, and says why. */
+const sender = (label, tip, no) => h("button", {class: "b p", "data-k": "go", "aria-disabled": no ? "true" : null, "data-tip": no || tip, "aria-description": no || tip}, label);
+const showTicket = (key, from) => button(key, "to" + from + ":" + key, () => show("ticket:" + key), "ref", {"data-tip": ticketOf(key).title});
+/* Tickets that another one waits for: a key with the title in its tooltip, or the title alone. */
+const waitsFor = (list, from, most = list.length) => [list.slice(0, most).flatMap((w, i, some) => [i ? i === some.length - 1 && list.length <= most ? " and " : ", " : "",
+  ticketOf(w.key) ? showTicket(w.key, from) : w.key ? h("span", {"data-tip": w.title}, w.key) : auto(w.title)]), list.length > most && " and " + (list.length - most) + " more"];
 const titleOf = (key, title) => h("button", {class: "t", type: "button", dir: "auto", "data-k": "tt" + key, onclick: () => show("ticket:" + key)}, title);
-const pulls = t => t.prs.map(url => outside("Pull request " + url.split("/").pop(), url, ""));
+const pulls = t => t.prs.map(url => outside("Pull request " + url.split("/").pop(), url, "", "pr" + nameOf(t) + ":" + url));
 const sessionOf = t => { const all = t.sessions.map(topic).filter(Boolean); return all.find(isLive) || all.find(s => !s.closed); };
 
 /* What there is to know about a ticket in its group, most important first. */
 function about(t) {
-  const wait = t.open ? t.waits_for : [], session = sessionOf(t), next = board().start_next.find(e => e.key === t.key), refs = wait.filter(w => w.open).map(w => w.key ? showTicket(w.key) : auto(w.title));
+  const wait = t.open ? t.waits_for : [], session = sessionOf(t), next = board().start_next.find(e => e.key === t.key), on = wait.filter(w => w.open);
   return [
     t.open && t.accepted === "changed" && h("b", {}, "Its text changed since you accepted it"),
     t.finish && h("b", {}, "Merged, but the run stopped before it recorded the result"),
@@ -633,8 +646,8 @@ function about(t) {
       session && isLive(session) && h("span", {}, h("span", {class: "dot " + session.runtime, "aria-hidden": "true"}), RUNTIME[session.runtime]),
       t.claim && "On " + (t.claim.mine ? "this computer" : t.claim.machine) + (isoDay(t.claim.at) && " since " + isoDay(t.claim.at))],
     t.hold && ["On hold: ", auto(t.hold)],
-    refs.length > 0 && h("span", {}, "Waits for ", refs.flatMap((r, i) => i ? [i === refs.length - 1 ? " and " : ", ", r] : [r])),
-    wait.filter(w => w.dropped).map(w => (w.key || w.title) + " was dropped, so it no longer waits for it"),
+    on.length > 0 && h("span", {}, "Waits for ", waitsFor(on, nameOf(t))),
+    wait.filter(w => w.dropped).map(w => "No longer waits for " + (w.key || w.title) + ", which was dropped"),
     t.open && t.questions.length > 0 && h("span", {}, count(t.questions.length, "open question") + ": ", auto(t.questions[0])),
     !t.open && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
     pulls(t)].map(x => Array.isArray(x) && typeof x[0] === "string" ? h("span", {}, x) : x);
@@ -643,8 +656,12 @@ function about(t) {
 const toggle = (key, focus) => () => { ask = ask === key ? null : key; draw(true, focus); };
 const accept = (t, epic) => sendTicket("accept", {key: nameOf(t), seen: t.text_sha, ...(epic ? {epic} : {})}, DOING.accept);
 function actsOf(t) {
-  const key = nameOf(t), session = sessionOf(t);
-  if (t.problem) return outside("Open on GitHub", t.url);
+  const key = nameOf(t), back = undoOf(t);
+  return [stepsOf(t, key), back && change("Undo", "un" + key, () => sendTicket(back.op, back.args, UNDOING), "link", off(), "Take back: " + back.text)];
+}
+function stepsOf(t, key) {
+  const session = sessionOf(t);
+  if (t.problem) return outside("Open on GitHub", t.url, "b", "gh" + key);
   if (t.finish) return change("Finish it", "fi" + key, toggle("finish" + key, "dofinish" + key), "b p");
   if (t.open && t.accepted !== "yes" && (t.group === "to-decide" || t.group === "in-progress")) return [change("Accept", "ac" + key, () => accept(t), "b p"),
     t.group === "to-decide" && [!t.epic && openEpics().length > 0 && change("Into an epic\u2026", "in" + key, () => { ask = null; form = {kind: "into", id: key, epic: openEpics()[0].key}; draw(true, "into"); }, "link"),
@@ -653,16 +670,19 @@ function actsOf(t) {
   if (t.group === "needs-detail") return change("Add detail", "ad" + key, toggle("improve" + key, "doimprove" + key));
   return t.group === "in-progress" && session && button("Open session", "os" + key, () => openSession(session.id));
 }
+/* Whether a question about the ticket is open. Its row is shown then, whatever the filter says. */
+const asking = t => { const key = nameOf(t); return ["start", "finish", "improve"].includes(ask && ask.slice(0, -key.length)) && ask.endsWith(key) || !!form && (form.kind === "into" ? form.id === key : form.kind === "deliver" && t.group === "merged" && form.keys.has(key)); };
 function asksOf(t) {
-  const key = nameOf(t), session = t.sessions.includes(expanded) && topic(expanded);
-  if (form && form.kind === "into" && form.id === key) {
-    const select = h("select", {"aria-label": "Epic", "data-k": "into", onchange: () => { form.epic = select.value; }}, openEpics().map(e => h("option", {value: e.key, selected: e.key === form.epic}, e.title)));
-    return h("form", {class: "ask", onsubmit: e => { e.preventDefault(); const epic = form.epic; form = null; accept(t, epic); }},
-      h("p", {}, "Accept " + key + " as part of this epic:"), select, h("button", {class: "b p", "data-tip": "Work on it may start, in the order of the epic"}, "Accept into it"), cancel());
+  const key = nameOf(t), epics = openEpics(), session = t.sessions.includes(expanded) && topic(expanded);
+  if (form && form.kind === "into" && form.id === key && t.group === "to-decide" && !t.problem && epics.length) {
+    if (!epics.some(e => e.key === form.epic)) form.epic = epics[0].key;
+    const select = h("select", {"aria-label": "Epic", "data-k": "into", onchange: () => { form.epic = select.value; }}, epics.map(e => h("option", {value: e.key, selected: e.key === form.epic}, e.title)));
+    return h("form", {class: "ask", onsubmit: e => { e.preventDefault(); if (off()) return toast(off()); const epic = form.epic; form = null; accept(t, epic); }},
+      h("p", {}, "Accept " + key + " as part of this epic:"), select, sender("Accept into it", "Work on it may start, in the order of the epic", off()), cancel());
   }
-  return [startAsk(key), finishAsk(key),
-    askBox("improve" + key, "This opens a new Claude Code session in a terminal. It goes through the open questions of " + key + " with you and writes your answers into the ticket.", "Add detail to " + key, "improve", key),
-    session && session.command && h("div", {class: "ask"}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox(session.id, session.command), button("Hide", "hide", () => { expanded = null; draw(true); }))];
+  return [t.group === "start-next" && startAsk(key), t.finish && finishAsk(key),
+    t.group === "needs-detail" && askBox("improve" + key, "This opens a new Claude Code session in a terminal. It goes through the open questions of " + key + " with you and writes your answers into the ticket.", "Add detail to " + key, "improve", key),
+    session && session.command && h("div", {class: "ask"}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox(key + session.id, session.command), button("Hide", "hide" + key, () => { expanded = null; draw(true); }))];
 }
 
 function ticketRow(t, buttons, more = {}) {
@@ -685,40 +705,46 @@ function inLane(id, tickets) {
 }
 /* The first rows of a long list, and a button for the rest. */
 function some(id, rows, draws, limit = ROWS) {
-  const all = wide.has(id) || rows.length <= limit + 1;
-  return [(all ? rows : rows.slice(0, limit)).map(draws), !all && h("div", {class: "more"}, button("Show " + (rows.length - limit) + " more", "more" + id, () => { wide.add(id); draw(true); }, "link", {"data-tip": "Show all " + rows.length}))];
+  const all = wide.has(id) || rows.length <= limit + 1, seen = all ? rows : rows.filter((t, i) => i < limit || t.sessions && asking(t));
+  return [seen.map(draws), seen.length < rows.length && h("div", {class: "more"}, button("Show " + (rows.length - seen.length) + " more", "more" + id, () => { wide.add(id); draw(true); }, "link", {"data-tip": "Show all " + rows.length}))];
 }
 
 function lane([id, title, sign, cls], rows) {
   if (!rows.length) return "";
-  const free = id === "merged" ? rows.filter(t => !t.problem && !busyWith(t.key)) : [], on = free.filter(t => !leftOut.has(mark(t.key)));
-  const asking = id === "merged" && form && form.kind === "deliver", no = refusal("deliver", {});
-  const tick = t => { const box = h("input", {type: "checkbox", "data-k": "tick" + t.key, "aria-label": "Delivered: " + t.key + " " + t.title, checked: !leftOut.has(mark(t.key)),
-    onchange: () => { leftOut[box.checked ? "delete" : "add"](mark(t.key)); draw(true); }}); return box; };
-  return h("section", {class: "block", id: "lane-" + id}, head(title, sign, cls, rows.length, id === "merged" && !asking && free.length > 0 &&
-      change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", release}; wide.add("merged"); draw(true, "release"); }, "b", off() || (on.length ? "" : "Tick the tickets that were delivered."))),
-    asking && deliverForm(on), id === "merged" && no && h("p", {class: "red say"}, "Not done. " + no),
+  const free = id === "merged" ? rows.filter(t => !t.problem && !busyWith(t.key)) : [], open = id === "merged" && form && form.kind === "deliver";
+  // The open question is about the tickets of its first moment: one that is merged meanwhile comes without a tick.
+  const ticks = t => open ? form.keys.has(t.key) : !leftOut.has(mark(t.key)), on = free.filter(ticks), no = refusal("deliver", {});
+  const tick = t => { const box = h("input", {type: "checkbox", "data-k": "tick" + t.key, "aria-label": "Delivered: " + t.key + " " + t.title, checked: ticks(t),
+    onchange: () => { leftOut[box.checked ? "delete" : "add"](mark(t.key)); if (open) form.keys[box.checked ? "add" : "delete"](t.key); draw(true); }}); return box; };
+  return h("section", {class: "block", id: "lane-" + id}, head(title, sign, cls, rows.length, id === "merged" && !open && free.length > 0 &&
+      change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", keys: new Set(on.map(t => t.key))}; wide.add("merged"); draw(true, "release"); }, "b", off() || (on.length ? "" : NOTICKS))),
+    open && deliverForm(on), id === "merged" && no && h("p", {class: "red say"}, "Not done. " + no),
     some(id, rows, (t, i) => ticketRow(t, actsOf(t), {first: id === "start-next" && !i, tick: free.includes(t) && tick(t)})));
 }
+const NOTICKS = "Tick the tickets that were delivered.";
 function deliverForm(on) {
-  const known = [...new Set(board().tickets.filter(t => t.release).sort(recent("closed")).map(t => t.release))];
-  const text = h("input", {"aria-label": "Release", "data-k": "release", list: "releases", autocomplete: "off", required: true, maxlength: 100, placeholder: "Release", value: form.release, oninput: () => { form.release = text.value; }});
+  const at = project, known = [...new Set(board().tickets.filter(t => t.release).sort(recent("closed")).map(t => t.release))], no = off() || (on.length ? "" : NOTICKS);
+  const missing = h("p", {class: "red", id: "norelease", role: "alert", hidden: !form.missing}, "Write the release first.");
+  const text = h("input", {"aria-label": "Release", "data-k": "release", list: "releases", autocomplete: "off", "aria-required": "true", "aria-invalid": form.missing ? "true" : null, "aria-describedby": "norelease", maxlength: 100, placeholder: "Release",
+    value: releases.get(at) || "", oninput: () => { releases.set(at, text.value); form.missing = false; missing.hidden = true; text.removeAttribute("aria-invalid"); }});
   return h("form", {class: "ask", onsubmit: async e => {
     e.preventDefault();
-    release = form.release.trim();
-    if (!release || !on.length) return;
-    form = null;
-    if ((await sendTicket("deliver", {keys: on.map(t => t.key), release}, DOING.deliver))?.ok) release = "";
-  }}, h("p", {}, "In which release did the customer get " + (on.length === 1 ? on[0].key : "these " + on.length + " tickets") + "?" + (known.length ? " The last one was " + known[0] + "." : "")), text,
-    h("datalist", {id: "releases"}, known.map(r => h("option", {value: r}))), h("button", {class: "b p", disabled: !on.length, "data-tip": "Writes the release on each ticked ticket"}, "Mark " + count(on.length, "ticket") + " delivered"), cancel());
+    const release = (releases.get(at) || "").trim();
+    if (no || off()) return toast(off() || no);
+    if (!release) { form.missing = true; return draw(true, "release"); }
+    form = null; releases.delete(at);
+    // Refused, it is offered again, unless the next release is typed already.
+    if (!(await sendTicket("deliver", {keys: on.map(t => t.key), release}, DOING.deliver))?.ok && !releases.has(at)) releases.set(at, release);
+  }}, h("p", {}, "In which release did the customer get " + (on.length === 1 ? on[0].key : on.length ? "these " + on.length + " tickets" : "them") + "?" + (known.length ? " The last one was " + known[0] + "." : "")), text,
+    h("datalist", {id: "releases"}, known.map(r => h("option", {value: r}))), sender(on.length ? "Mark " + count(on.length, "ticket") + " delivered" : "Mark delivered", "Writes the release on each ticked ticket", no), cancel(), missing);
 }
 
 /* An epic in "Where we stand": how far it is, what is running, what comes next, and what is in the way. */
 function epicRow(e, alone) {
   const inside = board().tickets.filter(t => t.epic === e.key && t.group), row = ticketOf(e.key) || {}, of = id => inLane(id, inside), running = of("in-progress"), next = of("start-next"), blocked = of("blocked");
-  const first = (label, list) => list.length > 0 && h("span", {}, label + " ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": label + list[0].key, "data-tip": nameOf(list[0]), onclick: () => show("ticket:" + nameOf(list[0]))}, list[0].title), list.length > 1 && " and " + (list.length - 1) + " more");
-  const held = blocked.filter(t => t.hold), waiting = blocked.filter(t => !t.hold && t.waits_for.some(w => w.open)), on = [...new Set(waiting.flatMap(t => t.waits_for.filter(w => w.open).map(w => w.key || w.title)))];
-  const way = [waiting.length > 0 && count(waiting.length, "ticket waits", "tickets wait") + " for " + on.slice(0, 2).join(" and ") + (on.length > 2 ? " and " + (on.length - 2) + " more" : ""), held.length > 0 && held.length + " on hold",
+  const first = (label, list) => list.length > 0 && h("span", {}, label + " ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": label + e.key, "data-tip": nameOf(list[0]), onclick: () => show("ticket:" + nameOf(list[0]))}, list[0].title), list.length > 1 && " and " + (list.length - 1) + " more");
+  const held = blocked.filter(t => t.hold), waiting = blocked.filter(t => !t.hold && t.waits_for.some(w => w.open)), on = [...new Map(waiting.flatMap(t => t.waits_for.filter(w => w.open).map(w => [w.key || w.title, w]))).values()];
+  const way = [waiting.length > 0 && h("span", {}, count(waiting.length, "ticket waits", "tickets wait") + " for ", waitsFor(on, e.key, 2)), held.length > 0 && held.length + " on hold",
     of("needs-detail").length > 0 && count(of("needs-detail").length, "needs detail", "need detail"), of("to-decide").length > 0 && of("to-decide").length + " to decide",
     ...e.done_when.filter(d => d.kind === "external" && !d.met).map(d => auto(d.text))];
   const now = [first("Running:", running), first("Next:", next), way.some(Boolean) && h("span", {class: "mut"}, "In the way: ", dotted(way))];
@@ -739,14 +765,17 @@ const says = (...words) => !look.q || words.join(" ").toLowerCase().includes(loo
 const hit = t => (!look.epic || (look.epic === "-" ? !t.epic : t.epic === look.epic)) && says(nameOf(t), t.title, t.hold, t.release, (epicOf(t) || {}).title);
 
 function nudgeRow(n) {
+  if (n.kind === "stale" && (ticketOf(n.key) || {}).finish) { const at = "nudgefinish" + n.key;
+    return [h("div", {class: "nudge"}, icon("you"), h("p", {}, n.key + " is merged. Only its recording is left."), change("Finish it", at, () => { ask = ask === at ? null : at; draw(true, "do" + at); })), finishAsk(n.key, "nudge")]; }
   const inside = board().tickets.some(t => t.epic === n.key && t.open), epic = board().epics.find(e => e.key === n.key), busy = n.key && busyWith(n.key), no = n.kind === "epic-complete" && refusal(n.key);
   return h("div", {class: "nudge"}, icon("you"), h("p", {}, n.text, inside && n.kind === "epic-complete" && " It still has open tickets.", no && h("span", {class: "red"}, " Not done. " + no)),
     busy ? h("span", {class: "doing"}, busy) : n.kind === "epic-complete" && epic && epic.closable && !inside ? change("Close epic", "ce" + n.key, () => sendTicket("close_epic", {key: n.key}, DOING.close_epic))
-      : n.key && ticketOf(n.key) && button("Look at it", "nu" + n.key, () => show("ticket:" + n.key)));
+      : n.key && ticketOf(n.key) && button("Look at it", "nu" + n.kind + n.key, () => show("ticket:" + n.key)));
 }
 
 function boardPage() {
-  const b = board(), tickets = b.tickets.filter(t => t.group && hit(t)), filtered = look.q || look.epic, lanes = LANES.map(l => [l, inLane(l[0], tickets)]), done = inLane("done", tickets);
+  const b = board(), tickets = b.tickets.filter(t => (t.group || undoOf(t)) && (hit(t) || asking(t))), filtered = look.q || look.epic, lanes = LANES.map(l => [l, inLane(l[0], tickets)]), done = [...tickets.filter(t => !t.group), ...inLane("done", tickets)];      // an epic is listed only while its closing can be undone
+  if (done.some(asking)) folds.set(look.q ? "doneq" : "donelane", true);
   const epics = openEpics().filter(e => look.epic ? e.key === look.epic : says(e.key, e.title, e.goal)), active = epics.filter(e => e.active), rest = epics.filter(e => !e.active);
   const other = look.epic && look.epic !== "-" ? [] : b.other.filter(m => says(m.title, m.state, m.person, m.next.text));
   const options = [["", "All epics"], ...openEpics().map(e => [e.key, e.title]), ["-", "No epic"]], same = JSON.stringify(options);
@@ -777,11 +806,11 @@ function ticketPage(t) {
   const key = nameOf(t), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), busy = busyWith(key), no = refusal(key), known = dotted(about(t));
   const inside = e ? board().tickets.filter(x => x.epic === key && x.group).sort((a, b) => e.order.indexOf(a.key) - e.order.indexOf(b.key)) : [], sessions = t.sessions.map(topic).filter(s => s && !s.closed);
   return [h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})),
-    h("p", {class: "key"}, outside(key, t.url, "") || key), h("h2", {dir: "auto"}, t.title || "Without a title"),
+    h("p", {class: "key"}, outside(key, t.url, "", "key" + key) || key), h("h2", {dir: "auto"}, t.title || "Without a title"),
     h("p", {class: "state"}, h("b", {}, STAGES[t.stage] || t.stage), t.open && known.length > 0 && [" \u00b7 ", known], !t.open && isoDay(t.closed) && " on " + isoDay(t.closed)),
     epic && h("p", {class: "state"}, "Part of ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": "ep" + epic.key, "data-tip": epic.key, onclick: () => show("ticket:" + epic.key)}, epic.title)),
     t.problem && h("p", {class: "state red"}, t.problem), no && h("p", {class: "state red"}, "Not done. " + no),
-    h("div", {class: "talk"}, busy ? h("span", {class: "doing"}, busy) : [actsOf(t), !t.problem && outside("Open on GitHub", t.url)]), !busy && asksOf(t),
+    h("div", {class: "talk"}, busy ? h("span", {class: "doing"}, busy) : [actsOf(t), !t.problem && outside("Open on GitHub", t.url, "b", "gh" + key)]), !busy && asksOf(t),
     e && h("section", {class: "block"}, head("Where it stands", "house", "", 0), epicRow(e, true)),
     e && e.done_when.length > 0 && block("Done when", "done", "", 0, h("ul", {class: "when-list"}, e.done_when.map(d => h("li", {}, h("b", {}, d.met ? "Done: " : "Open: "), auto([d.key, d.text].filter(Boolean).join(" ")))))),
     inside.length > 0 && h("section", {class: "block"}, head("Its tickets", "next", "", inside.length), some("in" + key, inside, x => ticketRow(x, actsOf(x), {inside: true}), 20)),
@@ -865,7 +894,7 @@ function draw(force, focusKey) {
   const active = document.activeElement;
   if (!force && (form || String(getSelection()) || active?.tagName === "SELECT" && !["proj", "pickepic"].includes(active.id))) { pending = true; return; }
   pending = false; hideTip();
-  const key = focusKey || active?.dataset?.k, place = spots().indexOf(active);
+  const key = focusKey || active?.dataset?.k, typing = key && key === active?.dataset?.k && active, place = spots().indexOf(active);
   if (place >= 0 && focusKey && focusKey !== active.dataset.k) draw.from = active.dataset.k;
   projectOptions();
   const all = project === ALL, p = all ? null : page();
@@ -878,18 +907,31 @@ function draw(force, focusKey) {
   const cost = costOf(p);
   if (cost) $("meta").dataset.tip = cost; else delete $("meta").dataset.tip;
   $("warnings").replaceChildren(...[!connected && "Not connected. Run \"cs ui\" again if this stays.", ...data.warnings, ...(p ? p.warnings : [])].filter(Boolean).map(w => h("p", {class: "warn"}, w)));
+  drawn.clear();
   const matter = p && p.matters.find(m => m.id === cur);
   if (p && cur.startsWith("ticket:") && !ticketOf(cur.slice(7))) cur = "board";
   if (p && !matter && !["home", "fixes", "closed", p.board && "board"].includes(cur) && !cur.startsWith("ticket:")) cur = "home";  // the matter ended
   if (!all) drawList();
   const content = all ? allPage() : matter ? matterPage(matter) : cur.startsWith("ticket:") ? ticketPage(ticketOf(cur.slice(7))) : {home: homePage, board: boardPage, fixes: fixesPage, closed: closedPage}[cur]();
   fillPane(content.flat(9).filter(Boolean));
+  // What a question was about can be gone. Left behind, the question would hold back every refresh.
+  if (!drawn.has(form)) form = null;
+  if (!drawn.has(ask)) ask = null;
   if (key) [...document.querySelectorAll("[data-k]")].find(e => e.dataset.k === key)?.focus({preventScroll: !focusKey});
+  const now = document.activeElement;
+  if (typing && now && now !== typing && now.dataset?.k === key && typeof typing.selectionStart === "number") now.setSelectionRange(typing.selectionStart, typing.selectionEnd);
   if (place >= 0 && document.activeElement?.dataset?.k !== key) { const left = spots(); (left.find(e => e.dataset.k === draw.from) || left[Math.min(place, left.length - 1)])?.focus({preventScroll: true}); }  // what had the focus is gone: back to where it came from, or near
 }
 
+/* Draws also beside an open form, which keeps its text, the focus and the cursor. Only an open list or selected text waits. */
+function redraw() {
+  let list = false;
+  try { list = !!document.activeElement?.matches?.("select:open"); } catch { /* a browser that cannot tell */ }
+  if (list) setTimeout(redraw, 300); else draw(!!form);
+}
+
 function pick(id) {
-  project = id; cur = "home"; expanded = null; form = null; ask = null; drafts.clear(); commands.clear(); folds.clear(); unticked.clear(); ticked.clear(); wide.clear(); leftOut.clear(); release = ""; resetLook();
+  project = id; cur = "home"; expanded = null; form = null; ask = null; drafts.clear(); commands.clear(); folds.clear(); unticked.clear(); ticked.clear(); wide.clear(); resetLook();
   try { localStorage.setItem("cs-project", id); } catch { /* private window */ }
   draw(true);
   if (project && project !== ALL) send("look");
@@ -901,8 +943,10 @@ function firstProject() {
   return data.projects.length === 1 ? data.projects[0].id : ALL;
 }
 function receive(fresh) {
+  // An open form holds back what is not about the tickets: their news changes what the form can do.
+  const news = () => form && JSON.stringify([off(), page().board?.tickets, page().board?.changing]), was = data && news();
   data = fresh; connected = true;
-  if (project === null) pick(firstProject()); else draw();
+  if (project === null) pick(firstProject()); else if (was === news()) draw(); else redraw();
 }
 
 function connect() {

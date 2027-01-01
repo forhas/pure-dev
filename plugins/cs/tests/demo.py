@@ -129,7 +129,7 @@ def shop():
         _ticket(57, "Warn when the disk is almost full", "to-decide", days=2),
         _ticket(58, "Ask before deleting old exports", "to-decide", days=1),
         _ticket(31, "Export button does nothing on a phone", "to-decide", key="", type=""),
-        _ticket(66, "Orders without a customer", "to-decide", problem="This issue could not be read (KeyError)."),
+        _ticket(66, "Orders without a customer", "to-decide", problem="This issue could not be read."),
         _ticket(43, "Show the customer when an export will be ready", "merged", "SHOP-40", 3),
         _ticket(44, "Log the reason when an export times out", "merged", "SHOP-40", 5),
         _ticket(41, "Measure how long exports take", "delivered", "SHOP-40", 19, release="3.4.8"),
