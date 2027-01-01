@@ -79,8 +79,8 @@ both. Point at a button to read more about it. Light or dark follows your system
 
 | On the left | What it holds |
 |---|---|
-| **Overview** | Where the project stands in one sentence, your moves, and what was done since your last look |
-| **Board** | Every ticket, by what it needs, and the work without a ticket |
+| **Overview** | Where the project stands in one sentence, your moves, what waits for you on the Board, and what was done since your last look |
+| **Board** | Every ticket, by what it needs, and the work without an open ticket |
 | **Needs you** | Matters you can act on now |
 | **Waiting for someone else** | Matters that wait for a person, with the name |
 | **Nothing left to do** | Matters that are finished or put off on purpose |
@@ -104,9 +104,9 @@ From the top, and only what is not empty:
 | Part | What it shows and what you do there |
 |---|---|
 | **Where we stand** | Each epic: its goal, how much is done, what runs and what is in the way. Select an epic to see it whole, and to close it |
-| **Other work** | Work without a ticket, with its state and next step. It is followed until it is finished; no ticket is needed |
+| **Other work** | Work without an open ticket, with its state and next step. It is followed until it is finished, also after its ticket closed; no ticket is needed |
 | **Start next** | Tickets that can start, best first, each with the reason. **Start** |
-| **In progress** | The session and the pull request. **Open session**, or **Finish it** |
+| **In progress** | The session and the pull request. **Open session**, or **Finish it**. A session that `cs` does not list, such as a background one, shows with its last sign of life |
 | **To decide** | **Accept**, **Into an epic…** or **Drop** |
 | **Merged, not delivered** | Tick what a release contains, then **Mark delivered…**. Only in projects that deliver |
 | **Blocked and on hold**, **Needs detail**, **Done** | What each waits for, or which questions are open |
@@ -116,7 +116,8 @@ then the epic's own order.
 
 - **Find a ticket** and the epic filter work on all parts.
 - A change is made at once and read back from GitHub, one after the other. **Undo** is on the ticket's row.
-- The list is read again when you open the window or come back to it, at most once a minute. That costs no tokens.
+- While the window is visible, the list is read again about once a minute, and with it which runs stopped or still go on. Hidden, it is not.
+  That costs no tokens and reads no mail.
 - A line at the top speaks up when more than three epics are active, when nothing happened on a ticket in progress for 3 days, or when an epic
   can be closed, with the button for it.
 
@@ -162,7 +163,9 @@ Work that is not a ticket is shown as a **matter**: one outcome with the session
 
 **Fixes.** Untick what you disagree with, then **Apply**. Sessions, notes, tickets and epics are changed at once, after a
 check that the fix still fits. For a stopped run or a fact for the project's knowledge a Claude session opens
-(`/notion-dev:align`), which checks again first. **Not this** removes a proposal until its facts change.
+(`/notion-dev:align`), which checks again first. **Not this** removes a proposal until its facts change. The message after Apply
+has **Undo** for what was changed at once. Changes of tickets and epics also stand under the fixes for a day with their own Undo, as long
+as nobody changed the ticket since.
 
 **Start** on a ticket first says what it does. It opens a Claude Code session with `/notion-dev:work`, which builds the
 ticket, opens a pull request, has it reviewed and merges it. A ticket that cannot start says why.
