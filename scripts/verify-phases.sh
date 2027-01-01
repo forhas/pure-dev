@@ -38,7 +38,7 @@ assert_order "work: \`on_yes\` runs before the owner's answers are written with 
 assert_present "work: the \`phase\` of the answer is the one to use, not \`--phase\`" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
   '^phase, whatever `--phase` said'
 assert_present "work: a run that is \`stopped\` asks the owner in its result, \`to: owner\`" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
-  '^With `stopped`, `why` is also a question `to: owner`'
+  '^With `stopped`, `why` is also a question `to: owner`, ending "run `/notion-dev:work <key>`'
 assert_present "work: \`--non-interactive\` always goes to route as \`--unattended\`" "$ND/commands/work.md" 1 "$(total_lines "$ND/commands/work.md")" \
   '^Add `--unattended` when `--non-interactive` was given'
 

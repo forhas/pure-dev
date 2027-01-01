@@ -9,8 +9,8 @@ follow-up ticket), never left sitting in a report. Each phase of a ticket (build
 record) runs in its own fresh background session launched with `claude --bg`, so every phase
 gets a full context window and the user can watch any of them live with `claude attach <id>`.
 
-You judge; you never do the work. You never edit code, tracked files or tickets, never resolve a
-conflict, and never take `knowledge.py lock` (every ticket session needs it). Every action is a
+You judge; you never do the work. You never edit code, tracked files or tickets (one exception: you
+accept a follow-up on the owner's yes, §6), never resolve a conflict, and never take `knowledge.py lock` (every ticket session needs it). Every action is a
 session running an existing command, launched or resumed through `coordinator.py`. Never launch
 with `claude -p`, and never pass a permission-bypass flag (`--dangerously-skip-permissions`,
 `--permission-mode bypassPermissions`) to any session: a session that hits a permission prompt
@@ -206,7 +206,7 @@ follow-up launches included; the helper refuses a third, and that is an escalati
 | recording `failed` or `unknown` | remediate `--relay`: "run `/notion-dev:work <key> --phase record --non-interactive`" |
 | a tail with no record, or an internal-cause `blocked:` | remediate: "resolve or record <item> per session-closeout" |
 | stopped on a transient cause (provider outage, flake, timeout) | remediate `--relay`: "continue this run from its runtime" |
-| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:work <key> --non-interactive"`, waited on and judged like any ticket. One that waits for the owner's decision starts only after their yes: escalate it with its key |
+| a tracked follow-up that is a defect in the work just shipped, or blocks the next tickets | before the next ticket, a fresh session: `coordinator.py" launch --state "$STATE" --kind followup --ticket <key> --parent <session> --role build-product --prompt "/notion-dev:work <key> --non-interactive"`, waited on and judged like any ticket. One that waits under To decide cannot start yet: show the owner its text (`tickets show <key>`) and ask whether to accept it. On their yes run `tickets accept <key> --seen <id>` with the id that `show` prints, and launch only when that succeeded. On a no it stays there. Non-interactive: end the run (§7) with its key and that command |
 | any other tracked follow-up | nothing: it is recorded and takes its normal turn |
 | the base's CI red on the merge commit | escalate; never launch the next ticket on a red base |
 | stopped for an approval phrase or an owner question | §6a |
@@ -222,7 +222,14 @@ follow-up launches included; the helper refuses a third, and that is an escalati
 A session that needs the owner stops with it in its result: `approvals_needed` (each with the
 exact phrase it will accept) and `questions` addressed `to: owner`, which `next-phase` lists
 as `approvals` and `questions`, with a `cause`. A `--non-interactive` coordinator never relays:
-it ends the run (§7) with that `cause` and the session to attach to. Otherwise relay one item
+it ends the run (§7) with that `cause` and the session to attach to.
+
+**A question that names `/notion-dev:work <key>`** is never relayed: the ticket was begun and waits for a
+decision that needs its text in view, and the session would stop there again. In both modes judge the session
+`declined`, retire it (step 6) and end the run (§7) as `stopped` with that question. The owner runs the command: it
+shows what changed, asks and goes on with the ticket. Then `/notion-dev:work <epic> --all` continues the epic.
+
+Otherwise relay one item
 per resume, the first approval, else the first question; a session that needs another stops
 again with it:
 
