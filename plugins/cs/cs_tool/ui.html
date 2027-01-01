@@ -288,7 +288,7 @@ const TIPS = {
   "Close": "Mark it as done. You can undo this, and the conversation itself is kept", "Copy and close": "Hand its open details to the other session, then mark this one as done",
   "Done": "Remove this note. You can undo this", "Not this": "Drop this proposal. It comes back only if the facts change", "Bring back": "Show this proposal again",
   "Add note": "Write down something for this matter. Reviews leave it here",
-  "Read draft": "Show the unsent mail here", "Edit": "Write it in your own words. A review keeps them", "Apply": "A Claude session opens, checks this one fix again and applies it",
+  "Read draft": "Show the unsent mail here", "Edit": "Write it in your own words. A review keeps them", "Apply": "A Claude session opens, checks this one fix again and applies it", "Undo": "Take this change back, if nothing else changed there since",
   "Start": "See what starting does, then confirm", "Finish it": "See what finishing does, then confirm", "Reopen": "Put it back into the list",
   "Talk it through": "Open a Claude session that goes through the project with you", "Edit next action": "Write what comes next in this session yourself",
   "Accept": "You agree to the text as it is now. Work on it may start. You can undo this", "Into an epic\u2026": "Accept it as part of an epic", "Drop": "It will not be done. You can undo this",
@@ -334,7 +334,7 @@ function plain() {
       next: {text: t.action, kind: t.kind === "note" ? "none" : "open_session", target: "rec:" + t.id}, members: [{id: t.id, verdict: "keep", reason: "", evidence: [], carry: []}]});
     if (rows.length) groups.push({title, move, matters: rows.map(t => "rec:" + t.id)});
   }
-  return {state: "idle", reviewed: "", overview: "", with: [], changes: 0, warnings: [], matters, groups, fixes: [], dismissed: [], evidence: {}, board: null, done: [], talk: false, tickets_synced: ""};
+  return {state: "idle", reviewed: "", overview: "", with: [], changes: 0, warnings: [], matters, groups, fixes: [], applied: [], dismissed: [], evidence: {}, board: null, done: [], talk: false, tickets_synced: ""};
 }
 const page = () => data.pages[project] || plain();
 const real = m => m.id !== "unsorted" && !m.id.startsWith("rec:");
@@ -355,28 +355,40 @@ function proposals() {
 const chosen = f => f.state !== "applying" && (f.state === "failed" ? ticked.has(f.id) : !unticked.has(f.id));
 
 const closeOne = async id => { if ((await api({action: "close", ids: [id]})).ok) closedToast([id]); };
-const closedToast = (ids, say) => toast(say || (ids.length > 1 ? ids.length + " closed" : "Closed: " + (topic(ids[0]) || {title: ""}).title), () => api({action: "reopen", ids}));
-/* Rows a review proposed to close: the server checks that each still holds. */
-async function closeRows(rows, say) {
-  const groups = new Map(), closed = [];
+const closedToast = ids => toast(ids.length > 1 ? ids.length + " closed" : "Closed: " + (topic(ids[0]) || {title: ""}).title, () => api({action: "reopen", ids}));
+/* Rows a review proposed to close: the server checks that each still holds. `also`: what was applied before, which the
+   same message tells and takes back. */
+async function closeRows(rows, also = {message: "", back: null}) {
+  const groups = new Map(), closed = []; let no = "";
   for (const r of rows) { const into = r.verdict === "merge" ? r.target : ""; groups.set(into, [...(groups.get(into) || []), r.id]); }
   for (const [into, ids] of groups) {
-    const out = await api({action: "close", ids, project, reviewed: true, ...(into ? {into} : {})});
-    if (!out.ok) {
-      if (closed.length) closedToast(closed, closed.length + " closed. " + (out.message || ""));
-      return closed;
-    }
+    const out = await api({action: "close", ids, project, reviewed: true, ...(into ? {into} : {})}, true);
+    if (!out.ok) { no = out.message || NOSERVER; break; }
     closed.push(...ids);
   }
-  closedToast(closed, say);
-  return closed;
+  if (!no && !also.message) return closedToast(closed);
+  toast([closed.length && count(closed.length, "item") + " closed.", no, also.message].filter(Boolean).join(" "),
+    (closed.length || also.back) && (async () => { if (closed.length) await api({action: "reopen", ids: closed}); if (also.back) await also.back(); }));
 }
 async function applyFixes(list) {
-  const rows = list.filter(f => f.row).map(f => f.row), ids = list.filter(f => !f.row).map(f => f.id);
-  const out = ids.length ? await send("apply", {ids}) : {ok: true, message: ""};
-  if (rows.length) await closeRows(rows, out.ok && out.message ? count(rows.length, "item") + " closed. " + out.message : "");
-  else if (out.ok) toast(out.message);
+  const at = project, rows = list.filter(f => f.row).map(f => f.row), ids = list.filter(f => !f.row).map(f => f.id);
+  const out = ids.length ? await api({action: "apply", project: at, ids}, true) : {ok: true, message: ""};
+  const also = {message: out.message || (out.ok ? "" : NOSERVER), back: out.undo?.length ? () => undoFixes(out.undo, at) : null};
+  if (rows.length) await closeRows(rows, also); else toast(also.message, also.back);
   for (const f of list) ticked.delete(f.id);
+}
+/* Takes changes of tickets back, one after the other. */
+async function undoFixes(ids, at = project) {
+  const name = id => at + "\nfix " + id, todo = ids.filter(id => !underway.has(name(id))), said = new Set();
+  for (const id of todo) underway.set(name(id), UNDOING);
+  draw(true);
+  for (const id of todo) {
+    const out = await inTurn(() => api({action: "undo_fix", project: at, id}, true)), p = data.pages[at];
+    underway.delete(name(id)); said.add(out.message || NOSERVER);
+    if (out.ok && p) p.applied = p.applied.filter(a => a.id !== id);
+  }
+  if (todo.length) toast([...said].join(" "));
+  redraw();
 }
 async function openSession(id) {
   const t = topic(id);
@@ -542,7 +554,13 @@ function fixRow(f, box) {
     tick.checked ? (unticked.delete(f.id), ticked.add(f.id)) : (unticked.add(f.id), ticked.delete(f.id)); draw(true); }});
   return h("div", {class: box ? "fix" : "row line"}, box && tick,
     h("div", {}, h("strong", {}, f.text), h("p", {}, f.reason), f.note && h("p", {class: "red"}, (f.unsure ? "" : "Not applied: ") + f.note), busy && h("p", {}, f.direct ? "This is being applied." : "A session is applying this."), why(f.id, f.evidence)),
-    h("div", {class: "acts"}, !busy && button("Not this", "no" + f.id, () => send("dismiss", {id: f.id}), "link"), !box && !busy && button("Apply", "ap" + f.id, () => applyFixes([f]))));
+    h("div", {class: "acts"}, !busy && button("Not this", "no" + f.id, () => send("dismiss", {id: f.id}), "link"), !box && !busy && button("Apply", "ap" + f.id, () => applyFixes([f]), "b", f.direct ? {"data-tip": ATONCE, "aria-description": ATONCE} : {})));
+}
+const ATONCE = "The ticket is changed at once, if it is still as the review saw it. You can undo this";
+function appliedRow(a) {
+  const busy = underway.get(mark("fix " + a.id));
+  return h("div", {class: "row line"}, h("div", {}, a.text, !a.undo && h("p", {}, "This cannot be undone here.")),
+    h("div", {class: "acts"}, busy ? h("span", {class: "doing"}, h("span", {class: "dot running", "aria-hidden": "true"}), busy) : a.undo && change("Undo", "uf" + a.id, () => undoFixes([a.id]))));
 }
 function fixesPage() {
   const list = proposals(), on = list.filter(chosen), away = page().dismissed;
@@ -550,7 +568,8 @@ function fixesPage() {
     h("p", {class: "state"}, list.length ? "These records no longer match what happened. Untick what you disagree with." : "Sessions, tickets and notes match what happened."),
     list.length > 0 && h("section", {class: "block"}, list.map(f => fixRow(f, true)), h("div", {class: "apply"},
       button("Apply " + count(on.length, "fix", "fixes"), "apply", () => applyFixes(on), "b p", {disabled: !on.length}),
-      h("span", {class: "mut sm"}, "Closing, which can be undone, and changes of tickets happen at once. The rest is done by a Claude session that opens."))),
+      h("span", {class: "mut sm"}, "Closing and changes of tickets happen at once, and can be undone. The rest is done by a Claude session that opens."))),
+    page().applied.length > 0 && block("Applied in the last day", "done", "", page().applied.length, page().applied.map(appliedRow)),
     away.length > 0 && fold("away", count(away.length, "proposal") + " you turned down", "block big", false, away.map(f => h("div", {class: "row line"},
       h("div", {}, f.text, h("p", {}, f.reason)), h("div", {class: "acts"}, button("Bring back", "bb" + f.id, () => send("dismiss", {id: f.id, back: true}), "link")))))];
 }
@@ -1527,7 +1546,7 @@ function drawList() {
       b ? item("board", "Board", [some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || (b.synced ? "Nothing to start" : "Not read yet")) : ""),
     ...groups.map(g => group(g.title, g.move, g.move, g.list.length, g.list.map(m => item(m.id, m.title, m.next.text, m.due)))),
     query() && !groups.length && h("p", {class: "sect none"}, "Nothing matches your search."),
-    group("Housekeeping", "house", "house", 0, [fixes > 0 || p.dismissed.length || cur === "fixes" ? item("fixes", fixes ? count(fixes, "fix", "fixes") + " to approve" : "Fixes", fixes ? "Sessions, tickets and notes out of step" : "Nothing to approve") : "",
+    group("Housekeeping", "house", "house", 0, [fixes > 0 || p.applied.length || p.dismissed.length || cur === "fixes" ? item("fixes", fixes ? count(fixes, "fix", "fixes") + " to approve" : "Fixes", fixes ? "Sessions, tickets and notes out of step" : "Nothing to approve") : "",
       topics().some(t => t.closed) || cur === "closed" ? item("closed", "Closed", "Reopen a session or note") : ""]),
   ].filter(Boolean));
 }

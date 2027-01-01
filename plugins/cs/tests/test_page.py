@@ -219,6 +219,32 @@ out.text = text(); out.apply = buttons().find(b => b.startsWith("Apply")); await
         self.assertEqual(out["apply"], "Apply 3 fixes")
         self.assertEqual((out["back"]["id"], out["back"]["back"]), ("x1", True))
 
+    def test_what_was_applied_can_be_undone(self):
+        ticket = self.fix("set_ticket_status")["id"]
+        self.page["applied"] = [{"id": "f1", "text": "Mark SHOP-20 as dropped", "undo": True}, {"id": "f2", "text": "Close the epic", "undo": False}]
+        out = self.run_page("""const tick = () => new Promise(r => setImmediate(r)), T = %s, said = () => $("toast").firstElementChild.textContent, undo_ = async () => { await $("toast").lastElementChild.on.click(); for (let i = 0; i < 9; i++) await tick(); };
+answers.apply = {ok: true, message: "SHOP-44 is merged.", undo: [T]}; answers.undo_fix = {ok: true, message: "It is taken back."}; await nav("5 fixes to approve");
+const box = section("Applied in the last day"); out.rows = box.textContent; out.buttons = buttons(box); await press("Undo", box); out.sent = last("undo_fix"); out.said = said(); out.left = buttons(section("Applied in the last day"));
+await press("Apply 5 fixes"); out.toast = [said(), !$("toast").lastElementChild.hidden]; sent.length = 0; await undo_(); out.back = sent.filter(b => ["reopen", "undo_fix"].includes(b.action)).map(b => b.ids ? b.ids.length : b.id);
+answers.apply = {ok: false, message: "Not applied: SHOP-31 is live.", undo: [T]}; await nav("5 fixes to approve"); await applyFixes(page().fixes); out.part = [said(), !$("toast").lastElementChild.hidden];
+answers.close = {ok: false, message: "Not closed."}; await applyFixes(proposals()); out.both = [said(), !$("toast").lastElementChild.hidden];
+answers.undo_fix = {ok: false, message: "SHOP-44 has changed since."}; await undo_(); out.refused = said();
+DATA.pages[P].fixes = []; DATA.pages[P].matters = []; draw(true); out.entry = $("items").textContent;""" % json.dumps(ticket))
+        self.assertIn("Mark SHOP-20 as dropped", out["rows"])
+        self.assertEqual((out["buttons"], out["sent"]["id"], out["said"], out["left"]), (["Undo"], "f1", "It is taken back.", []))
+        self.assertEqual((out["toast"], out["back"]), (["3 items closed. SHOP-44 is merged.", True], [3, ticket]))
+        self.assertEqual(out["part"], ["Not applied: SHOP-31 is live.", True])
+        self.assertEqual(out["both"], ["Not closed. Not applied: SHOP-31 is live.", True])
+        self.assertEqual(out["refused"], "SHOP-44 has changed since.")
+        self.assertIn("Nothing to approve", out["entry"])
+
+    def test_apply_says_whether_a_session_opens(self):
+        for f in self.page["fixes"]:
+            f["matter"] = "m1"
+        out = self.run_page("""await nav("Export timeouts"); out.tips = all(section("Out of step"), e => e.tag === "button" && e.textContent === "Apply").map(e => [e.attrs["data-tip"], e.attrs["aria-description"]]);""")
+        for f, (tip, said) in zip(self.page["fixes"], out["tips"], strict=True):
+            self.assertEqual((f["direct"], tip), ("session" not in tip, said))
+
     def test_finish_a_run(self):
         out = self.run_page("""await nav("Server upgrade"); await press("Finish it"); await press("Finish SHOP-51"); out.sent = last("start");""")
         self.assertEqual(out["sent"], {"action": "start", "project": self.project, "kind": "finish", "target": "SHOP-51"})
