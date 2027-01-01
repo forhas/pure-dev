@@ -66,17 +66,23 @@ def run_here(root, key):
     Invalid: no version here can go on with it; an OSError can pass."""
     from workflow import other_system
     path = Path(root) / ".claude/notion-dev/runs" / (key + ".json")
-    marker = read_json(path) if path.is_file() else {}
+    try:
+        marker = read_json(path) if path.is_file() else {}
+    except ValueError:
+        marker = None
+    require(isinstance(marker, dict) and isinstance(marker.get("branch") or "", str), "the record of the run of %s is damaged: %s" % (key, path))
     if marker.get("state") not in ("running", "stopped"):
         return {}, {}, bool(marker)
     where = str(marker.get("runtime_state") or marker.get("worktree") or "")
     if where and other_system(where):       # first: from here its files only look lost
         raise Elsewhere("it was started from %s: finish it there" % other_system(where))
     require(marker.get("flow") == "lean", "the " + str(marker.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
-    lost = "the run of %s has lost its runtime file %s" % (key, marker.get("runtime_state"))
-    require(marker.get("runtime_state"), lost)
+    file = marker.get("runtime_state")
+    lost, damaged = ("the run of %s %s %s" % (key, what, file) for what in ("has lost its runtime file", "is damaged, see its runtime file"))
+    require(file, lost)
+    require(isinstance(file, str) and not Path(file).is_dir(), damaged)
     try:
-        state = read_json(marker["runtime_state"])
+        state = read_json(file)
     except (FileNotFoundError, NotADirectoryError):
         raise Invalid(lost)
     except ValueError:
@@ -85,8 +91,8 @@ def run_here(root, key):
         began(supported(state))
     except Invalid:
         raise
-    except (AttributeError, LookupError, TypeError, ValueError, OverflowError):
-        raise Invalid("the runtime file of %s is damaged: %s" % (key, marker["runtime_state"]))
+    except (AttributeError, LookupError, TypeError, ValueError, OverflowError, OSError):     # OSError: no such time
+        raise Invalid(damaged)
     return dict(marker, path=str(path)), state, False
 
 

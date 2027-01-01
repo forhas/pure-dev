@@ -122,9 +122,40 @@ def own_pull(root, key, end):
     return current(pulls(root, key, str(marker.get("branch") or ""), end=end), since)
 
 
+def is_merged(own):
+    return bool(own) and own["state"] == "MERGED"
+
+
+def lost(root, key):
+    """Why no version here can go on with the run, in the router's words, or ""."""
+    from route import Elsewhere, run_here
+    from runtime import Invalid
+    try:
+        run_here(root, key)
+    except (Elsewhere, OSError):
+        return ""
+    except Invalid as error:
+        return str(error)
+    return ""
+
+
+def warning_of(root, key, own, closed):
+    """What the owner must know before this run is cleared, or "": that work remains, and where."""
+    why = lost(root, key)
+    left = left_of(root, key, own, closed)
+    if left or is_merged(own):
+        return left if why else ""
+    marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}
+    tree = marker.get("worktree")
+    return "%s. It is %s%s" % (why or "its ticket is closed, and no pull request of this run is merged", card.NOT_MERGED,
+                               " in %s (branch %s)" % (card.slashed(tree), marker.get("branch"))
+                               if isinstance(tree, str) and tree and Path(tree).is_dir() else "")
+
+
 def left_of(root, key, own, closed):
     """Why the stopped run of a ticket may not be cleared yet, or "". `own`: its `own_pull`. The answer is the other
     side of the router's: what `work` cannot go on with has nothing left to finish, and clearing is its only way out.
+    `warning_of` says what clearing leaves behind.
     The ticket closes at the beginning of the recording, so a closed ticket alone does not say that it is finished."""
     from route import Elsewhere, run_here
     from runtime import Invalid
@@ -133,15 +164,18 @@ def left_of(root, key, own, closed):
         marker = run_here(root, key)[0]
     except Elsewhere as error:
         return str(error)
-    except Invalid:
-        return ""
+    except Invalid as error:
+        # Cleared now, the merged work would be offered to be built again.
+        return "" if closed or not is_merged(own) else (
+            "#%d is merged, but %s is still open: mark it as merged in the window (`tickets move %s merged`), then clear the run; %s" % (
+                own["number"], key, key, error))
     except Exception as error:               # one that can pass, and it never costs the other facts
         return "the state of its run could not be read (%s)" % type(error).__name__
     if not marker:
         return "%s has no unfinished run here" % key
     if not closed:
         return "%s is still open" % key
-    if not own or own["state"] != "MERGED":
+    if not is_merged(own):
         return ""
     return "" if all_recorded(marker["runtime_state"]) else (
         "its results are not all recorded: /notion-dev:work %s goes on with it" % key)
@@ -154,7 +188,7 @@ def clearable(root, key):
     own = own_pull(root, key, time.monotonic() + 30)
     why = left_of(root, key, own, not Store(root).show(key)["ticket"]["open"])
     require(not why, why)
-    return {"key": key, "pr": own["number"] if own and own["state"] == "MERGED" else 0}
+    return {"key": key, "pr": own["number"] if is_merged(own) else 0}
 
 
 def main(argv=None):

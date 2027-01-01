@@ -396,6 +396,15 @@ class InflightItemTests(Repo):
         self.assertEqual((item["kind"], item["resume"]), ("leftover-worktree", None))
         self.assertIn("merged", item["note"])
 
+    def test_the_worktree_of_a_run_that_was_dismissed_without_a_merge_is_no_cleanup(self):
+        self.worktree("STO-50")
+        for more, kind, note in (({"merged": False}, "worktree", "not merged: it may hold work"),
+                                 ({"merged": True}, "leftover-worktree", "merged; worktree left behind"),
+                                 ({}, "leftover-worktree", "merged; worktree left behind")):     # dismissed by an older version
+            self.marker("STO-50", state="dismissed", heartbeat=iso(50 * 60), **more)
+            item = self.only()
+            self.assertEqual((item["kind"], item["resume"], item["note"]), (kind, None, note))
+
     def test_markerless_ticket_worktree_resumes(self):
         self.worktree("STO-50")
         item = self.only()

@@ -259,7 +259,7 @@ class FactsTests(FactsRepo):
         self.world(prs=[pr(1, "MERGED"), pr(2, "MERGED"), pr(3, "OPEN"), pr(4, "OPEN")])
         runs = {r["key"]: r for r in self.facts()["runs"]}
         self.assertEqual({k: (r["pr"], r["pr_merged"], r["clearable"]) for k, r in runs.items()},
-                         {"STO-1": (1, True, True), "STO-2": (2, True, True),
+                         {"STO-1": (1, False, True), "STO-2": (2, False, False),
                           "STO-3": (3, False, True), "STO-4": (4, False, True)})      # no version here goes on with them
 
     def recording(self, key, outcomes, wall=1767000000.0, **more):
@@ -326,43 +326,108 @@ class FactsTests(FactsRepo):
             (False, [old], None, None, "refuse", clear), (False, [old], done, None, "refuse", clear),
             (False, [], None, None, "refuse", clear), (False, [old, going], None, None, "refuse", clear),
             (False, [old, shut], None, None, "refuse", clear)]
+        foreign = edit(runtime_state=away)
         for is_open in (True, False):
             for prs in ([], [new], [going]):
-                every = prs == ([] if is_open else [new])
-                cases += [(is_open, prs, None, wrong, "refuse", clear) for wrong in (
+                every = is_open and not prs
+                # Merged, and the ticket still open: cleared, it would be built again.
+                cases += [(is_open, prs, None, wrong, "refuse", neither if is_open and prs == [new] else clear) for wrong in (
                     lost, spoil("{"), spoil("[]"), spoil('{"schema": %d}' % runtime.SCHEMA), edit(flow="classic"), edit(runtime_state=""))[:None if every else 1]]
-                cases.append((is_open, prs, None, edit(runtime_state=away), "refuse", neither))
+                cases.append((is_open, prs, None, foreign, "refuse", neither))
         listed = []
         for n, (is_open, prs, outcomes, wrong, _, _) in enumerate(cases, 1):
             key = "STO-%d" % n
-            self.add(key, **({} if is_open else {"state": "closed", "reason": "completed"}))
+            number = self.add(key, **({} if is_open else {"state": "closed", "reason": "completed"}))
+            if going in prs:                    # the run names its pull request on the ticket
+                self.github.add_comment(number, ticket_model.marker("pr", "r1") + "\nhttps://github.com/dana/demo/pull/%d" % (
+                    n * 10 + prs.index(going)))
             self.recording(key, outcomes)
             if wrong:
                 wrong(key)
             listed += [{"number": n * 10 + i, "title": "x", "state": state, "headRefName": "ticket/" + key, "isDraft": False,
-                        "url": "", "isCrossRepository": False, "mergedAt": at, "mergeCommit": None}
+                        "url": "", "isCrossRepository": False, "mergedAt": at, "mergeCommit": None, "headRefOid": "0" * 40}
                        for i, (state, at) in enumerate(prs)]
         self.world(prs=listed[::-1])
         with mock.patch.object(facts_card, "GH_SECONDS", 300):
             body = self.facts()
         self.assertNotIn("unread", body)            # a run of the other system is known, and stays so
         rows, warned = {r["key"]: r for r in body["runs"]}, "\n".join(body["warnings"])
-        for n, (_, prs, _, _, action, (finishable, clearable)) in enumerate(cases, 1):
+        for n, (is_open, prs, _, wrong, action, (finishable, clearable)) in enumerate(cases, 1):
             key = "STO-%d" % n
             with self.subTest(n=n, case=cases[n - 1][:3]):
                 row, found = rows[key], route.route(self.root, key)
                 self.assertEqual((found["action"], row["pr_merged"] and not row["clearable"], row["clearable"]),
                                  (action, finishable, clearable), found["why"])
                 place = "%s: it was started from %s: finish it there" % (key, "WSL" if os.name == "nt" else "Windows")
-                self.assertEqual(place in warned, action == "refuse" and not clearable)
+                stuck = "#%d is merged, but %s is still open: mark it as merged in the window (`tickets move %s merged`)" % (n * 10, key, key)
+                self.assertEqual((place in warned, stuck in warned),
+                                 (wrong is foreign, bool(wrong) and wrong is not foreign and is_open and prs == [new]))
+                unmerged = clearable and new not in prs
+                self.assertEqual(bool([w for w in body["warnings"] if w.startswith(key + ": ") and "not merged: it may hold work" in w]), unmerged)
+                if wrong and clearable and unmerged:
+                    self.assertTrue([w for w in body["warnings"] if w.startswith(key + ": ") and found["why"] in w], found["why"])
                 if clearable:
                     got = align.clearable(self.root, key)["pr"]
-                    self.assertEqual(got, row["pr"] if row["pr_merged"] else 0)
-                    if not got:
-                        workflow.dismiss_run(str(self.root), key, 0, "closed by the owner in cs")
-                        self.assertEqual(json.loads((runs / (key + ".json")).read_text(encoding="utf-8"))["state"], "dismissed")
+                    self.assertEqual(got, n * 10 + prs.index(new) if new in prs else 0)
+                    self.world(prs=listed[::-1], pr=next((p for p in listed if p["number"] == n * 10 + (prs.index(going) if going in prs else 0)), {}))
+                    workflow.dismiss_run(str(self.root), key, got, "closed by the owner in cs")
+                    marker = json.loads((runs / (key + ".json")).read_text(encoding="utf-8"))
+                    self.assertEqual((marker["state"], marker["merged"]), ("dismissed", bool(got)))
+                    after = "refuse" if not is_open else "review" if going in prs else "start"      # never what is merged
+                    self.assertEqual([route.route(self.root, key, unattended=alone)["action"] for alone in (False, True)[:1 + is_open]], [after] * (1 + is_open))
                 else:
                     self.assertRaises(align.Refused, align.clearable, self.root, key)
+
+    def test_a_lost_run_of_a_merged_ticket_can_be_cleared_once_the_ticket_is_marked(self):
+        self.add("STO-1")
+        self.recording("STO-1", None)
+        (self.root / ".claude/notion-dev/runtime/STO-1/state.json").unlink()
+        self.world(prs=[{"number": 7, "title": "x", "state": "MERGED", "headRefName": "ticket/STO-1", "isDraft": False, "url": "",
+                         "isCrossRepository": False, "mergedAt": iso(), "mergeCommit": None}])
+        with self.assertRaisesRegex(align.Refused, "#7 is merged, but STO-1 is still open.*tickets move STO-1 merged"):
+            align.clearable(self.root, "STO-1")
+        Store(self.root).move("STO-1", "merged")
+        self.assertEqual(align.clearable(self.root, "STO-1"), {"key": "STO-1", "pr": 7})
+
+    def test_unmerged_work_is_named_before_and_after_the_run_is_cleared(self):
+        tree = self.root.parent / "repo-worktrees" / "Demo-STO-1"
+        run("worktree", "add", "-q", "-b", "ticket/STO-1", str(tree), cwd=self.root)
+        write(tree / "new.txt", "work")
+        self.add("STO-1")
+        self.recording("STO-1", None)
+        path = self.root / ".claude/notion-dev/runs/STO-1.json"
+        write(path, json.dumps(dict(json.loads(path.read_text(encoding="utf-8")), worktree=str(tree), flow="classic")))
+        body = self.facts()
+        [said] = [w for w in body["warnings"] if w.startswith("STO-1: ")]
+        for part in ("notion-dev 1.x", "not merged: it may hold work", card.slashed(tree), "ticket/STO-1"):
+            self.assertIn(part, said)
+        kept = workflow.dismiss_run(str(self.root), "STO-1", 0, "x")["worktree_kept"]
+        self.assertTrue(str(tree) in kept and "ticket/STO-1" in kept, kept)
+        [item] = card.inflight(self.root)["items"]
+        self.assertEqual((item["kind"], item["resume"], item["note"]), ("worktree", None, "not merged: it may hold work"))
+        body = self.facts()
+        self.assertEqual([(r["kind"], r["live"], r["pr_merged"], r["clearable"]) for r in body["runs"]], [("worktree", False, False, False)])
+        [said] = [w for w in body["warnings"] if w.startswith("STO-1: ")]
+        for part in ("not merged: it may hold work", card.slashed(tree), "ticket/STO-1"):
+            self.assertIn(part, said)
+
+    def test_a_marker_with_a_wrong_field_never_costs_the_pull_requests(self):
+        pr = {"number": 9, "title": "x", "state": "OPEN", "headRefName": "b", "isDraft": False, "url": "", "isCrossRepository": False, "mergedAt": None}
+        self.world(prs=[pr])
+        wrongs = [("runtime_state", v) for v in (str(self.root), 5, [], ["x"], {"a": 1}, True)] + [
+            ("worktree", 5), ("worktree", ["x"]), ("branch", 5), ("branch", ["x"])]
+        for n, (field, wrong) in enumerate(wrongs, 1):
+            path = self.root / (".claude/notion-dev/runs/STO-%d.json" % n)
+            self.add("STO-%d" % n, state="closed", reason="completed")
+            self.recording("STO-%d" % n, None)
+            write(path, json.dumps(dict(json.loads(path.read_text(encoding="utf-8")), **{field: wrong})))
+        body = self.facts()
+        self.assertEqual(([p["number"] for p in body["prs"]], "unread" in body), ([9], False), body["warnings"])
+        self.assertEqual([r["clearable"] for r in body["runs"]], [True] * len(wrongs))
+        for n, (field, wrong) in enumerate(wrongs, 1):
+            with self.subTest(field=field, wrong=wrong):
+                self.assertEqual(route.route(self.root, "STO-%d" % n)["action"], "refuse")
+                workflow.dismiss_run(str(self.root), "STO-%d" % n, 0, "x")
 
     def test_a_merge_the_run_was_made_to_record_is_its_own(self):
         self.add("STO-1")

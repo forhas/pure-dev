@@ -918,6 +918,19 @@ class ClaimTests(unittest.TestCase):
                 self.run_git("worktree", "remove", "--force", got["worktree"]); self.run_git("branch", "-D", got["branch"])
                 self.pending = workflow.preflight(self.repo, "host", True)["marker"]
 
+    def test_a_worktree_in_the_way_is_named_and_so_is_the_work_in_it(self):
+        path = self.repo / ".claude/notion-dev/runs/TEST-1.json"
+        fresh = self.state.read_bytes()
+        tree = Path(self.claim()["worktree"])
+        for more, said in (({"state": "dismissed", "merged": False}, True), ({"state": "dismissed", "merged": True}, False)):
+            self.state.write_bytes(fresh)
+            runtime.atomic_json(path, dict(runtime.read_json(path), runtime_state=str(self.root / "former.json"), **more))
+            self.pending, before = workflow.preflight(self.repo, "host", True)["marker"], self.snapshot()
+            with self.assertRaises(workflow.Invalid) as caught: self.claim()
+            self.assertIn(str(tree), str(caught.exception))
+            self.assertEqual("not merged: it may hold work" in str(caught.exception), said)
+            self.assertEqual(self.snapshot(), before)
+
     def test_held_elsewhere_stops_before_git(self):
         self.laptop(); before = self.snapshot()
         got = self.claim()

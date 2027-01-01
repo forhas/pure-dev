@@ -196,8 +196,13 @@ class DismissTests(Repo):
             for _ in range(2):          # the second try only gives the claim back
                 result = workflow.dismiss_run(str(self.root), "STO-5", 0, "x")
                 self.assertEqual((self.state()["state"], result["worktree_removed"], self.tree.exists()), ("dismissed", False, True))
-                self.assertIn("no merged PR", result["worktree_kept"])
+                for part in ("no merged PR", str(self.tree), "ticket/STO-5-x"):
+                    self.assertIn(part, result["worktree_kept"])
+                self.assertIs(self.state()["merged"], False)
         self.assertEqual(rule.call_count, 1)
+        write(self.tree / "new.txt", "work")
+        self.dismiss()                  # its pull request was merged since
+        self.assertIs(self.state()["merged"], True)
 
     def test_a_missing_run_is_refused(self):
         with self.assertRaises(workflow.Invalid):

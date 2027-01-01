@@ -301,6 +301,7 @@ def former_run(marker, runtime_path):
 def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, take_over=False):
     """One claim on GitHub, then the worktree, under a process-death-safe lock. A ticket that may not be
     taken gives `passed: False`, before any Git change."""
+    from card import NOT_MERGED
     from github import Unavailable
     from ticket_store import Refused, Store
     root = primary(project)
@@ -345,7 +346,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
-            require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
+            require(not worktree.exists(), "existing unowned worktree %s%s; inspect rather than overwrite" % (
+                worktree, " (%s)" % NOT_MERGED if marker.exists() and read_json(marker).get("merged") is False else ""))
         # The branch the PR will actually target, which is what the implementation
         # must be written and tested against. Every other consumer in this plugin
         # already reads it this way -- `run-ticket.md`, `epic-doc`,
@@ -1590,19 +1592,19 @@ def dismiss_run(project, ticket, pr, reason):
         require(marker.get("state") in {"running", "stopped", "dismissed"}, "the run is already " + str(marker.get("state")))
         require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
         require(not pr or marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
-        if marker["state"] != "dismissed":
-            marker.update(state="dismissed", cause=reason, dismissed_at=now())
+        if marker["state"] != "dismissed" or pr and marker.get("merged") is False:
+            marker.update(state="dismissed", cause=reason, dismissed_at=now(), merged=bool(pr))
             atomic_json(marker_path, marker)
     result = {"marker": str(marker_path), "state": "dismissed", "worktree_removed": False, "worktree_kept": ""}
     worktree = marker.get("worktree")
-    if worktree and Path(worktree).is_dir():
+    if isinstance(worktree, str) and worktree and Path(worktree).is_dir():
         try:
             require(pr, "the run has no merged PR")
             require(git(worktree, "rev-parse", "HEAD") == found.get("headRefOid"), "it holds commits the merged PR does not")
             remove_worktree(root, worktree)
             result["worktree_removed"] = True
         except (Invalid, OSError, subprocess.SubprocessError) as error:
-            result["worktree_kept"] = str(error)
+            result["worktree_kept"] = "%s: %s (branch %s)" % (error, worktree, marker.get("branch"))
     result["claim"] = release_claim(root, ticket)
     return result
 

@@ -216,6 +216,12 @@ class RouteTests(Repo, Pulls):
             found = self.go()
             self.assertEqual(found["action"], "refuse")
             self.assertIn("damaged", found["why"])
+        for wrong in (str(self.root), 5, ["x"]):
+            self.run_marker(runtime_state=wrong)
+            self.assertIn("damaged", self.go()["why"])
+        for text in ("{", "[]", "5"):
+            write(self.root / ".claude/notion-dev/runs/SHOP-1.json", text)
+            self.assertIn("damaged", self.go()["why"])
         self.run_marker(runtime_state="/mnt/c/shop/state.json" if sys.platform == "win32" else "C:\\shop\\state.json", flow="classic")
         found = self.go()
         self.assertEqual(found["action"], "refuse")

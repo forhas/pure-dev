@@ -57,6 +57,7 @@ TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim
 ANY_KEY = r"[A-Za-z0-9_-]+?"
 GIT_FAST = 5              # a local git read that takes longer is skipped
 MARKER_ERRORS = (TypeError, AttributeError, ValueError, KeyError)
+NOT_MERGED = "not merged: it may hold work"      # the worktree of a run that was cleared without a merge
 KIND_ORDER = ("epic-run", "ticket-run", "worktree", "leftover-worktree")
 
 
@@ -157,7 +158,9 @@ def worktree_items(root, markers):
         if marker and marker.get("state") in ("running", "stopped"):
             continue                    # its ticket-run item already reports it
         item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") in ("complete", "dismissed"):
+        if marker and marker.get("state") == "dismissed" and marker.get("merged") is False:
+            item.update(kind="worktree", label=ticket + " worktree", resume=None, note=NOT_MERGED)
+        elif marker and marker.get("state") in ("complete", "dismissed"):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
                         note="merged; worktree left behind")
         else:

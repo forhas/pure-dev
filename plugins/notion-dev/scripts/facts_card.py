@@ -141,15 +141,23 @@ def pull_requests(root, items):
     return prs, of_run, notes, whole
 
 
+def run_notes(root, items, of_run, resolved_keys):
+    """What clearing a run would leave behind, and what an earlier clearing left."""
+    found = [(key, align.warning_of(root, key, own, key in resolved_keys)) for key, own in of_run.items()]
+    found += [(i["ticket"], "%s in %s (branch %s)" % (i["note"], i["path"], i["branch"])) for i in items
+              if i["kind"] == "worktree" and i["note"]]
+    return ["%s: %s." % (key, card.clean(text, 1000)) for key, text in found if text]
+
+
 def run_rows(root, items, of_run, resolved_keys):
     rows = []
     for item in items:
         key = item.get("ticket") or item.get("epic")
         pr = of_run.get(key) or {}
-        merged = pr.get("state") == "MERGED"
+        merged = align.is_merged(pr) and not align.lost(root, key)
         rows.append({"id": "run:" + key, "key": key, "kind": item["kind"], "state": str(item.get("state") or ""),
                      "phase": str(item.get("phase") or ""), "age_days": item.get("age_days") or 0,
-                     "live": item["kind"] != "leftover-worktree" and not item.get("resume"),
+                     "live": item["kind"].endswith("-run") and not item.get("resume"),
                      "pr": pr.get("number") or 0, "pr_merged": merged,
                      "clearable": key in of_run and not align.left_of(root, key, pr, key in resolved_keys)})
     return list({r["id"]: r for r in reversed(rows)}.values())[::-1]      # one row per key, the first kept
@@ -209,7 +217,8 @@ def facts(root, since, now=None):
                                            if r["problem"] and (r["is_epic"] or not r["open"])) if board else [])
     warnings += slow["sources"][1]
     prs, of_run, notes, whole = slow["gh"]
-    warnings += notes
+    resolved = {t["key"] for t in tickets if t["resolved"]}
+    warnings += notes + (run_notes(root, items, of_run, resolved) if board else [])
     commits, fetched = slow["done"]
     # What a stopped run is worth depends on its pull request and on its ticket.
     if (not whole or "tickets" in missed) and any(i["kind"] == "ticket-run" and i.get("resume") for i in items):
@@ -219,7 +228,7 @@ def facts(root, since, now=None):
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     found = {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,
-            "runs": run_rows(root, items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
+            "runs": run_rows(root, items, of_run, resolved), "prs": prs,
             "items": slow["sources"][0],
             "done": [r["text"] for r in commits + card.closed_since(board, since) if r["tag"] == "fact"],
             "warnings": warnings, "prompts": dict(PROMPTS), "apply": dict(APPLY)}

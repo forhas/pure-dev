@@ -196,11 +196,11 @@
           },
           "pr_merged": {
             "type": "boolean",
-            "description": "Merged after this run began: a merge of earlier work on the ticket is not its own."
+            "description": "Merged after this run began: a merge of earlier work on the ticket is not its own. False when `prompts.finish` cannot go on with the run."
           },
           "clearable": {
             "type": "boolean",
-            "description": "Nothing of it is left that `prompts.finish` could go on with: all of it is recorded, its ticket was closed without a merge of this run, or its state is lost. With a merged pull request and false, `prompts.finish` goes on with it. False for one started from the other system of a shared checkout; `warnings` names that."
+            "description": "Nothing of it is left that `prompts.finish` could go on with: all of it is recorded, its ticket was closed without a merge of this run, or its state is lost (then not while its pull request is merged and its ticket is open). `warnings` says when it may hold work that is not merged. With a merged pull request and false, `prompts.finish` goes on with it. False for one started from the other system of a shared checkout; `warnings` names that."
           }
         }
       }
@@ -317,7 +317,7 @@
           "done"
         ]
       },
-      "description": "The sections that are missing, partial or from an earlier look, because something could not be read now: a difference in them may be no change. Absent when all was read. `warnings` says why. What a size limit leaves out is not named here."
+      "description": "The sections that are missing, partial or from an earlier look, because something could not be read now: a difference in them may be no change. Absent when all was read. `warnings` says why, but a `git fetch` that failed makes `done` unread without a line there. What a size limit leaves out is not named here."
     },
     "prompts": {
       "type": "object",

@@ -85,8 +85,8 @@ INCONSISTENCIES
 - Order NEXT by the config's `priorityOrder`, highest first, then the card's **Start next**.
   Respect the standing rules in the project `CLAUDE.md`.
 - When two sources disagree, the higher `rank` wins; report it under INCONSISTENCIES.
-- IN FLIGHT holds the card's **In flight** and **In progress**, each ticket once. A live run gets no
-  command; a leftover worktree is a cleanup item.
+- IN FLIGHT holds the card's **In flight** and **In progress**, each once. A live run gets no
+  command; only a merged worktree is a cleanup item.
 
 ## 5. New facts
 
