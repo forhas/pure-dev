@@ -15,7 +15,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" preflight --project "$REPO_R
 
 Omit the flag for interactive runs. Save the returned `marker`, `runtime`, `invocation` and
 `root`; the helper creates the ignored local directory and session-owned preflight marker
-before checking config/cleanliness. It preserves pre-existing changes.
+before checking config/cleanliness.
 `unpushed` not empty: interactive, ask now whether to push and go on after a no; non-interactive, go on
 (`claim` refuses new tickets). `stop_protection: false`: say that no Stop hook protects the run. Missing config means run `/notion-dev:setup`, not invent defaults.
 A refused branch check means the primary is off its configured base: ask, never switch it back.
@@ -46,10 +46,9 @@ with `workflow.py guide --stage intake` (the Requirements and evidence sections 
 boundaries.md); their review/record sections wait for those stages.
 
 Invoke knowledge `retrieve(<epic-id>, <ticket-title>, <ticket-key>)` once, now that the ticket is known;
-a ticket without an epic has none. Pass on the brief revision a picked ticket came with, for reuse. A
-scheduling brief is not a knowledge retrieval. Load only retrieve's operation reference, not capture/migrate. Save
-paths for relevant architectural constraints/history. Only fetch deeper documents to answer
-a named question. Do not eagerly read every sibling ticket or the whole epic body.
+a ticket without an epic has none. Pass on the brief revision a picked ticket came with, for reuse.
+Load only retrieve's operation reference, not capture/migrate. Save paths for relevant architectural constraints/history. Only fetch deeper documents to answer
+a named question, not every sibling ticket.
 
 Resolve ambiguity before implementation. Interactive: batch genuinely blocking questions.
 Non-interactive: make evidence-backed implementation choices, but never invent a prerequisite,
@@ -82,10 +81,9 @@ pointless — stops the run with a `drop` recommendation instead of building. Th
 ## Resume or claim
 
 Start a resume with `workflow.py resume-view --state <existing-state> [--worktree <path>]`.
-This read-only index references full evidence and identifies outstanding work; it is not an
-authorization or a replacement requirement inventory.
+The index shows outstanding work; it is no authorization or requirement inventory.
 After a long interruption in a large conversation, recommend a fresh conversation running
-`/notion-dev:work <key>`, which finds this runtime. Do not automatically spawn a replacement,
+`/notion-dev:work <key>`, which finds this runtime. Do not spawn a replacement,
 abandon live workers, or replay an old approval.
 Read the retained compact context and full current ticket; retrieve specific evidence as needed.
 
@@ -107,8 +105,8 @@ After readiness, claim with:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" claim --project "$REPO_ROOT" --preflight "$RUN_MARKER" --ticket <key> --state "$RUNTIME_STATE"
 ```
 
-The title comes from `ticket.md`. On an explicitly resolved lean resume add `--resume`. The helper serializes the claim with a
-kernel lock, claims the ticket on GitHub (one claim per ticket, on all machines), then creates the
+The title comes from `ticket.md`. On an explicitly resolved lean resume add `--resume`. The helper
+claims the ticket on GitHub (one claim per ticket, on all machines), then creates the
 worktree on the ticket's branch, writes the ticket marker and retires the preflight marker. The claim also
 marks the ticket as in progress. Save its returned paths, especially the
 possibly resumed runtime. Never reset a resumed branch.
@@ -124,7 +122,7 @@ With or without it, a claim goes on from the ticket's pushed branch when that is
 give the user the result's `start` line when there is one.
 
 If Git succeeded but marker publication failed, preserve the worktree and inspect the partial
-claim; do not overwrite it or assume the multi-step operation was transactional.
+claim; do not overwrite it.
 
 Work only in the returned worktree. Compare the primary checkout with its preflight status
 after implementation boundaries; a new edit there is a wrong-root error, not permission to
@@ -134,12 +132,16 @@ Do not copy secrets into logs or commit runtime artifacts.
 
 ## Session placement
 
-After the claim and before coding, move this session into the claim's worktree: `EnterWorktree`
-with `path: "$WORKTREE"`. The tab then shows the ticket branch and every command defaults there. Inside, the harness refuses git aimed
-at the primary and compound git it cannot verify: run plain git from the worktree; primary state
+`printenv NOTION_DEV_LAUNCHED` prints `1` → never call `EnterWorktree` or `ExitWorktree`: Claude Code asks
+the owner, even in mode `auto`, and nobody answers. Stay put: prefix worktree commands with `cd "$WORKTREE" &&`,
+give Write and Edit full paths under `$WORKTREE`, and skip the rest of this section.
+
+Any other session: after the claim, before coding, call `EnterWorktree`
+with `path: "$WORKTREE"`. Inside, the harness refuses git aimed
+at the primary and compound git: run plain git from the worktree; primary state
 stays in `workflow.py`/`knowledge.py` helpers.
 `EnterWorktree` unavailable or refused → stay put and prefix worktree commands with `cd "$WORKTREE" &&`;
-say so once in the report.
+say so in the report.
 
 Leave before the primary is written again, with `ExitWorktree` and `action: "keep"`:
 before `references/record.md`.

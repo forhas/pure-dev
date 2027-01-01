@@ -82,6 +82,13 @@ assert_order "placement: claim, then its \`--take-over\` rule, then EnterWorktre
   claim 'workflow.py" claim --project' \
   takeover '^- `--take-over`, only after the owner said yes' \
   enter '^with `path: "\$WORKTREE"`'
+# Claude Code asks before it enters a worktree outside .claude/worktrees/, also in mode `auto`;
+# in a session nobody watches that question is the end of the run.
+assert_order "placement: with \`NOTION_DEV_LAUNCHED\` never \`EnterWorktree\` or \`ExitWorktree\`, but \`cd \"\$WORKTREE\" &&\`; only any other session enters" "$LI" "$SP" "$SB" \
+  launched '^`printenv NOTION_DEV_LAUNCHED` prints `1` → never call `EnterWorktree` or `ExitWorktree`' \
+  stay 'Stay put: prefix worktree commands with `cd "\$WORKTREE" &&`' \
+  skip 'skip the rest of this section' \
+  other '^Any other session: .*`EnterWorktree`$'
 assert_present "placement: fallback when \`EnterWorktree\` is unavailable keeps \`cd \"\$WORKTREE\" &&\`" "$LI" "$SP" "$SB" '^`EnterWorktree` unavailable or refused.*`cd "\$WORKTREE" &&`'
 assert_order "placement: leave with \`ExitWorktree\` and \`action: \"keep\"\`, before \`references/record.md\`" "$LI" "$SP" "$SB" \
   leave 'with `ExitWorktree` and `action: "keep"`:$' \
