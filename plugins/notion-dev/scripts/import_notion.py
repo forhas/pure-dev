@@ -1240,17 +1240,17 @@ class Move:
             raise Refused((self.elsewhere(who) if who else "The move was taken over from elsewhere.") + " So this one stops.")
         return sha
 
-    def let_go(self):
-        """Remove the reference of this folder, once the move is done. Returns what to say when that failed."""
+    def let_go(self, otherwise="`run` once more does that."):
+        """Remove the reference of this folder, once the move is done. Returns what to say when that failed: `otherwise` does it."""
         try:
             sha, who = self.holder()
             if sha and self.here(who):
                 if not getattr(self.store, "repository", None):
-                    self.look()
+                    self.store.everything()
                 self.github.graphql(UPDATE_REFS, {"repository": self.store.repository, "refs": [
                     {"name": RUNNING, "beforeOid": sha, "afterOid": NO_COMMIT}]})
-        except (Rejected, Unavailable):
-            return " Its mark on GitHub (%s) could not be removed: `run` once more does that." % RUNNING
+        except (Refused, Rejected, Unavailable):
+            return " The move's mark on GitHub (%s) could not be removed: %s" % (RUNNING, otherwise)
         return ""
 
     def run(self):
@@ -1659,6 +1659,9 @@ def _finish(root, anyway):
                 else:
                     path.write_bytes(left.encode("utf-8"))
                     out.append("%s: the goal and the plan are on GitHub now." % name)
+            # Before the config: without the old settings there is no `run` that could still do it.
+            left = move.let_go("nothing waits for it; `gh api -X DELETE repos/%s/git/%s` removes it." % (move.draft["repo"], RUNNING)).strip()
+            out += [left] if left else []
             config = root / ".claude/notion-dev.config.json"
             atomic_json(config, moved_config(card.config(root), move.store.settings))
             out.append(".claude/notion-dev.config.json: the Notion settings are gone, the tickets are in %s." % move.draft["repo"])

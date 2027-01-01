@@ -1272,6 +1272,30 @@ class FinishTests(Base):
         self.assertNotIn("goal and the plan", "\n".join(move.finish(self.root)))        # again: nothing left to do
         self.assertEqual(Store(self.root).load()["tickets"][0]["key"][:4], "SHOP")
 
+    def finished_with_a_reference_left(self):
+        self.preview()
+        with mock.patch.object(move.Move, "let_go", lambda *_: ""):
+            self.run_move()
+        self.verify()
+        self.assertIn(move.RUNNING, self.world.load()["refs"])
+        return lambda: "\n".join(move.finish(self.root))
+
+    def test_finish_removes_the_reference_that_a_run_left(self):
+        said = self.finished_with_a_reference_left()()
+        self.assertNotIn(move.RUNNING, self.world.load()["refs"])
+        self.assertNotIn(move.RUNNING, said)
+
+    def test_finish_says_how_to_remove_a_reference_that_stays(self):
+        """`run` is no answer any more."""
+        finish = self.finished_with_a_reference_left()
+        self.around(lambda writes, method, path: path == "graphql" and not self.drop, lambda: setattr(self, "drop", "asked"))
+        with mock.patch.object(move.transport, "PAUSES", ()):
+            said = finish()
+        self.assertIn(move.RUNNING, self.world.load()["refs"])
+        self.assertIn("gh api -X DELETE repos/dana/shop/git/refs/notion-dev/import", said)
+        self.assertNotIn("`run`", said)
+        self.assertIn("tickets", card.config(self.root))
+
     def test_a_repository_with_an_issue_that_is_no_ticket(self):
         for title in ("An idea of Dana", "[OTHER-7] Of another project"):
             self.world.add_issue(title, "No ticket.")
