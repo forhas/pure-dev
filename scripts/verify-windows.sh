@@ -175,7 +175,9 @@ assert_has "both platform suites execute the epic-convergence regressions" \
 assert_has "a run resumes only on the platform whose path form its worktree has" \
   plugins/notion-dev/scripts/workflow.py 'require(not other_system(path), "run "'
 assert_has "a run of the other platform is named, not called lost" \
-  plugins/notion-dev/scripts/route.py 'if where and other_system(where):'
+  plugins/notion-dev/scripts/route.py 'if other_system(where):'
+assert_has "a damaged record is no path of the other platform: its raw value is asked, not its text" \
+  plugins/notion-dev/scripts/route.py 'where = marker.get("runtime_state") or marker.get("worktree")'
 assert_has "worktree paths compare case-insensitively on Windows" \
   plugins/notion-dev/scripts/workflow.py 'os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))'
 assert_has "the lean suite defines the cross-platform resume regression" \
