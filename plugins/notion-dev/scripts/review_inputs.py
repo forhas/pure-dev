@@ -37,13 +37,25 @@ def save(directory, value):
     return str(path)
 
 
-SESSION_LINK = re.compile(r"https://claude\.ai/code/session_\S+")
+# The lines Claude Code puts below a PR body: that it made it, and its session.
+ATTRIBUTION = re.compile("(?:\U0001f916 )?Generated with (?:Claude Code|\\[Claude Code\\]\\(https://claude\\.(?:com/claude-code|ai/code)\\))"
+                         r"|https://claude\.ai/code/session_\S+")
+
+
+def same_body(one, other):
+    """Whether two PR bodies are equal, but for attribution lines at their very end."""
+    def parted(text):
+        lines = text.split("\n")
+        while lines and (not lines[-1].strip() or ATTRIBUTION.fullmatch(lines[-1].strip())): lines.pop()
+        return "\n".join(lines), any(ATTRIBUTION.fullmatch(row.strip()) for row in text.split("\n")[len(lines):])
+    (words, footer), (others, another) = parted(one), parted(other)
+    return one == other or (footer or another) and words == others
 
 
 def attribution_only(frozen, live):
-    """Whether `live` is the rendered body `frozen` plus only host session-attribution lines.
+    """Whether `live` is the rendered body `frozen` plus only host attribution lines.
 
-    The host appends one such line to a PR body the build posts, so the live body can never equal
+    The host appends such lines to a PR body the build posts, so the live body can never equal
     the render: pr_gate --state binds the frozen file and review-check binds the reviewed body, and
     removing the line fails the second. Nothing else may differ: not a word, not a changed line.
     """
@@ -52,7 +64,7 @@ def attribution_only(frozen, live):
     if not live.startswith(head):
         return False
     lines = [line.strip() for line in live[len(head):].split("\n") if line.strip()]
-    return bool(lines) and all(SESSION_LINK.fullmatch(line) for line in lines)
+    return bool(lines) and all(ATTRIBUTION.fullmatch(line) for line in lines)
 
 
 def prepare(state, worktree, pr, specs=None):

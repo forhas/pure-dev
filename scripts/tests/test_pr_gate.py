@@ -100,6 +100,24 @@ class GateTests(Gate):
             self.assertFalse(result["passed"], repr(edited))
             self.assertIn("live PR body differs", " ".join(result["reasons"]))
 
+    def test_the_footer_of_claude_code_is_no_difference(self):
+        made = "\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)"
+        link = "https://claude.ai/code/session_01AbCdEf"
+        said = lambda: self.check(body_file=self.body_file)
+        for footer in (made, made + "\n\n" + link, link, "Generated with Claude Code\n"):
+            self.world["pr"]["body"] = self.body + "\n" + footer
+            self.assertEqual(said()["reasons"], [], footer)
+        kept = self.body_file
+        frozen = kept.read_bytes()
+        kept.write_bytes(frozen + ("\n" + made + "\n").encode("utf-8"))           # the session froze it with the footer
+        self.world["pr"]["body"] = self.body
+        self.assertTrue(said()["passed"])
+        kept.write_bytes(frozen)
+        for body in (self.body + "\n" + made + "\nmore", made + "\n\n" + self.body, "x" + self.body + "\n" + made, self.body + "\nGenerated with care",
+                     self.body + "\n" + made + " and approved", self.body + "\n" + link + " x", self.body + "\nCloses #4\n\n" + made):
+            self.world["pr"]["body"] = body
+            self.assertIn("live PR body differs", " ".join(said()["reasons"]), body)
+
     def test_head_moved_since_review(self):
         result = self.check(head="0" * 40)
         self.assertFalse(result["passed"])
@@ -199,7 +217,8 @@ class AttributionTests(unittest.TestCase):
     def test_only_a_trailing_session_link_is_adopted(self):
         import review_inputs
         body = "## Summary\n\nOne change.\n"
-        for live in (body + "\n" + self.LINK, body + self.LINK + "\n", body.rstrip() + "\r\n\r\n" + self.LINK):
+        made = "\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+        for live in (body + "\n" + made, body + "\n" + made + "\n" + self.LINK, body + "\n" + self.LINK, body + self.LINK + "\n", body.rstrip() + "\r\n\r\n" + self.LINK):
             self.assertTrue(review_inputs.attribution_only(body, live), live)
         for live in (body, body + "extra line", body + "\n" + self.LINK + "\nmore", body.replace("One", "Two") + self.LINK,
                      "intro\n" + body + self.LINK, body + "https://example.com/session_x", body + self.LINK + "x y"):
