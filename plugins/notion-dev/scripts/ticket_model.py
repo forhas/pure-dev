@@ -508,7 +508,7 @@ def _read(node, claims, settings, me):
     return ticket, parent, children
 
 
-def _unreadable(node, settings, error):
+def _unreadable(node, settings):
     """The row of an issue whose fields are not what they should be. It can never start."""
     node = node if isinstance(node, dict) else {}
     text = lambda name: node[name] if isinstance(node.get(name), str) else ""
@@ -518,7 +518,7 @@ def _unreadable(node, settings, error):
                   open=node.get("state") != "CLOSED", accepted="no", pinned=False, waits_for=[], questions=[],
                   claim=None, under_way=False, prs=[], id=node.get("databaseId"), body=text("body"), order=[],
                   created=text("createdAt"), updated=text("updatedAt"), closed=text("closedAt"),
-                  problem="This issue could not be read (%s)." % type(error).__name__)
+                  problem="This issue could not be read: open it on GitHub.")
     ticket["stage"] = "to-decide" if ticket["open"] else "done"
     return ticket
 
@@ -530,8 +530,8 @@ def parse(nodes, claims, settings, me, now):
     for node in nodes:
         try:
             ticket, parent, children = _read(node, claims, settings, me)
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
-            ticket, parent, children = _unreadable(node, settings, error), None, []
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            ticket, parent, children = _unreadable(node, settings), None, []
         tickets.append(ticket)
         links.append((ticket, parent, children))
     by_number = {ticket["number"]: ticket for ticket in tickets}

@@ -286,13 +286,15 @@ class ChangingTests(Shop):
         broken = mock.patch.object(Store, "load", side_effect=KeyError("x"))
         with broken:
             code, out, err = run("list")
-            self.assertEqual((code, out, err), (3, "", "The tickets command failed (KeyError: 'x').\n"))
+            self.assertEqual((code, out, err), (3, "", tickets.FAILED + "\n"))
+            self.assertNotIn("KeyError", out + err)
             got = self.json("list", code=3)
             self.assertEqual((got["ok"], got["message"] + "\n"), (False, err))
             with mock.patch.dict(os.environ, NOTION_DEV_DEBUG="1"):
                 self.assertIn("Traceback", run("list")[2])
+                self.assertIn("(KeyError: 'x')", run("list")[2])
         with mock.patch.object(tickets, "line_of", side_effect=TypeError("y")):
-            self.assertEqual(run("list"), (3, "", "The tickets command failed (TypeError: y).\n"))
+            self.assertEqual(run("list"), (3, "", tickets.FAILED + "\n"))
         with mock.patch.object(tickets, "launcher", side_effect=TypeError("y")):
             self.assertEqual(run("install-launcher", "--dir", str(self.folder))[0], 3)
 
@@ -658,7 +660,7 @@ class RpcTests(Shop):
     def test_a_failure_of_ours_is_an_answer_too(self):
         with mock.patch.object(Store, "load", side_effect=KeyError("x")):
             got = self.rpc("list")
-        self.assertEqual((got["ok"], "KeyError" in got["message"]), (False, True))
+        self.assertEqual((got["ok"], got["message"]), (False, tickets.FAILED))
 
 
 class ListTests(Shop):

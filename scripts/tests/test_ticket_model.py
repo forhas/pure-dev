@@ -433,7 +433,7 @@ class Lists(Base):
         self.assertIn("delivered", rows[odd]["problem"])
         self.assertEqual(rows[odd]["stage"], "can-start")
         self.assertEqual((rows[torn]["key"], rows[torn]["title"]), ("SHOP-5", "Torn"))
-        self.assertTrue(rows[torn]["problem"])
+        self.assertEqual(rows[torn]["problem"], "This issue could not be read: open it on GitHub.")
         self.assertEqual((rows[good]["stage"], rows[good]["problem"]), ("can-start", ""))
         self.assertEqual([row["key"] for row in model.board(tickets, {}, NOW)["start_next"]], ["SHOP-6"])
 

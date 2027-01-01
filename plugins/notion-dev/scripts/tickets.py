@@ -81,10 +81,14 @@ def following(board, epic):
                 next=found)
 
 
+FAILED = "The tickets command failed. Try again; if it stays, NOTION_DEV_DEBUG=1 before the command shows where."
+
+
 def failed(error):
     """The sentence for a mistake of ours; to be called while it is handled."""
-    if os.environ.get("NOTION_DEV_DEBUG"):
-        traceback.print_exc()
+    if not os.environ.get("NOTION_DEV_DEBUG"):
+        return FAILED
+    traceback.print_exc()
     return "The tickets command failed (%s: %s)." % (type(error).__name__, clean(error))
 
 

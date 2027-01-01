@@ -172,7 +172,7 @@ def left_of(root, key, own, closed):
             "#%d is merged, but %s is still open: mark it as merged in the window (`tickets move %s merged`), then clear the run; %s" % (
                 own["number"], key, key, error))
     except Exception as error:               # one that can pass, and it never costs the other facts
-        return "the state of its run could not be read (%s)" % type(error).__name__
+        return "the state of its run could not be read now%s: try again" % card.debugged(error)
     if not marker:
         return "%s has no unfinished run here" % key
     if not closed:
