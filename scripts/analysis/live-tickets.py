@@ -43,10 +43,9 @@ import test_import_notion as fakes  # noqa: E402
 import ticket_model as model  # noqa: E402
 from ticket_store import Refused, Store  # noqa: E402
 
-LATE = 7            # seconds: GitHub moves an issue's `updated` up to 5 s after one of its comments was edited
 PREFIX = "zz-ticket-probe-"
 LIMIT, CHILD_LIMIT = 10 * 60, 7 * 60     # seconds for all parts, and for one command: a resumed import may wait for minutes
-STABLE = ("updated", "stage", "text_sha", "accepted", "epic", "under_way")      # cs offers Undo while these are equal
+TIMES = ("updated", "last_activity")       # not compared: GitHub moves them up to 5 s after a comment was edited
 BODY = "## Requirements\n\nA cart for %s.\n\n## Acceptance criteria\n\n- [ ] It adds\n- [ ] It removes\n"
 # Runs import_notion.py and dies right after GitHub took the second issue, before that is written down.
 STOPPED = """import os, sys
@@ -236,28 +235,26 @@ class Part:
         root = self.checkout(name)
         return Store(root, Counted(self.probe.repo, root))
 
-    def change(self, store, what, call, need=False, listed=True, late=0, **wanted):
+    def change(self, store, what, call, need=False, listed=True, **wanted):
         """A change whose reply has `wanted` in its first row, and which the next list repeats, if it is to be
-        `listed`: that takes seconds, and once for a kind of change is enough. `late` is how long to wait for
-        that list. Returns that row."""
+        `listed`: that takes seconds, and once for a kind of change is enough. Returns that row."""
         def effect():
             done = call()
             fits(done.tickets[0], wanted)
             return done.tickets
         rows = (self.need if need else self.check)(what, effect)
         if rows and listed:
-            self.lasting(what, rows, lambda: store.load()["tickets"], late)
+            self.lasting(what, rows, lambda: store.load()["tickets"])
         return rows[0] if rows else None
 
-    def lasting(self, what, rows, listed, late=0):
-        """Cs compares the reply of a change with the next list before it offers Undo. A line of its own: the change
+    def lasting(self, what, rows, listed):
+        """All of each row but its times: cs offers Undo while a ticket is as the reply showed it. A line of its own: the change
         itself can be right when this is not."""
         def same():
-            time.sleep(late)
             there = {row["number"]: row for row in listed()}
             for row in rows:
                 expect(row["number"] in there, "the next list does not show %s" % row["key"])
-                fits(there[row["number"]], {name: row[name] for name in STABLE})
+                fits(there[row["number"]], {name: value for name, value in row.items() if name not in TIMES})
         self.check(what + ": the next list is equal to the reply", same)
 
     def made(self, store, title, **more):
@@ -378,8 +375,7 @@ def accepting(part):
     one = part.made(store, "Basket")
     part.change(store, "hold", lambda: store.hold(one, "waits for Dana"), stage="on-hold", hold="waits for Dana", accepted="yes")
     part.change(store, "resume", lambda: store.resume(one), stage="can-start", accepted="yes")
-    row = part.change(store, "back to To decide", lambda: store.move(one, "to-decide"), need=True, late=LATE,
-                      stage="to-decide", accepted="no")
+    row = part.change(store, "back to To decide", lambda: store.move(one, "to-decide"), need=True, stage="to-decide", accepted="no")
 
     def newer():
         store.github.rest("PATCH", "issues/%d" % row["number"], {"body": BODY % "everything else"})
@@ -388,7 +384,7 @@ def accepting(part):
         fits(row_of(store, one), {"accepted": "no", "stage": "to-decide"})
     part.check("accept with `seen` refuses a newer text and shows it", newer)
     part.change(store, "accept the text that was seen", lambda: store.accept(one, seen=row_of(store, one)["text_sha"]),
-                late=LATE, accepted="yes", stage="can-start")
+                accepted="yes", stage="can-start")
 
 
 def claims(part):
