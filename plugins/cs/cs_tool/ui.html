@@ -1295,7 +1295,7 @@ function epicAsks(t, e) {
   return [next && t.open && startAsk(next.key, "epic"), closing(e) && t.open && closeForm(e)];
 }
 /* Closing an epic is one question, from asking what happens to its open tickets until it is closed. Everything about it is
-   in this form: `shown`, the numbers of the tickets the owner has seen in it; `did`, what it has done; `why` it stopped. */
+   in this form: `shown`, the numbers of the tickets the owner has seen in it; `drop`, of those to drop; `did`, what it has done; `why` it stopped. */
 const closing = e => form?.kind === "close" && form.id === e.key;
 function askClose(e) {
   if (closing(e)) return draw(true, "go");
@@ -1311,18 +1311,20 @@ function closeForm(e) {
   drawn.add(f);
   const doneTo = t => f.did.find(d => d.number === t.number && stillSo(f, d, t)), isLeft = t => t.open && t.epic === e.key;
   const rows = board().tickets.filter(t => isLeft(t) || doneTo(t)).sort((a, b) => place(a) - place(b)), left = rows.filter(isLeft);
-  for (const t of rows) if (!isLeft(t)) f.drop.delete(ownName(t));       // undone, it is asked about anew
-  const drops = left.filter(t => f.drop.has(ownName(t))).length;
-  const why = f.why && (f.why.ticket ? left.some(t => t.number === f.why.ticket) : true) && (f.why.since && f.why.since !== newest(f.at) ? f.why.where + "." : f.why.text);
-  const pick = (t, away, label) => { const key = ownName(t), k = (away ? "drop" : "keep") + key; return h("label", {}, h("input", {type: "radio", name: "fate" + key, "data-k": k, checked: f.drop.has(key) === away, onchange: () => { f.drop[away ? "add" : "delete"](key); draw(true, k); }}), label); };
-  const fate = t => !isLeft(t) ? "" : busy ? h("span", {class: "mut"}, f.drop.has(ownName(t)) ? "Drop it" : "It stays") : [pick(t, false, "It stays"), !t.is_epic && pick(t, true, "Drop it")];
+  for (const t of rows) if (!isLeft(t)) f.drop.delete(t.number);       // undone, it is asked about anew
+  const drops = left.filter(t => f.drop.has(t.number)).length;
+  // A later list can settle it: the tickets in its way have left the epic, or what was not known is seen in the rows.
+  const w = f.why, later = w && w.since !== newest(f.at), settled = w && (w.ticket ? !left.some(t => t.number === w.ticket) : later && w.names.length > 0 && !left.some(t => w.names.includes(nameOf(t)) || w.names.includes("#" + t.number)));
+  const why = w && !settled && (later && w.unsure ? w.where + "." : w.text);
+  const pick = (t, away, label) => { const key = ownName(t), k = (away ? "drop" : "keep") + key; return h("label", {}, h("input", {type: "radio", name: "fate" + key, "data-k": k, checked: f.drop.has(t.number) === away, onchange: () => { f.drop[away ? "add" : "delete"](t.number); draw(true, k); }}), label); };
+  const fate = t => !isLeft(t) ? "" : busy ? h("span", {class: "mut"}, f.drop.has(t.number) ? "Drop it" : "It stays") : [pick(t, false, "It stays"), !t.is_epic && pick(t, true, "Drop it")];
   return h("form", {class: "ask", onsubmit: on => {
     on.preventDefault();
     if (busy) return;
     if (off()) return toast(off());
     const now = insideOf(e).filter(x => x.open), joined = now.filter(x => !f.shown.includes(x.number));
     if (joined.length) { f.shown.push(...joined.map(x => x.number)); toast("A ticket joined the epic meanwhile. Look at the list again."); return draw(true); }
-    closeEpic(f, now.sort((a, b) => place(a) - place(b)).map(x => ({name: ownName(x), number: x.number, away: f.drop.has(ownName(x))})));
+    closeEpic(f, now.sort((a, b) => place(a) - place(b)).map(x => ({name: ownName(x), number: x.number, away: f.drop.has(x.number)})));
   }}, h("p", {}, h("b", {}, left.length ? "What happens to " + (left.length === 1 ? "the open ticket" : "the " + left.length + " open tickets") + "?" : "Close this epic?"), left.length > 0 && " A ticket that stays goes on without an epic."),
     undone.length > 0 && h("p", {}, "Not reached yet: ", dotted(undone.map(d => auto(d.kind === "ticket" ? d.key + (ticketOf(d.key) ? " " + ticketOf(d.key).title : "") : d.text)))),
     rows.length > 0 && h("div", {class: "fate"}, rows.map(t => h("div", {role: isLeft(t) && !busy ? "radiogroup" : null, "aria-label": isLeft(t) && !busy ? ownName(t) : null}, h("span", {class: "k"}, ownName(t)), h("div", {}, auto(t.title), h("div", {class: "mut sm"}, !isLeft(t) ? h("b", {}, doneTo(t).away ? "Dropped" : "Taken out of the epic") : t.group === "in-progress" ? STAGES["in-progress"] : STAGES[t.stage])), h("div", {}, fate(t))))),
@@ -1336,11 +1338,11 @@ async function closeEpic(f, rows) {
   const send = (op, args, say) => sendTicket(op, args, say, f.at, "", true);
   const stop = (out = {message: "It is being changed right now: try again in a moment."}, ticket, at, was) => {
     const where = "Closing the epic stopped at " + at, b = data.pages[f.at]?.board, done = away => f.did.filter(d => d.away === away && b?.tickets.some(t => t.number === d.number && (stillSo(f, d, t) || isBefore(b, t, d)))).map(d => d.name);
-    f.why = {ticket, where, since: out.unsure && newest(f.at), text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};      // the next list shows what came of it
+    f.why = {ticket, where, unsure: out.unsure, since: newest(f.at), names: (out.message || "").match(/#\d+|\b[A-Z][A-Z0-9]{1,9}-\d+/g)?.filter(k => k !== f.id) || [], text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};
     const told = [true, false].filter(a => done(a).length).map((a, i) => (i ? "" : " Already done: ") + listed(done(a)) + " " + fateOf(a)).join("; ");
     if (form !== f) toast(f.why.text + (told && told + "."));
   };
-  steps++; f.why = null; underway.set(epic, DOING.close_epic);
+  steps++; f.why = null; underway.set(epic, DOING.close_epic); draw(true, "go");      // the choices go while it runs, and with them the focus
   try {
     for (const {name, number, away} of rows) {
       const reply = await send(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit);
@@ -1439,6 +1441,11 @@ function newTicketForm() {
     const create = () => sendTicket("create", {title: f.title.trim(), type: f.type, body: tidy(f.body), to_decide: true, once: f.once}, DOING.edit, at, "go");
     let out = await create(), made = out?.ok && out.tickets?.[0];
     if (!out?.ok) return f.beside();
+    if (made?.open === false) {       // of an earlier Save, and taken back since: these words need a new one
+      Object.assign(f, {once: crypto.randomUUID(), sent: [now], unread: ""}); keep();
+      out = await create(); made = out?.ok && out.tickets?.[0];
+      if (!out?.ok) return f.beside();
+    }
     // The ticket of this `once` can be an earlier one: of this form, before a lost answer, or of a copy of this tab.
     underway.set(at + "\nnew", DOING.edit); f.beside();
     const shown = made ? await api({action: "ticket_text", project: at, key: nameOf(made)}, true) : {}, was = shown.text && {title: shown.text.title, body: shown.text.body};
@@ -1472,15 +1479,16 @@ function newTicketForm() {
     commands.delete("write"); keepDraft("new", null, at); toast(out.message);
     if (form === f) { form = null; show("board", "itboard", away()); }
   }
+  const takenBack = () => f.unread && ticketOf(f.unread)?.open === false;
   const leave = () => {
-    const mine = words();
+    const mine = words(), stays = f.unread && !takenBack();
     form = null;
-    if (f.title.trim() || f.body.trim()) throwAway("new", mine, f.unread ? "Your words were thrown away. " + f.unread + " stays in To decide." : "The new ticket was thrown away.", at, () => { if (project === at && board()) show("new"); }); else keepDraft("new", null, at);
+    if (f.title.trim() || f.body.trim()) throwAway("new", mine, stays ? "Your words were thrown away. " + f.unread + " stays in To decide." : "The new ticket was thrown away.", at, () => { if (project === at && board()) show("new"); }); else keepDraft("new", null, at);
     show("board", "itboard");
   };
-  const shape = () => { title.readOnly = body.readOnly = type.disabled = !!busy(); return [off(), busy(), refusal("new"), f.missing, !!f.sent, f.unread, commands.get("write")]; };
-  const side = () => { const no = refusal("new", {key: "new"}, "Not saved."), told = refused.get(mark("new"))?.out.message; return [f.missing && h("p", {class: "red", role: "alert"}, "Write a title first."),
-    !busy() && (no || f.sent) && h("p", {class: "red", role: "alert"}, no && told ? no : !no && f.unread ? f.unread + " was made, but its text could not be read to compare. Save again checks it." : LOST + ": it makes no second ticket."),
+  const shape = () => { title.readOnly = body.readOnly = type.disabled = !!busy(); return [off(), busy(), refusal("new"), f.missing, !!f.sent, f.unread, takenBack(), commands.get("write")]; };
+  const side = () => { const no = refusal("new", {key: "new"}, f.unread ? "The last Save was refused:" : "Not saved."), told = refused.get(mark("new"))?.out.message; return [f.missing && h("p", {class: "red", role: "alert"}, "Write a title first."),
+    !busy() && (no || f.sent) && h("p", {class: "red", role: "alert"}, f.unread ? f.unread + (takenBack() ? " was taken back. Save makes a new ticket." : " was made, but its text could not be read to compare." + (no ? "" : " Save again checks it.")) + (no && " " + no) : no && told ? no : LOST + ": it makes no second ticket."),
     h("div", {class: "acts"}, sender(busy() || "Save", "Ctrl+Enter does the same", busy() ? "One moment." : off()), !busy() && [change("Write it with Claude", "write", write), button("Cancel", "cancel", leave)]),
     commands.has("write") && h("div", {}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox("write", commands.get("write")))]; };
   Object.assign(f, editorForm(shape, [h("label", {}, "Title", title), h("label", {}, "Text, if you like", body), h("label", {}, "Type", type)], side, save));

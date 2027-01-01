@@ -1187,6 +1187,23 @@ sha = ticketOf("SHOP-46").text_sha; await list({}); count_ = texts; await open("
 onGitHub.body = "Newer words"; sha = "other"; await list({text_sha: "other"}); out.newer = [count_() - n, text().includes("Newer words")]; await list({}); await list({}); out.once = count_() - n; await list({updated: "2999-01-01T00:00:00Z"}); await list({}); out.time = count_() - n;""")
         self.assertEqual((out["same"], out["newer"], out["once"], out["time"]), (0, [1, True], 1, 2))
 
+    def test_a_choice_stays_with_its_ticket_when_it_gets_a_key(self):
+        out = self.close("""list((e, t, b) => b.tickets.push({...t("SHOP-45"), key: "", number: 245})); await press("Close epic\u2026"); choose("#245"); list((e, t, b) => { b.tickets.find(x => x.number === 245).key = "SHOP-77"; }); out.go = field("go").textContent; await submit(); await settle(); out.sent = tickets().filter(t => t[0] === "move");""")
+        self.assertEqual((out["go"], out["sent"]), ("Close the epic, drop 1", [["move", {"key": "SHOP-77", "to": "dropped"}]]))
+
+    def test_after_enter_on_a_choice_the_focus_is_in_the_question(self):
+        out = self.close("""hold(); out.at = []; for (const k of ["keepSHOP-46", "dropSHOP-46", "keepSHOP-45"]) { await press("Close epic\u2026"); field(k).focus(); submit(); await settle(); out.at.push(document.activeElement?.dataset.k); await answer({ok: false, message: "No."}); await settle(); out.at.push(document.activeElement?.dataset.k); await press("Cancel"); }""")
+        self.assertEqual(out["at"], ["go"] * 6)
+
+    def test_a_refusal_goes_with_the_ticket_it_names(self):
+        out = self.close("""const good = answers.ticket, joins = (t, epic) => { t("SHOP-52").epic = epic; }, done = t => { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); }; answers.ticket = b => b.op === "close_epic" ? {ok: false, message: "SHOP-40 still has open tickets (SHOP-52): say keep or drop."} : good(b);
+await closing(); out.before = q(); list((e, t) => { done(t); joins(t, "SHOP-40"); }); out.there = q(); list((e, t) => joins(t, "")); out.left = q();
+answers.ticket = b => b.op === "close_epic" ? {ok: false, message: "No."} : good(b); await submit(); await settle(); list(() => {}); out.plain = q();""")
+        for name in ("before", "there"):
+            self.assertIn("The epic was not closed. SHOP-40 still has open tickets (SHOP-52)", out[name], name)
+        self.assertNotIn("not closed", out["left"])
+        self.assertIn("The epic was not closed. No.", out["plain"])
+
     def test_one_click_closes_an_epic_that_is_finished_and_a_refusal_stands_in_the_question(self):
         out = self.close("""list((e, t, b) => { leaves(t, "SHOP-46", "SHOP-47", "SHOP-45"); Object.assign(b.epics.find(x => x.key === "SHOP-40"), {goal_state: "met", done_when: []}); }); no = "close_epicSHOP-40"; await press("Close epic"); await settle(); out.q = q(); out.sent = tickets(); list(closed); out.text = text();""")
         self.assertEqual((out["q"], out["sent"]), ("Close this epic?The epic was not closed. No.Close the epicCancel", [["close_epic", {"key": "SHOP-40"}]]))
@@ -1288,11 +1305,22 @@ await open("SHOP-46"); await press("Edit"); await press("Start", field("step"));
         self.assertEqual(out["b"], [True, True, False, "Save or cancel your changes first."])
         self.assertEqual((out["sent"], out["start"], out["started"], out["free"]), (0, True, False, False))
 
-    def test_the_reader_takes_time_in_step_with_the_length(self):
-        out = self.on_ticket("SHOP-46", """const best = (piece, n) => { let least = 1e9; for (let i = 0; i < 3; i++) { const text = piece.repeat(Math.ceil(n / piece.length)) + "b", t = performance.now(); readMarkdown(text, "z", ticketOf); least = Math.min(least, performance.now() - t); } return least; };
-for (const piece of ["**`[ ", "https://x/....", "`a ", "**x", "[a](b ", "_a ", ".", "``a`", "` "]) { const small = best(piece, 16000), big = best(piece, 64000); if (big > 12 * Math.max(small, 4)) out[piece] = [small, big]; }
-const dots = best("https://x/" + ".".repeat(64000), 1), one = markdown("a **b**", "q"); out.dots = dots < 400; const add = El.prototype.append; El.prototype.append = function (...c) { if (this.attrs.dir === "auto" && c.length) out.rescans = true; add.apply(this, c); }; readMarkdown("- a **b**\\n\\n> c", "z", ticketOf); out.kept = one === markdown("a **b**", "q") && one !== markdown("a **c**", "q");""")
-        self.assertEqual(out, {"dots": True, "kept": True})
+    def test_the_reader_works_in_step_with_the_length(self):
+        """Counted, so that a busy machine changes nothing: the characters that strings and expressions go over, and the rounds of the loops in a copy of the reader."""
+        out = self.on_ticket("SHOP-46", """let work = 0; const S = String.prototype, run = RegExp.prototype.exec, wrap = (name, cost) => { const real = S[name]; S[name] = function (...a) { const r = real.apply(this, a); work += cost(this, r, a); return r; }; };
+wrap("indexOf", (s, r, [, from = 0]) => (r < 0 ? s.length : r) - Math.min(from, s.length) + 1); wrap("slice", (s, r) => r.length); for (const name of ["split", "replace", "trim", "trimEnd", "trimStart", "includes", "startsWith"]) wrap(name, s => s.length);
+RegExp.prototype.exec = function (s) { const from = this.global || this.sticky ? this.lastIndex : 0, m = run.call(this, s); work += (m ? m.index + m[0].length : this.sticky ? from : s.length) - from + 1; return m; };
+const copy = eval("(" + readMarkdown.toString().replace(/\\bwhile \\(/g, "while (++work && ").replace(/\\bfor \\(([^;()]*);/g, "for ($1; ++work && ") + ")"), count = text => { work = 0; copy(text, "z", ticketOf); return work; }, repeat = (piece, n) => piece.repeat(Math.ceil(n / piece.length)) + "b"; out.slow = {}; out.least = 1e9;
+const given = Object.fromEntries(["**`[ ", "https://x/....", "`a ", "**x", "[a](b ", "_a ", ".", "``a`", "` ", "a\\n", "- a\\n"].map(piece => [piece, n => repeat(piece, n)])); given.dots = n => "https://x/" + ".".repeat(n);
+for (const [name, text] of Object.entries(given)) { const small = count(text(4000)), big = count(text(16000)); out.least = Math.min(out.least, big / 16000); if (big > 5 * small) out.slow[name] = [small, big]; }
+const slow = text => { let n = 0; for (let i = 0; i < text.length; i++) n += text.indexOf("]", i); return n; }; work = 0; slow("a".repeat(1000)); const a = work; work = 0; slow("a".repeat(4000)); out.sees = work > 12 * a;""")
+        self.assertEqual(out["slow"], {})
+        self.assertTrue(out["sees"])
+        self.assertGreaterEqual(out["least"], 1)        # the counting is on
+
+    def test_a_text_is_drawn_once_and_its_direction_last(self):
+        out = self.on_ticket("SHOP-46", """const one = markdown("a **b**", "q"), add = El.prototype.append; El.prototype.append = function (...c) { if (this.attrs.dir === "auto" && c.length) out.rescans = true; add.apply(this, c); }; readMarkdown("- a **b**\\n\\n> c", "z", ticketOf); out.kept = one === markdown("a **b**", "q") && one !== markdown("a **c**", "q");""")
+        self.assertEqual(out, {"kept": True})
 
     def test_the_marks_inside_a_line(self):
         cases = ["a **b** __c__ *d* _e_ f_g_h 2*3*4", "`` a`b `` `c", "**a `b**", "***x***", "see https://example.com/a_(b), and (https://example.com/c).", "[a](https://example.com/x_(y)) [b](mailto:x)", r"\*no\*", "** no ** *no *", "**a *b* c**", "SHOP-47 xSHOP-47 SHOP-47x"]
@@ -1321,6 +1349,24 @@ answers.ticket_text = read; onGitHub = {...TEXT, title: "Count", body: "Mine"}; 
             self.assertNotIn("not known", text)
         self.assertEqual((out["cur"], out["kept"], out["still"][0], out["same"]), ("new", "Mine", "new", 1))
         self.assertEqual(out["end"], ["board", 1, 3, []])
+
+    def test_a_later_refusal_still_says_that_the_ticket_was_made(self):
+        out = self.on_ticket("SHOP-46", self.UNREAD + """answers.ticket = {ok: false, message: "No."}; await save(); out.refused = field("editor").textContent; answers.ticket = () => { throw new Error("gone"); }; await save(); out.lost = field("editor").textContent;""")
+        made = "SHOP-57 was made, but its text could not be read to compare."
+        self.assertIn(made + " The last Save was refused: No.", out["refused"])
+        self.assertIn(made + " The window lost its server, so it is not known", out["lost"])
+
+    def test_a_made_ticket_that_was_taken_back_is_made_anew(self):
+        out = self.on_ticket("SHOP-46", self.UNREAD + """const first = form.once, gone = {...made, open: false, stage: "dropped"}; answers.ticket_text = b => ({ok: true, message: "", tickets: [{}], text: {...TEXT, title: "Count", body: "Mine"}});
+Object.assign(ticketOf("SHOP-57"), gone); draw(); out.says = field("editor").textContent; answers.ticket = b => b.args.once === first ? {ok: true, message: "SHOP-57 is dropped.", tickets: [gone]} : {ok: true, message: "SHOP-67 is in To decide.", tickets: [{...made, key: "SHOP-67", open: true}]};
+await save(); out.once = once(); out.end = [cur, said(), tickets().pop()[1].body, Object.keys(session)];""")
+        self.assertIn("SHOP-57 was taken back. Save makes a new ticket.", out["says"])
+        first, again, new = out["once"]
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, new)
+        self.assertEqual(out["end"], ["board", "SHOP-67 is in To decide.", "Mine", []])
+        out = self.on_ticket("SHOP-46", self.UNREAD + """ticketOf("SHOP-57").open = false; await press("Cancel"); out.said = said();""")
+        self.assertEqual(out["said"], "The new ticket was thrown away.")
 
     def test_a_made_ticket_with_other_words_was_of_another_tab(self):
         out = self.on_ticket("SHOP-46", self.UNREAD + """answers.ticket_text = read; onGitHub = {...TEXT, title: "Count", body: "Of the other tab"}; await save(); out.once = once(); out.body = tickets().pop()[1].body; out.end = [cur, Object.keys(session)];""")
