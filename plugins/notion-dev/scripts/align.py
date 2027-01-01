@@ -140,16 +140,16 @@ def lost(root, key):
 
 
 def warning_of(root, key, own, closed):
-    """What the owner must know before this run is cleared, or "": that work remains, and where."""
-    why = lost(root, key)
-    left = left_of(root, key, own, closed)
-    if left or is_merged(own):
-        return left if why else ""
+    """What the owner must know before this run is cleared, or "": why `work` cannot go on, and where work may be left."""
+    why, left = lost(root, key), left_of(root, key, own, closed)
+    if not why and (left or is_merged(own)):
+        return ""
     marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) or {}
     tree = marker.get("worktree")
-    return "%s. It is %s%s" % (why or "its ticket is closed, and no pull request of this run is merged", card.NOT_MERGED,
-                               " in %s (branch %s)" % (card.slashed(tree), marker.get("branch"))
-                               if isinstance(tree, str) and tree and Path(tree).is_dir() else "")
+    said = left or ("%s. #%d is merged" % (why, own["number"]) if is_merged(own) else
+                    "%s. It is %s" % (why or "its ticket is closed, and no pull request of this run is merged", card.NOT_MERGED))
+    return said + (". Its worktree is %s (branch %s)" % (card.slashed(tree), marker.get("branch"))
+                   if isinstance(tree, str) and tree and Path(tree).is_dir() else "")
 
 
 def left_of(root, key, own, closed):
@@ -165,6 +165,8 @@ def left_of(root, key, own, closed):
     except Elsewhere as error:
         return str(error)
     except Invalid as error:
+        if card.read_object(Path(root) / ".claude/notion-dev/runs" / (key + ".json")) is None:
+            return str(error)                # nothing can be written into this record
         # Cleared now, the merged work would be offered to be built again.
         return "" if closed or not is_merged(own) else (
             "#%d is merged, but %s is still open: mark it as merged in the window (`tickets move %s merged`), then clear the run; %s" % (

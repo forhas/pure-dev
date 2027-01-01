@@ -138,6 +138,16 @@ def ticket_item(ticket, marker, now):
     return item
 
 
+def holds_work(root, tree):
+    """Whether this worktree has something the base does not have, or git cannot say."""
+    settings = dictionary(config(root).get("git"))
+    base = settings.get("prTargetBranch") or settings.get("baseBranch") or "main"
+    ok, changed, _ = git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"], tree, timeout=GIT_FAST)
+    return not ok or bool(changed.strip()) or not any(
+        git(["merge-base", "--is-ancestor", "HEAD", ref], tree, timeout=GIT_FAST)[0]
+        for ref in ("refs/remotes/origin/%s" % base, "refs/heads/%s" % base))
+
+
 def worktree_items(root, markers):
     ok, out, _ = git(["worktree", "list", "--porcelain"], root, timeout=GIT_FAST)
     if not ok:
@@ -149,7 +159,7 @@ def worktree_items(root, markers):
     for block in out.split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         path, branch = fields.get("worktree"), branch_re.match(fields.get("branch", ""))
-        if not path or not branch:
+        if not path or not branch or not os.path.isdir(path):
             continue
         if os.path.dirname(os.path.normcase(os.path.realpath(path))) != container:
             continue
@@ -158,11 +168,13 @@ def worktree_items(root, markers):
         if marker and marker.get("state") in ("running", "stopped"):
             continue                    # its ticket-run item already reports it
         item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") == "dismissed" and marker.get("merged") is False:
-            item.update(kind="worktree", label=ticket + " worktree", resume=None, note=NOT_MERGED)
+        cleared = bool(marker) and marker.get("state") == "dismissed" and marker.get("merged") is False
+        if cleared and holds_work(root, path):
+            item.update(kind="worktree", label=ticket + " worktree", resume=None,
+                        note=NOT_MERGED + ". Remove the worktree, or run `dismiss-run --pr N` once its work is merged")
         elif marker and marker.get("state") in ("complete", "dismissed"):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
-                        note="merged; worktree left behind")
+                        note=("it holds no work" if cleared else "merged") + "; worktree left behind")
         else:
             item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:work " + ticket, note=None)
         items.append(item)

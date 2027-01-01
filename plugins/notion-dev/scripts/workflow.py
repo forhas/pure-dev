@@ -293,8 +293,10 @@ def lost_claim(store, ticket):
 def former_run(marker, runtime_path):
     """The marker of the ticket's run here, or None. A finished one gives way to a new run: its runtime stays."""
     old = read_json(marker) if marker.exists() else None
-    if old and old.get("state") in ("complete", "dismissed") and Path(old.get("runtime_state") or "").resolve() != Path(runtime_path).resolve():
-        return None
+    if old and old.get("state") in ("complete", "dismissed"):
+        former = old.get("runtime_state")
+        if not isinstance(former, str) or Path(former).resolve() != Path(runtime_path).resolve():
+            return None
     return old
 
 
@@ -1592,15 +1594,18 @@ def dismiss_run(project, ticket, pr, reason):
         require(marker.get("state") in {"running", "stopped", "dismissed"}, "the run is already " + str(marker.get("state")))
         require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
         require(not pr or marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
-        if marker["state"] != "dismissed" or pr and marker.get("merged") is False:
-            marker.update(state="dismissed", cause=reason, dismissed_at=now(), merged=bool(pr))
+        worktree = marker.get("worktree")
+        there = isinstance(worktree, str) and bool(worktree) and Path(worktree).is_dir()
+        head = exists(worktree, "HEAD") and git(worktree, "rev-parse", "HEAD") if there else None
+        merged = bool(pr) and (not there or head == found.get("headRefOid"))      # commits beside the merge are not merged
+        if marker["state"] != "dismissed" or merged and marker.get("merged") is False:
+            marker.update(state="dismissed", cause=reason, dismissed_at=now(), merged=merged)
             atomic_json(marker_path, marker)
     result = {"marker": str(marker_path), "state": "dismissed", "worktree_removed": False, "worktree_kept": ""}
-    worktree = marker.get("worktree")
-    if isinstance(worktree, str) and worktree and Path(worktree).is_dir():
+    if there:
         try:
             require(pr, "the run has no merged PR")
-            require(git(worktree, "rev-parse", "HEAD") == found.get("headRefOid"), "it holds commits the merged PR does not")
+            require(merged, "it holds commits the merged PR does not")
             remove_worktree(root, worktree)
             result["worktree_removed"] = True
         except (Invalid, OSError, subprocess.SubprocessError) as error:

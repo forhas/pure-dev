@@ -204,6 +204,25 @@ class DismissTests(Repo):
         self.dismiss()                  # its pull request was merged since
         self.assertIs(self.state()["merged"], True)
 
+    def test_commits_the_merge_does_not_have_are_not_called_merged(self):
+        self.stopped()
+        write(self.tree / "new.txt", "work")
+        run("add", ".", cwd=self.tree)
+        run("commit", "-qm", "more", cwd=self.tree)
+        self.assertIn("commits", self.dismiss()["worktree_kept"])       # an older merge of the branch, or work after it
+        self.assertIs(self.state()["merged"], False)
+        [item] = card.inflight(self.root)["items"]
+        self.assertEqual((item["kind"], item["resume"]), ("worktree", None))
+        self.assertIn(card.NOT_MERGED, item["note"])
+        self.pr(head=run("rev-parse", "HEAD", cwd=self.tree).stdout.strip())
+        self.assertTrue(self.dismiss()["worktree_removed"])
+        self.assertIs(self.state()["merged"], True)
+
+    def test_a_record_that_cannot_be_read_is_refused_as_work_says(self):
+        for text in ("{", "[]"):
+            write(self.root / ".claude/notion-dev/runs/STO-5.json", text)
+            self.assertIn("the record of the run of STO-5 is damaged", align.left_of(self.root, "STO-5", None, True))
+
     def test_a_missing_run_is_refused(self):
         with self.assertRaises(workflow.Invalid):
             self.dismiss()

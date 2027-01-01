@@ -397,13 +397,26 @@ class InflightItemTests(Repo):
         self.assertIn("merged", item["note"])
 
     def test_the_worktree_of_a_run_that_was_dismissed_without_a_merge_is_no_cleanup(self):
-        self.worktree("STO-50")
-        for more, kind, note in (({"merged": False}, "worktree", "not merged: it may hold work"),
+        tree = self.root.parent / "repo-worktrees" / "way"
+        run("worktree", "add", "-q", "-b", "ticket/STO-50-way", str(tree), cwd=self.root)
+        write(tree / "new.txt", "work")
+        held = "not merged: it may hold work. Remove the worktree, or run `dismiss-run --pr N` once its work is merged"
+        for more, kind, note in (({"merged": False}, "worktree", held),
                                  ({"merged": True}, "leftover-worktree", "merged; worktree left behind"),
                                  ({}, "leftover-worktree", "merged; worktree left behind")):     # dismissed by an older version
             self.marker("STO-50", state="dismissed", heartbeat=iso(50 * 60), **more)
             item = self.only()
             self.assertEqual((item["kind"], item["resume"], item["note"]), (kind, None, note))
+        self.marker("STO-50", state="dismissed", heartbeat=iso(50 * 60), merged=False)
+        run("add", ".", cwd=tree)
+        run("commit", "-qm", "work", cwd=tree)
+        self.assertEqual(self.only()["note"], held)
+        run("push", "-q", "origin", "HEAD:main", cwd=tree)
+        run("fetch", "-q", "origin", cwd=self.root)
+        item = self.only()              # clean, and all of it in the base
+        self.assertEqual((item["kind"], item["resume"], item["note"]), ("leftover-worktree", None, "it holds no work; worktree left behind"))
+        shutil.rmtree(tree)
+        self.assertEqual(self.items(), [])
 
     def test_markerless_ticket_worktree_resumes(self):
         self.worktree("STO-50")

@@ -404,12 +404,27 @@ class FactsTests(FactsRepo):
         kept = workflow.dismiss_run(str(self.root), "STO-1", 0, "x")["worktree_kept"]
         self.assertTrue(str(tree) in kept and "ticket/STO-1" in kept, kept)
         [item] = card.inflight(self.root)["items"]
-        self.assertEqual((item["kind"], item["resume"], item["note"]), ("worktree", None, "not merged: it may hold work"))
+        self.assertEqual((item["kind"], item["resume"]), ("worktree", None))
+        self.assertIn("not merged: it may hold work", item["note"])
         body = self.facts()
         self.assertEqual([(r["kind"], r["live"], r["pr_merged"], r["clearable"]) for r in body["runs"]], [("worktree", False, False, False)])
-        [said] = [w for w in body["warnings"] if w.startswith("STO-1: ")]
-        for part in ("not merged: it may hold work", card.slashed(tree), "ticket/STO-1"):
-            self.assertIn(part, said)
+        self.assertEqual([w for w in body["warnings"] if "STO-1" in w], [])        # the card's line says it from now on
+
+    def test_a_lost_run_names_its_place_also_when_a_merge_is_found(self):
+        tree = self.root.parent / "repo-worktrees" / "Demo-STO-1"
+        run("worktree", "add", "-q", "-b", "ticket/STO-1", str(tree), cwd=self.root)
+        number = self.add("STO-1")
+        self.recording("STO-1", None)
+        path = self.root / ".claude/notion-dev/runs/STO-1.json"
+        write(path, json.dumps(dict(json.loads(path.read_text(encoding="utf-8")), worktree=str(tree), flow="classic")))
+        self.world(prs=[{"number": 7, "title": "x", "state": "MERGED", "headRefName": "ticket/STO-1", "isDraft": False, "url": "",
+                         "isCrossRepository": False, "mergedAt": "2020-01-01T00:00:00Z", "mergeCommit": None}])
+        for state in ("open", "closed"):
+            with self.github.edit() as world:
+                world["issues"][str(number)].update(state=state, state_reason="completed" if state == "closed" else None)
+            [said] = [w for w in self.facts()["warnings"] if w.startswith("STO-1: ")]
+            for part in ("notion-dev 1.x", "#7 is merged", card.slashed(tree), "ticket/STO-1"):
+                self.assertIn(part, said)
 
     def test_a_marker_with_a_wrong_field_never_costs_the_pull_requests(self):
         pr = {"number": 9, "title": "x", "state": "OPEN", "headRefName": "b", "isDraft": False, "url": "", "isCrossRepository": False, "mergedAt": None}

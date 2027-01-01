@@ -931,6 +931,12 @@ class ClaimTests(unittest.TestCase):
             self.assertEqual("not merged: it may hold work" in str(caught.exception), said)
             self.assertEqual(self.snapshot(), before)
 
+    def test_a_finished_run_with_a_wrong_runtime_state_gives_way(self):
+        path = self.repo / ".claude/notion-dev/runs/TEST-1.json"
+        runtime.atomic_json(path, {"run": "TEST-1", "session": "former", "state": "dismissed", "runtime_state": 5})
+        self.claim()
+        self.assertEqual(runtime.read_json(path)["session"], "invocation-1")
+
     def test_held_elsewhere_stops_before_git(self):
         self.laptop(); before = self.snapshot()
         got = self.claim()

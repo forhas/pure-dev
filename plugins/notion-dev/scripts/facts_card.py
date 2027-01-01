@@ -141,11 +141,9 @@ def pull_requests(root, items):
     return prs, of_run, notes, whole
 
 
-def run_notes(root, items, of_run, resolved_keys):
-    """What clearing a run would leave behind, and what an earlier clearing left."""
+def run_notes(root, of_run, resolved_keys):
+    """What the owner must know before a run is cleared; after it the card names the worktree."""
     found = [(key, align.warning_of(root, key, own, key in resolved_keys)) for key, own in of_run.items()]
-    found += [(i["ticket"], "%s in %s (branch %s)" % (i["note"], i["path"], i["branch"])) for i in items
-              if i["kind"] == "worktree" and i["note"]]
     return ["%s: %s." % (key, card.clean(text, 1000)) for key, text in found if text]
 
 
@@ -218,7 +216,7 @@ def facts(root, since, now=None):
     warnings += slow["sources"][1]
     prs, of_run, notes, whole = slow["gh"]
     resolved = {t["key"] for t in tickets if t["resolved"]}
-    warnings += notes + (run_notes(root, items, of_run, resolved) if board else [])
+    warnings += notes + (run_notes(root, of_run, resolved) if board else [])
     commits, fetched = slow["done"]
     # What a stopped run is worth depends on its pull request and on its ticket.
     if (not whole or "tickets" in missed) and any(i["kind"] == "ticket-run" and i.get("resume") for i in items):
