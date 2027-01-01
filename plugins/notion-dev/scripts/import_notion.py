@@ -72,7 +72,7 @@ A_MINUTE, AN_HOUR = 75, 480     # GitHub allows 80 and 500 requests that make co
 ROOM = 90               # an open epic keeps ten places free for new tickets
 COMMENT_LIMIT = 60000
 PACKET_LIMIT = 900000   # bytes: an import request may have one megabyte
-LOST_LOOKS, LOST_PAUSE = 60, 2  # an import shows within 3 seconds, or later on a bad day
+LOST_WAIT, LOST_PAUSE = 5 * 60, 2    # seconds: an import shows within 3, or later on a bad day
 DRAFT = 2               # the shape of import-draft.json
 RUNNING = "refs/notion-dev/import"
 STAMP_EVERY = 25 * 60   # seconds; a run that waits longer than this says in between that it lives
@@ -1124,6 +1124,7 @@ class Move:
         if self.state.get("repo") != self.draft["repo"]:
             self.state = {"version": 1, "repo": self.draft["repo"], "pages": {}, "plain": False, "done": "", "verified": "", "compared": None}
         self.pages, self.pace, self.failed = self.state["pages"], Pace(self.nap), {}
+        self.waits, self.told = {}, set()       # when the wait for a page's lost answer ends; every pass of this run keeps to it
 
     def save(self):
         save(self.state_path, self.state)
@@ -1314,18 +1315,24 @@ class Move:
 
     def arrived(self, item, page):
         """Whether a request whose answer was lost made its issue after all."""
-        for turn in range(LOST_LOOKS):      # the last look comes right before it is sent again
-            if turn == 1:
-                say("GitHub did not say whether %s was made. Looking for it, for 10 minutes at most. It is safe to stop: `run` goes on from here." % item["key"])
-            if turn:
-                time.sleep(LOST_PAUSE)
+        end, late = self.waits.setdefault(item["page"], time.monotonic() + LOST_WAIT), False
+        while True:
             self.look()
             if item["page"] in self.made:
                 page["number"] = self.made[item["page"]]
                 self.save()
                 return True
-        page.clear()
-        return False
+            if late:            # this look began after the time was over, and comes right before it is sent again
+                del self.waits[item["page"]]        # a new request has its own wait
+                self.told.discard(item["page"])
+                page.clear()
+                return False
+            if item["page"] not in self.told:
+                self.told.add(item["page"])
+                say("GitHub did not say whether %s was made. Looking for it, for about %d minutes. It is safe to stop: `run` goes on from here." % (
+                    item["key"], LOST_WAIT // 60))
+            time.sleep(LOST_PAUSE)
+            late = time.monotonic() >= end
 
     def ask(self, item, page):
         page.clear()

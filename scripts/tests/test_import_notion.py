@@ -143,10 +143,10 @@ class Base(stores.Base):
         home = mock.patch.object(move, "token_path", lambda: self.folder / "home" / "notion-import.token")
         home.start()
         self.addCleanup(home.stop)
-        self.looks = move.LOST_LOOKS
-        fewer = mock.patch.object(move, "LOST_LOOKS", 6)        # the fake shows an import after a few calls
-        fewer.start()
-        self.addCleanup(fewer.stop)
+        self.wait = move.LOST_WAIT
+        shorter = mock.patch.object(move, "LOST_WAIT", 6)       # the fake shows an import after a few calls
+        shorter.start()
+        self.addCleanup(shorter.stop)
         self.errors = io.StringIO()
         quiet = mock.patch.object(sys, "stderr", self.errors)
         quiet.start()
@@ -887,18 +887,63 @@ class RunTests(Base):
         self.assertEqual(len(self.everything()), 10)
         self.assertNotIn("refs/notion-dev/import", self.world.load()["refs"])
 
-    def test_an_import_that_shows_late_is_not_sent_again(self):
-        """A lost answer, and GitHub that takes over 30 seconds."""
+    def lost(self, drop, looks=0.0, broken=()):
+        """A run that loses an answer, on a clock of its own where a look takes `looks` seconds; the looks with the numbers
+        `broken` fail. Returns when each look began that waited for it, and when it was sent again."""
         self.small()
         self.preview()
-        move.LOST_LOOKS = self.looks
-        self.world.import_pending = 60 * 2          # calls: a look takes at most two, one every 2 s
-        self.around_write(4, lambda: setattr(self, "drop", "reply"))
-        self.run_move()
+        real, clock, begun, sent = move.Move.look, [0.0], [], []
+
+        def look(run):
+            waiting = any(page.get("asked") for page in run.pages.values())
+            if waiting:
+                begun.append(clock[0])
+            clock[0] += looks
+            if waiting and len(begun) in broken:
+                raise move.transport.Broken("gone")
+            real(run)
+        sleep = lambda wait: clock.__setitem__(0, clock[0] + wait)
+        ticking = mock.Mock(wraps=move.time, monotonic=lambda: clock[0], sleep=sleep)
+
+        def again(writes, method, path):
+            if begun and writes and path.endswith("import/issues") and not sent:
+                sent.append(clock[0])
+            return False
+        self.around(again, None)
+        self.around(lambda writes, method, path: writes and path.endswith("import/issues") and self.sent() == 1,
+                    lambda: setattr(self, "drop", drop))
+        with mock.patch.object(move, "LOST_WAIT", self.wait), mock.patch.object(move, "time", ticking), mock.patch.object(move.Move, "look", look):
+            self.run_move()
         self.assertEqual(len(self.everything()), 5)
-        said = re.findall(r"did not say whether SHOP-\d+ was made.*", self.errors.getvalue())
-        self.assertEqual(len(said), 1, said)        # once for the whole wait
-        self.assertRegex(said[0], "10 minutes.*stop.*`run` goes on")
+        self.said = re.findall(r"did not say whether SHOP-\d+ was made.*", self.errors.getvalue())
+        return begun, sent
+
+    def test_an_import_that_shows_late_is_not_sent_again(self):
+        """A lost answer, and GitHub that takes over four minutes."""
+        self.world.import_pending = 130 * 2         # calls: a look takes at most two, one every 2 s
+        begun, _ = self.lost("reply")
+        self.assertGreater(begun[-1] - begun[0], 240)
+        self.assertEqual(len(self.said), 1, self.said)      # once for the whole wait
+        self.assertRegex(self.said[0], "about 5 minutes.*stop.*`run` goes on")
+
+    def test_the_wait_ends_however_slow_a_look_is(self):
+        for looks in (0.5, 18, 400):
+            with self.subTest(looks=looks):
+                self.fresh()
+                self.errors.truncate(0)
+                with contextlib.suppress(FileNotFoundError):
+                    (self.root / ".claude/notion-dev/import.json").unlink()
+                begun, sent = self.lost("asked", looks)
+                # The first look of a pass belongs to no wait; the last one begins after the time, right before the second request.
+                self.assertGreaterEqual(len(begun) - 1, 2)
+                self.assertGreaterEqual(begun[-1] - begun[1], min(300, looks))
+                self.assertLessEqual(sent[0] - begun[1], 300 + 2 * (looks + 2))
+                self.assertAlmostEqual(sent[0], begun[-1] + looks)
+
+    def test_a_wait_that_is_cut_off_goes_on_in_the_next_pass(self):
+        begun, sent = self.lost("asked", 18, broken=(10,))
+        self.assertLessEqual(sent[0] - begun[1], 300 + 4 * 20 + 5)
+        self.assertEqual(len(self.said), 1, self.said)
 
     def test_the_packet_is_counted_in_bytes(self):
         self.preview()
