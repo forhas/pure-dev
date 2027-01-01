@@ -138,6 +138,7 @@ def _by_provider(project, ids, now, boards) -> list:
             entry["applying"].pop(fix["id"], None)
             if reply["ok"]:
                 left = next((board_of.state_of(t) for t in reply["tickets"] if board_of.name_of(t) == fix["args"]["key"]), None)
+                entry["done"].pop(fix["id"], None)      # its place in `done` is the order of applying, see `undone`
                 entry["done"][fix["id"]] = {"text": review._fix_text(fix, known), "undo": reply["undo"], "left": left,
                                             "at": now + time.monotonic() - began}
             else:
@@ -149,9 +150,10 @@ def _by_provider(project, ids, now, boards) -> list:
 
 
 def undone(project, ids, since) -> list:
-    """Those of the fixes that were applied since then and can be undone, in the order to undo them: the last first."""
+    """Those of the fixes that were applied since then and can be undone, in the order to undo them: the last first.
+    `done` is in the order of applying, also when it is read again. The clock cannot tell: Windows' ticks every 16 ms."""
     done = review.load(project)["done"]
-    return sorted((i for i in ids if i in done and done[i]["undo"] and done[i]["at"] >= since), key=lambda i: -done[i]["at"])
+    return [i for i in reversed(done) if i in ids and done[i]["undo"] and done[i]["at"] >= since]
 
 
 def undo(project, ident, change):

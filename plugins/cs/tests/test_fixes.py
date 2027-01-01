@@ -263,12 +263,16 @@ class AtOnceTest(FixesCase):
                          for args in ({"key": "SHOP-20", "status": "dropped"}, {"key": "SHOP-13", "status": "merged"}))
         ids = [first["id"], second["id"]]
         undo = lambda ident: fixes.undo(self.root, ident, lambda op, args, check: boards().change(self.root, op, args, check))
+        tick = mock.patch.object(fixes, "time", mock.Mock(monotonic=lambda: 1.0, time=time.time))      # both in one tick of the clock, as on Windows
+        tick.start()
+        self.addCleanup(tick.stop)
         for order in (ids, ids[::-1]):
             for one in row.values():
                 one.update(open=True, stage="can-start")
             row["SHOP-13"].update(stage="blocked")
             waits.update(open=True, dropped=False, title="Old")
-            review.change(self.root, lambda e: (e["review"].update(fixes=[first, second]), e.update(based={}, done={}, failed={}, applying={})))
+            old = {ids[1]: {"text": "", "undo": None, "left": None, "at": NOW - 60}}     # applied before, and proposed again since
+            review.change(self.root, lambda e: (e["review"].update(fixes=[first, second]), e.update(based={}, done=old, failed={}, applying={})))
             self.assertTrue(fixes.apply(self.root, ids, self.found, NOW + 5, boards())[0])
             self.assertEqual(fixes.undone(self.root, ids, NOW + 5), ids[::-1])       # the last one goes back first
             waits["title"] = "New"
