@@ -18,6 +18,7 @@ SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
 }
 PREFIX = {"tickets": "ticket:", "epics": "epic:", "runs": "run:", "prs": "pr:", "items": "src:"}      # of the ids
 NAMES = {"prs": "pull requests", "items": "messages", "done": "finished work"}
+BRIEF = ("brief_date", "threads")       # of an epic: what comes from its brief, not from GitHub
 STOPS = ("tickets", "epics", "runs", "prs")     # no review starts by itself while one of these could not be read
 RESET = ("runs", "prs")     # while unread, their rows say less than they did, not only fewer things
 VOLATILE = ("age_days", "live", "running", "text_sha")
@@ -94,6 +95,10 @@ def names(sections) -> str:
     return ", ".join(NAMES.get(name, name) for name in sections)
 
 
+def _bare(epic) -> bool:
+    return not any(epic[k] for k in BRIEF)
+
+
 def filled(found, last):
     """What the window shows: where something could not be read now, what the last facts said about it."""
     unread = found.get("unread") or []
@@ -103,6 +108,8 @@ def filled(found, last):
     for name in unread:
         if name in SECTIONS:
             now, then = ({r["id"]: r for r in f[name]} for f in (found, last))
+            if name == "epics":     # what GitHub says is new, the brief is missing
+                now = {i: {**r, **{k: then[i][k] for k in BRIEF}} if _bare(r) and i in then else r for i, r in now.items()}
             out[name] = list(({**now, **then} if name in RESET else {**then, **now}).values())
     return out
 
@@ -111,8 +118,8 @@ def row_prints(facts, old=None) -> dict:
     """Id -> what of the row a review could judge differently when it changes. A ticket's text is there only as
     its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection.
 
-    What could not be read now is taken from `old`: texts, the rows that are missing in a section of `unread`, and
-    all rows of RESET. A later look finds what changed meanwhile, and an outage is no change."""
+    What could not be read now is taken from `old`: texts, the rows that are missing in a section of `unread`, all
+    rows of RESET, and epics without their brief. A later look finds what changed meanwhile, and an outage is no change."""
     old, unread = old or {}, facts.get("unread") or []
     new = {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
            + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
@@ -120,7 +127,8 @@ def row_prints(facts, old=None) -> dict:
            for row in facts[name]}
     new = {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
     gone = tuple(PREFIX[name] for name in unread if name in PREFIX)
-    return {**{i: p for i, p in old.items() if i.startswith(gone)}, **new}
+    bare = {e["id"] for e in facts["epics"] if _bare(e)} if "epics" in unread else ()
+    return {**new, **{i: p for i, p in old.items() if i.startswith(gone) and (i not in new or i in bare)}}
 
 
 def _same(old, new) -> bool:

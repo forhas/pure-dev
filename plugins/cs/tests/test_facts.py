@@ -169,6 +169,18 @@ class ReadingTest(FactsCase):
         self.assertEqual(facts.changes(old, now), 2)
         self.assertEqual(facts.changes(now, facts.row_prints(dict(away, unread=[], items=[lost, *away["items"]]), now)), 0)
 
+    def test_an_epic_that_came_without_its_brief_keeps_the_one_it_had(self):
+        first, *rest = self.found["epics"]
+        first.update(brief_date="2026-12-20", threads=["Ask Dana"])
+        old = facts.row_prints(self.found)
+        bare = dict(first, brief_date="", threads=[], next=["News."])
+        away = dict(self.found, unread=["epics"], epics=[bare, *rest])
+        self.assertEqual(facts.filled(away, self.found)["epics"][0], dict(first, next=["News."]))
+        kept = facts.row_prints(away, old)
+        self.assertEqual(facts.changes(old, kept), 0)
+        self.assertEqual(facts.changes(kept, facts.row_prints(dict(self.found, epics=[dict(first, next=["News."]), *rest]))), 1)
+        self.assertEqual(facts.changes(old, facts.row_prints(dict(away, unread=[]), old)), 1)       # the brief is gone
+
     def test_what_could_not_be_read_is_shown_as_it_was(self):
         first, *rest = self.found["items"]
         runs = [dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]]

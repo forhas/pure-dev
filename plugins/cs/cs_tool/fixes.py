@@ -78,11 +78,17 @@ TAKEN = "These fixes are already being applied, or are no longer proposed."
 
 
 def _moved_on(fix, was, tickets) -> str:
+    """What the owner reads if the fix no longer fits the ticket list, or ""."""
+    if not tickets:
+        return "The ticket list could not be read. Try again when it can."
+    why = _changed(fix, was, tickets)
+    return why and why + " Refresh reviews it again."
+
+
+def _changed(fix, was, tickets) -> str:
     """Why the fix no longer fits the ticket list, or "". `was`: its ticket or epic at the review, empty if that is
     not known. The provider would close also a ticket somebody works on now."""
     key = fix["args"]["key"]
-    if not tickets:
-        return "The ticket list could not be read."
     row = next((t for t in tickets["tickets"] if board_of.name_of(t) == key), None)
     if not row:
         return "%s is not in the ticket list any more." % key
@@ -113,16 +119,16 @@ def _moved_on(fix, was, tickets) -> str:
 
 
 def _by_provider(project, ids, now, boards) -> list:
+    clicked = boards.clock()
     chosen, known = _claim(project, ids, "", now)
     based = review.load(project)["based"]
     outcomes, began = [] if chosen else [(False, TAKEN)], time.monotonic()
     for fix in chosen:
         was = based.get(fix["id"], {})
-        why = _moved_on(fix, was, boards.listed(project))
         op, args = AT_ONCE[fix["kind"]](fix["args"])
         if was.get("text_sha"):
-            args["seen"] = was["text_sha"]      # the list can be older than the last edit
-        reply = {"ok": False, "message": why} if why else boards.change(project, op, args)
+            args["seen"] = was["text_sha"]      # for an edit after the list was read
+        reply = boards.change(project, op, args, lambda tickets: _moved_on(fix, was, tickets), clicked)
 
         def end(entry):
             entry["applying"].pop(fix["id"], None)

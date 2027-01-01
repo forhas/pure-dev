@@ -51,6 +51,7 @@ class Boards:
             "known": False,         # the project has a `tickets` command
             "board": None, "offline": "", "warning": "", "at": None, "looking": False, "again": False,
             "ended": 0,             # changes that ended
+            "read": (0, 0),         # when the reading of `board` began, and `ended` then
             "queue": []})           # changes under way: one at a time, in the order of the clicks
 
     # ---- the list
@@ -74,11 +75,13 @@ class Boards:
             again = True
             while again:
                 with self.lock:
-                    entry["again"], ended = False, entry["ended"]
+                    entry["again"], entry["at"], ended = False, self.clock(), entry["ended"]
                 reply, problem = _ask(project, "list", {}, LIST_SECONDS)
                 with self.lock:
                     if entry["ended"] == ended:
                         self._take(entry, reply, problem)
+                        if reply and reply["ok"]:
+                            entry["read"] = entry["at"], ended
                     again = entry["again"]
                     entry["looking"] = again
                     self.lock.notify_all()
@@ -102,27 +105,32 @@ class Boards:
 
     # ---- changes
 
-    def change(self, project, op, args) -> dict:
+    def change(self, project, op, args, check=None, since=None) -> dict:
         """The provider's reply; waits for it. A change equal to one that waits or runs joins it, unless a change
-        clicked between the two touches a ticket of it."""
+        clicked between the two touches a ticket of it.
+
+        `check(list)` says why the change must not be sent, or "". It gets a list that was asked for after `since`,
+        the time of the click, and after the changes before this one ended; None if it cannot be read."""
         name = json.dumps([op, args], sort_keys=True)
         with self.lock:
             entry = self._entry(project)
             queue = entry["queue"]
             for job in reversed(queue):
-                if job["name"] == name:
+                if job["name"] == name and (check or not job["checked"]):       # the owner's own word needs no check
                     self.lock.wait_for(lambda: job["reply"])
                     return job["reply"]
                 if _meet(op, args, job["op"], job["args"]):
                     break
-            job = {"name": name, "op": op, "args": args, "reply": None}
+            job = {"name": name, "op": op, "args": args, "checked": bool(check), "reply": None}
+            since = self.clock() if since is None else since
             queue.append(job)
         self.wake()
         reply = None
         try:
             with self.lock:
                 self.lock.wait_for(lambda: queue[0] is job)
-            reply, problem = _ask(project, op, args, CHANGE_SECONDS)
+                why = check(self._fresh(project, entry, since)) if check else ""
+            reply, problem = (_refusal(why), None) if why else _ask(project, op, args, CHANGE_SECONDS)
             if not reply:
                 reply = _refusal("This project has no command that changes tickets." if not problem else
                                  "It is not known whether the change was made: %s. Look at the ticket; doing it again "
@@ -142,6 +150,16 @@ class Boards:
             self.wake()
         return reply
 
+    def _fresh(self, project, entry, since):
+        """Under the lock, which waiting gives up: a list whose reading began at `since` or later and that no change
+        has ended after, or None."""
+        fresh = lambda: not entry["looking"] and entry["read"][0] >= since and entry["read"][1] == entry["ended"]
+        self.lock.wait_for(lambda: not entry["looking"], LIST_SECONDS)
+        if not (fresh() or entry["looking"]):
+            self._refresh(project, entry)
+            self.lock.wait_for(lambda: not entry["looking"], LIST_SECONDS)
+        return entry["board"] if fresh() else None
+
     def text(self, project, key) -> dict:
         """The reply to `show`: the ticket with its text and comments."""
         reply, problem = _ask(project, "show", {"key": key}, TEXT_SECONDS)
@@ -154,16 +172,6 @@ class Boards:
         with self.lock:
             entry = self.entries.get(project)
             return entry and entry["board"]
-
-    def listed(self, project):
-        """The last list, for a click that needs one: waits for the first if there is none. None if it cannot be read."""
-        with self.lock:
-            entry = self._entry(project)
-            if not entry["board"]:
-                if not entry["looking"]:
-                    self._refresh(project, entry)
-                self.lock.wait_for(lambda: not entry["looking"], LIST_SECONDS)
-            return entry["board"]
 
     def warning(self, project) -> str:
         with self.lock:

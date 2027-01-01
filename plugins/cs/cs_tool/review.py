@@ -124,7 +124,8 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and _open(r)}
         e["done"] = {i: d for i, d in e["done"].items() if now - d["at"] < DONE_SECONDS}
         fixes = {f["id"] for f in review["fixes"]}
-        e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
+        # What a ticket was refused for rests on the last review; what a session said still holds.
+        e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes and i not in e["based"]}
 
     return change(project, apply)
 

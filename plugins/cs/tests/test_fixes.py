@@ -1,12 +1,14 @@
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import fixes, opener, review
+from cs_tool import card, fixes, opener, review
+from cs_tool.board import Boards
 from tests.test_board import BASIC as BOARD
-from tests.test_board import answer
+from tests.test_board import Provider, answer
 from tests.test_card import can_symlink
 from tests.test_judge import fix, matter, reply
 from tests.test_review import NOW, ReviewCase
@@ -169,7 +171,11 @@ class AtOnceTest(FixesCase):
         return next(e for e in self.board["epics"] if e["key"] == "SHOP-12")
 
     def boards(self, change=None):
-        return mock.Mock(change=lambda _, op, args: (change or self.change)(op, args), listed=lambda _: self.board)
+        """A stand-in without a queue; RealBoardsTest has the real one."""
+        def run(_, op, args, check, since=0):
+            why = check(self.board)
+            return answer(False, why) if why else (change or self.change)(op, args)
+        return mock.Mock(change=run, clock=lambda: 0)
 
     def change(self, op, args):
         self.asked.append((op, args, {f["id"]: f["state"] for f in self.present()["fixes"]}))
@@ -238,6 +244,19 @@ class AtOnceTest(FixesCase):
     def review_again(self):
         self.run_with(reply(matter(members="abc"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped"),
                                                          fix("close_epic", key="SHOP-12")]))
+
+    def test_a_refusal_says_what_to_do_and_goes_with_the_next_review(self):
+        self.row("SHOP-20").update(stage="in-progress")
+        self.refused(self.drop, "has begun since the review. Refresh reviews it again.")
+        self.run_with(mock.Mock(side_effect=ValueError("x")), now=NOW + 100)
+        self.assertEqual(self.fixes()[self.drop][0], "failed")      # no new review was stored
+        self.review_again()
+        self.assertEqual(self.fixes()[self.drop], ("", "", True))
+
+    def test_what_a_session_said_stays_over_a_review(self):
+        review.change(self.root, lambda e: e["failed"].update({self.rest[0]: "The run is live."}))
+        self.run_with(reply(matter(members="abc"), fixes=ALL), now=NOW + 100)
+        self.assertEqual(self.fixes()[self.rest[0]][:2], ("failed", "The run is live."))
 
     def test_the_text_and_begun_work_of_the_review(self):
         row = next(t for t in self.found["tickets"] if t["key"] == "SHOP-20")
@@ -318,6 +337,140 @@ class AtOnceTest(FixesCase):
         self.assertEqual(self.fixes()[self.drop][0], "applying")
         fixes.results(self.root, NOW + 1000)
         self.assertEqual(self.fixes()[self.drop][0], "")
+
+
+class RealBoardsTest(AtOnceTest):
+    """The check and the queue together: what counts is the ticket when the change is sent."""
+
+    def setUp(self):
+        super().setUp()
+        self.tickets, self.now, self.go = Provider(), 1000.0, threading.Event()
+        self.tickets.board = self.board
+        self.addCleanup(self.go.set)
+        patch = mock.patch.object(card, "request", self.tickets)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.real = Boards(lambda: None, lambda: self.now)
+        self.tickets.on["move"] = lambda args: self.change("move", args)
+        self.tickets.on["close_epic"] = lambda args: self.change("close_epic", args)
+
+    def boards(self, change=None):
+        if change:
+            self.tickets.on["move"] = lambda args: change("move", args)
+        self.tickets.board = self.board
+        self.tickets.on["list"] = lambda _: answer(board=json.loads(json.dumps(self.board))) if self.board else (None, "broken")
+        self.now += 1
+        return self.real
+
+    def until(self, ready):
+        end = time.monotonic() + 20
+        while not ready():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.005)
+
+    def click(self, boards):
+        out = []
+        job = threading.Thread(target=lambda: out.append(fixes.apply(self.root, [self.drop], self.found, NOW + 5, boards)), daemon=True)
+        job.start()
+        return job, out
+
+    def test_work_begun_since_the_last_list_is_seen(self):
+        """Start it in a terminal, come back, click Apply."""
+        boards = self.boards()
+        boards.look(self.root)
+        self.until(lambda: boards.last(self.root))
+        self.now += 5
+        self.row("SHOP-20").update(stage="in-progress")
+        self.refused(self.drop, "has begun")
+        self.row("SHOP-20").update(stage="can-start")
+        self.assertTrue(self.apply(self.drop)[0])          # a second click is not refused for the list of the first
+
+    def test_a_read_in_progress_is_waited_for(self):
+        boards, old = self.boards(), json.loads(json.dumps(self.board))
+        boards.look(self.root)
+        self.until(lambda: boards.last(self.root))
+        self.now += 90
+        self.row("SHOP-20").update(stage="in-progress")
+        begun = threading.Event()
+        self.tickets.on["list"] = lambda _: (begun.set(), self.go.wait(20), answer(board=self.board))[2]
+        boards.look(self.root)
+        self.assertTrue(begun.wait(20))
+        self.assertEqual(boards.last(self.root)["tickets"], old["tickets"])
+        job, out = self.click(boards)
+        self.until(lambda: self.fixes()[self.drop][0] == "applying" and boards.view(self.root, [])["changing"])
+        self.assertFalse(out)
+        self.go.set()
+        job.join(20)
+        self.assertEqual((out[0][0], self.asked), (False, []))
+        self.assertIn("has begun", out[0][1])
+
+    def test_a_list_read_before_the_click_does_not_count_even_if_it_comes_after(self):
+        boards, begun = self.boards(), threading.Event()
+        old = json.loads(json.dumps(self.board))
+        self.tickets.on["list"] = lambda _: (begun.set(), self.go.wait(20), answer(board=old))[2]
+        boards.look(self.root)
+        self.assertTrue(begun.wait(20))
+        self.now += 2
+        self.row("SHOP-20").update(stage="in-progress")
+        self.tickets.on["list"] = lambda _: answer(board=self.board)
+        job, out = self.click(boards)
+        self.until(lambda: boards.entries[self.root]["queue"])
+        self.go.set()
+        job.join(20)
+        self.assertEqual((out[0][0], self.asked), (False, []))
+        self.assertIn("has begun", out[0][1])
+
+    def test_fixes_of_one_click_read_one_list_each(self):
+        boards = self.boards()
+        self.tickets.on["move"] = lambda args: (setattr(self, "now", self.now + 5), self.change("move", args))[1]
+        ok, message = fixes.apply(self.root, [self.drop, self.close], self.found, NOW + 5, boards)
+        self.assertTrue(ok, message)
+        self.until(lambda: not boards.entries[self.root]["looking"])
+        self.assertEqual(self.tickets.count("list"), 3)     # before each of them, and one after the last
+
+    def test_an_earlier_change_in_the_queue_counts(self):
+        boards, begun = self.boards(), threading.Event()
+
+        def accept(args):
+            begun.set()
+            self.go.wait(20)
+            self.row("SHOP-20").update(text_sha="other", stage="to-decide")
+            return answer(tickets=[dict(self.row("SHOP-20"))])
+        self.tickets.on["edit"] = accept
+        first = threading.Thread(target=boards.change, args=(self.root, "edit", {"key": "SHOP-20", "title": "x", "seen": "a"}), daemon=True)
+        first.start()
+        self.assertTrue(begun.wait(20))
+        job, out = self.click(boards)
+        self.until(lambda: len(boards.view(self.root, [])["changing"]) == 2 if boards.last(self.root) else len(boards.entries[self.root]["queue"]) == 2)
+        self.go.set()
+        job.join(20)
+        self.assertEqual((out[0][0], self.asked), (False, []))
+        self.assertIn("is to decide now", out[0][1])
+
+    def test_without_a_connection_nothing_is_sent(self):
+        boards = self.boards()
+        boards.look(self.root)
+        self.until(lambda: boards.last(self.root))
+        self.now += 5
+        self.tickets.on["list"] = lambda _: answer(False, "No network.", board=self.board)
+        ok, message = fixes.apply(self.root, [self.drop], self.found, NOW + 5, boards)
+        self.assertEqual((ok, self.asked), (False, []))
+        self.assertIn("could not be read", message)
+
+    def test_an_own_change_does_not_join_a_checked_one(self):
+        boards, begun = self.boards(), threading.Event()
+        self.row("SHOP-20").update(stage="in-progress")
+        self.tickets.on["list"] = lambda _: (begun.set(), self.go.wait(20), answer(board=self.board))[2]
+        job, out = self.click(boards)
+        self.assertTrue(begun.wait(20))
+        mine = []
+        own = threading.Thread(target=lambda: mine.append(boards.change(self.root, "move", {"key": "SHOP-20", "to": "dropped"})), daemon=True)
+        own.start()
+        self.until(lambda: len(boards.entries[self.root]["queue"]) == 2)
+        self.go.set()
+        job.join(20)
+        own.join(20)
+        self.assertEqual((out[0][0], mine[0]["ok"], len(self.asked)), (False, True, 1))
 
 
 class WriteTest(FixesCase):

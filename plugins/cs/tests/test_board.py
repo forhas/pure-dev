@@ -380,14 +380,15 @@ class ViewTest(BoardCase):
         self.provider_.board["epics"][1]["goal_state"] = "unmet"
         self.assertEqual([(e["closable"], e["goal_state"]) for e in self.look()["epics"]], [(False, "invalid"), (True, "unmet"), (True, "")])
 
-    def test_a_click_that_needs_the_list_waits_for_the_first_one(self):
-        self.assertEqual(len(self.boards.listed(self.root)["tickets"]), len(BASIC["tickets"]))
-        self.boards.listed(self.root)
-        self.assertEqual(self.provider_.count("list"), 1)
+    def test_a_checked_change_reads_the_list_first(self):
+        seen = []
+        self.provider_.on["note"] = lambda _: answer(True, "Noted.")
+        note = lambda: self.boards.change(self.root, "note", {"key": "SHOP-20", "text": "x"}, lambda b: seen.append(b and len(b["tickets"])) or "No.")
+        self.assertEqual((note()["message"], seen, self.provider_.count("note")), ("No.", [len(BASIC["tickets"])], 0))
         for out in ((None, None), (None, "broken"), answer(False, "No network.")):
             self.boards = board.Boards(lambda: None, lambda: self.now)
             self.provider_.on["list"] = lambda _: out
-            self.assertIsNone(self.boards.listed(self.root))
+            self.assertEqual((note()["message"], seen[-1]), ("No.", None))
 
     def test_an_accepted_ticket_can_start_before_the_next_list(self):
         self.look()
