@@ -43,9 +43,10 @@ LAUNCHER_MARK = "# Written by notion-dev (tickets install-launcher). Changes are
 
 # ---- one request, one reply ----
 
-def reply(ok, message="", tickets=(), board=None, text=None, undo=None):
+def reply(ok, message="", tickets=(), board=None, text=None, undo=None, unsure=False):
+    """`unsure`: not ok, but the change may have been made, or a part of it."""
     return {"version": 1, "ok": ok, "message": message, "tickets": list(tickets), "board": board, "text": text,
-            "undo": undo}
+            "undo": undo, "unsure": unsure}
 
 
 def perform(store, op, args):
@@ -100,8 +101,9 @@ def answer(op, args, name_once=True):
         message = failed(error) if code == 3 else str(error)
         if op == "create" and name_once and getattr(store, "made", False):
             message += " Repeat it with `--once %s`, or a second ticket could be made." % args["once"]
+        newer = getattr(error, "text", None)        # with it the edit is refused for certain
         # Without a connection the window shows the last list, with its age.
-        return code, reply(False, message, text=getattr(error, "text", None),
+        return code, reply(False, message, text=newer, unsure=bool(getattr(store, "made", False)) and not newer,
                            board=store.cached() if store and code == 2 and op == "list" else None)
 
 

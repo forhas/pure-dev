@@ -111,7 +111,7 @@ class Boards:
     # ---- changes
 
     def change(self, project, op, args, check=None, since=None) -> dict:
-        """The provider's reply; waits for it. A change equal to one that waits or runs joins it, unless a change
+        """The provider's reply; waits for it. Not ok, it is `unsure` if the change may have been made all the same. A change equal to one that waits or runs joins it, unless a change
         clicked between the two touches a ticket of it.
 
         `check(list)` says why the change must not be sent, or "". It gets a list that was asked for after `since`,
@@ -139,12 +139,12 @@ class Boards:
             if not reply:
                 reply = _refusal("This project has no command that changes tickets." if not problem else
                                  "It is not known whether the change was made: %s. Look at the ticket; doing it again "
-                                 "is safe." % problem.rstrip("."))
+                                 "is safe." % problem.rstrip("."), unsure=bool(problem))
         except Exception as error:
             issues.crash("window-board", error, "a change of a ticket was not made, or its result is not known")
         finally:
             with self.lock:
-                job["reply"] = reply = reply or _refusal("The change failed in cs. Look at the ticket before you do it again.")
+                job["reply"] = reply = reply or _refusal("The change failed in cs. Look at the ticket before you do it again.", unsure=True)
                 queue.pop(0)
                 entry["ended"] += 1
                 if entry["board"]:
@@ -230,8 +230,9 @@ def _meet(op, args, other, more) -> bool:
     return "close_epic" in (op, other) or bool(names(args) & names(more))
 
 
-def _refusal(message) -> dict:
-    return {"version": 1, "ok": False, "message": message, "tickets": [], "board": None, "text": None, "undo": None}
+def _refusal(message, unsure=False) -> dict:
+    """`unsure`: the change may have been made all the same."""
+    return {"version": 1, "ok": False, "message": message, "tickets": [], "board": None, "text": None, "undo": None, "unsure": unsure}
 
 
 def _ask(project, op, args, timeout):

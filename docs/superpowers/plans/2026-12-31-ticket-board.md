@@ -79,10 +79,10 @@ Tasks 1 to 3 add modules beside the old code. From Task 4 on, harnesses that pin
 
 ```json
 {"version": 1, "op": "move", "args": {"key": "SHOP-20", "to": "dropped", "reason": ""}}
-{"version": 1, "ok": true, "message": "", "tickets": [], "board": null, "text": null, "undo": {"op": "move", "args": {}}}
+{"version": 1, "ok": true, "message": "", "tickets": [], "board": null, "text": null, "undo": {"op": "move", "args": {}}, "unsure": false}
 ```
 
-`op` is a command name of the spec with `_` for `-`, plus `list` and `show`. `list` fills `board`. `show` fills `text`: `{"body", "sections", "comments": [{"by", "at", "kind", "text"}]}`. A refusal is `ok: false` with the reason in `message`.
+`op` is a command name of the spec with `_` for `-`, plus `list` and `show`. `list` fills `board`. `show` fills `text`: `{"body", "sections", "comments": [{"by", "at", "kind", "text"}]}`. A refusal is `ok: false` with the reason in `message`; `unsure` says that the change may have been made all the same, for example when GitHub did not answer.
 
 **Hidden markers** in comments: first line `<!-- notion-dev:<kind> <id> -->`. Kinds: `accept`, `claim`, `pr`, `implementation`, `resolution`, `delivery`, `epic-log`, `note`, `import`. A write looks for its marker first; if found, it updates or leaves that comment. A created issue carries `<!-- notion-dev:create <id> -->` as the last body line, ignored by the fingerprint.
 

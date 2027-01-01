@@ -590,7 +590,7 @@ class RpcTests(Shop):
                 got = json.loads(out)
                 self.assertEqual((code, err, got["ok"]), (0, "", False), body)
                 self.assertIn("cannot be read", got["message"], body)
-                self.assertEqual(set(got), {"version", "ok", "message", "tickets", "board", "text", "undo"})
+                self.assertEqual(set(got), {"version", "ok", "message", "tickets", "board", "text", "undo", "unsure"})
 
     def test_list_and_show(self):
         self.add(1)
@@ -612,6 +612,20 @@ class RpcTests(Shop):
         self.change(number, body="Something else")
         got = self.rpc("edit", key="SHOP-1", body="mine", seen=seen)
         self.assertEqual((got["ok"], got["text"]["body"]), (False, "Something else"))
+
+    def test_a_failure_says_whether_the_change_may_have_been_made(self):
+        number = self.add(1)
+        seen = self.rpc("show", key="SHOP-1")["text"]["seen"]
+        move = {"key": "SHOP-1", "to": "dropped"}
+        self.alive = 1      # it is made, then the connection is gone
+        lost = self.rpc("move", **move)
+        self.assertEqual((lost["ok"], lost["unsure"]), (False, True), lost["message"])
+        self.alive = 0      # nothing was sent
+        self.assertEqual([self.rpc("move", **move)[k] for k in ("ok", "unsure")], [False, False])
+        self.alive = None
+        self.assertEqual([self.rpc("move", **move)[k] for k in ("ok", "unsure")], [True, False])
+        self.change(number, body="Something else")
+        self.assertEqual([self.rpc("edit", key="SHOP-1", body="mine", seen=seen)[k] for k in ("ok", "unsure")], [False, False])
 
     def test_an_undo_goes_back_as_it_came(self):
         self.add(40, labels=["epic"])

@@ -219,6 +219,10 @@ class AtOnceTest(FixesCase):
         ok, message = self.apply(self.drop)
         self.assertEqual((ok, message), (False, "Not applied: SHOP-20 is merged already, so it cannot be dropped."))
         self.assertEqual(self.fixes()[self.drop], ("failed", "SHOP-20 is merged already, so it cannot be dropped.", True))
+        self.reply = dict(answer(False, "It is not known whether the change was made."), unsure=True)
+        self.assertEqual(self.apply(self.drop), (False, "It is not known whether the change was made."))
+        row = next(f for f in self.present(found=self.found)["fixes"] if f["id"] == self.drop)
+        self.assertEqual((row["state"], row["note"], row["unsure"]), ("failed", "It is not known whether the change was made.", True))
         self.reply = answer(True, "Done.")
         self.assertTrue(self.apply(self.drop)[0])
 

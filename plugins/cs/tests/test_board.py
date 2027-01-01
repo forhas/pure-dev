@@ -273,11 +273,14 @@ class ChangeTest(BoardCase):
         reply = self.boards.change(self.root, *self.drop)
         self.assertFalse(reply["ok"])
         self.assertIn("not known", reply["message"])
+        self.assertTrue(reply["unsure"])
 
         def broken(_):
             raise RuntimeError("x")
         self.provider_.on["move"] = broken
-        self.assertFalse(self.boards.change(self.root, *self.drop)["ok"])
+        reply = self.boards.change(self.root, *self.drop)
+        self.assertEqual((reply["ok"], reply["unsure"]), (False, True))
+        self.assertFalse(self.boards.change(self.root, *self.drop, lambda _: "No.")["unsure"])        # it was not sent
         self.provider_.on["move"] = lambda _: self.dropped
         self.assertTrue(self.boards.change(self.root, *self.drop)["ok"])        # the queue goes on
 

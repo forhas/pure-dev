@@ -253,7 +253,7 @@ async function api(body, quiet) {
     return out;
   } catch {
     if (!quiet) toast("The cs server is not running. Run \"cs ui\" again.");
-    return {ok: false};
+    return {ok: false, unsure: true};
   }
 }
 const send = (action, more) => api({action, project, ...more});
@@ -540,7 +540,7 @@ function fixRow(f, box) {
   const tick = h("input", {type: "checkbox", "data-k": "fx" + f.id, "aria-label": f.text, checked: chosen(f), disabled: busy, onchange: () => {
     tick.checked ? (unticked.delete(f.id), ticked.add(f.id)) : (unticked.add(f.id), ticked.delete(f.id)); draw(true); }});
   return h("div", {class: box ? "fix" : "row line"}, box && tick,
-    h("div", {}, h("strong", {}, f.text), h("p", {}, f.reason), f.note && h("p", {class: "red"}, "Not applied: " + f.note), busy && h("p", {}, f.direct ? "This is being applied." : "A session is applying this."), why(f.id, f.evidence)),
+    h("div", {}, h("strong", {}, f.text), h("p", {}, f.reason), f.note && h("p", {class: "red"}, (f.unsure ? "" : "Not applied: ") + f.note), busy && h("p", {}, f.direct ? "This is being applied." : "A session is applying this."), why(f.id, f.evidence)),
     h("div", {class: "acts"}, !busy && button("Not this", "no" + f.id, () => send("dismiss", {id: f.id}), "link"), !box && !busy && button("Apply", "ap" + f.id, () => applyFixes([f]))));
 }
 function fixesPage() {
@@ -604,8 +604,10 @@ const isoDay = iso => iso && !isNaN(new Date(iso)) ? day(new Date(iso)) : "";
 const dotted = parts => parts.flat().filter(Boolean).flatMap((x, i) => i ? [" \u00b7 ", x] : [x]);
 const minutesAgo = n => n < 1 ? "just now" : n < 60 ? n + " min ago" : n < 2880 ? Math.floor(n / 60) + " h ago" : Math.floor(n / 1440) + " days ago";
 const groupOf = args => { const t = !args.keys && ticketOf(args.key) || {}; return t.is_epic ? t.stage : t.group; };
-/* Why the last change of a ticket was refused, until the ticket moves on or is changed again. */
-const refusal = (key, args = {key}) => { const no = refused.get(mark(key)); return no && no.group === groupOf(args) ? no.text : ""; };
+/* What to say of a change that did not succeed. An `unsure` one may have been made all the same: then `lead`, which says it was not, stays away. */
+const reasonOf = (out, lead) => out.unsure ? out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe." : lead + " " + out.message;
+/* Why the last change of a ticket did not succeed, until the ticket moves on or is changed again. */
+const refusal = (key, args = {key}, lead = "Not done.") => { const no = refused.get(mark(key)); return no && no.group === groupOf(args) ? reasonOf(no.out, lead) : ""; };
 function busyWith(key) {
   const other = board().changing.find(c => c.keys.includes(key) && c.op !== "order");      // a new order shows by itself
   return underway.get(mark(key)) || other && (DOING[other.op] || "Changing\u2026");
@@ -643,7 +645,7 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
     toast(out.message, back && back.go);
     checkUndos();
   } else if (!part) {
-    refused.set(reason, {group, op, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
+    refused.set(reason, {group, op, out});
     const own = form?.el && (op === "create" ? form.kind === "new" : op === "edit" && form.id === args.key);
     if (!own) toast(out.message || "The cs server is not running. Run \"cs ui\" again.");      // an open form says it itself
   }
@@ -746,7 +748,7 @@ function ticketRow(t, buttons, more = {}) {
   return [h("div", {class: "tr" + (more.first ? " first" : "") + (busy ? " busy" : "") + (t.group === "to-decide" ? " many" : "")},
     more.tick && !busy ? h("label", {class: "k"}, more.tick, key) : h("span", {class: "k"}, key),
     h("div", {}, titleOf(key, t.title || "Without a title"), h("p", {}, dotted([epic && !more.inside && auto(epic.title), ...about(t)])),
-      t.problem && h("p", {class: "red"}, t.problem), no && h("p", {class: "red"}, "Not done. " + no)),
+      t.problem && h("p", {class: "red"}, t.problem), no && h("p", {class: "red"}, no)),
     h("div", {class: "acts"}, busy ? h("span", {class: "doing"}, h("span", {class: "dot running", "aria-hidden": "true"}), busy) : buttons)), !busy && asksOf(t)];
 }
 
@@ -774,7 +776,7 @@ function lane([id, title, sign, cls], rows) {
     onchange: () => { leftOut[box.checked ? "delete" : "add"](mark(t.key)); if (open) form.keys[box.checked ? "add" : "delete"](t.key); draw(true); }}); return box; };
   return h("section", {class: "block", id: "lane-" + id}, head(title, sign, cls, rows.length, id === "merged" && !open && free.length > 0 &&
       change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", keys: new Set(on.map(t => t.key))}; wide.add("merged"); draw(true, "release"); }, "b", off() || (on.length ? "" : NOTICKS))),
-    open && deliverForm(on), id === "merged" && no && h("p", {class: "red say"}, "Not done. " + no),
+    open && deliverForm(on), id === "merged" && no && h("p", {class: "red say"}, no),
     some(id, rows, (t, i) => ticketRow(t, actsOf(t), {first: id === "start-next" && !i, tick: free.includes(t) && tick(t)})));
 }
 const NOTICKS = "Tick the tickets that were delivered.";
@@ -830,7 +832,7 @@ function nudgeRow(n) {
   if (n.kind === "stale" && (ticketOf(n.key) || {}).finish) { const at = "nudgefinish" + n.key;
     return [h("div", {class: "nudge"}, icon("you"), h("p", {}, n.key + " is merged. Only its recording is left."), change("Finish it", at, () => { ask = ask === at ? null : at; draw(true, "do" + at); })), finishAsk(n.key, "nudge")]; }
   const inside = board().tickets.some(t => t.epic === n.key && t.open), epic = board().epics.find(e => e.key === n.key), busy = n.key && busyWith(n.key), no = n.kind === "epic-complete" && refusal(n.key);
-  return h("div", {class: "nudge"}, icon("you"), h("p", {}, n.text, inside && n.kind === "epic-complete" && " It still has open tickets.", no && h("span", {class: "red"}, " Not done. " + no)),
+  return h("div", {class: "nudge"}, icon("you"), h("p", {}, n.text, inside && n.kind === "epic-complete" && " It still has open tickets.", no && h("span", {class: "red"}, " " + no)),
     busy ? h("span", {class: "doing"}, busy) : n.kind === "epic-complete" && epic && epic.closable && !inside ? change("Close epic", "ce" + n.key, () => sendTicket("close_epic", {key: n.key}, DOING.close_epic))
       : n.key && ticketOf(n.key) && button("Look at it", "nu" + n.kind + n.key, () => show("ticket:" + n.key)));
 }
@@ -1113,9 +1115,9 @@ function textEditor(t) {
   };
   const shape = () => { const text = newer(), busy = busyWith(key); title.readOnly = body.readOnly = !!busy; return [off(), busy, text, refusal(key), f.missing, fate()]; };
   const side = () => {
-    const text = newer(), busy = busyWith(key), no = refusal(key), diff = text && changesIn(f.was.body, text.body);
+    const text = newer(), busy = busyWith(key), no = refusal(key, {key}, refused.get(mark(key))?.op === "edit" ? "Not saved." : "Not done."), diff = text && changesIn(f.was.body, text.body);
     return [f.missing && h("p", {class: "red", role: "alert"}, "A ticket needs a title."),
-      no && h("p", {class: "red", role: "alert"}, (refused.get(mark(key)).op === "edit" ? "Not saved. " : "Not done. ") + no),
+      no && h("p", {class: "red", role: "alert"}, no),
       text && h("div", {class: "warnbox", role: "status", tabindex: "-1", "data-k": "newer"}, h("p", {}, h("b", {}, "The text on GitHub changed while you were writing."), " Your words are still in the form above. This is the text there now" + (diff ? ", with what changed:" : ":")),
         h("div", {class: "diff", tabindex: 0, role: "group", "aria-label": "The text on GitHub"}, text.title !== f.was.title && [h("div", {class: "del"}, "Title: " + f.was.title), h("div", {class: "add"}, "Title: " + text.title)],
           (diff || text.body.split("\n").map(line => ["", line])).map(([kind, line]) => h("div", {class: kind, "aria-label": kind === "add" ? "New: " + line : kind === "del" ? "Gone: " + line : null}, line)))),
@@ -1163,8 +1165,8 @@ function ticketPage(key) {
   return [h("div", {class: "bar1"}, h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})), !t.problem && !(elsewhere(t) && !begun(t)) && onGitHub("Open on GitHub", t, "link", "gh" + key)),
     h("div", {class: "tags"}, h("span", {class: "key"}, key), h("span", {}, e ? "Epic" : typeName(t.type)), epic && h("span", {}, "Part of ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": "ep" + epic.key, "data-tip": epic.key, onclick: () => show("ticket:" + epic.key)}, epic.title))),
     h("h2", {dir: "auto"}, entry.text?.title || t.title || "Without a title"),
-    e ? epicStep(t, e) : ticketStep(t), no && !editing && h("p", {class: "state red"}, "Not done. " + no),
-    !e && refusal("deliver", {}) && t.group === "merged" && h("p", {class: "state red"}, "Not done. " + refusal("deliver", {})),
+    e ? epicStep(t, e) : ticketStep(t), no && !editing && h("p", {class: "state red"}, no),
+    !e && refusal("deliver", {}) && t.group === "merged" && h("p", {class: "state red"}, refusal("deliver", {})),
     e ? epicAsks(t, e) : [!busyWith(key) && asksOf(t), form?.kind === "deliver" && form.keys.has(key) && t.group === "merged" && deliverForm([t])],
     e && goalBlock(t, e, entry), (!e || editing) && textBlock(t, entry, editing), e && insideBlock(e), e && !editing && entry.text && fold("whole" + key, "The whole text", "block big", false, h("div", {class: "body md"}, markdown(entry.text.body, key))),
     !e && t.key && t.text_sha && detailsBlock(t), workBlock(t), entry.text && historyBlock(t, entry.text)];
@@ -1201,7 +1203,7 @@ function textBlock(t, entry, editing) {
   ].filter(() => t.text_sha || entry.text);
 }
 /* Typed words that were not saved, on a page that is not being edited. */
-const leftover = (key, mine) => h("div", {class: "ask", style: "margin-top:16px"}, h("p", {}, "You changed this text and have not saved it."), change("Go on editing", "edit" + key, () => startEdit(key), "b p", busyWith(key) || ""),
+const leftover = (key, mine) => h("div", {class: "ask", style: "margin-top:16px"}, h("p", {}, refused.get(mark(key))?.out.unsure ? "You changed this text, and it may not be saved yet." : "You changed this text and have not saved it."), change("Go on editing", "edit" + key, () => startEdit(key), "b p", busyWith(key) || ""),
   button("Discard", "discard" + key, () => { throwAway(key, mine, "Your changes were thrown away.", project, () => draw(true)); draw(true, "edit" + key); }));
 const waiting = (key, entry) => h("div", {class: "body"}, entry.problem && !entry.loading ? [h("p", {class: "red", style: "margin-bottom:10px"}, entry.problem), button("Try again", "again" + key, () => { entry.stale = true; draw(true, "step"); })]
   : [h("p", {class: "mut", role: "status"}, "Reading the text\u2026"), h("div", {class: "wait", "aria-hidden": "true"}, h("i", {}), h("i", {}), h("i", {}))]);
@@ -1214,7 +1216,7 @@ function detailsBlock(t) {
   const row = (id, label, value, go, more) => {       // go: [label of the button, the form, what it sends, a hint]
     const on = form && form.kind === id && form.id === key && go, kept = id === "dhold" && draftOf("hold:" + key), at = project;
     if (on) drawn.add(form);
-    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value, kept && !on && h("p", {class: "red"}, "Not saved: ", auto(kept.reason))), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: kept ? kept.reason : go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
+    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value, kept && !on && kept.reason.trim() !== t.hold && h("p", {class: "red"}, refused.get(mark(key))?.out.unsure ? "Perhaps not saved: " : "Not saved: ", auto(kept.reason))), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: kept ? kept.reason : go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
       on && h("form", {class: "form", id: "detail", onsubmit: async e => {
         e.preventDefault();
         const no = off() || busyWith(key), value = form.value.trim();
@@ -1306,7 +1308,7 @@ function closeForm(e) {
   const rows = board().tickets.filter(t => isLeft(t) || doneTo(t)).sort((a, b) => place(a) - place(b)), left = rows.filter(isLeft);
   for (const t of rows) if (!isLeft(t)) f.drop.delete(ownName(t));       // undone, it is asked about anew
   const drops = left.filter(t => f.drop.has(ownName(t))).length;
-  const why = f.why && (f.why.ticket ? left.some(t => t.number === f.why.ticket) : true) && (!f.why.since || f.why.since === newest(f.at)) && f.why.text;
+  const why = f.why && (f.why.ticket ? left.some(t => t.number === f.why.ticket) : true) && (f.why.since && f.why.since !== newest(f.at) ? f.why.where + "." : f.why.text);
   const pick = (t, away, label) => { const key = ownName(t), k = (away ? "drop" : "keep") + key; return h("label", {}, h("input", {type: "radio", name: "fate" + key, "data-k": k, checked: f.drop.has(key) === away, onchange: () => { f.drop[away ? "add" : "delete"](key); draw(true, k); }}), label); };
   const fate = t => !isLeft(t) ? "" : busy ? h("span", {class: "mut"}, f.drop.has(ownName(t)) ? "Drop it" : "It stays") : [pick(t, false, "It stays"), !t.is_epic && pick(t, true, "Drop it")];
   return h("form", {class: "ask", onsubmit: on => {
@@ -1327,21 +1329,21 @@ async function closeEpic(f, rows) {
   const epic = f.at + "\n" + f.id;
   if (underway.has(epic)) return;
   const send = (op, args, say) => sendTicket(op, args, say, f.at, "", true);
-  const stop = (reply, ticket, was, unsure) => {
-    const lost = reply && !reply.message, done = away => f.did.filter(d => d.away === away && (data.pages[f.at]?.board?.tickets || []).some(t => t.number === d.number && (stillSo(f, d, t) || t.updated < d.updated))).map(d => d.name);
-    f.why = {ticket, since: lost && newest(f.at), text: lost ? "It is not known whether " + unsure + ": the window lost its server." : was + " " + (reply ? reply.message : "It is being changed right now: try again in a moment.")};
+  const stop = (out = {message: "It is being changed right now: try again in a moment."}, ticket, at, was) => {
+    const where = "Closing the epic stopped at " + at, done = away => f.did.filter(d => d.away === away && (data.pages[f.at]?.board?.tickets || []).some(t => t.number === d.number && (stillSo(f, d, t) || t.updated < d.updated))).map(d => d.name);
+    f.why = {ticket, where, since: out.unsure && newest(f.at), text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};      // the next list shows what came of it
     if (form !== f) toast([f.why.text, f.did.length > 0 && [true, false].filter(a => done(a).length).map((a, i) => (i ? "" : "Already done: ") + listed(done(a)) + " " + fateOf(a)).join("; ") + "."].filter(Boolean).join(" "));
   };
   steps++; f.why = null; underway.set(epic, DOING.close_epic);
   try {
     for (const {name, number, away} of rows) {
       const reply = await send(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit);
-      if (!reply?.ok) return stop(reply, number, name + " was not " + fateOf(away) + ".", name + " was " + fateOf(away));
+      if (!reply?.ok) return stop(reply, number, name, name + " was not " + fateOf(away) + ".");
       f.did = [...f.did.filter(d => d.number !== number), {name, number, away, updated: reply.tickets?.[0]?.updated || ""}];
     }
     underway.delete(epic);
     const reply = await send("close_epic", {key: f.id}, DOING.close_epic);
-    if (!reply?.ok) return stop(reply, 0, "The epic was not closed.", "the epic was closed");
+    if (!reply?.ok) return stop(reply, 0, "its last step", "The epic was not closed.");
     if (form === f) { form = null; draw(true, "step"); }
   } finally { steps--; underway.delete(epic); redraw(); }
 }
@@ -1390,7 +1392,7 @@ async function reorder(e, keys, key, step) {
     const moved = w.want[j], before = w.have[j];
     w.more = false;
     const out = await inTurn(() => api({action: "ticket", project: at, op: "order", args: {key: moved, before}}, true));
-    if (!out.ok) { orders.delete(name); refused.set(name + "\norder", {text: out.message || "The window lost its server."}); return redraw(); }
+    if (!out.ok) { orders.delete(name); refused.set(name + "\norder", {out}); return redraw(); }
     refused.delete(name + "\norder");
     w.have = w.have.filter(k => k !== moved); w.have.splice(w.have.includes(before) ? w.have.indexOf(before) : w.have.length, 0, moved);
   }
@@ -1401,7 +1403,7 @@ function insideBlock(e) {
   const all = insideOf(e).filter(x => x.group), open = inOrder(e, all.filter(x => x.open)), done = inOrder(e, all.filter(x => !x.open)), keys = open.filter(x => x.key).map(nameOf), no = refused.get(mark(e.key) + "\norder"), w = orders.get(mark(e.key));
   const arrow = (x, step) => { const at = keys.indexOf(x.key), say = step < 0 ? "Move " + x.key + " up" : "Move " + x.key + " down", why = off() || (keys[at + step] ? "" : step < 0 ? "It is the first" : "It is the last");
     return h("button", {class: "link ord", type: "button", "data-k": (step < 0 ? "up" : "dn") + x.key, "aria-label": say, "data-tip": why || say, "aria-disabled": why ? "true" : null, onclick: () => why ? toast(why) : reorder(e, keys, x.key, step)}, icon(step < 0 ? "up" : "down")); };
-  return all.length > 0 && [h("section", {class: "block"}, head("Its tickets", "next", "", open.length, h("span", {class: "mut sm", role: "status"}, w && w.busy ? "Saving the order\u2026" : keys.length > 1 ? "In the order of work" : "")), no && h("p", {class: "red say"}, "The order was not saved. " + no.text),
+  return all.length > 0 && [h("section", {class: "block"}, head("Its tickets", "next", "", open.length, h("span", {class: "mut sm", role: "status"}, w && w.busy ? "Saving the order\u2026" : keys.length > 1 ? "In the order of work" : "")), no && h("p", {class: "red say"}, reasonOf(no.out, "The order was not saved.")),
     !open.length && h("p", {class: "goal mut"}, "None is open."), some("in" + e.key, open, x => ticketRow(x, [actsOf(x), x.key && keys.length > 1 && e.stage === "open" && [arrow(x, -1), arrow(x, 1)]], {inside: true}), 20),
     done.length > 0 && fold("indone" + e.key, "Done (" + done.length + ")", "big rest", false, done.map(x => ticketRow(x, actsOf(x), {inside: true}))))];
 }
@@ -1471,8 +1473,8 @@ function newTicketForm() {
     show("board", "itboard");
   };
   const shape = () => { title.readOnly = body.readOnly = type.disabled = !!busy(); return [off(), busy(), refusal("new"), f.missing, !!f.sent, f.unread, commands.get("write")]; };
-  const side = () => { const no = refusal("new"); return [f.missing && h("p", {class: "red", role: "alert"}, "Write a title first."),
-    !busy() && (no || f.sent) && h("p", {class: "red", role: "alert"}, no && !no.startsWith("The window lost") ? "Not saved. " + no : !no && f.unread ? f.unread + " was made, but its text could not be read to compare. Save again checks it." : LOST + ": it makes no second ticket."),
+  const side = () => { const no = refusal("new", {key: "new"}, "Not saved."), told = refused.get(mark("new"))?.out.message; return [f.missing && h("p", {class: "red", role: "alert"}, "Write a title first."),
+    !busy() && (no || f.sent) && h("p", {class: "red", role: "alert"}, no && told ? no : !no && f.unread ? f.unread + " was made, but its text could not be read to compare. Save again checks it." : LOST + ": it makes no second ticket."),
     h("div", {class: "acts"}, sender(busy() || "Save", "Ctrl+Enter does the same", busy() ? "One moment." : off()), !busy() && [change("Write it with Claude", "write", write), button("Cancel", "cancel", leave)]),
     commands.has("write") && h("div", {}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox("write", commands.get("write")))]; };
   Object.assign(f, editorForm(shape, [h("label", {}, "Title", title), h("label", {}, "Text, if you like", body), h("label", {}, "Type", type)], side, save));

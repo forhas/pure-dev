@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import unittest
+from unittest import mock
 
 from cs_tool.board import Boards
 from tests import demo
@@ -393,6 +394,13 @@ class BoardPageCase(PageCase):
         entry.update(known=True, board=board, offline=offline)
         self.page["board"] = self.boards.view(self.project, [], self.page["matters"], {"SHOP-51"})
 
+    def unknown(self):
+        """What cs answers when the provider does not."""
+        with mock.patch("cs_tool.card.request", lambda *_: (None, "timed out after 300 s")):
+            reply = Boards(lambda: None).change(self.project, "move", {"key": "SHOP-58", "to": "dropped"})
+        self.assertIn("It is not known whether the change was made: timed out after 300 s.", reply["message"])
+        return json.dumps(reply)
+
     def on_board(self, check):
         return self.run_page("""
 const row = key => all(pane(), e => (e.attrs.class || "").split(" ")[0] === "tr" && all(e, x => (x.attrs.class || "") === "k" && x.textContent === key).length)[0];
@@ -504,6 +512,14 @@ await tap("Accept", row("SHOP-57")); await tick(); out.lost = row("SHOP-57").tex
         self.assertEqual(out["b"], ["Accept", "Into an epic…", "Drop"])
         self.assertNotIn("Somebody", out["again"])
         self.assertIn("not known whether this was done", out["lost"])
+
+    def test_a_change_that_may_have_been_made_is_never_called_not_done(self):
+        out = self.on_board("""answers.ticket = %s; await press("Drop", row("SHOP-58")); out.row = row("SHOP-58").textContent; show("ticket:SHOP-58"); out.page = text(); await nav("Board");
+await press("Mark delivered\u2026"); type("release", "3.4.9"); await submit(); out.lane = lane("merged").textContent; show("ticket:SHOP-43"); out.delivery = text();
+DATA.pages[P].fixes[0].state = "failed"; DATA.pages[P].fixes[0].note = answers.ticket.message; DATA.pages[P].fixes[0].unsure = true; receive(DATA); await nav("4 fixes to approve").catch(() => nav("5 fixes to approve")); out.fix = text();""" % self.unknown())
+        for name, said in out.items():
+            self.assertIn("It is not known whether the change was made: timed out after 300 s.", said, name)
+            self.assertNotRegex(said, "Not (done|saved|applied)", name)
 
     def test_the_reason_goes_when_the_ticket_moves_on(self):
         out = self.on_board("""answers.ticket = {ok: false, message: "No."}; await press("Accept", row("SHOP-57")); out.before = row("SHOP-57").textContent;
@@ -1086,11 +1102,25 @@ out.undone = !!field("keepSHOP-46")?.checked || !!field("keepSHOP-46")?.attrs.ch
         for then in ("closed", "() => {}"):
             out = self.close("""lost = "close_epicSHOP-40"; await closing(); list((e, t) => {}); out.forgot = q(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); }); lost = "close_epicSHOP-40"; await submit(); await settle();
 out.q = q(); list(%s); out.after = q(); out.text = text(); out.refused = [...refused.keys()];""" % then)
-            self.assertIn("It is not known whether the epic was closed", out["q"])
+            self.assertIn("Closing the epic stopped at its last step: The window lost its server, so it is not known whether this was done.", out["q"])
             self.assertNotIn("not known", out["forgot"])
             self.assertNotIn("No.", out["q"])
             self.assertNotIn("not known", out["text"])
             self.assertEqual((out["after"] is None, out["refused"]), (then == "closed", []))
+
+    def test_a_close_without_an_answer_claims_no_outcome(self):
+        unknown = self.unknown()
+        for step, at in (("editSHOP-45", "SHOP-45"), ("moveSHOP-46", "SHOP-46"), ("close_epicSHOP-40", "its last step")):
+            out = self.close("""const good = answers.ticket; answers.ticket = b => is(b) === %s ? %s : good(b); await closing(); out.q = q(); list((e, t) => { if (%s) { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); } }); out.later = q(); list(closed); out.end = q();
+answers.ticket = good; list((e, t, b) => { Object.assign(e, {stage: "open", open: true}); Object.assign(b.epics.find(x => x.key === "SHOP-40"), {stage: "open", closable: true}); for (const k of ["SHOP-45", "SHOP-46"]) Object.assign(t(k), {epic: "SHOP-40", open: true, stage: "can-start", group: "start-next"}); });
+answers.ticket = b => is(b) === %s ? %s : good(b); await press("Close epic\u2026"); choose("SHOP-46"); const on = asked().on.submit; on({preventDefault() {}}); show("board"); await settle(); await settle(); out.said = said();""" % (
+                json.dumps(step), unknown, json.dumps(at == "its last step"), json.dumps(step), unknown))
+            where = "Closing the epic stopped at %s: It is not known whether the change was made: timed out after 300 s." % at
+            self.assertIn(where, out["q"])
+            self.assertIn("Closing the epic stopped at %s.Close the epic" % at, out["later"])       # the list has come: now it is known
+            self.assertIsNone(out["end"])
+            self.assertTrue(out["said"].startswith(where), out["said"])
+            self.assertNotRegex(out["q"] + out["later"] + out["said"], "was not (closed|dropped|taken)")
 
     def test_a_refused_last_step_shows_what_joined(self):
         out = self.close("""no = "close_epicSHOP-40"; await closing(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); t("SHOP-52").epic = "SHOP-40"; }); out.q = q(); no = ""; sent.length = 0; await submit(); out.first = [tickets().length, said()]; await submit(); await settle(); out.sent = tickets();""")
@@ -1173,6 +1203,18 @@ await answer({ok: false, message: "No.", tickets: []}); await settle(); out.afte
     def test_the_new_row_has_the_focus(self):
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); onGitHub = {...TEXT, title: "Count", body: ""}; answers.ticket = {ok: true, message: "", tickets: [ticketOf("SHOP-57")]}; await save(); out.at = document.activeElement.dataset.k;""")
         self.assertEqual(out["at"], "ttSHOP-57")
+
+    def test_a_save_without_an_answer_is_not_called_unsaved(self):
+        out = self.on_ticket("SHOP-46", """answers.ticket = %s; await press("Edit"); type("etext", "Mine"); await save(); out.editor = field("editor").textContent; await open("SHOP-46"); out.left = text(); await press("Discard");
+await press("Put on hold\u2026"); type("value", "Dana is away"); await field("detail").on.submit({preventDefault() {}}); await settle(); out.hold = text(); ticketOf("SHOP-46").hold = "Dana is away"; draw(true); out.held = field("dhold").textContent;
+await open("SHOP-40"); await all(pane(), e => e.dataset.k?.startsWith("dn"))[0].on.click({}); await settle(); out.order = text();
+await $("new").on.click({}); type("newtitle", "Count"); await save(); out.new = field("editor").textContent; answers.ticket = {ok: false, message: "No."}; await save(); out.refused = field("editor").textContent;""" % self.unknown())
+        for name in ("editor", "left", "hold", "order", "new"):
+            self.assertIn("It is not known whether the change was made: timed out after 300 s.", out[name], name)
+            self.assertNotRegex(out[name], "Not (done|saved)|was not saved|have not saved", name)
+        self.assertIn("Perhaps not saved: Dana is away", out["hold"])
+        self.assertNotIn("saved", out["held"])
+        self.assertIn("Not saved. No.", out["refused"])
 
     def test_a_second_click_on_save_makes_nothing(self):
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); hold(); save(); save(); await settle(); out.n = tickets().length; out.says = field("editor").textContent; receive(JSON.parse(JSON.stringify(data))); out.still = field("newtitle").readOnly;""")

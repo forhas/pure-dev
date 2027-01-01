@@ -136,10 +136,10 @@ def _by_provider(project, ids, now, boards) -> list:
                 entry["done"][fix["id"]] = {"text": review._fix_text(fix, known), "undo": reply["undo"],
                                             "at": now + time.monotonic() - began}
             else:
-                entry["failed"][fix["id"]] = reply["message"]
+                entry["failed"][fix["id"]] = {"unsure": reply["message"]} if reply.get("unsure") else reply["message"]
 
         review.change(project, end)
-        outcomes.append((reply["ok"], reply["message"] if reply["ok"] else "Not applied: " + reply["message"]))
+        outcomes.append((reply["ok"], reply["message"] if reply["ok"] or reply.get("unsure") else "Not applied: " + reply["message"]))
     return outcomes
 
 

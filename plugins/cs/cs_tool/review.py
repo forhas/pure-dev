@@ -24,7 +24,7 @@ EMPTY = {"project": "", "review": None, "at": 0, "tried": 0, "problem": "",
          "moved": {}, "typed": {}, "dismissed": {},
          "applying": {},    # fix -> {"file", "at"}; no file: the change is under way in this process
          "done": {},        # fix that was applied at once -> {"text", "undo", "at"}
-         "failed": {}}
+         "failed": {}}     # fix -> why; {"unsure": why}: it may have been applied all the same
 
 
 def path(project):
@@ -342,7 +342,8 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
         if applying and now - applying["at"] < APPLY_SECONDS:
             row["state"] = "applying"
         elif fix["id"] in entry["failed"]:
-            row.update(state="failed", note=entry["failed"][fix["id"]])
+            why = entry["failed"][fix["id"]]
+            row.update(state="failed", note=why["unsure"] if isinstance(why, dict) else why, unsure=isinstance(why, dict))
         row["matter"] = row["matter"] if any(m["id"] == row["matter"] for m in out) else ""
         fixes.append(row)
     away += [{"id": "verdict:" + r, "text": 'Close "%s"' % views[r]["title"], "reason": v["reason"]}
