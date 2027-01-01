@@ -3,8 +3,7 @@
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
-bypass; the one setting it passes is `launch_settings`: the launched-session marker, and isolation off for record,
-new-info and follow-up sessions), keeps the
+bypass; the settings it passes are `launch_settings`), keeps the
 coordinator's state file and its per-epic exclusivity marker, waits on a session, locates its
 outcome, reads its JSON result and relays a user-given approval.
 
@@ -175,22 +174,20 @@ def model_args(model=None, effort=None):
     return (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 
 
-def launch_settings(kind, phase):
+def launch_settings():
     """`--settings` for every session the plugin launches or resumes.
 
     `env.NOTION_DEV_LAUNCHED` marks the session as plugin-launched, so the new-info
-    guard refuses a card nobody could answer there (`probe-background-sessions.sh env`). A --bg session may not
-    edit the primary checkout, so the sessions that record there, a record phase, a new-info
-    session and a follow-up (a whole ticket run), also get that guard off
-    (`probe-background-sessions.sh iso`)."""
-    settings = {"env": {"NOTION_DEV_LAUNCHED": "1"}}
-    if phase == "record" or kind in ("new-info", "followup"):
-        settings["worktree"] = {"bgIsolation": "none"}
-    return ["--settings", json.dumps(settings)]
+    guard refuses a card nobody could answer there (`probe-background-sessions.sh env`). Claude Code lets
+    no --bg session write in the primary checkout, where every run keeps its files (a build's `context.md`)
+    and recording commits, so that guard is off (`probe-background-sessions.sh iso`). The ticket's code still
+    belongs in its worktree, by instruction; what a session left in the primary stops the next one's
+    `workflow.preflight`, which names the files, and fails `workspace`."""
+    return ["--settings", json.dumps({"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})]
 
 
-def launch(cwd, prompt, model=None, effort=None, phase=None, kind=None):
-    done = claude("--bg", *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+def launch(cwd, prompt, model=None, effort=None):
+    done = claude("--bg", *launch_settings(), *model_args(model, effort), prompt, cwd=cwd)
     short = printed_id(done.stdout + "\n" + done.stderr)
     require(short, "`claude --bg` printed no session id (exit " + str(done.returncode) + "): " +
             ANSI.sub("", (done.stderr or done.stdout).strip())[-300:])
@@ -229,7 +226,7 @@ def remove(short_id):
         time.sleep(0.5)
 
 
-def resume(cwd, session, prompt, model=None, effort=None, phase=None, kind=None):
+def resume(cwd, session, prompt, model=None, effort=None):
     """Continue a session under its own id: stop -> exit -> rm -> `--bg --resume` (facts 10, 13).
 
     Any other id is a forked copy holding the whole run's context: it is stopped and removed
@@ -241,7 +238,7 @@ def resume(cwd, session, prompt, model=None, effort=None, phase=None, kind=None)
     if short_entry(short):
         stop(short)
         remove(short)
-    done = claude("--bg", "--resume", session, *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+    done = claude("--bg", "--resume", session, *launch_settings(), *model_args(model, effort), prompt, cwd=cwd)
     got = printed_id(done.stdout + "\n" + done.stderr)
     require(got, "`claude --bg --resume` printed no session id (exit " + str(done.returncode) + ")")
     if got != short:
@@ -488,7 +485,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
     now = stamp()                       # before the spawn, as the resume paths do: a fast session
-    launched = launch(state["root"], prompt, model, effort, phase, kind)   # may save its result before launch() returns
+    launched = launch(state["root"], prompt, model, effort)   # may save its result before launch() returns
     record = {"id": launched["id"], "session": launched["session"], "kind": kind, "prompt": prompt,
               "ticket": ticket, "parent": parent, "launched": now, "since": now, "verdict": None, "notes": [],
               "relays": [], "remediations": [], "retired": False}
@@ -532,7 +529,7 @@ def remediate(state_path, session, prompt, relay=False):
     require(tier is not None, "no higher tier: escalate to the owner (" + session + " already runs " +
             str(target.get("model")) + "/" + str(target.get("effort")) + "); --relay keeps it for a non-failure")
     model, effort = tier
-    resume(state["root"], session, prompt, model, effort, target.get("phase"), target.get("kind"))
+    resume(state["root"], session, prompt, model, effort)
 
     def change(current):
         launch = find_launch(current, session)
@@ -1150,8 +1147,7 @@ def relay(state_path, session, phrase, transcript, coordinator_session, asked_at
             "composed approval")
     sent = phrase if question is None else answer["text"]
     since = stamp()
-    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"), launch.get("phase"),
-           launch.get("kind"))
+    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"))
 
     def change(current):
         find_launch(current, session)["since"] = since

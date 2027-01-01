@@ -288,6 +288,18 @@ class LeanTests(unittest.TestCase):
         self.assertTrue(any(m["state"] == "stopped" and m["claude_session"] == "different-host" for m in markers))
         self.assertEqual(self.code.read_text(), "user changes\n")
 
+    def test_what_a_build_left_in_the_primary_checkout_stops_the_next_session(self):
+        """Sessions of `--all` may write there, so this is what notices an edit in the wrong place."""
+        self.config()
+        for left in ("new file.py", self.code.name):
+            path = self.code.with_name(left)
+            before = path.read_bytes() if path.exists() else None
+            path.write_text("left by a build\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "primary checkout is dirty.*" + re.escape(left)):
+                workflow.preflight(self.repo, "host", True)
+            path.write_bytes(before) if before is not None else path.unlink()
+        self.assertIn("marker", workflow.preflight(self.repo, "host", True))
+
     def test_stop_protection_is_told_only_to_an_unattended_run(self):
         self.config()
         self.assertNotIn("stop_protection", workflow.preflight(self.repo, "host", False))

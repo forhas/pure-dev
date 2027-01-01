@@ -39,7 +39,10 @@ BYPASS = {"-p", "--print", "--dangerously-skip-permissions", "bypassPermissions"
 
 
 # Every launch and resume marks the session as plugin-launched (the new-info guard refuses the card there).
-MARK = ["--settings", '{"env": {"NOTION_DEV_LAUNCHED": "1"}}']
+MARK = ["--settings", '{"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}}']
+# What `claude agents --json --all` printed in real runs (Claude Code 2.1.317 and 2.1.358).
+PROMPT = {"state": "blocked", "status": "waiting", "waitingFor": "permission prompt"}
+ENDED_ASKING = {"state": "blocked", "status": "idle"}       # finished; its last message asks for something
 
 class CoordinatorBase(unittest.TestCase):
     def setUp(self):
@@ -739,43 +742,24 @@ class PhaseTests(ProjectBase):
             stream.write(json.dumps(value) + "\n")
         return value["uuid"]
 
-    def test_only_a_record_session_may_edit_the_primary_checkout(self):
-        # #112: recording writes in the primary checkout, which a --bg session may not by default.
+    def test_every_session_may_write_in_the_primary_checkout(self):
+        """Its run files are there. Claude Code refused a build its `context.md`, and no ticket got past the build."""
         self.config({"parallel": {"maxConcurrent": 3}})
         self.begin()
-        def settings(call):
-            return [json.loads(call[i + 1]) for i, a in enumerate(call) if a == "--settings"]
-        marked = [{"env": {"NOTION_DEV_LAUNCHED": "1"}}]
-        unlocked = [{"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}}]
-        launched = {}
-        for phase, role in (("build", "build-product"), ("review", "review-product"), ("record", "record")):
-            launched[phase] = self.phase(phase, role)
-        self.assertEqual([settings(c) for c in self.fresh_launches()], [marked, marked, unlocked])
-        for phase in ("review", "record"):
-            coordinator.remediate(self.state, launched[phase]["session"], "continue this run", relay=True)
-        self.assertEqual([settings(c) for c in self.resumes()], [marked, unlocked])
-
-    def test_a_new_info_session_may_edit_the_primary_checkout(self):
-        # #112: it records the fact in the primary checkout, at launch and on a remediation.
-        self.begin()
-        parent = self.phase("build", "build-product")
-        fact = coordinator.record_launch(self.state, "new-info", '/notion-dev:new-info "x" --non-interactive', None,
-                                         parent["session"])
-        coordinator.remediate(self.state, fact["session"], "continue this new-info run to its result")
-        for call in (self.fresh_launches()[-1], self.resumes()[-1]):
-            self.assertEqual(json.loads(call[call.index("--settings") + 1]),
-                             {"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})
-
-    def test_a_followup_session_may_edit_the_primary_checkout(self):
-        # #112: a follow-up is a whole ticket run that records itself in the primary checkout.
-        self.begin()
-        parent = self.phase("build", "build-product")
-        follow = coordinator.record_launch(self.state, "followup", "/notion-dev:work STO-9 --non-interactive",
-                                           "STO-9", parent["session"], role="build-product")
-        coordinator.remediate(self.state, follow["session"], "continue this run from its runtime", relay=True)
-        for call in (self.fresh_launches()[-1], self.resumes()[-1]):
-            self.assertEqual(json.loads(call[call.index("--settings") + 1]),
-                             {"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})
+        launched = [self.phase(*pair) for pair in (("build", "build-product"), ("review", "review-product"), ("record", "record"))]
+        launched.append(coordinator.record_launch(self.state, "new-info", '/notion-dev:new-info "x" --non-interactive', None,
+                                                  launched[0]["session"]))
+        launched.append(coordinator.record_launch(self.state, "followup", "/notion-dev:work STO-9 --non-interactive", "STO-9",
+                                                  launched[2]["session"], role="build-product"))
+        doc = self.doc(); doc["remediations"] = {}; coordinator.atomic_json(Path(self.state), doc)
+        for one in launched:
+            coordinator.remediate(self.state, one["session"], "continue this run", relay=True)
+            doc = self.doc(); doc["remediations"] = {}; coordinator.atomic_json(Path(self.state), doc)
+        calls = self.fresh_launches() + self.resumes()
+        self.assertEqual(len(calls), 10)
+        for call in calls:
+            self.assertEqual([json.loads(call[i + 1]) for i, a in enumerate(call) if a == "--settings"],
+                             [{"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}}], call)
 
     def test_launch_passes_model_and_effort(self):
         self.begin()

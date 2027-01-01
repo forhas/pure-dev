@@ -121,8 +121,8 @@ for f in commands/work commands/new-info references/run-ticket references/finish
 done
 assert_has "new-info states one \`OUTCOME:\` line for the run" "$ND/commands/new-info.md" "- \`OUTCOME: resolved\` when every epic of every fact reads"
 assert_has "drive-epic judges a new-info session by its own contract, not §5" "$RE" 'It is not a ticket, so §5 does not apply'
-assert_present "every launch marks its session with \`NOTION_DEV_LAUNCHED\`" "$ND/scripts/coordinator.py" 1 \
-  "$(total_lines "$ND/scripts/coordinator.py")" 'settings = [{]"env": [{]"NOTION_DEV_LAUNCHED": "1"[}][}]'
+assert_present "every launch marks its session with \`NOTION_DEV_LAUNCHED\` and lets it write its run files: \`bgIsolation\`" "$ND/scripts/coordinator.py" 1 \
+  "$(total_lines "$ND/scripts/coordinator.py")" '[{]"env": [{]"NOTION_DEV_LAUNCHED": "1"[}], "worktree": [{]"bgIsolation": "none"[}][}]'
 
 echo "== policy paths that admit an epic run =="
 assert_has "review-accounting admits a \`/notion-dev:work --all\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a relay by `/notion-dev:work --all`'
