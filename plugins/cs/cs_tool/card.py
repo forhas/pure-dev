@@ -11,6 +11,7 @@ from cs_tool import issues, opener, projects, topics
 
 PROVIDER = Path(".claude", "notion-dev", "card-provider.json")
 RUNS = PROVIDER.with_name("runs")
+CAUSE_LENGTH = 300
 TIMEOUT = 20
 DUE_DAYS = 7
 # A prompt becomes an argument of claude, and on Windows may pass through cmd.exe (claude.cmd): only these
@@ -123,16 +124,31 @@ def request(root, body, timeout):
 
 
 def runs(root) -> dict:
-    """Ticket, or "coordinator-" and an epic -> {"state", "seen"}: the marks notion-dev keeps of its runs, and when each
-    last gave a sign of life. Its facts know more, but they come together with the mail."""
+    """Ticket, or "coordinator-" and an epic -> {"state", "seen", "cause"}: the marks notion-dev keeps of its runs, when
+    each last gave a sign of life, and why it stopped. Its facts know more, but they come together with the mail."""
     found = {}
     for path in (Path(root) / RUNS).glob("*.json"):
         try:
             mark = json.loads(path.read_text(encoding="utf-8-sig"))
-            found[path.stem] = {"state": str(mark["state"]), "seen": str(mark["heartbeat"])}
+            found[path.stem] = {"state": str(mark["state"]), "seen": str(mark["heartbeat"]),
+                                "cause": _cause(root, mark) if mark["state"] == "stopped" else ""}
         except (OSError, ValueError, KeyError, TypeError):
             pass        # being written, or not a mark
     return found
+
+
+def _cause(root, mark) -> str:
+    """Why a run stopped, as one line of plain text, or "". That of an epic's run stands in the state its mark names."""
+    cause = mark.get("cause")
+    if not cause and isinstance(mark.get("state_path"), str):
+        try:
+            path = Path(mark["state_path"]).resolve()
+            path.relative_to((Path(root) / RUNS.parent).resolve())       # a mark names no other file of this computer
+            cause = json.loads(path.read_text(encoding="utf-8-sig"))["cause"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    text = " ".join("".join(c if c.isprintable() else " " for c in cause).split()) if isinstance(cause, str) else ""
+    return text if len(text) <= CAUSE_LENGTH else text[:CAUSE_LENGTH - 1] + "\u2026"
 
 
 def _renderable(result) -> bool:

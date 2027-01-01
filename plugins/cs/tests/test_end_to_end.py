@@ -26,7 +26,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 CHANGE = """import json, sys
 from cs_tool import board
 body, boards = json.load(sys.stdin), board.Boards(lambda: None)
-print(json.dumps(boards.change(body["project"], body["op"], board.checked(body["op"], body["args"], None))))
+epic = {"tickets": [{"key": "SHOP-40", "number": 1, "accepted": "", "is_epic": True}]}
+print(json.dumps(boards.change(body["project"], body["op"], board.checked(body["op"], body["args"], epic), board.as_left(body.get("left")))))
 """
 BRIEF = """---
 type: Epic
@@ -156,6 +157,37 @@ out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args.key]);
             "1": ("closed", "completed"), str(self.watch): ("open", ""), str(self.retry): ("closed", "not_planned"),
             str(bare): ("open", ""), str(twins[0]): ("open", ""), str(twins[1]): ("closed", "not_planned")})
         self.assertEqual(issues["1"]["sub_issues"], [self.retry, twins[1]])
+
+    @unittest.skipUnless(NODE, "needs node")
+    def test_undo_of_a_closing_takes_back_all_of_it(self):
+        add = lambda title, **more: self.github.add_issue(title, "Words.", parent=1, **more)
+        late, last, kept = add("[SHOP-46] Count the exports"), add("[SHOP-47] Say how long it takes"), add("[SHOP-48] Keep the file")
+        boards = board.Boards(lambda: None, time.time)
+        self.look(boards)
+        for key in ("SHOP-45", "SHOP-46", "SHOP-47", "SHOP-48"):
+            self.assertTrue(boards.change(self.project, "accept", {"key": key, "seen": boards.text(self.project, key)["tickets"][0]["text_sha"]})["ok"])
+        order = self.github.load()["issues"]["1"]["sub_issues"]
+        shown = self.look(boards)
+        (self.tmp / "demo").mkdir()
+        demo_project, data = demo.payload(self.tmp / "demo")
+        name = lambda path: json.dumps(path)[1:-1]
+        data = json.loads(json.dumps(data).replace(name(demo_project), name(self.project)))
+        data["pages"][self.project]["board"] = shown
+        # SHOP-45 and SHOP-47 are dropped, the rest stays; then somebody changes SHOP-46 on GitHub.
+        change = "import json,sys; p=sys.argv[1]; w=json.load(open(p,encoding='utf-8')); w['issues'][sys.argv[2]]['title']='[SHOP-46] Count them all'; json.dump(w,open(p,'w',encoding='utf-8'))"
+        check = """const run = (code, args, input) => { const p = require("child_process").spawnSync(%s, ["-c", code, ...args], {cwd: %s, input, encoding: "utf-8", env: {...process.env, PYTHONIOENCODING: "utf-8"}}); if (p.status) throw new Error(p.stderr); return p.stdout; };
+answers.ticket = b => { const r = JSON.parse(run(%s, [], JSON.stringify(b))); for (const t of r.tickets) { const old = DATA.pages[P].board.tickets.find(x => x.number === t.number); Object.assign(old, t); } return r; };
+const field = name => all(pane(), e => e.dataset.k === name)[0], done = async () => { for (let i = 0; i < 40 || underway.size; i++) await new Promise(r => setImmediate(r)); };
+pick(P); show("ticket:SHOP-40"); await press("Close epic\u2026"); for (const k of ["dropSHOP-45", "dropSHOP-47"]) { const e = field(k); e.checked = true; e.on.change(); }
+await all(pane(), e => e.attrs.class === "ask")[0].on.submit({preventDefault() {}}); await done();
+run(%s, [%s, %s]); sent.length = 0; await $("toast").lastElementChild.on.click(); await done(); out.said = $("toast").firstElementChild.textContent; out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args.key]);""" % (
+            json.dumps(sys.executable), json.dumps(str(ROOT)), json.dumps(CHANGE), json.dumps(change), json.dumps(str(self.tmp / "github.json")), json.dumps(str(late)))
+        out = PageCase.run_page(self, check, data)
+        issues = self.github.load()["issues"]
+        self.assertEqual(out["sent"][0], ["move", "SHOP-40"])
+        self.assertEqual({n: i["state"] for n, i in issues.items() if n in ("1", *map(str, order))}, dict.fromkeys(["1", *map(str, order)], "open"))
+        self.assertEqual(issues["1"]["sub_issues"], [n for n in order if n != late])       # each at its place
+        self.assertEqual(out["said"], "SHOP-40 is open again, and SHOP-44, SHOP-45, SHOP-47 and SHOP-48 are back. Not put back: SHOP-46 has changed since, so this can no longer be undone.")
 
     def test_a_fix_of_a_ticket_reaches_github_and_comes_back(self):
         found = facts.collect(self.project, store.all_records()[0], {}, "2026-12-01T00:00:00Z")

@@ -398,6 +398,67 @@ class ViewTest(BoardCase):
         self.runs(SHOP_31=("complete", 5))                  # recorded since
         self.assertEqual(finish(), set())
 
+    def test_a_stopped_run_shows_with_its_cause(self):
+        row = next(t for t in self.provider_.board["tickets"] if t["key"] == "SHOP-44")
+        row.update(open=True, stage="in-progress", under_way=True, claim={"machine": "box", "at": "", "mine": True}, epic="SHOP-40")
+        shown = lambda: {t["key"]: t["cause"] for t in self.view()["tickets"] if t["stopped"]}
+
+        def mark(name, **more):
+            folder = self.runs(**{name: ("stopped", 5)})
+            path = folder / (name.replace("_", "-") + ".json")
+            path.write_text(json.dumps(dict(json.loads(path.read_text(encoding="utf-8")), **more)), encoding="utf-8")
+            self.now += 60
+            self.look()
+        for cause, said in ((None, ""), (5, ""), (["x"], ""), ("The check\n\x1b[31m failed\u202e.", "The check [31m failed ."), ("x" * 900, "x" * 299 + "\u2026")):
+            mark("SHOP_44", cause=cause)
+            self.assertEqual(shown(), {"SHOP-44": said})
+        self.assertEqual([t["key"] for t in self.boards.view(self.root, [], (), {"SHOP-44"})["tickets"] if t["stopped"]], [])
+        self.runs(SHOP_44=("stopped", 5), coordinator_SHOP_40=("running", 5))       # the run of the epic goes on with it
+        self.assertEqual(shown(), {})
+        row["claim"]["mine"] = False        # it went on elsewhere
+        mark("SHOP_44")
+        self.assertEqual(shown(), {})
+
+    def test_a_stopped_run_of_an_epic_shows_with_the_cause_of_its_state(self):
+        shown = lambda: {e["key"]: e["cause"] for e in self.view()["epics"] if e["stopped"]}
+        folder = self.runs()
+        states = folder.parent / "coordinator"
+        states.mkdir(exist_ok=True)
+        outside = Path(self.root).parent / "outside.json"
+        next(e for e in self.provider_.board["epics"] if e["key"] == "SHOP-40")["active"] = False
+        for row in self.provider_.board["tickets"]:
+            row["under_way"] = False
+        for path, text, said in ((states / "a.json", json.dumps({"cause": "blocked: no key"}), "blocked: no key"), (states / "a.json", "[1]", ""), (states / "a.json", "{half", ""),
+                                 (states / "none.json", None, ""), (outside, json.dumps({"cause": "secret"}), ""), (5, None, "")):
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+            (folder / "coordinator-SHOP-40.json").write_text(json.dumps({"state": "stopped", "heartbeat": "", "state_path": path if path == 5 else str(path)}), encoding="utf-8")
+            self.now += 60
+            self.look()
+            self.assertEqual((shown(), self.boards.stopped_epics(self.root)), ({"SHOP-40": said}, {"SHOP-40"}), (path, text))
+            self.assertTrue(next(e for e in self.view()["epics"] if e["key"] == "SHOP-40")["active"])     # not in the fold of the others
+        for row in self.provider_.board["tickets"]:
+            row["open"] = row["open"] and row["epic"] != "SHOP-40"
+        self.now += 60
+        self.look()
+        self.assertEqual(shown(), {})       # nothing is left to go on with
+
+    def test_a_change_that_needs_the_ticket_as_it_was_left(self):
+        self.look()
+        left = dict(self.row("SHOP-20"))
+        check, tickets = board.as_left(left), self.boards.last(self.root)
+        self.assertEqual(check(tickets), "")
+        row = next(t for t in tickets["tickets"] if t["key"] == "SHOP-20")
+        row["updated"] = "2099-01-01T00:00:00Z"
+        self.assertEqual(check(tickets), "")
+        row["title"] = "New"
+        self.assertEqual(check(tickets), "SHOP-20 has changed since, so this can no longer be undone.")
+        self.assertIn("could not be read", check(None))
+        self.assertIsNone(board.as_left(None))
+        for bad in ({}, {"key": "SHOP-20"}, [1], "x", dict(left, waits_for=[1])):
+            with self.assertRaises(ValueError):
+                board.as_left(bad)
+
     def test_the_marks_are_read_as_notion_dev_reads_them(self):
         with mock.patch.object(sys, "path", [str(ROOT.parent / "notion-dev" / "scripts"), *sys.path]), \
                 mock.patch.dict(sys.modules, {"card": None}):

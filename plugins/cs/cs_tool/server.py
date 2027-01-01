@@ -212,7 +212,8 @@ class Server:
             self.pages.boards.look(self._project(body))
         elif action == "ticket":
             project, op = self._project(body), self._text(body, "op", required=True)
-            return self.pages.boards.change(project, op, board.checked(op, body.get("args"), self.pages.boards.last(project)))
+            return self.pages.boards.change(project, op, board.checked(op, body.get("args"), self.pages.boards.last(project)),
+                                            board.as_left(body.get("left")))
         elif action == "ticket_text":
             return self.pages.boards.text(self._project(body), self._text(body, "key", required=True))
         elif action == "undo_fix":
@@ -305,7 +306,7 @@ class Server:
             else:
                 ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True),
                                                    self._text(body, "target"), self.pages.boards.last(project),
-                                                   self.pages.boards.finish(project, found))
+                                                   self.pages.boards.finish(project, found), self.pages.boards.stopped_epics(project))
             result = {"ok": ok, "message": message, "command": command}
         self.wake.set()
         return result

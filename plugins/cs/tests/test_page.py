@@ -539,6 +539,39 @@ t.sessions = []; out.before = look(); t.seen = iso(2); t.claim.at = iso(0); out.
         self.assertEqual(out["row"].count("Merged"), 1)
         self.assertIn("2 to finish", out["board"])
 
+    def test_a_stopped_run_says_why_and_how_to_go_on(self):
+        long = "The handoff check failed " + "again " * 40 + "<b>x</b>"
+        row = next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-13")
+        row.update(stopped=True, cause=long, sessions=[])
+        out = self.on_board("""const r = row("SHOP-13"); out.row = r.textContent; out.cls = field("stSHOP-13").attrs.class; out.label = field("stSHOP-13").textContent; out.epic = all(pane(), e => e.attrs.class === "st")[1].textContent; out.first = inLane("in-progress", board().tickets).filter(t => t.stopped).length;
+out.items = $("items").textContent; await press(out.label, r); out.ask = asked().textContent; answers.start = {ok: true, message: ""}; await press("Go on with SHOP-13"); out.sent = last("start"); show("ticket:SHOP-13"); out.step = field("step").textContent;
+cur = "home"; DATA.pages[P].matters = []; draw(true); out.home = text();""")
+        self.assertIn("Its run stopped: The handoff check failed", out["row"])
+        self.assertIn("\u2026", out["row"])
+        self.assertNotIn("On this computer", out["row"])
+        self.assertNotIn("Running: " + row["title"], out["epic"])
+        self.assertIn("Stopped: " + row["title"], out["epic"])
+        self.assertEqual((out["label"], out["cls"]), ("Go on", "b p"))
+        self.assertIn("2 to finish", out["items"])
+        self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("start", "SHOP-13"))
+        self.assertIn(" ".join(long.split()), " ".join(out["step"].split()))
+        self.assertIn("Its run stopped: go on with it", out["step"])
+        self.assertIn("finish 2 runs", out["home"])
+        self.assertIn("A run stopped before its end", out["home"])
+
+    def test_a_stopped_run_of_an_epic(self):
+        epic = next(e for e in self.page["board"]["epics"] if e["key"] == "SHOP-12")
+        epic.update(stopped=True, cause="owner question: Which provider?")
+        next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-13").update(stopped=True, cause="x", sessions=[])
+        out = self.on_board("""const r = all(pane(), e => e.attrs.class === "st")[1]; out.row = r.textContent; out.items = $("items").textContent; await press("Go on", r); out.ask = asked().textContent; answers.start = {ok: true, message: ""}; await press("Go on with SHOP-12"); out.sent = last("start");
+show("ticket:SHOP-12"); out.step = field("step").textContent; await press("Go on", field("step")); out.there = asked().textContent;""")
+        self.assertIn("The run through its tickets stopped: owner question: Which provider?", out["row"])
+        self.assertIn("2 to finish", out["items"])      # SHOP-51, and the epic's run with its ticket as one
+        self.assertIn("one after the other", out["ask"])
+        self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("start_all", "SHOP-12"))
+        self.assertIn("Which provider?", out["step"])
+        self.assertIn("one after the other", out["there"])
+
     def test_a_finished_ticket_whose_run_stopped_is_in_sight(self):
         next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-43").update(finish=True, stage="done", group="in-progress", claim={"machine": "x", "mine": True, "at": ""})
         out = self.on_board("""out.row = row("SHOP-43").textContent; out.buttons = buttons(row("SHOP-43")); out.rows = all(pane(), e => e.dataset.k === "ttSHOP-43").length; out.running = text().includes("Running: " + ticketOf("SHOP-43").title);
@@ -1259,6 +1292,39 @@ answers.ticket = b => is(b) === %s ? %s : good(b); await press("Close epic\u2026
             out = self.close("""const good = answers.ticket; answers.ticket = b => b.op === "close_epic" ? {ok: false, message: %s, unsure: %s} : good(b); await closing(); out.before = q(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47"); }); out.there = q(); list((e, t) => leaves(t, "SHOP-45")); out.q = q();""" % (json.dumps(message), json.dumps(unsure)))
             self.assertIn(message, out["before"])
             self.assertEqual("stopped at its last step" in out["q"] or message in out["q"], not gone, message)
+
+    # The closing of SHOP-40: SHOP-46 is dropped, SHOP-47 and SHOP-45 stay; then the message's Undo.
+    REOPEN = """let refuse = {}, ended = 100; answers.ticket = b => { const t = ticketOf(b.args.key), was = {...t}; if (refuse[b.op + b.args.key]) return {ok: false, message: refuse[b.op + b.args.key]};
+  const undo = b.op === "edit" ? {op: "edit", args: {key: b.args.key, epic: was.epic || "none"}} : {op: "move", args: {key: b.args.key, to: "ready", seen: was.text_sha}};
+  return {ok: true, message: b.op, ended: ++ended, tickets: [{...t, ...(b.op === "edit" ? {epic: b.args.epic === "none" ? "" : b.args.epic} : b.op === "order" ? {} : b.args.to === "ready" ? {open: true, stage: t.is_epic ? "open" : "can-start"} : {open: false, stage: b.op === "move" ? "dropped" : "done"})}], undo: b.op === "order" ? null : undo}; };
+const take = async () => { await $("toast").lastElementChild.on.click(); await settle(); }, shut = async () => { await press("Close epic\u2026"); choose("SHOP-46"); await submit(); await settle(); };
+const follow = () => list((e, t, bo) => { bo.ended = ended; for (const b of sent.filter(x => x.action === "ticket")) { const x = t(b.args.key); if (b.op === "close_epic") closed(e, t, bo); if (b.op === "move" && x.is_epic) for (const y of [x, bo.epics.find(y => y.key === x.key)]) Object.assign(y, {stage: "open", open: true}); if (b.op === "edit") x.epic = b.args.epic === "none" ? "" : b.args.epic; if (b.op === "move" && !x.is_epic) Object.assign(x, b.args.to === "ready" ? {open: true, stage: "can-start", group: "start-next"} : {open: false, stage: "dropped", group: "done"}); } });
+"""
+
+    def test_undo_of_a_closing_asks_for_each_ticket_as_it_was_left(self):
+        out = self.close(self.REOPEN + """await shut(); follow(); sent.length = 0; await take(); out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args, b.left?.key || ""]); out.said = said(); out.offer = !$("toast").lastElementChild.hidden;""")
+        order = next(e for e in self.page["board"]["epics"] if e["key"] == "SHOP-40")["order"]
+        self.assertEqual([(op, args["key"], left) for op, args, left in out["sent"][:4]],
+                         [("move", "SHOP-40", ""), ("move", "SHOP-46", "SHOP-46"), ("edit", "SHOP-47", "SHOP-47"), ("edit", "SHOP-45", "SHOP-45")])
+        line = [k for k in order if k not in ("SHOP-47", "SHOP-45")] + ["SHOP-47", "SHOP-45"]       # the provider adds at the end
+        for op, args, _ in out["sent"][4:]:
+            self.assertEqual(op, "order")
+            line.remove(args["key"])
+            line.insert(line.index(args["after"]) + 1 if "after" in args else line.index(args["before"]), args["key"])
+        self.assertEqual(line, order)
+        self.assertEqual((out["said"], out["offer"]), ("SHOP-40 is open again, and SHOP-46, SHOP-47 and SHOP-45 are back.", False))
+
+    def test_undo_of_a_closing_names_what_it_could_not_put_back(self):
+        out = self.close(self.REOPEN + """await shut(); follow(); refuse = {"editSHOP-47": "SHOP-47 has changed since, so this can no longer be undone.", "moveSHOP-46": "No."}; await take(); out.said = said(); follow(); out.page = text();""")
+        out.update(self.close(self.REOPEN + """await shut(); follow(); refuse = {"moveSHOP-40": "GitHub cannot be reached."}; sent.length = 0; await take(); out.none = [said(), sent.filter(b => b.action === "ticket").length];"""))
+        self.assertEqual(out["said"], "SHOP-40 is open again, and SHOP-45 is back. Not put back: SHOP-46: No. SHOP-47 has changed since, so this can no longer be undone.")
+        self.assertIn("Not put back: SHOP-46", out["page"])
+        self.assertEqual(out["none"], ["GitHub cannot be reached.", 1])
+
+    def test_undo_of_a_closing_leaves_alone_what_was_undone_by_hand(self):
+        out = self.close(self.REOPEN + """await shut(); follow(); list((e, t, bo) => { closed(e, t, bo); Object.assign(t("SHOP-46"), {open: true, stage: "can-start", group: "start-next"}); t("SHOP-47").epic = "SHOP-40"; }); sent.length = 0; await take();
+out.sent = sent.filter(b => b.action === "ticket" && b.op !== "order").map(b => b.args.key); out.said = said();""")
+        self.assertEqual((out["sent"], out["said"]), (["SHOP-40", "SHOP-45"], "SHOP-40 is open again, and SHOP-45 is back."))
 
     def test_a_close_is_sent_once_and_a_new_one_knows_nothing_of_the_last(self):
         out = self.close("""hold(); await press("Close epic\u2026"); const on = asked().on.submit; on({preventDefault() {}}); on({preventDefault() {}}); await submit(); await settle(); out.sent = tickets().length; out.running = [q(), buttons(asked()), field("step").textContent];

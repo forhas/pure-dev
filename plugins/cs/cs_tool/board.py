@@ -40,6 +40,28 @@ def state_of(row) -> dict:
             "stage": ("needs-detail" if row["questions"] else "can-start") if row["stage"] == "blocked" else row["stage"]}
 
 
+UNREAD = "The ticket list could not be read. Try again when it can."
+NEWER = "%s has changed since, so this can no longer be undone."
+
+
+def as_left(left):
+    """A `check` of `Boards.change` that the ticket is still as a change left it, or None without `left`, the row of
+    its reply. ValueError if that is no such row."""
+    if left is None:
+        return None
+    try:
+        was, number = state_of(left), left["number"]
+    except (KeyError, TypeError, AttributeError):
+        raise ValueError("no ticket") from None
+
+    def check(tickets):
+        if not tickets:
+            return UNREAD
+        row = next((t for t in tickets["tickets"] if t.get("number") == number), None)
+        return "" if row and state_of(row) == was else NEWER % name_of(left)
+    return check
+
+
 def name_of(row) -> str:
     """A ticket's key, or "#31" while it has none."""
     return row["key"] or "#%s" % row.get("number")
@@ -216,6 +238,21 @@ class Boards:
             keys |= {key for key in merged & runs.keys() if key in was_live or _seconds(runs[key]["seen"]) > _seconds(facts["generated"])}
         return {key for key in keys if key not in runs or runs[key]["state"] not in ENDED and not self._alive(runs[key])}
 
+    def _stopped(self, entry) -> tuple:
+        """Under the lock: ticket -> why its run stopped, and the same for the epics whose run through all tickets
+        stopped. Not where there is nothing left to go on with, or something goes on with it already."""
+        runs, rows = entry["runs"], (entry["board"] or EMPTY)["tickets"]
+        of_epic = {name[len("coordinator-"):]: run for name, run in runs.items() if name.startswith("coordinator-")}
+        left = {row["epic"] for row in rows if row["open"]}
+        return ({row["key"]: runs[row["key"]]["cause"] for row in rows if row["open"] and under_way(row)
+                 and runs.get(row["key"], {}).get("state") == "stopped" and (row.get("claim") or {}).get("mine")
+                 and not (row["epic"] in of_epic and self._alive(of_epic[row["epic"]]))},
+                {key: run["cause"] for key, run in of_epic.items() if run["state"] == "stopped" and key in left})
+
+    def stopped_epics(self, project) -> set:
+        with self.lock:
+            return set(self._stopped(self._entry(project))[1])
+
     def _alive(self, run) -> bool:
         return run["state"] == "running" and self.clock() - _seconds(run["seen"]) < RUN_SECONDS
 
@@ -225,7 +262,8 @@ class Boards:
         `synced` is empty if no list was ever read. `age` is in minutes, so that it does not redraw the window all
         the time. `ended`: how many changes ended before this list. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
         in-progress, to-decide, merged, blocked, needs-detail or done. `finish`: its key is in `unfinished`, see
-        `finish`. `seen`: the last sign of life of a session here that works on it, or "".
+        `finish`. `seen`: the last sign of life of a session here that works on it, or "". `stopped`: its run here
+        stopped before the merge, or that of the epic did, and `cause` says why, if that is known.
         `other` is the work without an open ticket. What goes on after its ticket closed is there too."""
         with self.lock:
             entry = self.entries.get(project)
@@ -233,6 +271,7 @@ class Boards:
                 return None
             board, offline, ended = entry["board"], entry["offline"], entry["ended"]
             seen = {key: run["seen"] for key, run in entry["runs"].items() if self._alive(run)}
+            stopped, stopped_epics = self._stopped(entry)
             changing = [{"op": job["op"], "keys": job["args"].get("keys") or [job["args"].get("key", "")]} for job in entry["queue"]]
         sessions, newest = _sessions(project, records)
         shown = board or EMPTY
@@ -254,10 +293,11 @@ class Boards:
         synced = _seconds(shown["synced"])
         return {**shown,
                 "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else group(row),
-                                 finish=row["key"] in unfinished, seen=seen.get(row["key"], ""))
+                                 finish=row["key"] in unfinished, seen=seen.get(row["key"], ""),
+                                 stopped=row["key"] in stopped and row["key"] not in unfinished, cause=stopped.get(row["key"], ""))
                             for row in shown["tickets"]],
                 "epics": [dict(e, goal_state=e.get("goal_state") or "", closable=e["stage"] == "open" and e.get("goal_state") != "invalid",
-                               active=e["active"] or e["key"] in begun)
+                               active=e["active"] or e["key"] in begun or e["key"] in stopped_epics, stopped=e["key"] in stopped_epics, cause=stopped_epics.get(e["key"], ""))
                           for e in shown["epics"]],
                 "start_next": [e for e in shown["start_next"] if e["key"] in ready],
                 "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],

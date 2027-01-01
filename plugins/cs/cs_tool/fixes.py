@@ -74,14 +74,13 @@ def _claim(project, ids, file, now):
     return chosen, known
 
 
-UNREAD = "The ticket list could not be read. Try again when it can."
 TAKEN = "These fixes are already being applied, or are no longer proposed."
 
 
 def _moved_on(fix, was, tickets) -> str:
     """What the owner reads if the fix no longer fits the ticket list, or ""."""
     if not tickets:
-        return UNREAD
+        return board_of.UNREAD
     why = _changed(fix, was, tickets)
     return why and why + " Refresh reviews it again."
 
@@ -130,7 +129,7 @@ def _by_provider(project, ids, now, boards) -> list:
         if was.get("text_sha"):
             args["seen"] = was["text_sha"]      # for an edit after the list was read
         if lists and not lists[-1]:     # each of the rest would wait as long again
-            reply = {"ok": False, "message": UNREAD}
+            reply = {"ok": False, "message": board_of.UNREAD}
         else:
             reply = boards.change(project, op, args, lambda tickets: lists.append(tickets) or _moved_on(fix, was, tickets), clicked)
 
@@ -166,11 +165,11 @@ def undo(project, ident, change):
 
     def check(tickets):
         if not tickets:
-            return UNREAD
+            return board_of.UNREAD
         now = next((board_of.state_of(t) for t in tickets["tickets"] if board_of.name_of(t) == key), None)
         if row.get("left") and now != row["left"]:
             newer.append(now)
-            return "%s has changed since, so this can no longer be undone." % key
+            return board_of.NEWER % key
         return ""
 
     reply = change(row["undo"]["op"], row["undo"]["args"], check)
@@ -266,12 +265,13 @@ def _release(entry, ids, name):
             del entry["applying"][ident]
 
 
-def start(project, facts, kind, target, board=None, finish=()):
-    """Open a session that starts a ticket, finishes a run, improves a ticket's text or talks the project through.
-    `board` is the last ticket list, which is newer than the facts; so is `finish`, the keys of the runs to finish.
+def start(project, facts, kind, target, board=None, finish=(), stopped=()):
+    """Open a session that starts a ticket, goes on with the run through an epic (`start_all`), finishes a run, improves a ticket's text or talks the project through.
+    `board` is the last ticket list, which is newer than the facts; so are `finish`, the keys of the runs to
+    finish, and `stopped`, the epics whose run stopped.
 
     Return (ok, message, the command to paste instead)."""
-    checker, values, why = judge._Check(facts), {"key": target}, ""
+    checker, values, why, template = judge._Check(facts), {"key": target}, "", facts["prompts"].get(kind)
     if kind == "start":
         row = checker.by_id.get("ticket:" + target, {})
         ready = target in [e["key"] for e in board["start_next"]] if board else checker.fits("start_ticket", "ticket:" + target)
@@ -280,6 +280,9 @@ def start(project, facts, kind, target, board=None, finish=()):
         ready = ready or bool(mine and board_of.under_way(mine) and (mine["claim"] or {}).get("mine")
                               and mine["accepted"] == "yes" and not mine["problem"])
         why = "" if ready else "This ticket cannot start now%s." % (": " + row["blocked"].rstrip(".") if row.get("blocked") else "")
+    elif kind == "start_all":
+        why, one = "" if target in stopped else "There is no stopped run of this epic.", facts["prompts"].get("start")
+        template = one + " --all" if isinstance(one, str) else ""
     elif kind == "finish":
         ok = checker.fits("finish_run", "run:" + target) or target in finish
         values["pr"], why = checker.by_id.get("run:" + target, {}).get("pr") or "", "" if ok else "There is no run to finish."
@@ -288,7 +291,7 @@ def start(project, facts, kind, target, board=None, finish=()):
         why = "" if target in known else "There is no such ticket."
     elif kind != "talk":
         why = "There is no such action."
-    prompt = "" if why else _prompt(facts["prompts"].get(kind), **values)
+    prompt = "" if why else _prompt(template, **values)
     return _open(project, (kind, target), prompt) if prompt else (False, why or NO_COMMAND, "")
 
 

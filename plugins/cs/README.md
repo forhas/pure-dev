@@ -106,7 +106,7 @@ From the top, and only what is not empty:
 | **Where we stand** | Each epic: its goal, how much is done, what runs and what is in the way. Select an epic to see it whole, and to close it |
 | **Other work** | Work without an open ticket, with its state and next step. It is followed until it is finished, also after its ticket closed; no ticket is needed |
 | **Start next** | Tickets that can start, best first, each with the reason. **Start** |
-| **In progress** | The session and the pull request. **Open session**, or **Finish it**. A session that `cs` does not list, such as a background one, shows with its last sign of life |
+| **In progress** | The session and the pull request. **Open session**, or **Finish it**. A session that `cs` does not list, such as a background one, shows with its last sign of life. A run that stopped says why, and **Go on** takes it up again |
 | **To decide** | **Accept**, **Into an epic…** or **Drop** |
 | **Merged, not delivered** | Tick what a release contains, then **Mark delivered…**. Only in projects that deliver |
 | **Blocked and on hold**, **Needs detail**, **Done** | What each waits for, or which questions are open |
@@ -136,6 +136,8 @@ history. `Esc` goes back to the Board.
   same for any other open text.
 - An epic shows its goal, its "Done when" list and its tickets in order; move them up or down. **Mark as met** is for a condition outside the
   tickets. **Close epic** lists the tickets that are still open and asks what happens to them.
+  **Undo** opens it again and puts each of them back in its place, and names any that somebody changed since.
+- When a run through all tickets of an epic (`/notion-dev:work <epic> --all`) stopped, the epic says why, with **Go on**.
 - **Open on GitHub** opens the issue.
 
 **New ticket** (`T`) takes a title and, if you like, a text and a type. It goes to To decide, without Claude, and nothing starts until you accept it.

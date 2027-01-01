@@ -610,6 +610,13 @@ class StartTest(FixesCase):
         self.assertTrue(fixes.start(self.root, self.found, "finish", "SHOP-20", None, {"SHOP-20"})[0])
         self.assertEqual(self.opened, ["/notion-dev:work SHOP-20"])
 
+    def test_a_stopped_run_of_an_epic_goes_on(self):
+        self.assertFalse(fixes.start(self.root, self.found, "start_all", "SHOP-40")[0])
+        self.assertTrue(fixes.start(self.root, self.found, "start_all", "SHOP-40", stopped={"SHOP-40"})[0])
+        self.assertEqual(self.opened, ["/notion-dev:work SHOP-40 --all"])
+        found = dict(self.found, prompts={})
+        self.assertEqual(fixes.start(self.root, found, "start_all", "SHOP-12", stopped={"SHOP-12"})[:2], (False, fixes.NO_COMMAND))
+
     def test_a_provider_that_wants_the_pull_request_gets_it(self):
         found = dict(self.found, prompts=dict(self.found["prompts"], finish="/other:finish {pr}"))
         self.start("finish", "SHOP-51", found)
