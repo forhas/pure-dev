@@ -208,6 +208,8 @@ class Server:
                 store.add_note(self._text(body, required=True), due=due, project=project)
         elif action in ("look", "review"):
             self.pages.look(self._project(body), lambda: self.states, asked=action == "review")
+        elif action == "tickets":       # the page asks often while it is visible: no mail, no review
+            self.pages.boards.look(self._project(body))
         elif action == "ticket":
             project, op = self._project(body), self._text(body, "op", required=True)
             return self.pages.boards.change(project, op, board.checked(op, body.get("args"), self.pages.boards.last(project)))
@@ -294,20 +296,22 @@ class Server:
                 raise BadRequest("no such draft")
             return {"ok": True, "message": "", **{k: item[k] for k in ("text", "link", "subject", "people", "time")}}
         if action == "apply":
-            ok, message = fixes.apply(project, self._ids(body, records=False), found, self.clock(), self.pages.boards)
-            result = {"ok": ok, "message": message}
+            ids, now = self._ids(body, records=False), self.clock()
+            ok, message = fixes.apply(project, ids, found, now, self.pages.boards)
+            result = {"ok": ok, "message": message, "undo": fixes.undone(project, ids, now)}
         else:
             if action == "write":
                 ok, message, command = fixes.write(project, found, text)
             else:
                 ok, message, command = fixes.start(project, found, self._text(body, "kind", required=True),
-                                                   self._text(body, "target"), self.pages.boards.last(project))
+                                                   self._text(body, "target"), self.pages.boards.last(project),
+                                                   self.pages.boards.finish(project, found))
             result = {"ok": ok, "message": message, "command": command}
         self.wake.set()
         return result
 
     def _change(self, project):
-        return lambda op, args: self.pages.boards.change(project, op, args)
+        return lambda op, args, check: self.pages.boards.change(project, op, args, check)
 
     @staticmethod
     def _ids(body, records=True):

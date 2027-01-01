@@ -52,7 +52,7 @@ def apply(project, ids, facts, now, boards=None):
     rest = [i for i in ids if i not in at_once]
     outcomes = [_by_session(project, rest, facts, now)] if rest or not at_once else []
     outcomes += _by_provider(project, at_once, now, boards) if at_once else []
-    return all(ok for ok, _ in outcomes), " ".join(message for _, message in outcomes)
+    return all(ok for ok, _ in outcomes), " ".join(dict.fromkeys(message for _, message in outcomes))
 
 
 def _claim(project, ids, file, now):
@@ -74,13 +74,14 @@ def _claim(project, ids, file, now):
     return chosen, known
 
 
+UNREAD = "The ticket list could not be read. Try again when it can."
 TAKEN = "These fixes are already being applied, or are no longer proposed."
 
 
 def _moved_on(fix, was, tickets) -> str:
     """What the owner reads if the fix no longer fits the ticket list, or ""."""
     if not tickets:
-        return "The ticket list could not be read. Try again when it can."
+        return UNREAD
     why = _changed(fix, was, tickets)
     return why and why + " Refresh reviews it again."
 
@@ -122,18 +123,22 @@ def _by_provider(project, ids, now, boards) -> list:
     clicked = boards.clock()
     chosen, known = _claim(project, ids, "", now)
     based = review.load(project)["based"]
-    outcomes, began = [] if chosen else [(False, TAKEN)], time.monotonic()
+    outcomes, began, lists = [] if chosen else [(False, TAKEN)], time.monotonic(), []
     for fix in chosen:
         was = based.get(fix["id"], {})
         op, args = AT_ONCE[fix["kind"]](fix["args"])
         if was.get("text_sha"):
             args["seen"] = was["text_sha"]      # for an edit after the list was read
-        reply = boards.change(project, op, args, lambda tickets: _moved_on(fix, was, tickets), clicked)
+        if lists and not lists[-1]:     # each of the rest would wait as long again
+            reply = {"ok": False, "message": UNREAD}
+        else:
+            reply = boards.change(project, op, args, lambda tickets: lists.append(tickets) or _moved_on(fix, was, tickets), clicked)
 
         def end(entry):
             entry["applying"].pop(fix["id"], None)
             if reply["ok"]:
-                entry["done"][fix["id"]] = {"text": review._fix_text(fix, known), "undo": reply["undo"],
+                left = next((board_of.state_of(t) for t in reply["tickets"] if board_of.name_of(t) == fix["args"]["key"]), None)
+                entry["done"][fix["id"]] = {"text": review._fix_text(fix, known), "undo": reply["undo"], "left": left,
                                             "at": now + time.monotonic() - began}
             else:
                 entry["failed"][fix["id"]] = {"unsure": reply["message"]} if reply.get("unsure") else reply["message"]
@@ -143,14 +148,34 @@ def _by_provider(project, ids, now, boards) -> list:
     return outcomes
 
 
+def undone(project, ids, since) -> list:
+    """Those of the fixes that were applied since then and can be undone."""
+    done = review.load(project)["done"]
+    return [i for i in ids if i in done and done[i]["undo"] and done[i]["at"] >= since]
+
+
 def undo(project, ident, change):
-    """Take back a fix that was applied at once. It is proposed again until the next review."""
+    """Take back a fix that was applied at once, if its ticket is still as the fix left it. It is proposed again
+    until the next review."""
     row = review.load(project)["done"].get(ident)
     if not row or not row["undo"]:
         return False, "This cannot be undone here."
-    reply = change(row["undo"]["op"], row["undo"]["args"])
+    key, newer = row["undo"]["args"].get("key"), []
+
+    def check(tickets):
+        if not tickets:
+            return UNREAD
+        now = next((board_of.state_of(t) for t in tickets["tickets"] if board_of.name_of(t) == key), None)
+        if row.get("left") and now != row["left"]:
+            newer.append(now)
+            return "%s has changed since, so this can no longer be undone." % key
+        return ""
+
+    reply = change(row["undo"]["op"], row["undo"]["args"], check)
     if reply["ok"]:
         review.change(project, lambda e: e["done"].pop(ident, None))
+    elif newer:
+        review.change(project, lambda e: ident in e["done"] and e["done"][ident].update(undo=None))
     return reply["ok"], reply["message"]
 
 
@@ -239,9 +264,9 @@ def _release(entry, ids, name):
             del entry["applying"][ident]
 
 
-def start(project, facts, kind, target, board=None):
+def start(project, facts, kind, target, board=None, finish=()):
     """Open a session that starts a ticket, finishes a run, improves a ticket's text or talks the project through.
-    `board` is the last ticket list, which is newer than the facts.
+    `board` is the last ticket list, which is newer than the facts; so is `finish`, the keys of the runs to finish.
 
     Return (ok, message, the command to paste instead)."""
     checker, values, why = judge._Check(facts), {"key": target}, ""
@@ -254,8 +279,8 @@ def start(project, facts, kind, target, board=None):
                               and mine["accepted"] == "yes" and not mine["problem"])
         why = "" if ready else "This ticket cannot start now%s." % (": " + row["blocked"].rstrip(".") if row.get("blocked") else "")
     elif kind == "finish":
-        ok = checker.fits("finish_run", "run:" + target)
-        values["pr"], why = checker.by_id["run:" + target].get("pr") if ok else "", "" if ok else "There is no run to finish."
+        ok = checker.fits("finish_run", "run:" + target) or target in finish
+        values["pr"], why = checker.by_id.get("run:" + target, {}).get("pr") or "", "" if ok else "There is no run to finish."
     elif kind == "improve":
         known = [board_of.name_of(t) for t in board["tickets"]] if board else [r["key"] for r in facts["tickets"] + facts["epics"]]
         why = "" if target in known else "There is no such ticket."

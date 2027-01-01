@@ -177,7 +177,10 @@ class AtOnceTest(FixesCase):
             return answer(False, why) if why else (change or self.change)(op, args)
         return mock.Mock(change=run, clock=lambda: 0)
 
-    def change(self, op, args):
+    def change(self, op, args, check=None):
+        why = check(self.board) if check else ""
+        if why:
+            return answer(False, why)
         self.asked.append((op, args, {f["id"]: f["state"] for f in self.present()["fixes"]}))
         return self.reply
 
@@ -213,6 +216,31 @@ class AtOnceTest(FixesCase):
         self.apply(self.close)
         self.assertEqual((self.asked[-1][:2], self.present()["applied"][0]["undo"]), (("close_epic", {"key": "SHOP-12"}), False))
         self.assertFalse(fixes.undo(self.root, self.close, self.change)[0])
+
+    def test_undo_takes_nothing_newer_back(self):
+        self.row("SHOP-20").update(stage="dropped", open=False)
+        self.reply = answer(True, "SHOP-20 is dropped.", [dict(self.row("SHOP-20"))], undo=self.back)
+        good, board = json.dumps(self.board), self.board
+        before = json.loads(good)
+        next(t for t in before["tickets"] if t["key"] == "SHOP-20").update(stage="can-start", open=True)
+        self.board = before
+        self.apply(self.drop)
+        self.board = board
+        self.row("SHOP-20").update(updated="2099-01-01T00:00:00Z")      # a time alone is no change
+        self.board, offline = None, self.board
+        ok, message = fixes.undo(self.root, self.drop, self.change)
+        self.assertEqual((ok, self.present()["applied"][0]["undo"]), (False, True))
+        self.assertIn("could not be read", message)
+        self.board = offline
+        self.assertTrue(fixes.undo(self.root, self.drop, self.change)[0])
+        self.board = before
+        self.apply(self.drop)
+        self.board = json.loads(good)
+        self.row("SHOP-20").update(stage="in-progress", open=True)
+        n = len(self.asked)
+        ok, message = fixes.undo(self.root, self.drop, self.change)
+        self.assertEqual((ok, message, len(self.asked)), (False, "SHOP-20 has changed since, so this can no longer be undone.", n))
+        self.assertFalse(self.present()["applied"][0]["undo"])
 
     def test_a_refusal_shows_its_sentence_and_the_fix_stays(self):
         self.reply = answer(False, "SHOP-20 is merged already, so it cannot be dropped.")
@@ -432,6 +460,15 @@ class RealBoardsTest(AtOnceTest):
         self.until(lambda: not boards.entries[self.root]["looking"])
         self.assertEqual(self.tickets.count("list"), 3)     # before each of them, and one after the last
 
+    def test_a_list_that_cannot_be_read_is_waited_for_once(self):
+        boards = self.boards()
+        self.tickets.on["list"] = lambda _: (None, "timed out after 90 s")
+        ok, message = fixes.apply(self.root, [self.drop, self.close], self.found, NOW + 5, boards)
+        self.until(lambda: not boards.entries[self.root]["looking"])
+        self.assertEqual((ok, self.asked, self.tickets.count("list")), (False, [], 2))     # before the first, and one after it
+        self.assertEqual(message.count("could not be read"), 1)
+        self.assertEqual({i: self.fixes()[i][0] for i in (self.drop, self.close)}, {self.drop: "failed", self.close: "failed"})
+
     def test_an_earlier_change_in_the_queue_counts(self):
         boards, begun = self.boards(), threading.Event()
 
@@ -528,6 +565,10 @@ class StartTest(FixesCase):
             found = dict(self.found, prompts=dict(self.found["prompts"], start=prompt))
             self.assertFalse(self.start("start", "SHOP-20", found)[0])
         self.assertEqual(self.opened, [])
+
+    def test_a_run_that_stopped_since_the_facts_can_be_finished(self):
+        self.assertTrue(fixes.start(self.root, self.found, "finish", "SHOP-20", None, {"SHOP-20"})[0])
+        self.assertEqual(self.opened, ["/notion-dev:work SHOP-20"])
 
     def test_a_provider_that_wants_the_pull_request_gets_it(self):
         found = dict(self.found, prompts=dict(self.found["prompts"], finish="/other:finish {pr}"))

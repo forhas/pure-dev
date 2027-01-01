@@ -162,7 +162,7 @@ out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args.key]);
         now = time.time()
         review.run(self.project, found, now, ask=self.reply, carry_text=lambda *_: [])
         boards = board.Boards(lambda: None, time.time)
-        change = lambda op, args: boards.change(self.project, op, args)
+        change = lambda op, args, check=None: boards.change(self.project, op, args, check)
         seen = boards.text(self.project, "SHOP-44")["tickets"][0]["text_sha"]
         self.assertTrue(change("accept", {"key": "SHOP-44", "seen": seen})["ok"])     # only an accepted one can be taken again
         [fix] = review.load(self.project)["review"]["fixes"]

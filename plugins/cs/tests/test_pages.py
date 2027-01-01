@@ -237,6 +237,28 @@ class BoardActionTest(PagesCase):
         self.look()
         self.assertIn("it is broken", self.wait(lambda p: p["warnings"])["warnings"][0])
 
+    def test_looking_at_the_tickets_reads_nothing_else(self):
+        self.assertEqual(self.post("tickets"), (200, {"ok": True, "message": ""}))
+        self.look()
+        before, asked = self.collected(), list(self.asked)
+        for _ in range(3):      # two windows, and one that asks often
+            self.now += 20
+            self.post("tickets")
+        self.now += 20
+        self.post("tickets")
+        self.board(lambda b: not self.srv.pages.boards.entries[self.root]["looking"])
+        self.assertEqual((self.tickets.count("list"), self.collected(), self.asked), (2, before, asked))
+
+    def test_a_run_that_stopped_after_the_merge_shows_with_the_next_list(self):
+        self.look()
+        runs = Path(self.root) / ".claude" / "notion-dev" / "runs"
+        runs.mkdir(parents=True)
+        self.now += 60
+        (runs / "SHOP-31.json").write_text(json.dumps({"state": "stopped", "heartbeat": "2099-01-01T00:00:00Z"}), encoding="utf-8")
+        self.post("tickets")
+        self.board(lambda b: any(t["key"] == "SHOP-31" and t["finish"] for t in b["tickets"]))
+        self.assertTrue(self.post("start", kind="finish", target="SHOP-31")[1]["ok"])
+
     def test_a_change_blocks_nothing_and_is_seen_at_once(self):
         self.look()
         self.go.clear()
@@ -256,7 +278,7 @@ class BoardActionTest(PagesCase):
     def test_a_ticket_fix_is_applied_and_undone(self):
         self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
         [one] = self.look()["fixes"]
-        self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+        self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped.", "undo": [one["id"]]})
         page = self.wait(lambda p: p["applied"])
         self.assertEqual((page["fixes"], page["applied"][0]["undo"]), ([], True))
         self.assertTrue(self.post("undo_fix", id=one["id"])[1]["ok"])
@@ -272,7 +294,7 @@ class BoardActionTest(PagesCase):
         with mock.patch.object(facts, "collect", lambda *args: (begun.set(), go.wait(60), real(*args))[2]):
             self.post("look")
             self.assertTrue(begun.wait(10))
-            self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+            self.assertEqual(self.post("apply", ids=[one["id"]])[1]["message"], "SHOP-20 is dropped.")
             self.assertEqual(self.srv.pages.entries[self.root]["state"], "collecting")
             go.set()
             self.wait()
@@ -287,7 +309,7 @@ class BoardActionTest(PagesCase):
         self.assertEqual((page["changes"], [f["id"] for f in page["fixes"]]), (0, [one["id"]]))
         [told] = [w for w in page["warnings"] if "Refresh" in w]
         self.assertIn("tickets, epics, runs, pull requests", told)
-        self.assertEqual(self.post("apply", ids=[one["id"]])[1], {"ok": True, "message": "SHOP-20 is dropped."})
+        self.assertEqual(self.post("apply", ids=[one["id"]])[1]["message"], "SHOP-20 is dropped.")
         self.assertFalse(opener.new_terminal.called)
 
     def test_a_ticket_begun_since_the_review_is_not_dropped(self):
@@ -309,6 +331,19 @@ class BoardActionTest(PagesCase):
             if says:
                 self.assertIn("pull requests", told(page)[0])
                 self.assertNotIn("finished", told(page)[0])
+        self.now += 61
+        self.post("refresh")        # no review, and it can all be read again
+        self.wait(lambda p: not any("did not see" in w for w in p["warnings"]))
+
+    def test_what_a_review_missed_says_why(self):
+        real = facts.collect
+        missed = lambda page: [w for w in page["warnings"] if "did not see" in w]
+        for warnings, hint in (([], True), (["The tickets could not be read from GitHub (x)."], False)):
+            with mock.patch.object(facts, "collect", lambda *args: dict(real(*args), unread=["done"], warnings=warnings)):
+                self.post("review")
+                page = self.wait(lambda p: missed(p) and p["warnings"][:len(warnings)] == warnings)
+            self.assertIn("finished work", missed(page)[0])
+            self.assertEqual("git fetch" in missed(page)[0], hint)
 
     def test_a_fix_that_ended_during_the_collection_is_not_proposed_again(self):
         self.reply = reply(matter(members="ab"), fixes=[fix("set_ticket_status", key="SHOP-20", status="dropped")])
