@@ -50,7 +50,8 @@ Tickets were in Notion then. See [Moving from Notion](#moving-from-notion), or
 **What a run does.** It claims the ticket, works in a worktree beside your checkout, runs your checks, opens a
 pull request, waits for the review, merges, closes the ticket and records. With `--all` every ticket gets its
 own background sessions and each outcome is checked before the next one starts; watch one with
-`claude attach <id>`. `--all --parallel` also runs tickets together that share no files. You can close the terminal: the
+`claude attach <id>`. To run unattended, `--all` needs Claude Code's permission mode `auto` or `bypassPermissions`: in every other mode it
+stops at the first question, also because Claude asks before it writes files under `.claude/`. `--all --parallel` also runs tickets together that share no files. You can close the terminal: the
 same command goes on later.
 
 **What it asks.** `work <key>`, typed by you, asks once before it starts a ticket that is blocked, on hold or not

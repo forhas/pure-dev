@@ -32,6 +32,9 @@ Tickets are issues in the project's GitHub repository. Notion is gone.
 - **One session per ticket, on all machines.** The claim is on GitHub. A second machine says where the ticket runs and can take it over.
 - **Commits that were not pushed are named before the work**, not after the merge: setup offers to push its settings, and an unattended run
   stops before it claims. Setup also checks that git itself reaches GitHub, and proposes the check that the README or `tests/` shows.
+- **`work <epic> --all`**: its sessions may write their run files in the main checkout, so a ticket gets past its build; a session that ended
+  with a question is no longer taken for a permission prompt; a session that stays blocked ends the run with the line to attach to it; and
+  the last message is short. The merge gate does not stop over the footer that Claude Code puts below a pull request.
 - The wait for Codex ends with its answer, also when it comes as an edit, and no longer with its "Running" comment.
 - Follow-ups that the goal does not need wait under To decide instead of growing the epic.
 

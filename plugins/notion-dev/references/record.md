@@ -215,7 +215,7 @@ once its marker is `complete`, offer the facts handed off for a reason other tha
 or this ticket's own epic through `/notion-dev:new-info --offer`, `evidence` as `--source`
 (`references/offer.md`).
 
-**The last message of an interactive run.** An open question comes first with its reason, in two or three
+**The last message of a run**, attended or not. An open question comes first with its reason, in two or three
 short sentences; else the outcome does. Then only what the owner must know or do. Leave out an all-`0`
 `CLOSEOUT:` block, `NEW-INFO: none` and refused commands that cost nothing: the result file has the counts.
 

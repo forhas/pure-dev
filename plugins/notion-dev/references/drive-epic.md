@@ -318,11 +318,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" finish --state "$STATE" -
 ```
 
 It removes every retired session except a build session still held for §6c, and releases the
-coordinator's marker. Report: each ticket
-with its PR and verdict; each skipped ticket with its `why`; every open item and what was done with it; facts asked and the
-answers; every session id (`claude --resume <session>` reopens one); the stop cause, if any, and
-`/notion-dev:work <epic-id> --all`, which resumes a stopped run from its state. Then run the
-workspace pass of `notion-dev:session-closeout` over that report before sending it. Last, write
+coordinator's marker. Then run the workspace pass of `notion-dev:session-closeout`, and write
 the run's own result per `${CLAUDE_PLUGIN_ROOT}/references/result.md` (`command` `work`, `phase` `none`,
 `outcome` `epic-complete`, `stopped` or `blocked`) with
-`workflow.py result-write --project . --from -` (JSON on stdin).
+`workflow.py result-write --project . --from -` (JSON on stdin): the open items, the facts asked and the
+closeout's counts belong there. Verdicts and session ids are in the run's state.
+
+**The last message: at most 80 words**, in plain sentences. What is done (tickets with their PRs), why it
+stopped, and the one thing to do now, with its command: what the owner has to decide, else
+`/notion-dev:work <epic-id> --all`, which goes on with a stopped run. A passed-over ticket counts only when it
+waits for the owner. No `CLOSEOUT:` block, session ids, verdicts, file names of results or refused shell commands.
