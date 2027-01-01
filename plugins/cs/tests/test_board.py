@@ -1,13 +1,16 @@
 import copy
+import importlib.util
 import json
+import shutil
 import sys
 import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import board, card, issues, store
+from cs_tool import board, card, issues, projects, store
 from tests.base import ROOT
 from tests.test_card import RepoCase, git
 
@@ -95,6 +98,19 @@ class ListTest(BoardCase):
         self.now += 60
         self.look()
         self.assertEqual(self.provider_.count("list"), 2)
+
+    def test_a_look_while_one_runs_asks_for_nothing_more(self):
+        go, begun = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+        self.provider_.on["list"] = lambda _: (begun.set(), go.wait(20), (None, "timed out"))[2]
+        self.boards.look(self.root)
+        self.assertTrue(begun.wait(20))
+        for _ in range(3):
+            self.now += 61
+            self.boards.look(self.root)
+        go.set()
+        self.settle()
+        self.assertEqual(self.provider_.count("list"), 1)
 
     def test_another_shape_is_a_warning_and_the_last_list_stays(self):
         self.look()
@@ -321,6 +337,78 @@ class ViewTest(BoardCase):
         self.assertEqual([m["id"] for m in self.view(given)["other"]], ["m3", "m4"])
         self.assertEqual(set(self.view(given)["other"][0]), {"id", "title", "state", "move", "person", "next"})
         self.assertEqual([m["id"] for m in self.view(given[:3])["other"]], ["m3"])
+
+    def matter(self, ident, key="", move="you", text="Ask Dana", members=()):
+        return {"id": ident, "title": ident, "key": key, "state": "s", "move": move, "person": "",
+                "next": {"text": text, "kind": "none", "target": ""}, "members": [{"id": m} for m in members], "evidence": []}
+
+    def others(self, *given):
+        return [m["id"] for m in self.view(given)["other"]]
+
+    def test_work_goes_on_after_its_ticket_closed(self):
+        rows = self.provider_.board["tickets"]
+        rows += [ticket("SHOP-54", key="SHOP-70", number=70, stage="dropped"), ticket("SHOP-55", key="SHOP-71", number=71, stage="done", open=False)]
+        self.look()
+        closed = [self.matter(k, k) for k in ("SHOP-54", "SHOP-70", "SHOP-71")]
+        self.assertEqual(self.others(*closed, self.matter("merged", "SHOP-31"), self.matter("open", "SHOP-55")), ["SHOP-54", "SHOP-70", "SHOP-71"])
+        self.assertEqual(self.others(self.matter("put off", "SHOP-54", move="parked"), self.matter("nothing", "SHOP-54", text="")), ["put off"])
+
+    def test_a_session_of_an_open_ticket_is_no_other_work(self):
+        """Before the first review, each session is a matter of its own."""
+        for sid, key in (("a", "SHOP-20"), ("b", "SHOP-54"), ("c", "UTF-8")):
+            self.add(sid, cwd=self.root, refs=[key])
+        self.look()
+        alone = [self.matter("rec:" + sid, members=[sid]) for sid in "abc"]
+        self.assertEqual(self.others(*alone, self.matter("m1", members=["a"])), ["rec:b", "rec:c", "m1"])
+
+    def test_what_has_a_tickets_key_waits_for_the_first_list(self):
+        self.provider_.on["list"] = lambda _: answer(False, "No network.")
+        self.look()
+        self.assertEqual(self.others(self.matter("m1", "SHOP-20"), self.matter("m2", "#193"), self.matter("m3")), ["m2", "m3"])
+
+    def runs(self, **marks):
+        folder = Path(self.root) / ".claude" / "notion-dev" / "runs"
+        shutil.rmtree(folder, True)
+        folder.mkdir(parents=True)
+        for name, (state, age) in marks.items():
+            (folder / (name.replace("_", "-") + ".json")).write_text(json.dumps({"state": state, "heartbeat": projects._iso(self.now - age)}), encoding="utf-8")
+        self.now += 60
+        self.look()
+        return folder
+
+    def test_a_run_shows_its_last_sign_of_life(self):
+        folder = self.runs(SHOP_44=("running", 120), SHOP_20=("running", 7200), SHOP_51=("stopped", 5))
+        (folder / "SHOP-13.json").write_text("{half", encoding="utf-8")
+        self.assertEqual({t["key"]: t["seen"] for t in self.view()["tickets"] if t["seen"]}, {"SHOP-44": projects._iso(self.now - 180)})
+
+    def test_a_run_that_stopped_after_the_merge_is_known_before_the_facts(self):
+        found = {"generated": projects._iso(self.now - 600), "runs": []}
+        finish = lambda: self.boards.finish(self.root, found)
+        self.runs(SHOP_31=("stopped", 5), SHOP_44=("stopped", 5))
+        self.assertEqual(finish(), {"SHOP-31"})             # SHOP-44 is not merged
+        self.assertEqual(self.boards.finish(self.root, None), set())
+        for age, state in ((900, "stopped"), (5, "running"), (5, "complete"), (5, "dismissed")):        # 900: the facts know it
+            self.runs(SHOP_31=(state, age))
+            self.assertEqual(finish(), set(), (age, state))
+        self.runs(SHOP_31=("stopped", 5), coordinator_SHOP_40=("running", 5))      # the run of the epic goes on with it
+        self.assertEqual(finish(), set())
+        found["runs"] = [{"key": "SHOP-31", "pr_merged": True, "clearable": False, "live": False}]
+        self.runs()
+        self.assertEqual(finish(), {"SHOP-31"})
+        self.runs(SHOP_31=("complete", 5))                  # recorded since
+        self.assertEqual(finish(), set())
+
+    def test_the_marks_are_read_as_notion_dev_reads_them(self):
+        with mock.patch.object(sys, "path", [str(ROOT.parent / "notion-dev" / "scripts"), *sys.path]), \
+                mock.patch.dict(sys.modules, {"card": None}):
+            spec = importlib.util.spec_from_file_location("nd_card", ROOT.parent / "notion-dev" / "scripts" / "card.py")
+            theirs = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(theirs)
+        self.assertEqual(board.RUN_SECONDS, theirs.LIVE_MINUTES * 60)
+        self.runs(SHOP_44=("running", 100), SHOP_20=("running", 7300), SHOP_31=("stopped", 5))
+        now = datetime.fromtimestamp(self.now, timezone.utc)
+        live = {i["ticket"] for i in theirs.inflight(self.root, now)["items"] if i["kind"] == "ticket-run" and not i["resume"]}
+        self.assertEqual(live, {t["key"] for t in self.view()["tickets"] if t["seen"]})
 
     def test_sessions_of_a_ticket(self):
         other = self.repo("other")

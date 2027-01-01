@@ -2,7 +2,7 @@
 import threading
 import time
 
-from cs_tool import board, card, facts, fixes, issues, judge, projects, review, store
+from cs_tool import board, card, facts, fixes, issues, projects, review, store
 
 COLLECT_SECONDS = 60    # window focus and repeated looks collect at most this often per project
 WAIT_SECONDS = 100      # for a collect that a click needs
@@ -94,20 +94,21 @@ class Pages:
             fixes.results(project, now)
             stored = review.load(project)
         page = review.present(stored, found, records, states, now=now)
-        unfinished = {r["key"] for r in found["runs"] if judge.unfinished(r)} if found else ()
         closed = [line["text"] for s in card.cs_sections(project, entry["since"], records) if s["title"] == "Closed topics"
                   for line in s["lines"]]
         page.update(
             state=entry["state"], reviewed=projects._iso(stored["at"]) if stored["review"] else "", cost=stored["cost"],
             changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [self.boards.warning(project), stored["problem"]])),
-            board=self.boards.view(project, records, page["matters"], unfinished), tickets_synced=found["tickets_synced"] if found else "",
+            board=self.boards.view(project, records, page["matters"], self.boards.finish(project, found)), tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
             talk=bool(found and found["prompts"].get("talk")), hint=self.boards.hint(project))
         stops = [name for name in (found or {}).get("unread") or [] if name in facts.STOPS]
         if stops:
             page["warnings"].append("No review starts by itself while this cannot be read: %s. Refresh still starts one." % facts.names(stops))
         cut = (stored["review"] or {}).get("cut") or {"notes": [], "sources": []}
-        page["warnings"] += cut["notes"]
+        # What the review missed is said until it can be read again.
+        missed = [name for name in cut.get("unread") or [] if name in ((found or {}).get("unread") or [])]
+        page["warnings"] += ([facts.missed(missed, found["warnings"])] if missed else []) + cut["notes"][bool(cut.get("unread")):]
         page["with"] = [s for s in dict.fromkeys(i["source"] for i in found["items"]) if s not in cut["sources"]] if found else []
         return page
 

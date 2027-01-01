@@ -14,8 +14,10 @@ from cs_tool import card, issues, judge, projects
 LOOK_SECONDS = 60       # looks of the owner ask for the list at most this often
 LIST_SECONDS, TEXT_SECONDS = 90, 60
 CHANGE_SECONDS = 300    # a delivery of many tickets is one change
+RUN_SECONDS = 7200      # without a sign of life for so long, a run counts as ended (notion-dev's LIVE_MINUTES)
 CHANGES = ("create", "edit", "accept", "move", "close_epic", "hold", "resume", "block", "unblock", "order", "note", "deliver")
 KEY = re.compile(r"(?<![A-Z0-9])[A-Z][A-Z0-9]{1,9}-[0-9]+")
+ENDED = ("complete", "dismissed")       # states of a run
 OLDER = ("This project's tickets show here once notion-dev 5 is set up in it (/notion-dev:setup). "
          "The rest works as before.")
 EMPTY = {"version": 2, "repo": "", "synced": "", "owner": "", "delivers": False, "tickets": [], "epics": [],
@@ -28,6 +30,11 @@ EPIC = {"key": str, "title": str, "goal": str, "done_when": list, "order": list,
         "url": str, "stage": str}
 ROWS = {"tickets": TICKET, "epics": EPIC, "start_next": {"key": str, "reason": str},
         "nudges": {"kind": str, "key": str, "text": str, "since": str}}
+
+
+def state_of(row) -> dict:
+    """A ticket without its times, which GitHub also moves by itself."""
+    return {**{k: row[k] for k in TICKET if k not in ("last_activity", "created", "updated", "closed")}, "under_way": under_way(row)}
 
 
 def name_of(row) -> str:
@@ -54,6 +61,7 @@ class Boards:
             "older": False,         # its provider prints facts, but has no such command: notion-dev 4
             "board": None, "offline": "", "warning": "", "at": None, "looking": False, "again": False,
             "ended": 0,             # changes that ended
+            "runs": {},             # notion-dev's marks of its runs here, read with the list
             "read": (0, 0),         # when the reading of `board` began, and `ended` then
             "queue": []})           # changes under way: one at a time, in the order of the clicks
 
@@ -62,7 +70,7 @@ class Boards:
     def look(self, project):
         with self.lock:
             entry = self._entry(project)
-            if entry["at"] is None or self.clock() - entry["at"] >= LOOK_SECONDS:
+            if not entry["looking"] and (entry["at"] is None or self.clock() - entry["at"] >= LOOK_SECONDS):
                 self._refresh(project, entry)
 
     def _refresh(self, project, entry):
@@ -80,9 +88,10 @@ class Boards:
                 with self.lock:
                     entry["again"], entry["at"], ended = False, self.clock(), entry["ended"]
                 reply, problem = _ask(project, "list", {}, LIST_SECONDS)
+                runs = card.runs(project)
                 older = not (reply or problem) and card.has_provider(project) and bool(card.command(project, "facts")[0])
                 with self.lock:
-                    entry["older"] = older
+                    entry.update(older=older, runs=runs)
                     if entry["ended"] == ended:
                         self._take(entry, reply, problem)
                         if reply and reply["ok"]:
@@ -189,29 +198,59 @@ class Boards:
         with self.lock:
             return OLDER if project in self.entries and self.entries[project]["older"] else ""
 
+    def finish(self, project, facts) -> set:
+        """The keys of the runs that stopped after the merge, before they recorded it. `facts` of the project may be
+        old: what happened to a run since is known from its mark and the list."""
+        if not facts:
+            return set()
+        with self.lock:
+            entry = self._entry(project)
+            runs, tickets = entry["runs"], (entry["board"] or EMPTY)["tickets"]
+        keys = {r["key"] for r in facts["runs"] if judge.unfinished(r)}
+        if not any(name.startswith("coordinator-") and run["state"] not in ENDED for name, run in runs.items()):
+            merged = {row["key"] for row in tickets if not row["open"] and row["stage"] != "dropped"}
+            was_live = {r["key"] for r in facts["runs"] if r["live"]}
+            keys |= {key for key in merged & runs.keys() if key in was_live or _seconds(runs[key]["seen"]) > _seconds(facts["generated"])}
+        return {key for key in keys if key not in runs or runs[key]["state"] not in ENDED and not self._alive(runs[key])}
+
+    def _alive(self, run) -> bool:
+        return run["state"] == "running" and self.clock() - _seconds(run["seen"]) < RUN_SECONDS
+
     def view(self, project, records, matters=(), unfinished=()):
         """The Board as the window shows it, or None: this project has none, or its first list is still being read.
 
         `synced` is empty if no list was ever read. `age` is in minutes, so that it does not redraw the window all
         the time. `ended`: how many changes ended before this list. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
-        in-progress, to-decide, merged, blocked, needs-detail or done. `finish`: its key is in `unfinished`, the
-        runs that stopped after the merge, before they recorded it."""
+        in-progress, to-decide, merged, blocked, needs-detail or done. `finish`: its key is in `unfinished`, see
+        `finish`. `seen`: the last sign of life of a session here that works on it, or "".
+        `other` is the work without an open ticket. What goes on after its ticket closed is there too."""
         with self.lock:
             entry = self.entries.get(project)
             if not entry or not entry["known"]:
                 return None
             board, offline, ended = entry["board"], entry["offline"], entry["ended"]
+            seen = {key: run["seen"] for key, run in entry["runs"].items() if self._alive(run)}
             changing = [{"op": job["op"], "keys": job["args"].get("keys") or [job["args"].get("key", "")]} for job in entry["queue"]]
         sessions, newest = _sessions(project, records)
         shown = board or EMPTY
-        names = {name_of(row) for row in shown["tickets"]}
         starts = {e["key"] for e in shown["start_next"]}
+        ended_ones = {name_of(row) for row in shown["tickets"] if _group(row, starts) == "done"}
+        names = {name_of(row) for row in shown["tickets"]} - ended_ones
+        under = {ident: key for key in [*ended_ones, *names] for ident in sessions.get(key, [])}     # an open one counts more
+
+        def elsewhere(m):
+            """Whether the Board does not show this matter with a ticket."""
+            alone = m["id"].startswith("rec:")      # not reviewed: one session or note
+            key = under.get(m["id"][len("rec:"):], "") if alone else m["key"]
+            if m["id"] == judge.UNSORTED or key in names or not shown["synced"] and KEY.fullmatch(key):
+                return False
+            return key not in ended_ones or bool(m["next"]["text"]) and not (alone and m["move"] == "parked")
         ready = {row["key"] for row in shown["tickets"] if _group(row, starts) == "start-next"}
         begun = {row["epic"] for row in shown["tickets"] if under_way(row)}
         synced = _seconds(shown["synced"])
         return {**shown,
                 "tickets": [dict(row, sessions=sessions.get(row["key"], []), group="" if row["is_epic"] else _group(row, starts),
-                                 finish=row["key"] in unfinished)
+                                 finish=row["key"] in unfinished, seen=seen.get(row["key"], ""))
                             for row in shown["tickets"]],
                 "epics": [dict(e, goal_state=e.get("goal_state") or "", closable=e["stage"] == "open" and e.get("goal_state") != "invalid",
                                active=e["active"] or e["key"] in begun)
@@ -220,8 +259,7 @@ class Boards:
                 "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],
                 "age": max(0, int((self.clock() - synced) // 60)) if synced else 0,
                 "offline": offline, "changing": changing, "ended": ended,
-                "other": [{k: m[k] for k in ("id", "title", "state", "move", "person", "next")} for m in matters
-                          if m["id"] != judge.UNSORTED and m["key"] not in names]}
+                "other": [{k: m[k] for k in ("id", "title", "state", "move", "person", "next")} for m in matters if elsewhere(m)]}
 
 
 def _meet(op, args, other, more) -> bool:

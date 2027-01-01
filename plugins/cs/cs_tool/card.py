@@ -10,6 +10,7 @@ from pathlib import Path
 from cs_tool import issues, opener, projects, topics
 
 PROVIDER = Path(".claude", "notion-dev", "card-provider.json")
+RUNS = PROVIDER.with_name("runs")
 TIMEOUT = 20
 DUE_DAYS = 7
 # A prompt becomes an argument of claude, and on Windows may pass through cmd.exe (claude.cmd): only these
@@ -119,6 +120,19 @@ def request(root, body, timeout):
         issues.record("tickets:" + kind, "failed", "tickets command of the provider", "a reply", kind,
                       "the ticket list or a change of it is not known")
     return reply, problem
+
+
+def runs(root) -> dict:
+    """Ticket, or "coordinator-" and an epic -> {"state", "seen"}: the marks notion-dev keeps of its runs, and when each
+    last gave a sign of life. Its facts know more, but they come together with the mail."""
+    found = {}
+    for path in (Path(root) / RUNS).glob("*.json"):
+        try:
+            mark = json.loads(path.read_text(encoding="utf-8-sig"))
+            found[path.stem] = {"state": str(mark["state"]), "seen": str(mark["heartbeat"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass        # being written, or not a mark
+    return found
 
 
 def _renderable(result) -> bool:

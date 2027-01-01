@@ -95,6 +95,13 @@ def names(sections) -> str:
     return ", ".join(NAMES.get(name, name) for name in sections)
 
 
+def missed(sections, warnings) -> str:
+    """The line of the window. The reasons stand in `warnings`, which it shows as well; only for the finished work
+    alone there is none: then `git fetch` failed."""
+    hint = " Run \"git fetch\" in the project's folder to see why." if sections == ["done"] and not warnings else ""
+    return "The last review did not see everything. This could not be read: %s.%s" % (names(sections), hint)
+
+
 def _bare(epic) -> bool:
     return not any(epic[k] for k in BRIEF)
 
