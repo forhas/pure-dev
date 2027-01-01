@@ -550,7 +550,9 @@ out.off = b.map(e => [e.attrs["aria-disabled"], e.attrs["data-tip"]]); for (cons
 
     def test_a_list_that_was_never_read_and_an_empty_one(self):
         self.show(None, "No network.")
-        self.assertIn("The tickets have not been read yet. No network.", self.on_board("out.text = text();")["text"])
+        out = self.on_board("""out.text = text(); out.nav = $("items").textContent;""")
+        self.assertIn("The tickets have not been read yet. No network.", out["text"])
+        self.assertIn("BoardNot read yet", out["nav"])
         self.show(demo.empty())
         out = self.on_board("out.text = text(); out.inputs = all(pane(), e => e.tag === 'input').length;")
         self.assertIn("No tickets yet.", out["text"])

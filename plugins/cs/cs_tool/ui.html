@@ -812,7 +812,7 @@ function drawList() {
   const groups = p.groups.map(g => ({...g, list: g.matters.map(id => p.matters.find(m => m.id === id)).filter(m => m && found(m))})).filter(g => g.list.length);
   $("items").replaceChildren(...[
     h("ul", {class: "group"}, item("home", "Overview", [moves ? count(moves, "move") + " for you" : "Nothing for you", fixes && count(fixes, "fix", "fixes")].filter(Boolean).join(", ")),
-      b ? item("board", "Board", [some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || "Nothing to start") : ""),
+      b ? item("board", "Board", [some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || (b.synced ? "Nothing to start" : "Not read yet")) : ""),
     ...groups.map(g => group(g.title, g.move, g.move, g.list.length, g.list.map(m => item(m.id, m.title, m.next.text, m.due)))),
     query() && !groups.length && h("p", {class: "sect none"}, "Nothing matches your search."),
     group("Housekeeping", "house", "house", 0, [fixes > 0 || p.dismissed.length || cur === "fixes" ? item("fixes", fixes ? count(fixes, "fix", "fixes") + " to approve" : "Fixes", fixes ? "Sessions, tickets and notes out of step" : "Nothing to approve") : "",
