@@ -377,7 +377,7 @@ async function applyFixes(list) {
   if (rows.length) await closeRows(rows, also); else toast(also.message, also.back);
   for (const f of list) ticked.delete(f.id);
 }
-/* Takes changes of tickets back, one after the other. */
+/* Takes changes of tickets back, one after the other: `ids` are in the order to do it, the last change first. */
 async function undoFixes(ids, at = project) {
   const name = id => at + "\nfix " + id, todo = ids.filter(id => !underway.has(name(id))), said = new Set();
   for (const id of todo) underway.set(name(id), UNDOING);
@@ -681,9 +681,11 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   return out;
 }
 /* A change can be taken back, on the row of the ticket and in the message, only while the ticket is as it left it. All of
-   the row counts but its times, which GitHub also moves by itself, and what cs adds from elsewhere. */
+   the row counts but its times, which GitHub also moves by itself, what cs adds from elsewhere, and the state of the
+   tickets it waits for, which alone makes it "blocked". */
 const BY_ITSELF = ["updated", "last_activity", "created", "closed", "sessions", "group", "finish", "seen"];
-const stateOf = t => JSON.stringify(Object.keys(t).filter(k => !BY_ITSELF.includes(k)).sort().map(k => [k, k === "claim" && t.claim ? {...t.claim, at: ""} : t[k]]));
+const ownState = {claim: t => t.claim && {...t.claim, at: ""}, waits_for: t => t.waits_for.map(w => w.key), stage: t => t.stage !== "blocked" ? t.stage : t.questions.length ? "needs-detail" : "can-start"};
+const stateOf = t => JSON.stringify(Object.keys(t).filter(k => !BY_ITSELF.includes(k)).sort().map(k => [k, ownState[k] ? ownState[k](t) : t[k]]));
 const asLeft = (t, left) => stateOf(t) === stateOf(left);
 /* Whether the list `b` with the ticket `t` is from before a change. `updated` alone cannot tell: it can be the old one still. */
 const isBefore = (b, t, change) => b.ended < change.ended || t.updated < change.updated;

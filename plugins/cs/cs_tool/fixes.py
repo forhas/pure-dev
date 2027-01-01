@@ -149,9 +149,9 @@ def _by_provider(project, ids, now, boards) -> list:
 
 
 def undone(project, ids, since) -> list:
-    """Those of the fixes that were applied since then and can be undone."""
+    """Those of the fixes that were applied since then and can be undone, in the order to undo them: the last first."""
     done = review.load(project)["done"]
-    return [i for i in ids if i in done and done[i]["undo"] and done[i]["at"] >= since]
+    return sorted((i for i in ids if i in done and done[i]["undo"] and done[i]["at"] >= since), key=lambda i: -done[i]["at"])
 
 
 def undo(project, ident, change):

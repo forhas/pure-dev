@@ -229,13 +229,14 @@ await press("Apply 5 fixes"); out.toast = [said(), !$("toast").lastElementChild.
 answers.apply = {ok: false, message: "Not applied: SHOP-31 is live.", undo: [T]}; await nav("5 fixes to approve"); await applyFixes(page().fixes); out.part = [said(), !$("toast").lastElementChild.hidden];
 answers.close = {ok: false, message: "Not closed."}; await applyFixes(proposals()); out.both = [said(), !$("toast").lastElementChild.hidden];
 answers.undo_fix = {ok: false, message: "SHOP-44 has changed since."}; await undo_(); out.refused = said();
+sent.length = 0; answers.undo_fix = {ok: true, message: ""}; await undoFixes(["b", "a"]); out.order = sent.filter(b => b.action === "undo_fix").map(b => b.id);
 DATA.pages[P].fixes = []; DATA.pages[P].matters = []; draw(true); out.entry = $("items").textContent;""" % json.dumps(ticket))
         self.assertIn("Mark SHOP-20 as dropped", out["rows"])
         self.assertEqual((out["buttons"], out["sent"]["id"], out["said"], out["left"]), (["Undo"], "f1", "It is taken back.", []))
         self.assertEqual((out["toast"], out["back"]), (["3 items closed. SHOP-44 is merged.", True], [3, ticket]))
         self.assertEqual(out["part"], ["Not applied: SHOP-31 is live.", True])
         self.assertEqual(out["both"], ["Not closed. Not applied: SHOP-31 is live.", True])
-        self.assertEqual(out["refused"], "SHOP-44 has changed since.")
+        self.assertEqual((out["refused"], out["order"]), ("SHOP-44 has changed since.", ["b", "a"]))      # the server says the order
         self.assertIn("Nothing to approve", out["entry"])
 
     def test_apply_says_whether_a_session_opens(self):
@@ -554,6 +555,11 @@ show("ticket:SHOP-43"); out.step = field("step").textContent;""")
         last["finish"] = True
         out = self.on_board("""out.first = inLane("merged", board().tickets)[0].key;""")
         self.assertEqual(out["first"], last["key"])
+
+    def test_the_state_of_a_ticket_it_waits_for_ends_no_undo(self):
+        out = self.on_board(self.ACCEPTED + """const on = {key: "SHOP-1", title: "x", open: true, dropped: false}; left.waits_for = [on]; left.stage = "blocked"; out.can = [];
+await start(); list(n + 1, {...left}); out.can.push(can()); list(n + 1, {waits_for: [{...on, title: "y", open: false, dropped: true}], stage: "can-start"}); out.can.push(can()); list(n + 1, {waits_for: []}); out.can.push(can());""")
+        self.assertEqual(out["can"], [[True, True], [True, True], [False, False]])
 
     def test_a_dropped_ticket_no_longer_holds_up_another(self):
         board = demo.shop()

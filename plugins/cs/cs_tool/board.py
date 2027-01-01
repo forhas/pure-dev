@@ -33,8 +33,11 @@ ROWS = {"tickets": TICKET, "epics": EPIC, "start_next": {"key": str, "reason": s
 
 
 def state_of(row) -> dict:
-    """A ticket without its times, which GitHub also moves by itself."""
-    return {**{k: row[k] for k in TICKET if k not in ("last_activity", "created", "updated", "closed")}, "under_way": under_way(row)}
+    """A ticket without its times, which GitHub also moves by itself, and without the state of the tickets it waits
+    for, which alone makes it "blocked"."""
+    return {**{k: row[k] for k in TICKET if k not in ("last_activity", "created", "updated", "closed")}, "under_way": under_way(row),
+            "waits_for": [w["key"] for w in row["waits_for"]],
+            "stage": ("needs-detail" if row["questions"] else "can-start") if row["stage"] == "blocked" else row["stage"]}
 
 
 def name_of(row) -> str:

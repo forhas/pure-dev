@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import card, fixes, opener, review
+from cs_tool import card, fixes, judge, opener, review
 from cs_tool.board import Boards
 from tests.test_board import BASIC as BOARD
 from tests.test_board import Provider, answer
@@ -241,6 +241,42 @@ class AtOnceTest(FixesCase):
         ok, message = fixes.undo(self.root, self.drop, self.change)
         self.assertEqual((ok, message, len(self.asked)), (False, "SHOP-20 has changed since, so this can no longer be undone.", n))
         self.assertFalse(self.present()["applied"][0]["undo"])
+
+    def test_linked_tickets_are_undone_in_any_order(self):
+        row = {"SHOP-20": self.row("SHOP-20"), "SHOP-13": self.row("SHOP-13")}
+        waits = {"key": "SHOP-20", "title": "Old", "open": True, "dropped": False}
+        row["SHOP-13"]["waits_for"] = [waits]
+
+        def boards():
+            def change(project, op, args, check=None, since=None):
+                why = check(self.board) if check else ""
+                if why:
+                    return answer(False, why)
+                one, back = row[args["key"]], {"op": "move", "args": {"key": args["key"], "to": "ready"}}
+                one.update(open=args["to"] == "ready", stage="can-start" if args["to"] == "ready" else args["to"])
+                waits.update(open=row["SHOP-20"]["open"], dropped=row["SHOP-20"]["stage"] == "dropped")
+                if row["SHOP-13"]["open"]:
+                    row["SHOP-13"]["stage"] = "blocked" if waits["open"] else "can-start"
+                return answer(True, "x", [json.loads(json.dumps(one))], undo=back)
+            return mock.Mock(change=change, clock=lambda: NOW)
+        first, second = ({"id": judge.fix_id("set_ticket_status", args), "kind": "set_ticket_status", "args": args, "matter": "", "reason": "r", "evidence": []}
+                         for args in ({"key": "SHOP-20", "status": "dropped"}, {"key": "SHOP-13", "status": "merged"}))
+        ids = [first["id"], second["id"]]
+        undo = lambda ident: fixes.undo(self.root, ident, lambda op, args, check: boards().change(self.root, op, args, check))
+        for order in (ids, ids[::-1]):
+            for one in row.values():
+                one.update(open=True, stage="can-start")
+            row["SHOP-13"].update(stage="blocked")
+            waits.update(open=True, dropped=False, title="Old")
+            review.change(self.root, lambda e: (e["review"].update(fixes=[first, second]), e.update(based={}, done={}, failed={}, applying={})))
+            self.assertTrue(fixes.apply(self.root, ids, self.found, NOW + 5, boards())[0])
+            self.assertEqual(fixes.undone(self.root, ids, NOW + 5), ids[::-1])       # the last one goes back first
+            waits["title"] = "New"
+            self.assertEqual([undo(i)[0] for i in order], [True, True], order)
+        review.change(self.root, lambda e: e.update(done={}))
+        fixes.apply(self.root, [ids[1]], self.found, NOW + 5, boards())
+        row["SHOP-13"]["waits_for"] = [waits, dict(waits, key="SHOP-99")]
+        self.assertIn("has changed since", undo(ids[1])[1])
 
     def test_a_refusal_shows_its_sentence_and_the_fix_stays(self):
         self.reply = answer(False, "SHOP-20 is merged already, so it cannot be dropped.")
