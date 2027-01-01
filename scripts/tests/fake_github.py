@@ -53,6 +53,7 @@ import re
 import sys
 import tempfile
 import time
+from time import monotonic, sleep     # the real ones for the lock, also while a test moves the clock
 import traceback
 from urllib.parse import parse_qsl, unquote, urlencode
 
@@ -112,15 +113,15 @@ class World:
     @contextmanager
     def lock(self):
         name = str(self.path) + ".lock"
-        end = time.monotonic() + float(os.environ.get(LOCK_WAIT, 30))
+        end = monotonic() + float(os.environ.get(LOCK_WAIT, 30))
         while True:
             try:
                 os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
                 break
             except (FileExistsError, PermissionError):  # Windows: the latter while it is being removed
-                if time.monotonic() > end:
+                if monotonic() > end:
                     raise RuntimeError("fake gh: the world stayed locked: " + name)
-                time.sleep(0.01)
+                sleep(0.01)
         try:
             yield
         finally:
