@@ -417,8 +417,17 @@ class RepeatTest(Base):
         self.assertIn("tickets show", str(caught.exception))
         self.assertNotIn("run it again", str(caught.exception))
 
+    def test_the_reply_is_what_the_next_list_shows(self):
+        """Every field: the window goes on with the reply, and compares it with the list."""
+        for name, act in sorted(OPERATIONS.items()):
+            with self.subTest(name):
+                self.start()
+                rows = act(self.store()).tickets
+                listed = {row["number"]: row for row in self.store().load()["tickets"]}
+                self.assertEqual(rows, [listed[row["number"]] for row in rows])
+
     def test_calls_per_change(self):
-        for name, wanted in (("create", 6), ("edit", 10), ("accept", 5), ("hold", 6), ("note", 4), ("pin", 4),
+        for name, wanted in (("create", 7), ("edit", 10), ("accept", 5), ("hold", 6), ("note", 4), ("pin", 4),
                              ("tick", 5), ("claim", 9)):
             self.start()
             with self.world.edit() as state:        # nobody else is at work

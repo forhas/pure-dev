@@ -662,15 +662,14 @@ class Store:
     def _approve(self, ticket, wanted):
         """The owner's one acceptance comment holds this fingerprint."""
         given = model.acceptances(self.nodes[ticket["number"]], self.settings["owner"])
-        stale, made = [comment for comment, found in given if found != wanted], None
+        stale = [comment for comment, found in given if found != wanted]
         if len(stale) == len(given):
             body = {"body": model.marker("accept", wanted) + "\nAccepted."}
             if stale:
                 self._write("PATCH", "issues/comments/%d" % stale.pop(0)["databaseId"], body, ticket["number"])
             else:
-                made = self._write("POST", "issues/%d/comments" % ticket["number"], body)
+                self._write("POST", "issues/%d/comments" % ticket["number"], body)
         self._forget(ticket["number"], stale)
-        return made
 
     def _withdraw(self, ticket):
         """No acceptance is left, and one comment says so: a repeated `create` must not accept again."""
@@ -984,13 +983,7 @@ class Store:
                 return Done([number], undo, extra=_joined(named, self._only_owner()))
             if ticket["text_sha"] != model.fingerprint("[%s] %s" % (ticket["key"], title), text):
                 return Done([number], undo, extra=_joined(named, "Its text was changed meanwhile, so read it and accept it."))
-            made = self._approve(ticket, ticket["text_sha"])
-            if made:        # read a moment ago, and the reply shows the only thing that is new
-                self.nodes[number]["comments"]["nodes"].append({
-                    "databaseId": made["id"], "author": made["user"], "editor": None, "body": made["body"],
-                    "createdAt": made["created_at"], "updatedAt": made["updated_at"]})
-                self.stale.discard(number)
-                self._parse()
+            self._approve(ticket, ticket["text_sha"])
             return Done([number], undo, extra=named)
         return self._run(attempt)
 
