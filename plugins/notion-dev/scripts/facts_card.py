@@ -93,7 +93,7 @@ def read_briefs(root, warnings):
         try:
             rows = card.brief_rows(path)
         except (OSError, ValueError) as error:
-            warnings.append("The brief %s could not be read (%s)." % (path.name, type(error).__name__))
+            warnings.append("The brief %s could not be read%s. Open the file and repair it." % (path.name, card.debugged(error)))
             continue
         ok, date, _ = card.git(["log", "-1", "--format=%cs", "--", path.relative_to(root).as_posix()], root,
                                timeout=card.GIT_FAST)
@@ -170,7 +170,7 @@ def facts(root, since, now=None):
         try:
             return read()
         except Exception as error:
-            warnings.append("%s could not be read (%s)." % (what, type(error).__name__))
+            warnings.append("%s could not be read%s. Try again." % (what, card.debugged(error)))
             missed.add(section)
             return []
     items = attempt("runs", "The unfinished runs", lambda: card.inflight(root, now)["items"])
@@ -199,10 +199,11 @@ def facts(root, since, now=None):
         slow["gh"] = [], {}, [], False
         missed.add("prs")
     if isinstance(slow["done"], Exception):
-        warnings.append("Finished work could not be read (%s)." % type(slow["done"]).__name__)
-        slow["done"] = [], False
+        warnings.append("Finished work could not be read%s. Try again." % card.debugged(slow["done"]))
+        slow["done"] = [], ""
+        missed.add("done")
     if isinstance(slow["sources"], Exception):
-        slow["sources"] = [], ["The sources could not be read (%s)." % type(slow["sources"]).__name__], False
+        slow["sources"] = [], ["The sources could not be read%s. Try again." % card.debugged(slow["sources"])], False
     if isinstance(slow["board"], Exception):
         slow["board"] = None, {}, ["The tickets could not be read (%s)." % card.clean(str(slow["board"]), 160)]
     board, texts, notes = slow["board"]
@@ -217,12 +218,13 @@ def facts(root, since, now=None):
     prs, of_run, notes, whole = slow["gh"]
     resolved = {t["key"] for t in tickets if t["resolved"]}
     warnings += notes + (run_notes(root, of_run, resolved) if board else [])
-    commits, fetched = slow["done"]
+    commits, trouble = slow["done"]
+    warnings += ["Finished work could not be read: " + trouble] if trouble else []
     # What a stopped run is worth depends on its pull request and on its ticket.
     if (not whole or "tickets" in missed) and any(i["kind"] == "ticket-run" and i.get("resume") for i in items):
         missed.add("runs")
     missed.update(["items"] if not slow["sources"][2] else [])
-    missed.update(["done"] if not fetched or any(r["tag"] == "warn" for r in commits) else [])
+    missed.update(["done"] if trouble or any(r["tag"] == "warn" for r in commits) else [])
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
     found = {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,
@@ -337,7 +339,7 @@ def read_sources(root, now):
         except Exception as error:
             failed.append(index)
             results[index] = [], [str(error) if isinstance(error, Failed) else
-                                  "%s could not be read (%s)." % (source.get("name") or "source", type(error).__name__)]
+                                  "%s could not be read%s. Try again." % (source.get("name") or "source", card.debugged(error))]
 
     threads = [threading.Thread(target=read, args=pair) for pair in enumerate(sources)]
     for thread in threads:

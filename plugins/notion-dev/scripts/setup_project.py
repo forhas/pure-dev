@@ -153,6 +153,33 @@ def steps(root):
     return "", []
 
 
+CHECK = re.compile(r"((python3?|py -3) -m (pytest|unittest)|pytest|tox|(make|npm|pnpm|yarn|go|cargo|dotnet|mvn|gradle|[.]/gradlew)( run)? (test|check)"
+                   r"|(bundle exec )?(rspec|rake (test|spec)))( [A-Za-z0-9_./:=@-]+)*")
+
+
+def maybe(root):
+    """Checks that the README names, or that a folder of tests suggests: `{"name", "cmd", "from"}`. A
+    suggestion for the owner only: it is text from a file, so nothing runs or takes it by itself."""
+    root, found = Path(root), []
+    for path in sorted(p for p in root.iterdir() if p.is_file() and p.stem.lower() == "readme"):
+        text, fenced = path.read_text(encoding="utf-8", errors="replace"), False
+        for row in text.splitlines():
+            if row.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            for cmd in [row] if fenced else re.findall(r"`([^`]+)`", row):
+                cmd = re.sub(r"^[$] |\s+#.*$", "", cmd.strip()).strip()
+                if CHECK.fullmatch(cmd) and cmd not in [one["cmd"] for one in found]:
+                    found.append({"name": "test", "cmd": cmd, "from": path.name})
+    for folder in ("tests", "test") if not found else ():
+        files = [p for p in sorted((root / folder).glob("**/*.py")) if p.name.startswith("test_") or p.name.endswith("_test.py")]
+        if files and interpreter():
+            pytest = any(re.search(r"^\s*(import|from) pytest\b", p.read_text(encoding="utf-8", errors="replace"), re.M) for p in files)
+            found.append({"name": "test", "cmd": interpreter() + (" -m pytest " + folder if pytest else " -m unittest discover -s " + folder),
+                          "from": folder + "/"})
+    return found[:3]
+
+
 def guessed_key(name):
     words = [word for word in re.split(r"[^A-Za-z0-9]+", name) if word]
     made = "".join(word[0] for word in words) if len(words) > 2 else (words or [""])[0][:4]
@@ -172,7 +199,7 @@ def detect(root):
     root = Path(root).resolve()
     config = read(root)
     repo = card.dictionary(config.get("tickets")).get("repo") or origin(root)
-    hub = {"repo": repo, "login": "", "visibility": "", "people": [], "issues_on": None, "seen_by": "", "problem": ""}
+    hub = {"repo": repo, "login": "", "visibility": "", "people": [], "issues_on": None, "seen_by": "", "problem": "", "git": ""}
     if not repo:
         hub["problem"] = "This checkout has no `origin` on GitHub."
     else:
@@ -184,11 +211,13 @@ def detect(root):
             hub["seen_by"] = seen_by(repo, hub["visibility"], hub["people"])
         except ValueError as error:         # Unavailable and Rejected
             hub["problem"] = str(error)
+        if origin(root):
+            hub["git"] = card.git_problem(root)
     kind, found = steps(root)
     folder = card.dictionary(config.get("knowledge")).get("dir") or "knowledge"
     ok, version, _ = tool("iwe")
     return {"state": state(config), "move": move_state(root), "root": str(root), "github": hub, "base": base_branch(root), "python": interpreter(),
-            "name": root.name, "key": guessed_key(root.name), "stack": kind, "steps": found,
+            "name": root.name, "key": guessed_key(root.name), "stack": kind, "steps": found, "maybe": [] if found else maybe(root),
             "iwe": version if ok else "", "knowledge": {"dir": folder, "there": (root / folder / "index.md").is_file()},
             "config": config}
 

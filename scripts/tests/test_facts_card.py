@@ -481,7 +481,8 @@ class FactsTests(FactsRepo):
             self.assertRaises(align.Refused, align.clearable, self.root, "STO-1")
         self.assertEqual([(r["pr_merged"], r["clearable"]) for r in body["runs"]], [(False, False)])
         self.assertEqual(body["unread"], ["runs"])
-        self.assertTrue([w for w in body["warnings"] if "STO-1" in w and "PermissionError" in w])
+        self.assertTrue([w for w in body["warnings"] if "STO-1" in w and "could not be read" in w])
+        self.assertNotIn("PermissionError", "\n".join(body["warnings"]))
 
     def test_a_run_is_not_cleared_when_its_pull_requests_could_not_be_read(self):
         self.add("STO-1", state="closed", reason="completed")
@@ -543,7 +544,20 @@ class FactsTests(FactsRepo):
         (self.root / "knowledge/epic/STO-61-x.md").write_bytes(b"\xff\xfe\xff")
         body = self.facts()
         self.assertEqual([e["key"] for e in body["epics"]], ["STO-61"])
-        self.assertEqual(len(body["warnings"]), 1, body["warnings"])
+        self.assertEqual(body["warnings"], ["The brief STO-61-x.md could not be read. Open the file and repair it."])
+
+    def test_a_mistake_of_ours_names_no_class_to_the_owner(self):
+        for debug in ("", "1"):
+            with mock.patch.object(card, "inflight", side_effect=KeyError("x")), mock.patch.dict(os.environ, NOTION_DEV_DEBUG=debug):
+                [said] = [w for w in self.facts()["warnings"] if w.startswith("The unfinished runs")]
+            self.assertEqual("KeyError" in said, bool(debug), said)
+
+    def test_finished_work_says_why_git_was_not_reached(self):
+        run("remote", "set-url", "origin", str(self.bare) + "-gone", cwd=self.root)
+        body = self.facts()
+        self.assertIn("done", body["unread"])
+        [said] = [w for w in body["warnings"] if w.startswith("Finished work could not be read")]
+        self.assertIn("git cannot reach GitHub", said)
 
     def test_path_with_space_and_hebrew(self):
         root = Path(self.temp.name) / "my שלום repo"

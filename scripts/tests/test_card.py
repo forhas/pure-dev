@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugins/notion-dev/scripts"
@@ -603,6 +604,40 @@ class DoneSinceTests(Repo):
         section = self.section(self.cli(), "Done since")
         self.assertEqual(section["note"], "local refs")
         self.assertIn("init", section["lines"][0]["text"])
+
+
+class GitProblemTests(Repo):
+    """Why git did not reach GitHub, and what to do. No network: the answer of git is given."""
+
+    def said(self, code, err):
+        with mock.patch.object(card, "run_capped", return_value=(code, "", err)) as ran:
+            said = card.git_problem(self.root, 7)
+        self.assertEqual(ran.call_args[0][0][:2], ["git", "ls-remote"])
+        self.assertEqual(ran.call_args[0][2], 7)
+        return said
+
+    def test_each_cause_has_its_remedy(self):
+        self.assertEqual(self.said(0, ""), "")
+        for err in ("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                    "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/dana/shop.git/'\n"):
+            self.assertIn("`gh auth setup-git`", self.said(128, err))
+        ssh = self.said(128, "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n")
+        self.assertIn("`ssh -T git@github.com`", ssh)
+        self.assertNotIn("setup-git", ssh)
+        self.assertIn("7 seconds", self.said(None, ""))
+        self.assertIn("could not resolve host", self.said(128, "fatal: could not resolve host: github.com\n"))
+
+    def test_a_real_origin_answers_and_a_missing_one_does_not(self):
+        self.assertEqual(card.git_problem(self.root), "")
+        run("remote", "set-url", "origin", str(self.bare) + "-gone", cwd=self.root)
+        self.assertIn("git cannot reach GitHub", card.git_problem(self.root))
+
+    def test_a_section_that_raised_names_no_class(self):
+        for debug in ("", "1"):
+            with mock.patch.dict(os.environ, NOTION_DEV_DEBUG=debug):
+                told = card.guarded("Waiting", mock.Mock(side_effect=KeyError("x")), self.root)["lines"][0]["text"]
+            self.assertTrue(told.startswith("Waiting could not be read"))
+            self.assertEqual("KeyError" in told, bool(debug), told)
 
 
 class SourceTests(Repo):

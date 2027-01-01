@@ -37,6 +37,31 @@ def git(args, cwd, timeout=60):
     return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
 
 
+def debugged(error):
+    """What a sentence for the owner adds about `error`: nothing, or its class and words for a developer."""
+    return " (%s: %s)" % (type(error).__name__, clean(str(error), 160)) if os.environ.get("NOTION_DEV_DEBUG") else ""
+
+
+def why_no_git(code, err, seconds):
+    """What keeps git from GitHub and what to do about it, from what a git command gave; "" when it worked."""
+    if code == 0:
+        return ""
+    if code is None:
+        return "git got no answer from GitHub within %d seconds. Check the connection, then try again." % seconds
+    if re.search(r"could not read (Username|Password)|Authentication failed|terminal prompts disabled", err):
+        return "git cannot sign in to GitHub. Run `gh auth setup-git`, then try again."
+    if re.search(r"Permission denied \(publickey|Host key verification failed", err):
+        return "git cannot sign in to GitHub with its SSH key. `ssh -T git@github.com` shows why."
+    said = [row.strip() for row in err.splitlines() if row.strip()]
+    return "git cannot reach GitHub (%s)." % (clean(re.sub(r"^(fatal|error): ", "", said[0]), 160) if said else "exit %d" % code)
+
+
+def git_problem(root, seconds=15):
+    """Why git itself cannot read `origin`, or "": `gh` can be signed in where git is not. It never prompts."""
+    code, _, err = run_capped(["git", "ls-remote", "origin", "HEAD"], root, seconds)
+    return why_no_git(code, err, seconds)
+
+
 def main_root(cwd, timeout=60):
     """The primary checkout's root, also from inside a ticket worktree (one common dir)."""
     ok, out, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, timeout=timeout)
@@ -478,9 +503,9 @@ def ticket_sections(root, now):
 
 
 def commits_since(root, since):
-    """(first-parent commits on origin's base branch after `since`, whether the fetch worked)."""
+    """(first-parent commits on origin's base branch after `since`, why the fetch failed or "")."""
     base = dictionary(config(root).get("git")).get("baseBranch") or "main"
-    fetched = run_capped(["git", "fetch", "-q", "origin"], root, FETCH_SECONDS)[0] == 0
+    code, _, err = run_capped(["git", "fetch", "-q", "origin"], root, FETCH_SECONDS)
     refs = ["refs/remotes/origin/" + base, "refs/heads/" + base]
     ref = next((r for r in refs if git(["rev-parse", "--verify", "-q", r], root)[0]), None)
     lines = []
@@ -496,7 +521,7 @@ def commits_since(root, since):
             tags = [r[len("tag: "):] for r in refs_on.split(", ") if r.startswith("tag: ")]
             tagged = " (tag %s)" % ", ".join(tags) if tags else ""
             lines.append(line("%s %s%s" % (date, subject, tagged), ref=commit))
-    return capped(lines), fetched
+    return capped(lines), why_no_git(code, err, FETCH_SECONDS)
 
 
 def closed_since(board, since):
@@ -510,14 +535,14 @@ def closed_since(board, since):
 
 
 def done_since(root, since):
-    lines, fetched = commits_since(root, since)
+    lines, trouble = commits_since(root, since)
     try:
         lines += closed_since(saved_board(root), since)
     except (OSError, ValueError):
         pass                                # the ticket sections report the broken list
-    if not fetched and not lines:
+    if trouble and not lines:
         lines.append(line("nothing new on local refs", "stale"))
-    return section("Done since", lines, None if fetched else "local refs")
+    return section("Done since", lines, "local refs" if trouble else None)
 
 
 def git_bash(exec_path):
@@ -626,7 +651,7 @@ def guarded(title, build, *args):
         return build(*args)
     except Exception as error:
         log_failure(args[0], "card:section-failed", "card " + title, title + " section: " + type(error).__name__)
-        return section(title, [line("%s unavailable: %s: %s" % (title, type(error).__name__, error), "warn")])
+        return section(title, [line("%s could not be read%s" % (title, debugged(error)), "warn")])
 
 
 def card(root, since, now=None):

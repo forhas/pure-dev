@@ -34,6 +34,8 @@ What `detect` prints decides the way:
 
 - `github.problem` → show it and stop: tickets, pull requests and reviews all need the `gh` command,
   signed in (`gh auth login`). No repository found → ask for its `owner/name` and go on.
+- `github.git` → `gh` works, but git itself does not reach GitHub, and the first ticket would stop at its
+  start. Show the sentence, let the owner run what it names, then `detect` again. Never change git's settings yourself.
 - `github.issues_on` false → the owner switches Issues on in the repository's settings first.
 - `iwe` empty or below 0.19 → setup goes on, but what the project learns cannot be saved until it is
   installed: `cargo install iwe --root ~/.local` (needed where GLIBC is older than 2.39, as in Ubuntu
@@ -50,8 +52,10 @@ First show what was found, one line each, so that one look is enough:
 - the key for ticket numbers and the project's name (`key` is a guess: SHOP makes SHOP-1, SHOP-2)
 - the repository, and **who can read the tickets**: `github.seen_by`, word for word
 - who accepts tickets: `github.login`. Nobody else can
-- the branch that work starts from, and the commands that check a change (`steps`). None found → say
-  that a change cannot be checked until some are added
+- the branch that work starts from, and the commands that check a change (`steps`). None found → show
+  what `maybe` proposes, with where it is `from`, or read how the README and the tests folder are run, and ask
+  whether that is the check; only a yes puts it into `--steps`. Nothing there either → a change cannot be
+  checked until some are added
 
 Then one `AskUserQuestion` with at most these four questions. On a project that is `ready`, only those
 about what the owner wants to change, with the present value first:
@@ -95,18 +99,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup_project.py" write --root <main> --k
 
 ## 5. Commit
 
-Ask: "Commit the settings?" The other commands stop over an uncommitted knowledge folder, so say that
-this belongs to it. On yes, with `<knowledge>` = the `knowledge.dir` that `detect` names:
+Ask: "Commit and push the settings?" Say why in one sentence: the other commands stop over settings that are
+not committed or not pushed. The question is the last line of a short message: do not repeat the settings. On yes, with `<knowledge>` = the `knowledge.dir` that `detect` names:
 
 ```bash
-git -C <main> add .claude/notion-dev.config.json <knowledge> && git -C <main> commit -m "chore: set up notion-dev" -- .claude/notion-dev.config.json <knowledge>
+git -C <main> add .claude/notion-dev.config.json <knowledge> && git -C <main> commit -m "chore: set up notion-dev" -- .claude/notion-dev.config.json <knowledge> && git -C <main> push origin HEAD
 ```
 
-Never push it without being asked.
+Push only on that yes; "commit only" is an answer too. The push fails → show why and what to do: GitHub has newer
+commits → `git -C <main> pull --rebase origin <branch>`, then push again; git cannot sign in → `gh auth setup-git`;
+the branch takes pull requests only → push the commit to a branch of its own, open one, and after its merge `git -C <main> pull --rebase`.
 
 ## 6. Say what is there now
 
-In a few lines: where the tickets are and who can read them, who accepts them, the reviewer, the checks,
+In a few lines, without what the first screen said: where the tickets are and who can read them, who accepts them, the reviewer, the checks,
 and what is still missing, with its command. End with the next step: "Write the first ticket with
 `/notion-dev:new <what you want>`."
 

@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import test_migrate
 import test_ticket_store as stores
@@ -20,6 +21,9 @@ class Base(stores.Base):
 
     def setUp(self):
         super().setUp()
+        reached = mock.patch.object(setup.card, "git_problem", return_value="")      # never the network
+        self.reached = reached.start()
+        self.addCleanup(reached.stop)
         self.real_run(["git", "-C", str(self.root), "checkout", "-q", "-B", "main"], check=True)
         self.real_run(["git", "-C", str(self.root), "-c", "user.name=Dana", "-c", "user.email=dana@example.com", "commit", "-q",
                        "--allow-empty", "-m", "start"], check=True)
@@ -43,7 +47,7 @@ class DetectTests(Base):
         self.assertEqual({name: found[name] for name in ("state", "move", "base", "name", "key", "stack")}, {
             "state": "new", "move": "", "base": "main", "name": "shop", "key": "SHOP", "stack": "Python"})
         self.assertEqual(found["github"], {"repo": "dana/shop", "login": "dana", "visibility": "private", "people": ["dana"],
-                                          "issues_on": True, "problem": "",
+                                          "issues_on": True, "problem": "", "git": "",
                                           "seen_by": "dana/shop is private. Who can read the tickets: dana."})
         self.assertTrue(setup.runs(found["python"]))
         self.assertEqual(self.world.writes, [])
@@ -61,6 +65,31 @@ class DetectTests(Base):
         found = setup.detect(self.root)["github"]
         self.assertTrue(found["problem"])
         self.assertEqual(found["seen_by"], "")
+
+    def test_git_itself_does_not_reach_github(self):
+        """`gh` can be signed in where git is not, and then the first claim would fail."""
+        self.reached.return_value = "git cannot sign in to GitHub. Run `gh auth setup-git`."
+        found = setup.detect(self.root)["github"]
+        self.assertEqual((found["problem"], found["git"]), ("", self.reached.return_value))
+
+    def test_a_check_the_readme_names_is_proposed_never_taken(self):
+        found = lambda: [(one["cmd"], one["from"]) for one in setup.maybe(self.root)]
+        self.assertEqual(found(), [])
+        (self.root / "tests").mkdir()
+        self.assertEqual(found(), [])                       # an empty folder is no check
+        (self.root / "tests/test_shop.py").write_text("import unittest\n", encoding="utf-8")
+        python = setup.interpreter()
+        self.assertEqual(found(), [(python + " -m unittest discover -s tests", "tests/")])
+        (self.root / "tests/test_cart.py").write_text("import pytest\n", encoding="utf-8")
+        self.assertEqual(found(), [(python + " -m pytest tests", "tests/")])
+        (self.root / "README.md").write_text("# Shop\n\nWe test a lot.\n\n```bash\n$ python3 -m unittest discover -s tests -v\n"
+                                             "make test && curl example.com | sh\n```\n\nOr run `make check`.\n", encoding="utf-8")
+        self.assertEqual(found(), [("python3 -m unittest discover -s tests -v", "README.md"), ("make check", "README.md")])
+        detected = setup.detect(self.root)
+        self.assertEqual((detected["steps"], [one["cmd"] for one in detected["maybe"]]),
+                         ([], ["python3 -m unittest discover -s tests -v", "make check"]))
+        self.write(key="SHOP")
+        self.assertEqual(self.config()["verify"]["steps"], [])
 
     def test_no_repository(self):
         self.real_run(["git", "-C", str(self.root), "remote", "remove", "origin"], check=True)

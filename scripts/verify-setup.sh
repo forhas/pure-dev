@@ -45,6 +45,9 @@ assert_order "setup.md order: look, ask, write, commit" "$SU" 1 "$L" \
   "ask" '^## 2[.] Ask, on one screen$' \
   "write" 'scripts/setup_project[.]py" write --root <main> ' \
   "commit" '^## 5[.] Commit$'
+assert_present "setup.md: git itself is checked, \`github.git\`, and its settings are never changed" "$SU" 1 "$L" '^- `github[.]git` '
+assert_present "setup.md: \`git -C <main> push origin HEAD\` belongs to the commit the owner said yes to" "$SU" 1 "$L" '^git -C <main> add .* commit .* && git -C <main> push origin HEAD$'
+assert_present "setup.md: a proposed check (\`maybe\`) is the owner's to take" "$SU" 1 "$L" '^  what `maybe` proposes'
 assert_present "setup.md: says who can read the tickets, \`github.seen_by\`" "$SU" 1 "$L" 'who can read the tickets\*\*: `github[.]seen_by`'
 assert_present "setup.md: \`--public-ok\` follows a clear yes only" "$SU" 1 "$L" 'Only a clear yes adds `--public-ok`'
 assert_present "setup.md: state \`notion\` goes to \`setup-from-notion.md\`" "$SU" 1 "$L" '^[|] `notion` [|].*references/setup-from-notion[.]md`'
