@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import test_handoffs as handoffs
 from test_lean_workflow import runtime, workflow, ROOT
+import fake_github
 import github
 import host_capture
 import ticket_store
@@ -231,7 +232,7 @@ class TicketTests(unittest.TestCase):
         self.rt.publish(key, self.result()); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
         self.board.world.calls = []
         self.assertTrue(self.refresh(key)['passed'])
-        self.assertEqual(len(self.board.world.calls), 1)
+        self.assertEqual(len(self.board.world.calls), 2)        # the ticket and its claim
         self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
         later = self.reviewed(); self.resolve(later)
         self.assertIn('final review (refresh)', ' '.join(self.rt.merge_gate(later, self.repo)['reasons']))
@@ -247,7 +248,7 @@ class TicketTests(unittest.TestCase):
         self.board.accept()
         self.board.world.calls = []
         self.assertTrue(self.refresh(key)['passed'])
-        self.assertEqual(len(self.board.world.calls), 3)
+        self.assertEqual(len(self.board.world.calls), 4)
 
     def test_what_stops_the_merge_while_the_text_stays(self):
         key = self.reviewed(); self.resolve(key)
@@ -271,6 +272,30 @@ class TicketTests(unittest.TestCase):
         with self.board.world.edit() as state: del state['issues'][str(self.board.number)]
         self.assertFalse(self.refresh(key)['passed'])
         self.assertFalse(self.rt.merge_gate(key, self.repo)['passed'])
+
+    def test_a_claim_that_was_taken_over_stops_the_merge(self):
+        key = self.reviewed(); self.resolve(key)
+        checkout = self.board.config.parents[1]
+        def claimed(run, me=None, **more):
+            with self.board.online():
+                store = ticket_store.Store(checkout)
+                store.me = dict(store.me, **me or {})
+                store.claim('TEST-1', run, **more)
+        with self.board.world.edit() as state:      # the ref of another ticket whose key begins the same
+            fake = json.dumps({'machine': 'laptop', 'checkout': '/x', 'run': 'r', 'at': '2026-12-31T00:00:00Z'})
+            sha = fake_github.sha_of([fake]); state['commits'][sha] = {'message': fake, 'tree': fake_github.EMPTY_TREE, 'parents': []}
+            state['refs']['refs/notion-dev/claims/TEST-12'] = sha
+        self.assertTrue(self.refresh(key)['passed'])        # nobody holds it
+        claimed('r1')
+        self.assertTrue(self.refresh(key)['passed'])        # this checkout does
+        for me, place in (({'machine': 'laptop', 'checkout': '/x'}, 'on laptop'), ({'checkout': '/other'}, 'in /other')):
+            with self.subTest(place=place):
+                claimed('r9', me, take_over=True)
+                found = self.refresh(key)
+                self.assertFalse(found['passed'])
+                self.assertIn('TEST-1 is in progress', found['reasons'][0])
+                self.assertIn(place, found['reasons'][0])
+                self.assertIn(found['reasons'][0], self.rt.merge_gate(key, self.repo)['reasons'])
 
 
 class BoundaryTests(unittest.TestCase):

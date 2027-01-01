@@ -224,6 +224,15 @@ class Store:
         """Where a ticket of the last full reading is in progress, for people."""
         return self._elsewhere(ticket, self.claims[ticket["key"]])
 
+    def taken(self, ticket):
+        """Where another machine or checkout holds the ticket now, or "". One call; two when it is claimed."""
+        ref = "refs/" + CLAIMS + ticket["key"]
+        with self._plainly():
+            found = self.github.rest("GET", "git/matching-refs/" + CLAIMS + ticket["key"])      # also those it only begins
+            claim = next((self._claim_of(one["object"]["sha"]) for one in found if one["ref"] == ref), None)
+        ours = claim and all(claim[name] == self.me[name] for name in self.me)
+        return self._elsewhere(ticket, claim) if claim and not ours else ""
+
     def _text(self, ticket):
         comments = []
         for comment in self.nodes[ticket["number"]]["comments"]["nodes"]:

@@ -344,7 +344,9 @@ def ticket_stops(binding):
     from ticket_store import Refused, Store
     name = binding["key"]
     try:
-        ticket = Store(binding["project"]).fresh(binding["number"])
+        store = Store(binding["project"])
+        ticket = store.fresh(binding["number"])
+        taken = store.taken(ticket)
     except Refused as error:
         return [str(error)], False
     if not ticket["text_sha"]:
@@ -354,6 +356,8 @@ def ticket_stops(binding):
         reasons.append("the title or the text of " + name + " changed since this run read it")
     elif ticket["accepted"] != "yes":
         reasons.append(name + " is no longer accepted by the owner")
+    if taken:
+        reasons.append(taken + ": the work goes on there")
     return reasons + not_workable(ticket), changed
 
 
