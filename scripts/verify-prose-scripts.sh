@@ -112,8 +112,8 @@ assert_present "claim initialises submodules through \`init_submodules\`" "$DRY_
   '^                submodules = init_submodules[(]worktree[)]$'
 assert_present "release-metrics takes \`--workflow\` for the catch-up script" "scripts/analysis/release-metrics.py" 1 "$(total_lines scripts/analysis/release-metrics.py)" \
   'add_argument[(]"--workflow"'
-assert_present "scope reads a block-tag heading (\`<h\`) as a section boundary through \`HEADING_LINE_RE\`" "$DRY_ND/scripts/scope.py" 1 "$(total_lines "$DRY_ND/scripts/scope.py")" \
-  '^HEADING_LINE_RE = .*<h'
+assert_present "scope reads a markdown heading (\`#\`) as a section boundary through \`HEADING_LINE_RE\`" "$DRY_ND/scripts/scope.py" 1 "$(total_lines "$DRY_ND/scripts/scope.py")" \
+  '^HEADING_LINE_RE = .*[\^]#[{]1,6[}]'
 
 echo
 if [ "$fails" -eq 0 ]; then

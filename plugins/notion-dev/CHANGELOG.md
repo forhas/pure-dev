@@ -30,6 +30,9 @@ Tickets are issues in the project's GitHub repository. Notion is gone.
 - **The `tickets` command** lists and changes tickets from every session, for you and for a project's own skills, and `tickets rpc` takes JSON.
 - **The epic's issue holds the plan**: goal, "Done when" and the order. The brief keeps the knowledge only.
 - **One session per ticket, on all machines.** The claim is on GitHub. A second machine says where the ticket runs and can take it over.
+- **Commits that were not pushed are named before the work**, not after the merge: setup offers to push its settings, and an unattended run
+  stops before it claims. Setup also checks that git itself reaches GitHub, and proposes the check that the README or `tests/` shows.
+- The wait for Codex ends with its answer, also when it comes as an edit, and no longer with its "Running" comment.
 - Follow-ups that the goal does not need wait under To decide instead of growing the epic.
 
 **Removed:** the commands above, the skills for Notion, the interview before a ticket, and the hook that copied Notion's answers.

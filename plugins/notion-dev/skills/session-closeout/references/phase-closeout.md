@@ -107,7 +107,7 @@ this be finished in this session?", never "is it worth another?".
 
 ## 4. Report
 
-End the final report with this block; every key every run, `0` never absence:
+End the final report with this block (interactive: not if all `0`); every key, `0` never absence:
 
 ```
 CLOSEOUT:
