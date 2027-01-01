@@ -94,8 +94,8 @@ Any clear yes is enough. For a change, show only what is new and ask again.
 
 ## 4. Create
 
-After the yes, write the whole draft with the Write tool to `.claude/notion-dev/new-<name>.json` in the main checkout,
-with a short `<name>` you make up for this draft. One ticket is a plan with one ticket:
+After the yes, write the whole draft with the Write tool to `<main>/.claude/notion-dev/new-<name>.json`: `<main>` is the full
+path of the main checkout (the first `git worktree list --porcelain` entry), and you make up a short `<name>`. One ticket is a plan with one ticket:
 
 ```json
 {"epic": {"title": "<title>", "text": "## Goal\n\n<the outcome>", "done_when": [1, "<a condition outside the tickets>"]},
@@ -108,7 +108,7 @@ new one, the key of an existing one, or left out. New tickets go to the end of a
 earlier has `"before": "<key>"`.
 
 ```bash
-tickets make --plan .claude/notion-dev/new-<name>.json
+tickets make --plan "<main>/.claude/notion-dev/new-<name>.json"
 ```
 
 It saves the plan, makes the epic, its tickets and the "Done when" list, and prints each key with its url. After a
@@ -126,7 +126,7 @@ Done when:
 - external: <condition> — open
 ```
 
-When all is made, delete the file. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
+When all is made, delete that file. Report each key with its url and the next step: `/notion-dev:work <key>`, or the
 open questions to answer first. The owner's own yes accepts a ticket. When the command says it waits for a
 decision, somebody else has to accept it.
 

@@ -30,7 +30,7 @@ assert_present "new: an unfinished plan is looked for first, with \`tickets make
 assert_present "new: it is finished with its own id (\`--finish <id>\`) or dropped (\`--drop <id>\`)" "$NEW" 1 "$S4" \
   '`tickets make --finish <id>`.*`--drop <id>`'
 assert_present "new: titles and texts reach the command in a file (\`--plan\`)" "$NEW" "$S4" "$S5" \
-  '^tickets make --plan [.]claude/notion-dev/new-<name>[.]json$'
+  '^tickets make --plan "<main>/[.]claude/notion-dev/new-<name>[.]json"$'
 assert_present "new: a stop is continued with \`--finish\`, not by making it again" "$NEW" "$S4" "$S5" 'run the `--finish` line it prints'
 assert_present "new: a changed wish after a stop: finish as agreed, then change the tickets" "$NEW" "$S4" "$S5" \
   'finish the plan as agreed, then change its tickets'
