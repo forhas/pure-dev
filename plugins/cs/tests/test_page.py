@@ -588,6 +588,10 @@ out.off = b.map(e => [e.attrs["aria-disabled"], e.attrs["data-tip"]]); for (cons
         out = self.on_board("""answers.ticket = {ok: false, message: "No."}; await press("Close epic"); out.sent = tickets(); out.text = text();""")
         self.assertEqual(out["sent"], [["close_epic", {"key": "SHOP-65"}]])
         self.assertIn("Not done. No.", out["text"])
+        out = self.on_board("""answers.ticket = () => { throw new Error("gone"); }; await press("Close epic"); await tick(); out.lost = text(); const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board;
+Object.assign(b.tickets.find(t => t.key === "SHOP-65"), {stage: "done", open: false}); receive(fresh); show("ticket:SHOP-65"); out.closed = text();""")
+        self.assertIn("not known", out["lost"])
+        self.assertNotIn("not known", out["closed"])
 
     def test_search_and_epic_filter_reach_every_group(self):
         out = self.on_board("""const keys = () => all(pane(), e => (e.attrs.class || "") === "k").map(e => e.textContent);
@@ -1043,40 +1047,82 @@ sent.length = 0; answers.ticket = b => b.op === "move" ? {ok: false, message: "N
         self.assertEqual(out["mixed"], [moved(k, k == "SHOP-45") for k in keys] + close)
         self.assertEqual(out["drop"], [moved(k, True) for k in keys] + close)
         self.assertEqual(out["refused"][0], [moved("SHOP-46", False), moved("SHOP-47", False), moved("SHOP-45", True)])
-        self.assertIn("SHOP-45 was not dropped, so the epic stays open", out["refused"][1])
+        self.assertIn("SHOP-45 was not dropped. No.", out["refused"][1])
 
-    # Closes SHOP-40: SHOP-46 and those of `more` are dropped, the rest stays. `no` is the change that is refused.
-    CLOSE = """const newer = (at, change) => { const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; change(b.tickets, b); b.synced = at; receive(fresh); };
-const left = list => { for (const t of list) if (t.epic === "SHOP-40" && t.open) t.epic = ""; };
-const closing = async (no, more = []) => { sent.length = 0; answers.ticket = b => b.op + b.args.key === no ? {ok: false, message: "No."} : {ok: true, message: "ok"}; await press("Close epic\u2026"); for (const k of ["SHOP-46", ...more]) { const e = field("drop" + k); e.checked = true; e.on.change(); } await submit(); await settle(); };
+    # `closing`: SHOP-40 is closed, SHOP-46 and those of `more` are dropped, the rest stays. `answers.ticket` refuses what `no`
+    # names and loses the answer to what `lost` names. `list`: the next list. `q`: the question, or null.
+    CLOSE = """let no = "", lost = "", year = 2100; const q = () => { const f = asked(); return f ? f.textContent : null; }, is = b => b.op + b.args.key;
+const list = change => { const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; change(b.tickets.find(t => t.key === "SHOP-40"), k => b.tickets.find(t => t.key === k), b); b.synced = ++year + "-01-01T00:00:00Z"; receive(fresh); };
+const drops = (t, ...keys) => keys.forEach(k => Object.assign(t(k), {stage: "dropped", open: false, group: "done", updated: "2998-01-01T00:00:00Z"})), leaves = (t, ...keys) => keys.forEach(k => { t(k).epic = ""; });
+const closed = (e, t, b) => { Object.assign(e, {stage: "done", open: false}); Object.assign(b.epics.find(x => x.key === "SHOP-40"), {stage: "done", closable: false}); };
+const real = fetch; fetch = (u, o) => { const b = JSON.parse(o.body); return b.action === "ticket" && is(b) === lost ? (sent.push(b), Promise.reject(new Error("gone"))) : real(u, o); };
+answers.ticket = b => is(b) === no ? {ok: false, message: "No."} : {ok: true, message: "ok", tickets: [{...ticketOf(b.args.key), updated: "2998-01-01T00:00:00Z", ...(b.op === "move" ? {stage: "dropped", open: false} : {epic: ""})}]};
+const choose = k => { const e = field("drop" + k); e.checked = true; e.on.change(); }, closing = async (...more) => { await press("Close epic\u2026"); ["SHOP-46", ...more].forEach(choose); await submit(); await settle(); };
 """
 
-    def test_a_close_that_stops_says_what_was_done(self):
-        out = self.on_ticket("SHOP-40", self.CLOSE + """await closing("moveSHOP-46"); out.first = [text(), said()]; await closing("editSHOP-45"); out.third = [text(), said()];
-await closing("moveSHOP-45", ["SHOP-47", "SHOP-45"]); out.two = said(); const real = fetch; fetch = (u, o) => JSON.parse(o.body).args?.key === "SHOP-47" ? Promise.reject(new Error("gone")) : real(u, o); await closing(""); out.lost = said(); fetch = real; hold(); await closing(""); out.during = text();""", self.EPIC)
-        for says in out["first"]:
-            self.assertIn("SHOP-46 was not dropped, so the epic stays open. No.", says)
-            self.assertNotIn("Already done", says)
-        for says in out["third"]:
-            self.assertIn("SHOP-45 was not taken out, so the epic stays open. No. Already done: SHOP-46 dropped; SHOP-47 taken out of the epic.", says)
-        self.assertIn("Already done: SHOP-46 and SHOP-47 dropped.", out["two"])
-        self.assertRegex(out["lost"], "SHOP-47 was not taken out.* not known whether .*Already done: SHOP-46 dropped[.]")
-        self.assertNotIn("Already done", out["during"])
+    def close(self, check):
+        return self.on_ticket("SHOP-40", self.CLOSE + check, self.EPIC)
 
-    def test_a_close_whose_last_step_fails_says_so_and_is_offered_again(self):
-        out = self.on_ticket("SHOP-40", self.CLOSE + """await closing("close_epicSHOP-40"); out.says = [text(), said()];
-newer("2999-01-01T00:00:00Z", (list, b) => { left(list); Object.assign(b.epics.find(e => e.key === "SHOP-40"), {goal_state: "met", done_when: []}); }); out.after = text(); out.b = buttons(field("step"));
-sent.length = 0; answers.ticket = {ok: true, message: ""}; await press("Close epic\u2026"); await submit(); await settle(); out.sent = tickets();""", self.EPIC)
-        for says in (*out["says"], out["after"]):
-            self.assertIn("The tickets are handled, but the epic is still open. No. Already done: SHOP-46 dropped; SHOP-47 and SHOP-45 taken out of the epic.", says)
-        self.assertIn("Close epic\u2026", out["b"])
-        self.assertEqual(out["sent"], [["close_epic", {"key": "SHOP-40"}]])
+    def test_a_close_that_stops_keeps_its_question(self):
+        out = self.close("""no = "editSHOP-45"; await closing(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47"); }); out.q = q(); out.toast = said(); out.page = text().replace(q(), ""); out.go = field("go").textContent; out.radios = !!field("dropSHOP-45") && !field("dropSHOP-46");
+no = ""; sent.length = 0; choose("SHOP-45"); out.drop = field("go").textContent; await submit(); await settle(); out.sent = tickets(); out.end = q();""")
+        self.assertRegex(out["q"], "SHOP-46.*Dropped.*SHOP-47.*Taken out of the epic.*SHOP-45.*SHOP-45 was not taken out of the epic. No.Close the epicCancel$")
+        self.assertIn("the open ticket?", out["q"])
+        self.assertEqual((out["toast"], out["go"], out["drop"], out["radios"]), ("ok", "Close the epic", "Close the epic and drop it", True))
+        self.assertNotIn("No.", out["page"])
+        self.assertEqual(out["sent"], [["move", {"key": "SHOP-45", "to": "dropped"}], ["close_epic", {"key": "SHOP-40"}]])
+        self.assertIsNone(out["end"])
 
-    def test_only_the_first_newer_list_asks_again(self):
-        out = self.on_ticket("SHOP-40", self.CLOSE + """const joins = list => { list.find(t => t.key === "SHOP-52").epic = "SHOP-40"; };
-await closing("close_epicSHOP-40"); newer("2999-01-01T00:00:00Z", left); out.first = !!asked(); newer("2999-01-02T00:00:00Z", joins); out.late = !!asked();
-newer("2999-01-03T00:00:00Z", left); await press("Close epic\u2026"); await submit(); await settle(); answers.ticket = {ok: false, message: "No."}; await press("Close epic\u2026"); await submit(); await settle(); show("board"); newer("2999-01-04T00:00:00Z", joins); show("ticket:SHOP-40"); newer("2999-01-05T00:00:00Z", joins); out.elsewhere = !!asked();""", self.EPIC)
-        self.assertEqual(out, {"first": False, "late": False, "elsewhere": False})
+    def test_a_ticket_counts_as_handled_only_while_the_list_says_so(self):
+        out = self.close("""no = "editSHOP-45"; await closing(); out.early = !!field("dropSHOP-46"); list((e, t) => drops(t, "SHOP-46")); out.done = !field("dropSHOP-46"); list((e, t) => Object.assign(t("SHOP-46"), {stage: "can-start", open: true, group: "start-next"}));
+out.undone = !!field("keepSHOP-46")?.checked || !!field("keepSHOP-46")?.attrs.checked; out.q = q(); out.go = field("go").textContent; list((e, t) => leaves(t, "SHOP-45", "SHOP-46")); out.after = q();""")
+        self.assertEqual((out["early"], out["done"], out["undone"], out["go"]), (True, True, True, "Close the epic"))
+        self.assertNotIn("Dropped", out["q"])
+        self.assertIn("No.", out["q"])
+        self.assertNotIn("Dropped", out["after"])
+        self.assertNotIn("No.", out["after"])       # SHOP-45 has left the epic after all
+
+    def test_a_lost_last_answer_is_decided_by_the_next_list(self):
+        for then in ("closed", "() => {}"):
+            out = self.close("""lost = "close_epicSHOP-40"; await closing(); list((e, t) => {}); out.forgot = q(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); }); lost = "close_epicSHOP-40"; await submit(); await settle();
+out.q = q(); list(%s); out.after = q(); out.text = text(); out.refused = [...refused.keys()];""" % then)
+            self.assertIn("It is not known whether the epic was closed", out["q"])
+            self.assertNotIn("not known", out["forgot"])
+            self.assertNotIn("No.", out["q"])
+            self.assertNotIn("not known", out["text"])
+            self.assertEqual((out["after"] is None, out["refused"]), (then == "closed", []))
+
+    def test_a_refused_last_step_shows_what_joined(self):
+        out = self.close("""no = "close_epicSHOP-40"; await closing(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47", "SHOP-45"); t("SHOP-52").epic = "SHOP-40"; }); out.q = q(); no = ""; sent.length = 0; await submit(); out.first = [tickets().length, said()]; await submit(); await settle(); out.sent = tickets();""")
+        self.assertRegex(out["q"], "What happens to the open ticket.*SHOP-52.*The epic was not closed. No.")
+        self.assertEqual(out["first"], [0, "A ticket joined the epic meanwhile. Look at the list again."])
+        self.assertEqual(out["sent"], [["edit", {"key": "SHOP-52", "epic": "none"}], ["close_epic", {"key": "SHOP-40"}]])
+
+    def test_a_close_is_sent_once_and_a_new_one_knows_nothing_of_the_last(self):
+        out = self.close("""hold(); await press("Close epic\u2026"); const on = asked().on.submit; on({preventDefault() {}}); on({preventDefault() {}}); await submit(); await settle(); out.sent = tickets().length; out.running = [q(), buttons(asked()), field("step").textContent];
+await answer({ok: false, message: "First."}); await settle(); out.stopped = q(); await submit(); await settle(); out.retry = q(); await answer({ok: false, message: "Second."}); await settle(); await press("Cancel"); out.clean = text(); await press("Close epic\u2026"); out.again = q(); out.steps = steps;
+sent.length = 0; list((e, t, b) => { b.changing = [{op: "close_epic", keys: ["SHOP-40"]}]; }); await submit(); out.other = [q().includes("Closing"), tickets().length];""")
+        self.assertEqual((out["sent"], out["steps"]), (1, 0))
+        self.assertIn("Closing", out["running"][0])
+        self.assertEqual(out["running"][1], ["Closing\u2026"])
+        self.assertIn("Closing", out["running"][2])
+        self.assertIn("First.", out["stopped"])
+        self.assertNotIn("First.", out["retry"])
+        self.assertNotIn("Second.", out["clean"] + out["again"])
+        self.assertEqual(out["other"], [True, 0])       # another window closes it
+
+    def test_a_close_that_stops_elsewhere_says_it_once_in_the_message(self):
+        out = self.close("""hold(); await press("Close epic\u2026"); choose("SHOP-46"); await submit(); await settle(); show("board"); field("ttSHOP-57").focus(); const ok = (k, more) => ({ok: true, message: "ok", tickets: [{...ticketOf(k), updated: "2998-01-01T00:00:00Z", ...more}]});
+await answer(ok("SHOP-46", {stage: "dropped", open: false})); await settle(); await answer(ok("SHOP-47", {epic: ""})); await settle(); out.focus = document.activeElement?.dataset.k; await answer({ok: false, message: "No."}); await settle(); out.said = said(); await open("SHOP-40"); out.text = text();""")
+        self.assertEqual(out["said"], "SHOP-45 was not taken out of the epic. No. Already done: SHOP-46 dropped; SHOP-47 taken out of the epic.")
+        self.assertEqual(out["focus"], "ttSHOP-57")
+        self.assertNotIn("Already done", out["text"])
+        self.assertNotIn("No.", out["text"])
+
+    def test_one_click_closes_an_epic_that_is_finished_and_a_refusal_stands_in_the_question(self):
+        out = self.close("""list((e, t, b) => { leaves(t, "SHOP-46", "SHOP-47", "SHOP-45"); Object.assign(b.epics.find(x => x.key === "SHOP-40"), {goal_state: "met", done_when: []}); }); no = "close_epicSHOP-40"; await press("Close epic"); await settle(); out.q = q(); out.sent = tickets(); list(closed); out.text = text();""")
+        self.assertEqual((out["q"], out["sent"]), ("Close this epic?The epic was not closed. No.Close the epicCancel", [["close_epic", {"key": "SHOP-40"}]]))
+        self.assertNotIn("No.", out["text"])
 
     def test_two_tickets_with_one_key_are_named_by_their_issue(self):
         board = demo.shop()
@@ -1147,20 +1193,6 @@ await open("SHOP-46"); await press("Edit"); await press("Start", field("step"));
         self.assertEqual(out["b"], [True, True, False, "Save or cancel your changes first."])
         self.assertEqual((out["sent"], out["start"], out["started"], out["free"]), (0, True, False, False))
 
-    def test_a_refused_close_asks_about_what_joined_meanwhile(self):
-        out = self.on_ticket("SHOP-40", """answers.ticket = b => b.op === "close_epic" ? {ok: false, message: "SHOP-40 still has open tickets (SHOP-52)."} : {ok: true, message: ""}; await press("Close epic\u2026"); await submit(); await settle();
-const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; for (const t of b.tickets) if (t.epic === "SHOP-40" && t.open) t.epic = ""; b.tickets.find(t => t.key === "SHOP-52").epic = "SHOP-40"; b.synced = "2999-01-01T00:00:00Z"; receive(fresh); out.ask = asked().textContent; out.text = text();""", self.EPIC)
-        self.assertIn("SHOP-52", out["ask"])
-        self.assertNotIn("Not done", out["text"])
-        self.assertIn("Already done: SHOP-46, SHOP-47 and SHOP-45 taken out of the epic.", out["ask"])      # where the refusal was
-
-    def test_an_epic_that_is_being_closed_says_so(self):
-        out = self.on_ticket("SHOP-40", """hold(); await press("Close epic\u2026"); await submit(); await settle(); out.step = field("step").textContent; out.sent = tickets(); await answer({ok: false, message: "No."}); await settle(); out.after = field("step").textContent;""", self.EPIC)
-        self.assertIn("Closing", out["step"])
-        self.assertNotIn("Close epic", out["step"])
-        self.assertEqual(len(out["sent"]), 1)
-        self.assertIn("Close epic", out["after"])
-
     def test_the_reader_takes_time_in_step_with_the_length(self):
         out = self.on_ticket("SHOP-46", """const best = (piece, n) => { let least = 1e9; for (let i = 0; i < 3; i++) { const text = piece.repeat(Math.ceil(n / piece.length)) + "b", t = performance.now(); readMarkdown(text, "z", ticketOf); least = Math.min(least, performance.now() - t); } return least; };
 for (const piece of ["**`[ ", "https://x/....", "`a ", "**x", "[a](b ", "_a ", ".", "``a`", "` "]) { const small = best(piece, 16000), big = best(piece, 64000); if (big > 12 * Math.max(small, 4)) out[piece] = [small, big]; }
@@ -1180,14 +1212,35 @@ await $("new").on.click({}); type("newtitle", "First wish"); firsts.set(form.onc
         self.assertNotEqual(out["sent"][0][1], out["sent"][1][1])
         self.assertEqual((out["cur"], out["left"]), ("board", []))
 
-    def test_words_are_kept_when_the_made_ticket_cannot_be_read(self):
-        out = self.on_ticket("SHOP-46", """answers.ticket = {ok: true, message: "", tickets: [{...ticketOf("SHOP-57"), title: "Count"}]}; const read = answers.ticket_text; answers.ticket_text = () => ({ok: false, message: "GitHub is slow."});
-await $("new").on.click({}); type("newtitle", "Count"); type("newtext", "Mine"); await save(); out.cur = cur; out.said = said(); out.n = tickets().length;
-answers.ticket_text = read; onGitHub = {...TEXT, title: "Count", body: "Of the other tab"}; await open("SHOP-57"); out.both = text();
-onGitHub = {...TEXT, title: "Count", body: "Mine"}; sha = "sha-2"; ticketOf("SHOP-57").updated = "2999-01-01T00:00:00Z"; await open("SHOP-57"); out.left = Object.keys(session);""")
-        self.assertEqual((out["cur"], out["n"], out["left"]), ("board", 1, []))
-        self.assertIn("could not be read", out["said"])
-        self.assertIn("not saved", out["both"])
+    # A new ticket was made, and its text could not be read back.
+    UNREAD = """const made = {...ticketOf("SHOP-57"), title: "Count"}; answers.ticket = {ok: true, message: "ok", tickets: [made]}; const read = answers.ticket_text; answers.ticket_text = () => ({ok: false, message: "GitHub is slow."});
+await $("new").on.click({}); type("newtitle", "Count"); type("newtext", "Mine"); await save(); const once = () => tickets().map(t => t[1].once); out.says = field("editor").textContent; out.kept = field("newtext").value;
+"""
+
+    def test_a_made_ticket_that_cannot_be_read_keeps_the_form(self):
+        out = self.on_ticket("SHOP-46", self.UNREAD + """out.cur = cur; await save(); out.still = [cur, field("editor").textContent]; out.same = new Set(once()).size; pick("*"); pick(P); typed.clear(); await $("new").on.click({}); out.reload = field("editor").textContent;
+answers.ticket_text = read; onGitHub = {...TEXT, title: "Count", body: "Mine"}; await save(); out.end = [cur, new Set(once()).size, tickets().length, Object.keys(session)];""")
+        says = "SHOP-57 was made, but its text could not be read to compare. Save again checks it."
+        for text in (out["says"], out["still"][1], out["reload"]):
+            self.assertIn(says, text)
+            self.assertNotIn("not known", text)
+        self.assertEqual((out["cur"], out["kept"], out["still"][0], out["same"]), ("new", "Mine", "new", 1))
+        self.assertEqual(out["end"], ["board", 1, 3, []])
+
+    def test_a_made_ticket_with_other_words_was_of_another_tab(self):
+        out = self.on_ticket("SHOP-46", self.UNREAD + """answers.ticket_text = read; onGitHub = {...TEXT, title: "Count", body: "Of the other tab"}; await save(); out.once = once(); out.body = tickets().pop()[1].body; out.end = [cur, Object.keys(session)];""")
+        first, second, third = out["once"]
+        self.assertEqual(first, second)
+        self.assertNotEqual(second, third)
+        self.assertEqual((out["body"], out["end"]), ("Mine", ["board", []]))
+
+    def test_cancel_throws_the_words_of_an_unread_ticket_away_with_undo(self):
+        out = self.on_ticket("SHOP-46", self.UNREAD + """const n = tickets().length; await press("Cancel"); await settle(); out.gone = [cur, Object.keys(session), said()]; undo(); await settle(); out.back = [cur, field("newtext").value, field("editor").textContent, tickets().length - n];""")
+        self.assertEqual(out["gone"][:2], ["board", []])
+        self.assertIn("thrown away", out["gone"][2])
+        self.assertIn("SHOP-57", out["gone"][2])
+        self.assertEqual(out["back"][:2] + out["back"][3:], ["new", "Mine", 0])
+        self.assertIn("could not be read", out["back"][2])
 
     def test_a_refusal_goes_with_the_draft_that_is_on_github_already(self):
         out = self.on_ticket("SHOP-46", """await press("Edit"); type("etext", "Mine"); answers.ticket = {ok: false, message: "No answer."}; await save(); form = null; draw(true); out.before = text();
