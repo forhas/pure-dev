@@ -1,7 +1,7 @@
 # Lanes — process weight follows what a change touches
 
 Two lanes. `product` is the full process. `internal` (tooling, CI, docs, ops) is the light
-one. Both are tickets: an internal ticket has the type `internal` and never belongs under a product epic.
+one. Both are tickets: an internal ticket has the type `internal` and is rarely in a product epic.
 
 `python3` below stands for the `knowledge.python` key, as everywhere.
 
@@ -21,9 +21,8 @@ records the lane in the runtime, where a fresh phase session reads it (`resume-v
 
 ## Recording
 
-An `internal` ticket writes no entry on its epic unless it has follow-ups to file, which
-go through `epic-update` as on any lane. When it has an epic, that
-epic's brief is still updated by the normal `epic-doc record` step (record.md step 7).
+An `internal` ticket that has an epic is recorded there as on any lane, by `epic-update` and `epic-doc
+record` (record.md steps 3 and 7): it can be the last one the epic waits for.
 
 ## Matching rules (fail closed)
 

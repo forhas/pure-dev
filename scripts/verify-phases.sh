@@ -77,17 +77,16 @@ assert_present "finish-run: \`--phase review\` stops after a confirmed merge wit
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase review` runs steps .* stops after a confirmed merge: result `phase-done`, `merge_sha`'
 assert_present "finish-run: \`--phase record\` needs MERGED and takes the MERGED path through \`resume-pr --merged\`" \
   "$FIN" 1 "$(total_lines "$FIN")" '^`--phase record` needs MERGED and takes the MERGED path .*`resume-pr --merged`'
-# The rule is hard-wrapped over three lines: one anchor per line, in order, so each clause is pinned.
-assert_order "finish-run: on the \`internal\` lane \`epic-update\` runs only for follow-ups, and knowledge is captured only when the session learned something" \
+# The rule is hard-wrapped over two lines: one anchor per line, in order, so each clause is pinned.
+assert_order "finish-run: on the \`internal\` lane knowledge is captured only when the session learned something" \
   "$FIN" 1 "$(total_lines "$FIN")" \
   lane 'On the `internal` lane \(runtime `lane`\)$' \
-  rule '^   `epic-update` runs only for follow-ups .*knowledge is captured only$' \
-  when '^   when the session learned something[.]$'
-# #108: an internal child of an epic still updates that epic's brief. epic-doc stops only on
-# `EPIC-UPDATE: none`, so the internal lane must hand it `skipped` with the epic's identity.
+  rule '^   knowledge is captured only when the session learned something[.]$'
+# #108: an internal child of an epic still updates that epic, which it may be the last ticket of. epic-doc
+# stops only on `EPIC-UPDATE: none`, which is for a ticket without an epic.
 REC=$ND/references/record.md
-assert_present "record: the internal lane hands the brief \`EPIC-UPDATE: skipped (internal lane)\` and an \`EPIC:\` line" \
-  "$REC" 1 "$(total_lines "$REC")" '`EPIC-UPDATE: skipped \(internal lane\)` plus `EPIC:'
+assert_present "record: \`epic-record\` runs epic-update on both lanes for every ticket with an epic" \
+  "$REC" 1 "$(total_lines "$REC")" '[*][*]epic-record:[*][*] on both lanes, with an epic or a follow-up, invoke epic-update'
 assert_present "epic-doc record stops for a missing epic on \`EPIC-UPDATE: none\` alone" \
   "$ND/skills/epic-doc/references/record.md" 1 "$(total_lines "$ND/skills/epic-doc/references/record.md")" \
   '`EPIC-UPDATE: none` → return `EPIC-DOC: none` and stop'

@@ -30,8 +30,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/phases.md` first (adoption, phase ends, q
    from a merge alone.
 6. (`--phase record|all`) Read `references/record.md` and run that exact shared routine
    inline, reconciling or skipping completed operations from the existing journal, with no record agent. On the `internal` lane (runtime `lane`)
-   `epic-update` runs only for follow-ups (record.md step 3), and knowledge is captured only
-   when the session learned something.
+   knowledge is captured only when the session learned something.
 7. (`--phase record|all`) Read `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/phase-closeout.md`
    and run its workspace pass; report actual outcomes and evidence paths; record.md's close marks the run complete. On failure preserve work, mark stopped with cause, and report
    the exact resume path. Either way, first write the `references/result.md` result with

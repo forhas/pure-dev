@@ -59,7 +59,7 @@ the defaults of `scripts/roles.py`); never pass `--model` or `--effort` yourself
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/coordinator.py" launch --state "$STATE" --kind phase --phase build --role build-product --prompt "/notion-dev:work <epic-id> --non-interactive --phase build"
    ```
-   That session picks the ticket; an internal ticket is never a product epic's child, so its
+   That session picks the ticket, and an internal ticket is seldom a product epic's child, so its
    role is `build-product`. The exception is the meta epic internal tickets are filed under:
    when `convergence.metaDestination` is `epic:<epic-id>`, launch with `--role build-internal`
    (a risky diff is still upgraded to product by `lane-recheck`, and `next-phase` follows the

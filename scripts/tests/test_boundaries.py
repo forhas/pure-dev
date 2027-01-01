@@ -500,19 +500,22 @@ class BoundaryTests(unittest.TestCase):
             data['lane'] = lane
         return {p['kind']: p for p in workflow.record_plan(self.state, path, key)['operations']}
 
-    def test_internal_lane_epic_record_needs_no_write_and_keeps_the_brief(self):
-        plan = self.epic_plan('internal')
-        epic = plan['epic-record']
+    def test_a_ticket_with_an_epic_is_recorded_there_on_both_lanes(self):
+        """An internal one can be the last ticket of the epic, and this entry is what closes it."""
+        for lane in ('internal', 'product'):
+            with self.subTest(lane=lane):
+                plan = self.epic_plan(lane)
+                self.assertTrue(plan['epic-record']['requires_children'])
+                self.assertEqual(plan['epic-brief']['target'], 'TEST-40')
+            self.doCleanups(); self.setUp()
+
+    def test_without_an_epic_there_is_nothing_to_write_but_follow_ups(self):
+        epic = self.epic_plan('internal', epic=None)['epic-record']
         self.assertFalse(epic['requires_children'])
-        self.assertEqual(plan['epic-brief']['target'], 'TEST-40')
         workflow.record_input(self.state, epic['operation'], begin=True)
-        workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic-page entry (internal lane)')
-
-    def test_product_lane_epic_record_still_plans_its_writes(self):
-        self.assertTrue(self.epic_plan('product')['epic-record']['requires_children'])
-
-    def test_internal_lane_followups_still_plan_their_writes(self):
-        self.assertTrue(self.epic_plan('internal', followups=[followup()])['epic-record']['requires_children'])
+        workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic')
+        self.doCleanups(); self.setUp()
+        self.assertTrue(self.epic_plan('internal', epic=None, followups=[followup()])['epic-record']['requires_children'])
 
     def child(self, parent, data):
         manifest = self.root / 'writes.json'

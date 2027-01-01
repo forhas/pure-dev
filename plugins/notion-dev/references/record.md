@@ -147,11 +147,9 @@ launch acknowledgement alone is not completion, and does not certify unobserved 
 2. **ticket-resolution:** `record-build` again: one comment for people, from the accepted review, and the
    acceptance criteria that the review verified. Write no comment of your own beside it.
    `criteria_without_a_box` could not be ticked: report them.
-3. **epic-record:** with an epic or a follow-up, invoke epic-update with RUNTIME_STATE, this operation, the
-   facts and REPO_ROOT; its output is EPIC_REPORT. With neither, confirm it as `no epic`. On the
-   `internal` lane without follow-ups do not invoke it: confirm the operation as
-   `no epic entry (internal lane)`. With an epic, step 7's EPIC_REPORT is then
-   `EPIC-UPDATE: skipped (internal lane)` plus `EPIC: [<KEY>-<n>] <name> · <url>`, else `none`.
+3. **epic-record:** on both lanes, with an epic or a follow-up, invoke epic-update with RUNTIME_STATE, this
+   operation, the facts and REPO_ROOT; its output is EPIC_REPORT, and it closes the epic after its last
+   ticket. With neither, confirm it as `no epic`; EPIC_REPORT is `EPIC-UPDATE: none`.
 4. **cleanup:** first confirm MERGED and check the exact owned worktree/branch. Preserve a
    surviving PLAN/context artifact outside it. Do not force-remove dirty work or another
    session's checkout. From outside it (after `ExitWorktree` keep), remove the owned clean
