@@ -641,7 +641,7 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
     const rows = out.tickets || [], left = say !== UNDOING && out.undo && (rows.find(t => nameOf(t) === out.undo.args.key) || rows[0]), name = left && at + "\n" + nameOf(left);
     for (const n of [...names, ...rows.map(t => at + "\n" + nameOf(t))]) endUndo(n);
     const back = left && {at, left, text: out.message, go: () => undos.get(name) === back ? sendTicket(out.undo.op, out.undo.args, UNDOING, at) : toast("The ticket has changed since, so this can no longer be undone.")};
-    if (back) undos.set(name, back);
+    if (back) undos.set(name, Object.assign(back, {ended: out.ended, updated: left.updated}));
     toast(out.message, back && back.go);
     checkUndos();
   } else if (!part) {
@@ -652,19 +652,24 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   redraw();
   return out;
 }
-/* A change can be taken back, on the row of the ticket and in the message, only while the ticket is exactly as it left it. */
-const asLeft = (t, left) => ["stage", "text_sha", "accepted", "epic", "under_way", "updated"].every(k => t[k] === left[k]);
+/* A change can be taken back, on the row of the ticket and in the message, only while the ticket is as it left it. All of
+   the row counts but its times, which GitHub also moves by itself, and what cs adds from elsewhere. */
+const BY_ITSELF = ["updated", "last_activity", "created", "closed", "sessions", "group", "finish"];
+const stateOf = t => JSON.stringify(Object.keys(t).filter(k => !BY_ITSELF.includes(k)).sort().map(k => [k, k === "claim" && t.claim ? {...t.claim, at: ""} : t[k]]));
+const asLeft = (t, left) => stateOf(t) === stateOf(left);
+/* Whether the list `b` with the ticket `t` is from before a change. `updated` alone cannot tell: it can be the old one still. */
+const isBefore = (b, t, change) => b.ended < change.ended || t.updated < change.updated;
 const undoOf = t => { const back = undos.get(mark(nameOf(t))); return back && asLeft(t, back.left) && back; };
 function endUndo(name) {
   const back = undos.get(name);
   undos.delete(name);
   if (back && undo === back.go) { undo = null; $("toast").lastElementChild.hidden = true; }
 }
-/* Ends for good what a list shows otherwise. A list from before the change says nothing: its `updated` is older. */
+/* Ends for good what a list shows otherwise, unless it is from before the change. */
 function checkUndos() {
-  for (const [name, {at, left}] of undos) {
-    const t = (data.pages[at]?.board?.tickets || []).find(x => x.number === left.number);
-    if (t && t.updated >= left.updated && !asLeft(t, left)) endUndo(name);
+  for (const [name, back] of undos) {
+    const b = data.pages[back.at]?.board, t = b?.tickets.find(x => x.number === back.left.number);
+    if (t && !isBefore(b, t, back) && !asLeft(t, back.left)) endUndo(name);
   }
 }
 
@@ -980,15 +985,15 @@ const tickBox = on => h("span", {class: on ? "tick on" : "tick", role: "img", "a
 // ---- reading and keeping texts
 
 /* By project and ticket: the text GitHub gave last, the `sha` that accepts it, and how the reading went. */
-const texts = new Map();
+const texts = new Map(), stampOf = row => row.updated + " " + row.text_sha;
 function textOf(key) {
   const name = mark(key), row = ticketOf(key), entry = texts.get(name) || {};
   texts.set(name, entry);
-  if (row && row.text_sha && connected && !entry.loading && (!("asked" in entry) || entry.stale || entry.away && !off() || row.updated > (entry.updated || "") && row.updated !== entry.asked)) readText(key, row, entry);
+  if (row && row.text_sha && connected && !entry.loading && (!("asked" in entry) || entry.stale || entry.away && !off() || (row.updated > (entry.updated || "") || row.text_sha !== entry.sha) && stampOf(row) !== entry.asked)) readText(key, row, entry);
   return entry;
 }
 async function readText(key, row, entry) {
-  Object.assign(entry, {loading: true, stale: false, asked: row.updated, away: !!off()});
+  Object.assign(entry, {loading: true, stale: false, asked: stampOf(row), away: !!off()});
   const out = await api({action: "ticket_text", project, key}, true);
   entry.loading = false;
   if (out.ok && out.text) Object.assign(entry, {text: out.text, sha: out.tickets[0].text_sha, updated: out.tickets[0].updated, problem: ""});
@@ -1330,16 +1335,17 @@ async function closeEpic(f, rows) {
   if (underway.has(epic)) return;
   const send = (op, args, say) => sendTicket(op, args, say, f.at, "", true);
   const stop = (out = {message: "It is being changed right now: try again in a moment."}, ticket, at, was) => {
-    const where = "Closing the epic stopped at " + at, done = away => f.did.filter(d => d.away === away && (data.pages[f.at]?.board?.tickets || []).some(t => t.number === d.number && (stillSo(f, d, t) || t.updated < d.updated))).map(d => d.name);
+    const where = "Closing the epic stopped at " + at, b = data.pages[f.at]?.board, done = away => f.did.filter(d => d.away === away && b?.tickets.some(t => t.number === d.number && (stillSo(f, d, t) || isBefore(b, t, d)))).map(d => d.name);
     f.why = {ticket, where, since: out.unsure && newest(f.at), text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};      // the next list shows what came of it
-    if (form !== f) toast([f.why.text, f.did.length > 0 && [true, false].filter(a => done(a).length).map((a, i) => (i ? "" : "Already done: ") + listed(done(a)) + " " + fateOf(a)).join("; ") + "."].filter(Boolean).join(" "));
+    const told = [true, false].filter(a => done(a).length).map((a, i) => (i ? "" : " Already done: ") + listed(done(a)) + " " + fateOf(a)).join("; ");
+    if (form !== f) toast(f.why.text + (told && told + "."));
   };
   steps++; f.why = null; underway.set(epic, DOING.close_epic);
   try {
     for (const {name, number, away} of rows) {
       const reply = await send(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit);
       if (!reply?.ok) return stop(reply, number, name, name + " was not " + fateOf(away) + ".");
-      f.did = [...f.did.filter(d => d.number !== number), {name, number, away, updated: reply.tickets?.[0]?.updated || ""}];
+      f.did = [...f.did.filter(d => d.number !== number), {name, number, away, ended: reply.ended, updated: reply.tickets?.[0]?.updated || ""}];
     }
     underway.delete(epic);
     const reply = await send("close_epic", {key: f.id}, DOING.close_epic);
@@ -1444,7 +1450,7 @@ function newTicketForm() {
         keepDraft("new", null, at);
         keepDraft(nameOf(made), {title: f.title, body: f.body, was, seen: shown.text.seen}, at);
         if (form !== f) return;
-        texts.set(at + "\n" + nameOf(made), {text: shown.text, sha: shown.tickets[0].text_sha, updated: shown.tickets[0].updated, asked: shown.tickets[0].updated});
+        texts.set(at + "\n" + nameOf(made), {text: shown.text, sha: shown.tickets[0].text_sha, updated: shown.tickets[0].updated, asked: stampOf(shown.tickets[0])});
         form = null; show("ticket:" + nameOf(made)); if (ticketOf(nameOf(made))) startEdit(nameOf(made));
         return toast(nameOf(made) + " was made with your first words. Save to put in the newer ones.");
       }

@@ -111,7 +111,8 @@ class Boards:
     # ---- changes
 
     def change(self, project, op, args, check=None, since=None) -> dict:
-        """The provider's reply; waits for it. Not ok, it is `unsure` if the change may have been made all the same. A change equal to one that waits or runs joins it, unless a change
+        """The provider's reply; waits for it. Not ok, it is `unsure` if the change may have been made all the same.
+        Its `ended` is that of the first list (see `view`) that has the change. A change equal to one that waits or runs joins it, unless a change
         clicked between the two touches a ticket of it.
 
         `check(list)` says why the change must not be sent, or "". It gets a list that was asked for after `since`,
@@ -144,9 +145,10 @@ class Boards:
             issues.crash("window-board", error, "a change of a ticket was not made, or its result is not known")
         finally:
             with self.lock:
-                job["reply"] = reply = reply or _refusal("The change failed in cs. Look at the ticket before you do it again.", unsure=True)
-                queue.pop(0)
                 entry["ended"] += 1
+                job["reply"] = reply = dict(reply or _refusal("The change failed in cs. Look at the ticket before you do it again.", unsure=True),
+                                            ended=entry["ended"])
+                queue.pop(0)
                 if entry["board"]:
                     entry["board"] = _with(entry["board"], reply["tickets"])
                 if not queue:       # epics, order and nudges follow from the list
@@ -191,14 +193,14 @@ class Boards:
         """The Board as the window shows it, or None: this project has none, or its first list is still being read.
 
         `synced` is empty if no list was ever read. `age` is in minutes, so that it does not redraw the window all
-        the time. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
+        the time. `ended`: how many changes ended before this list. `changing` names the tickets of each change under way. Each ticket is in one `group`: start-next,
         in-progress, to-decide, merged, blocked, needs-detail or done. `finish`: its key is in `unfinished`, the
         runs that stopped after the merge, before they recorded it."""
         with self.lock:
             entry = self.entries.get(project)
             if not entry or not entry["known"]:
                 return None
-            board, offline = entry["board"], entry["offline"]
+            board, offline, ended = entry["board"], entry["offline"], entry["ended"]
             changing = [{"op": job["op"], "keys": job["args"].get("keys") or [job["args"].get("key", "")]} for job in entry["queue"]]
         sessions, newest = _sessions(project, records)
         shown = board or EMPTY
@@ -217,7 +219,7 @@ class Boards:
                 "start_next": [e for e in shown["start_next"] if e["key"] in ready],
                 "nudges": [n for n in shown["nudges"] if n["kind"] != "stale" or newest.get(n["key"], 0) <= _seconds(n["since"])],
                 "age": max(0, int((self.clock() - synced) // 60)) if synced else 0,
-                "offline": offline, "changing": changing,
+                "offline": offline, "changing": changing, "ended": ended,
                 "other": [{k: m[k] for k in ("id", "title", "state", "move", "person", "next")} for m in matters
                           if m["id"] != judge.UNSORTED and m["key"] not in names]}
 

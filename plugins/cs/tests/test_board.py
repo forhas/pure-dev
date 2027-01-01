@@ -236,8 +236,10 @@ class ChangeTest(BoardCase):
         self.addCleanup(hold.set)
         self.provider_.on["list"] = lambda _: hold.wait(20) and answer(board=dict(BASIC, tickets=[]))
         self.go.set()
+        before = self.view()["ended"]
         reply = self.boards.change(self.root, *self.drop)
         self.assertEqual((reply["undo"], self.row("SHOP-52")["group"]), (self.dropped["undo"], "done"))
+        self.assertEqual((reply["ended"], self.view()["ended"]), (before + 1, before + 1))      # so the page knows which list has it
         hold.set()
         self.settle()
         self.assertEqual((self.provider_.count("list"), self.view()["tickets"]), (2, []))

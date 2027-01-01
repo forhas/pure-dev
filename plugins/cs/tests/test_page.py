@@ -1,4 +1,5 @@
 import copy
+import importlib.util
 import json
 import re
 import shutil
@@ -736,18 +737,45 @@ await press("Mark delivered\u2026"); field("release").focus(); const real = pane
 pane().scrollTop = 840; y = 310; draw(true); out.at = [pane().scrollTop, y];""")
         self.assertEqual(out["at"], [840, 310])
 
-    def test_undo_ends_when_the_ticket_is_no_longer_as_the_change_left_it(self):
-        out = self.on_board("""const fresh = f => { const d = JSON.parse(JSON.stringify(data)); f(d.pages[P].board.tickets.find(t => t.key === "SHOP-57")); receive(d); }, can = () => [buttons(row("SHOP-57")).includes("Undo"), !$("toast").lastElementChild.hidden];
-const left = {stage: "can-start", group: "start-next", accepted: "yes", updated: "2030-01-01T00:00:05Z"}, undo = {op: "move", args: {key: "SHOP-57", to: "to-decide"}}; out.ended = {}; let n = 0;
-const start = async () => { fresh(t => Object.assign(t, {stage: "to-decide", group: "to-decide", accepted: "no", epic: "", under_way: false, updated: "2030-01-01T00:00:01Z"})); undos.clear(); gates.length = 0;
-  await tap("Accept", row("SHOP-57")); await answer({ok: true, message: "SHOP-57 can start.", tickets: [{...ticketOf("SHOP-57"), ...left}], undo}); };
-hold(); await start(); out.before = can(); fresh(t => { t.sessions = []; }); out.older = can()[1]; fresh(t => Object.assign(t, left)); out.same = can();
-for (const [name, change] of Object.entries({stage: {stage: "on-hold"}, text: {text_sha: "x"}, accepted: {accepted: "changed"}, epic: {epic: "SHOP-12"}, claimed: {under_way: true}, again: {updated: "2030-01-01T00:00:09Z"}})) {
-  await start(); fresh(t => Object.assign(t, left)); const was = can(); fresh(t => Object.assign(t, change)); const gone = can(); fresh(t => Object.assign(t, left, {text_sha: "sha-57", epic: "", under_way: false})); out.ended[name] = [was, gone, can()]; }
-await start(); fresh(t => Object.assign(t, left)); const old = undos.get(mark("SHOP-57")); sendTicket("deliver", {keys: ["SHOP-57"], release: "1"}, "x"); await tick(); await answer({ok: true, message: "", tickets: [{...ticketOf("SHOP-57")}], undo: null}); out.newer = can();
-const sentBefore = tickets().length; old.go(); await tick(); out.sent = tickets().length - sentBefore; out.said = said();""")
-        self.assertEqual((out["before"], out["older"], out["same"]), ([False, True], True, [True, True]))
-        self.assertEqual(out["ended"], {k: [[True, True], [False, False], [False, False]] for k in ("stage", "text", "accepted", "epic", "claimed", "again")})
+    # SHOP-57 is accepted: `left` is what the reply shows, with the `updated` of before, `list(ended, row)` a list.
+    ACCEPTED = """hold(); const can = () => [buttons(row("SHOP-57")).includes("Undo"), !$("toast").lastElementChild.hidden], find57 = d => d.pages[P].board.tickets.find(t => t.key === "SHOP-57"), first = {under_way: false, ...JSON.parse(JSON.stringify(find57(data)))};
+const list = (ended, row) => { const d = JSON.parse(JSON.stringify(data)); d.pages[P].board.ended = ended; Object.assign(find57(d), row); receive(d); };
+const left = {...first, stage: "can-start", accepted: "yes", claim: {machine: "box", mine: true, at: "2030-01-01T00:00:00Z"}}; for (const k of ["sessions", "group", "finish"]) delete left[k];
+const undo57 = {op: "move", args: {key: "SHOP-57", to: "to-decide"}}; let n = 0;
+const start = async () => { n += 2; list(n, first); undos.clear(); gates.length = 0; await tap("Accept", row("SHOP-57")); await answer({ok: true, message: "SHOP-57 can start.", tickets: [left], undo: undo57, ended: n + 1}); };
+await start(); list(n + 1, {...left, group: "start-next"});
+"""
+
+    @staticmethod
+    def fields():
+        """The fields of a ticket's row, from the program that writes it."""
+        spec = importlib.util.spec_from_file_location("ticket_model", ROOT.parent / "notion-dev" / "scripts" / "ticket_model.py")
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        return set(model.FIELDS)
+
+    def test_undo_stays_while_only_times_move_and_ends_with_anything_else(self):
+        times = {"updated", "last_activity", "created", "closed"}
+        others = self.fields() - times - {"key", "number"}      # these two name it
+        out = self.on_board(self.ACCEPTED + """out.same = can(); out.times = {}; out.ended = {}; const other = (v, k) => typeof v === "boolean" ? !v : typeof v === "string" ? v + "x" : Array.isArray(v) ? [...v, k === "waits_for" ? {key: "SHOP-1", title: "x", open: false, dropped: false} : "https://github.com/example/shop/pull/9"] : null;
+for (const k of %s) { await start(); list(n + 1, {...left, group: "start-next"}); list(n + 1, {[k]: "2031-01-01T00:00:05Z"}); out.times[k] = can(); }
+await start(); list(n + 1, {...left, group: "start-next", sessions: ["pay"], finish: false, claim: {...left.claim, at: "2031-01-01T00:00:05Z"}}); out.claim = can();
+for (const k of %s) { await start(); list(n + 1, {...left, group: "start-next"}); const was = undos.size; list(n + 1, {[k]: other(left[k], k)}); out.ended[k] = [was, undos.size, $("toast").lastElementChild.hidden]; list(n + 1, {...left}); out.ended[k].push(undos.size); }""" % (
+            json.dumps(sorted(times)), json.dumps(sorted(others))))
+        self.maxDiff = None
+        self.assertEqual((out["same"], out["claim"]), ([True, True], [True, True]))
+        self.assertEqual(out["times"], {k: [True, True] for k in times})
+        self.assertEqual(out["ended"], {k: [1, 0, True, 0] for k in others})       # and it does not come back
+
+    def test_a_list_from_before_the_change_does_not_end_its_undo(self):
+        out = self.on_board(self.ACCEPTED + """await start(); out.late = []; list(n, first); out.late.push(can()); list(n, {...first, title: "Older"}); out.late.push(can()); list(n + 1, {...left, group: "start-next"}); out.now = can();
+list(n + 2, first); out.back = [undos.size, can()[1]];""")
+        self.assertEqual(out["late"], [[False, True]] * 2)
+        self.assertEqual((out["now"], out["back"]), ([True, True], [0, False]))
+
+    def test_an_undo_that_ended_sends_nothing(self):
+        out = self.on_board(self.ACCEPTED + """const old = undos.get(mark("SHOP-57")); sendTicket("deliver", {keys: ["SHOP-57"], release: "1"}, "x"); await tick(); await answer({ok: true, message: "", tickets: [left], undo: null}); out.newer = can();
+const before = tickets().length; old.go(); await tick(); out.sent = tickets().length - before; out.said = said();""")
         self.assertEqual((out["newer"], out["sent"]), ([False, False], 0))
         self.assertIn("changed since", out["said"])
 
@@ -1148,6 +1176,16 @@ await answer(ok("SHOP-46", {stage: "dropped", open: false})); await settle(); aw
         self.assertEqual(out["focus"], "ttSHOP-57")
         self.assertNotIn("Already done", out["text"])
         self.assertNotIn("No.", out["text"])
+
+    def test_what_was_done_elsewhere_is_known_before_the_clock_of_github_moves(self):
+        out = self.close("""hold(); data.pages[P].board.ended = 4; await press("Close epic\u2026"); choose("SHOP-46"); await submit(); await settle(); show("board"); await answer({ok: true, message: "ok", ended: 5, tickets: [{...ticketOf("SHOP-46"), stage: "dropped", open: false}]}); await settle(); await answer({ok: false, message: "No."}); await settle(); out.said = said();""")
+        self.assertEqual(out["said"], "SHOP-47 was not taken out of the epic. No. Already done: SHOP-46 dropped.")
+
+    def test_a_newer_text_is_read_also_when_the_time_has_not_moved(self):
+        out = self.on_ticket("SHOP-46", """const list = row => { const d = JSON.parse(JSON.stringify(data)); Object.assign(d.pages[P].board.tickets.find(t => t.key === "SHOP-46"), row); receive(d); return settle(); };
+sha = ticketOf("SHOP-46").text_sha; await list({}); count_ = texts; await open("SHOP-46"); await list({}); const n = count_(); await list({}); out.same = count_() - n;
+onGitHub.body = "Newer words"; sha = "other"; await list({text_sha: "other"}); out.newer = [count_() - n, text().includes("Newer words")]; await list({}); await list({}); out.once = count_() - n; await list({updated: "2999-01-01T00:00:00Z"}); await list({}); out.time = count_() - n;""")
+        self.assertEqual((out["same"], out["newer"], out["once"], out["time"]), (0, [1, True], 1, 2))
 
     def test_one_click_closes_an_epic_that_is_finished_and_a_refusal_stands_in_the_question(self):
         out = self.close("""list((e, t, b) => { leaves(t, "SHOP-46", "SHOP-47", "SHOP-45"); Object.assign(b.epics.find(x => x.key === "SHOP-40"), {goal_state: "met", done_when: []}); }); no = "close_epicSHOP-40"; await press("Close epic"); await settle(); out.q = q(); out.sent = tickets(); list(closed); out.text = text();""")
