@@ -1102,7 +1102,7 @@ class ClaimTests(unittest.TestCase):
 
     def test_a_failed_worktree_gives_back_only_a_claim_of_this_call(self):
         self.run_git("branch", "ticket"); self.run_git("fetch", "-q", "origin"); before = self.snapshot()     # no ticket/... can be made
-        with self.assertRaisesRegex(ValueError, "worktree.*add.*cannot lock ref|worktree.*add.*exists"): self.claim()
+        with self.assertRaisesRegex(ValueError, "(?s)worktree.*add.*(cannot lock ref|exists)"): self.claim()
         self.assertEqual((self.snapshot(), self.held()), (before, (None, False)))
         with self.board.online(): ticket_store.Store(self.repo).claim("TEST-1", "crashed")
         with self.assertRaises(ValueError): self.claim()
