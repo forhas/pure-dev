@@ -627,6 +627,8 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   draw(true, focus || (i < 0 ? "tt" + (args.key || args.keys[0]) : same[i + 1] || same[i - 1] || "tt" + args.key));
   const out = await inTurn(() => api({action: "ticket", project: at, op, args}, true));
   for (const n of names) underway.delete(n);
+  const b = data.pages[at]?.board;      // an open form holds back the news that it ended
+  if (b) b.changing = b.changing.filter(c => c.op !== op || !c.keys.includes(args.key));
   learn(at, args, out);
   if (out.ok) {
     const rows = out.tickets || [], left = say !== UNDOING && out.undo && (rows.find(t => nameOf(t) === out.undo.args.key) || rows[0]), name = left && at + "\n" + nameOf(left);
@@ -1334,9 +1336,10 @@ const matches = t => !query() || [t.title, t.action, t.person, t.context, t.work
 const found = m => !query() || [m.title, m.key, m.state, m.person, m.next.text].join(" ").toLowerCase().includes(query()) || m.members.some(r => topic(r.id) && matches(topic(r.id)));
 
 function show(id, at) {
+  const made = landed;
   cur = id; expanded = null; form = null; ask = null;
   draw(true, at || (id.startsWith("ticket:") ? "step" : id === "new" ? "newtitle" : "it" + id));
-  if (at && document.activeElement?.dataset?.k === at) return;      // back at the row the owner came from
+  if (made && !landed || at && document.activeElement?.dataset?.k === at) return;      // at the new row, or back at the row the owner came from
   if (innerWidth <= 820) $("pane").scrollIntoView(); else $("pane").scrollTop = 0;
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     for (const part of $("pane").children) part.animate([{opacity: .2, transform: "translateY(6px)"}, {}], {duration: 200, easing: "cubic-bezier(.22,1,.36,1)"});
@@ -1445,7 +1448,7 @@ function draw(force, focusKey) {
   if (!drawn.has(form)) form = null;
   if (!drawn.has(ask)) ask = null;
   if (key) [...document.querySelectorAll("[data-k]")].find(e => e.dataset.k === key)?.focus({preventScroll: !focusKey});
-  if (landed && cur === "board" && drawn.has(landed)) { const row = spots().find(e => e.dataset.k === "tt" + landed); landed = ""; row?.focus(); row?.scrollIntoView({block: "center"}); }
+  if (landed && cur === "board" && drawn.has(landed)) { const row = spots().find(e => e.dataset.k === "tt" + landed); landed = ""; row?.focus(); row?.scrollIntoView?.({block: "center"}); return; }
   const now = document.activeElement;
   if (typing && now && now !== typing && now.dataset?.k === key && typeof typing.selectionStart === "number") now.setSelectionRange(typing.selectionStart, typing.selectionEnd);
   if (place >= 0 && document.activeElement?.dataset?.k !== key) { const left = spots(); (left.find(e => e.dataset.k === draw.from) || left[Math.min(place, left.length - 1)])?.focus({preventScroll: true}); }  // what had the focus is gone: back to where it came from, or near

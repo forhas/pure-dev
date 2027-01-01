@@ -895,8 +895,8 @@ out.sent = tickets(); out.during = [field("editor").textContent, field("etext").
     def test_a_newer_text_keeps_the_typed_one_and_shows_both(self):
         out = self.on_ticket("SHOP-46", """await press("Edit"); typing("etext", "My words"); onGitHub = {...TEXT, title: "@", body: "Line of Dana", seen: "seen-2"};
 answers.ticket = {ok: false, message: "The text changed since you opened it.", text: {...onGitHub, title: ticketOf("SHOP-46").title}}; await save();
-out.typed = field("etext").value; out.both = field("editor").textContent; out.b = buttons(field("editor")); answers.ticket = {ok: true, message: ""}; await press("Save mine instead"); await settle(); out.sent = tickets().pop();""")
-        self.assertEqual(out["typed"], "My words")
+out.typed = field("etext").value; out.both = field("editor").textContent; out.b = buttons(field("editor")); const n = tickets().length; await save(); out.more = tickets().length - n; answers.ticket = {ok: true, message: ""}; await press("Save mine instead"); await settle(); out.sent = tickets().pop();""")
+        self.assertEqual((out["typed"], out["more"]), ("My words", 0))       # Ctrl+Enter is no answer to the question
         self.assertIn("Line of Dana", out["both"])
         self.assertEqual(out["b"], ["Save mine instead", "Take the newer text", "Cancel"])
         self.assertEqual(out["sent"], ["edit", {"key": "SHOP-46", "body": "My words", "seen": "seen-2"}])
@@ -1048,6 +1048,18 @@ answers.ticket = {ok: true, message: "SHOP-67 is in To decide.", tickets: [{key:
 const made = {...ticketOf("SHOP-57")}; onGitHub = {...TEXT, title: "Count", body: "First", seen: "seen-9"}; answers.ticket = {ok: true, message: "", tickets: [made]}; await save(); out.cur = cur; out.typed = field("etext").value; out.says = text(); await save(); out.sent = tickets().pop();""")
         self.assertEqual((out["cur"], out["typed"]), ("ticket:SHOP-57", "Second"))
         self.assertEqual(out["sent"], ["edit", {"key": "SHOP-57", "body": "Second", "seen": "seen-9"}])
+
+    def test_a_refused_save_leaves_nothing_under_way(self):
+        out = self.on_ticket("SHOP-46", """await press("Edit"); type("etext", "Mine"); hold(); save(); await settle(); const now = JSON.parse(JSON.stringify(data)); now.pages[P].board.changing = [{op: "edit", keys: ["SHOP-46"]}]; receive(now); draw(true); out.during = text();
+await answer({ok: false, message: "No.", tickets: []}); await settle(); out.after = text(); out.said = said();""")
+        self.assertIn("Saving", out["during"])
+        self.assertNotIn("Saving", out["after"])
+        self.assertIn("Not saved. No.", out["after"])
+        self.assertNotEqual(out["said"], "No.")
+
+    def test_the_new_row_has_the_focus(self):
+        out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); answers.ticket = {ok: true, message: "", tickets: [ticketOf("SHOP-57")]}; await save(); out.at = document.activeElement.dataset.k;""")
+        self.assertEqual(out["at"], "ttSHOP-57")
 
     def test_a_second_click_on_save_makes_nothing(self):
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); hold(); save(); save(); await settle(); out.n = tickets().length; out.says = field("editor").textContent; receive(JSON.parse(JSON.stringify(data))); out.still = field("newtitle").readOnly;""")
