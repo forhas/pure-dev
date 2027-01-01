@@ -357,8 +357,26 @@ out.steps = all(pane(), e => e.tag === "button" && e.attrs["data-k"]?.startsWith
         self.assertFalse(out["done"][0])
         self.assertIn("Upgrade the servers", out["done"][1])
         self.assertIn("Fix the search index", out["done"][1])
-        self.assertEqual(out["steps"], ["Send the follow-up mail to Dana", "Send the plan to Dana", "Finish recording the ticket", "Approve 5 fixes"])
+        self.assertEqual(out["steps"], ["Send the follow-up mail to Dana", "Send the plan to Dana", "Finish recording the ticket", "Decide about 2 tickets", "Approve 5 fixes"])
         self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("talk", ""))
+
+    def test_what_the_board_wants_is_on_the_overview(self):
+        out = self.run_page("""const p = DATA.pages[P], rows = p.board.tickets; const look = () => { draw(true); return [text(), all($("items"), e => e.tag === "button").slice(0, 2).map(e => e.textContent)]; };
+out.both = look(); await all(pane(), e => e.dataset.k === "goboard")[0].on.click(); out.at = cur; cur = "home"; p.matters = []; p.fixes = []; out.alone = look(); pick("*"); out.all = text(); pick(P);
+p.board.tickets = []; out.none = look();""")
+        self.assertIn("Decide about 2 tickets", out["both"][0])
+        self.assertEqual((out["both"][1][0], out["at"]), ("Overview3 moves for you, 2 to decide, 5 fixes", "board"))      # the run to finish is one of the moves
+        self.assertNotIn("Nothing needs you", out["alone"][0])
+        self.assertIn("finish 1 run", out["alone"][0])
+        self.assertEqual(out["alone"][1][0], "Overview2 to decide, 1 to finish")
+        self.assertIn("1 to finish", out["alone"][1][1])
+        self.assertIn("2 to decide", out["all"])
+        self.assertIn("Nothing needs you now.", out["none"][0])
+        self.assertEqual(out["none"][1][0], "OverviewNothing for you")
+
+    def test_the_key_of_a_matter_opens_its_ticket(self):
+        out = self.run_page("""await nav("Export timeouts"); await press("SHOP-40"); out.at = cur; DATA.pages[P].board = null; draw(true); await nav("Export timeouts"); out.plain = buttons().includes("SHOP-40");""")
+        self.assertEqual(out, {"at": "ticket:SHOP-40", "plain": False})
 
     def test_the_tickets_are_looked_at_while_the_page_is_visible(self):
         out = self.run_page("""const looks = () => { sent.length = 0; every.forEach(f => f()); return sent.map(b => [b.action, b.project]); };
@@ -391,7 +409,7 @@ $("proj").value = ""; $("proj").on.change(); out.none = [$("items").textContent,
 listeners.focus(); out.focus = last("refresh");
 $("proj").value = "*"; $("proj").on.change(); await press(out.name = buttons()[0]); out.picked = [project === P, last("look")];""",
                             dict(self.data, topics=self.data["topics"] + [lost]))
-        self.assertIn("3 moves for you · waiting for Lee · reviewed 4 min ago", out["all"])
+        self.assertIn("3 moves for you, 2 to decide · waiting for Lee · reviewed 4 min ago", out["all"])
         self.assertEqual((out["list"], out["looks"], out["focus"]), (True, 0, {"action": "refresh"}))
         self.assertIn("Waiting for someone elseLost", out["none"][0])
         self.assertTrue(out["none"][1])
@@ -505,6 +523,20 @@ out.b = Object.fromEntries(Object.keys(out.t).map(k => [k, buttons(row(k)).slice
         self.assertEqual(out["b"], {"SHOP-46": ["Start"], "SHOP-13": ["Start again"], "SHOP-17": [], "SHOP-51": ["Finish it"], "SHOP-61": ["Accept", "Drop"], "#31": ["Accept", "Into an epic…", "Drop"], "SHOP-66": [],
                                     "SHOP-47": ["SHOP-46"], "SHOP-45": [], "SHOP-62": ["Add detail"], "SHOP-41": []})
         self.assertEqual(out["links"], ["https://github.com/example/shop/issues/66"])
+
+    def test_a_session_that_cs_does_not_know_works_on_it(self):
+        out = self.on_board("""const t = ticketOf("SHOP-13"), iso = minutes => new Date(Date.now() - minutes * 6e4).toISOString(), look = () => { draw(true); return [row("SHOP-13").textContent, field("stSHOP-13").attrs.class]; };
+t.sessions = []; out.before = look(); t.seen = iso(2); t.claim.at = iso(0); out.row = look(); out.time = new Date(t.claim.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); await press("Start again", row("SHOP-13")); out.ask = asked().textContent; ask = null; show("ticket:SHOP-13"); out.step = field("step").textContent;""")
+        self.assertEqual((out["before"][1], out["row"][1]), ("b", "link"))
+        self.assertIn("A session works on it, last seen 2 min ago · On this computer since " + out["time"], out["row"][0])
+        self.assertIn("only if that session is gone", out["ask"])
+        self.assertIn("A session works on it", out["step"])
+
+    def test_a_stopped_run_says_merged_once(self):
+        next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-43")["finish"] = True
+        out = self.on_board("""out.row = row("SHOP-43").textContent; out.board = all($("items"), e => e.dataset.k === "itboard")[0].textContent;""")
+        self.assertEqual(out["row"].count("Merged"), 1)
+        self.assertIn("2 to finish", out["board"])
 
     def test_a_dropped_ticket_no_longer_holds_up_another(self):
         board = demo.shop()
@@ -1199,6 +1231,12 @@ answers.ticket = b => is(b) === %s ? %s : good(b); await press("Close epic\u2026
         self.assertEqual(out["first"], [0, "A ticket joined the epic meanwhile. Look at the list again."])
         self.assertEqual(out["sent"], [["edit", {"key": "SHOP-52", "epic": "none"}], ["close_epic", {"key": "SHOP-40"}]])
 
+    def test_only_tickets_of_the_epic_settle_a_refusal(self):
+        for message, unsure, gone in (("The text is not UTF-8, see SHOP-999.", False, False), ("SHOP-45 was busy, UTF-8.", True, False), ("SHOP-45 is still open.", False, True)):
+            out = self.close("""const good = answers.ticket; answers.ticket = b => b.op === "close_epic" ? {ok: false, message: %s, unsure: %s} : good(b); await closing(); out.before = q(); list((e, t) => { drops(t, "SHOP-46"); leaves(t, "SHOP-47"); }); out.there = q(); list((e, t) => leaves(t, "SHOP-45")); out.q = q();""" % (json.dumps(message), json.dumps(unsure)))
+            self.assertIn(message, out["before"])
+            self.assertEqual("stopped at its last step" in out["q"] or message in out["q"], not gone, message)
+
     def test_a_close_is_sent_once_and_a_new_one_knows_nothing_of_the_last(self):
         out = self.close("""hold(); await press("Close epic\u2026"); const on = asked().on.submit; on({preventDefault() {}}); on({preventDefault() {}}); await submit(); await settle(); out.sent = tickets().length; out.running = [q(), buttons(asked()), field("step").textContent];
 await answer({ok: false, message: "First."}); await settle(); out.stopped = q(); await submit(); await settle(); out.retry = q(); await answer({ok: false, message: "Second."}); await settle(); await press("Cancel"); out.clean = text(); await press("Close epic\u2026"); out.again = q(); out.steps = steps;
@@ -1313,6 +1351,15 @@ await $("new").on.click({}); type("newtitle", "Count"); await save(); out.new = 
         self.assertIn("Perhaps not saved: Dana is away", out["hold"])
         self.assertNotIn("saved", out["held"])
         self.assertIn("Not saved. No.", out["refused"])
+
+    def test_after_a_reload_an_unknown_save_is_still_unknown(self):
+        out = self.on_ticket("SHOP-46", """const reload = async () => { refused.clear(); typed.clear(); show("board"); await open("SHOP-46"); return text(); }, hold_ = async () => { await press("Put on hold\u2026"); type("value", "Dana is away"); await field("detail").on.submit({preventDefault() {}}); await settle(); };
+answers.ticket = %s; await press("Edit"); type("etext", "Mine"); await save(); out.text = await reload(); await press("Go on editing"); answers.ticket = {ok: false, message: "No."}; await save(); out.no = await reload(); await press("Discard");
+answers.ticket = %s; await hold_(); out.hold = await reload(); answers.ticket = {ok: false, message: "No."}; await hold_(); out.holdno = await reload();""" % (self.unknown(), self.unknown()))
+        self.assertIn("it may not be saved yet", out["text"])
+        self.assertIn("have not saved it", out["no"])
+        self.assertIn("Perhaps not saved: Dana is away", out["hold"])
+        self.assertIn("Not saved: Dana is away", out["holdno"])
 
     def test_an_answer_never_takes_the_focus_out_of_a_note_or_a_search(self):
         out = self.close("""const at = () => Object.keys(ids).find(k => ids[k] === document.activeElement) || document.activeElement?.dataset.k || ""; out.at = {}; hold(); const ok = more => ({ok: true, message: "ok", tickets: [{...ticketOf("SHOP-57"), ...more}]});

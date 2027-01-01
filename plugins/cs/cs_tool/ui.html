@@ -424,7 +424,7 @@ function askBox(key, explain, label, kind, target) {
   return ask === key && drawn.add(key) && h("div", {class: "ask"}, h("p", {}, explain), change(label, "do" + key, () => kind === "start" && unsaved(target) ? toast(unsaved(target)) : begin(kind, target, key), "b p"),
     button("Cancel", "no" + key, () => { ask = null; draw(true); }), commands.has(key) && commandBox(key, commands.get(key)));
 }
-const againAsk = key => askBox("start" + key, "This opens a new Claude Code session in a terminal. It goes on with the work on " + key + " that began on this computer.", "Go on with " + key, "start", key);
+const againAsk = (key, seen) => askBox("start" + key, (seen ? "A session works on " + key + ", last seen " + ago(seen) + ". Go on here only if that session is gone. " : "") + "This opens a new Claude Code session in a terminal. It goes on with the work on " + key + " that began on this computer.", "Go on with " + key, "start", key);
 const startAsk = (key, at = "") => askBox(at + "start" + key, "This opens a new Claude Code session in a terminal. It builds " + key + " in its own worktree, opens a pull request, has it reviewed and merges it.", "Start " + key, "start", key);
 const finishAsk = (key, at = "") => askBox(at + "finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key);
 
@@ -538,7 +538,7 @@ function matterPage(m) {
   const going = sessions.filter(r => r.verdict === "continue"), closing = sessions.filter(r => r.verdict === "close" || r.verdict === "merge"), rest = sessions.filter(r => r.verdict === "keep");
   const fixes = page().fixes.filter(f => f.matter === m.id), key = page().evidence["ticket:" + m.key] || {};
   const list = (title, sign, some, extra) => some.length > 0 && h("section", {class: "block"}, head(title, sign, "", 0, extra), some.map(r => sessionRow(r, m)));
-  return [m.key && h("p", {class: "key"}, outside(m.key, key.link, "", "mk") || m.key), h("h2", {}, m.title), m.state && h("p", {class: "state"}, m.state), why(m.id, m.evidence),
+  return [m.key && h("p", {class: "key"}, ticketOf(m.key) ? showTicket(m.key, "m") : outside(m.key, key.link, "", "mk") || m.key), h("h2", {}, m.title), m.state && h("p", {class: "state"}, m.state), why(m.id, m.evidence),
     (m.next.text || m.next.kind !== "none" || real(m)) && nextStep(m),
     list("Continue in this session", "session", going), list(going.length || closing.length ? "Also open" : sessions.length === 1 ? "The session" : "Sessions", "session", rest),
     list(closing.length === 1 ? "A session you can close" : closing.length + " sessions you can close", "done", closing, closing.length > 1 && button("Close all " + closing.length, "closeall", () => closeRows(closing), "link")),
@@ -574,14 +574,21 @@ function fixesPage() {
       h("div", {}, f.text, h("p", {}, f.reason)), h("div", {class: "acts"}, button("Bring back", "bb" + f.id, () => send("dismiss", {id: f.id, back: true}), "link")))))];
 }
 
+/* What of the Board waits for the owner. A run that is the next step of a matter is counted as that. */
+function wanted(p) {
+  const rows = p?.board?.tickets || [], decide = rows.filter(t => t.group === "to-decide").length, finish = rows.filter(t => t.finish && !p.matters.some(m => m.next.target === "run:" + t.key)).length;
+  return {decide, finish, short: [decide && decide + " to decide", finish && finish + " to finish"].filter(Boolean).join(", ")};
+}
 const go = (id, title, sub, first) => h("button", {class: first ? "go first" : "go", type: "button", "data-k": "go" + id, onclick: () => show(id)}, h("b", {}, title), h("span", {}, sub), icon("next"));
 function homePage() {
-  const p = page(), mine = p.matters.filter(m => m.move === "you"), fixes = proposals(), order = (p.groups.find(g => g.move === "you") || {matters: []}).matters;
+  const p = page(), mine = p.matters.filter(m => m.move === "you"), fixes = proposals(), {decide, finish, short} = wanted(p), order = (p.groups.find(g => g.move === "you") || {matters: []}).matters;
   mine.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const lead = p.overview || (p.state !== "idle" ? "The first review of this project is running." : project === NONE ? "Sessions and notes outside a project." : "This project has no review yet.");
   return [h("h2", {class: "lead"}, lead), !p.overview && p.state !== "idle" && h("div", {class: "wait", "aria-hidden": "true"}, h("i", {}), h("i", {}), h("i", {})),
     mine.length > 0 && block("Your move", "you", "you", mine.length, mine.map((m, i) => go(m.id, m.next.text || m.title, [m.next.text && m.title, m.due].filter(Boolean).join(" \u00b7 "), i === 0))),
-    !mine.length && p.reviewed && h("p", {class: "state"}, "Nothing needs you now."),
+    short && block("On the Board", "you", "you", 0, go("board", decide ? "Decide about " + count(decide, "ticket") + (finish ? ", and finish " + count(finish, "run") : "") : "Finish " + count(finish, "run"),
+      [decide && "Nothing starts until you accept it", finish && "Merged, but the result is not recorded"].filter(Boolean).join(" \u00b7 "), !mine.length)),
+    !mine.length && !short && p.reviewed && h("p", {class: "state"}, "Nothing needs you now."),
     fixes.length > 0 && block("Housekeeping", "house", "", 0, go("fixes", "Approve " + count(fixes.length, "fix", "fixes"), "Sessions, tickets and notes that are out of step")),
     p.done.length > 0 && h("section", {}, fold("done", "Done since your last look (" + p.done.length + ")", "block big", false, h("ul", {}, p.done.map(x => h("li", {}, x))))),
     p.talk && h("div", {class: "talk"}, button("Talk it through", "talk", () => begin("talk", "", "talk")), h("span", {class: "mut sm"}, "Opens a session that goes through the project with you."), commands.has("talk") && commandBox("talk", commands.get("talk"))),
@@ -596,7 +603,7 @@ function closedPage() {
 function allPage() {
   const name = id => (data.projects.find(p => p.id === id) || {name: id}).name;
   return [h("h2", {}, "All projects"), data.summary.length > 0 && h("section", {class: "block"}, data.summary.map(s => h("button", {class: "go", type: "button", "data-k": "pr" + s.project, onclick: () => pick(s.project)},
-    h("b", {}, name(s.project)), h("span", {}, [s.moves ? count(s.moves, "move") + " for you" : "Nothing for you", s.waiting.length && "waiting for " + s.waiting.join(", "), s.reviewed ? "reviewed " + ago(s.reviewed) : "not reviewed yet"].filter(Boolean).join(" \u00b7 ")), icon("next")))),
+    h("b", {}, name(s.project)), h("span", {}, [[s.moves && count(s.moves, "move") + " for you", wanted(data.pages[s.project]).short].filter(Boolean).join(", ") || "Nothing for you", s.waiting.length && "waiting for " + s.waiting.join(", "), s.reviewed ? "reviewed " + ago(s.reviewed) : "not reviewed yet"].filter(Boolean).join(" \u00b7 ")), icon("next")))),
     !data.summary.length && h("p", {class: "state"}, "No projects yet. A project appears here after your first prompt in a Claude Code session in its folder.")];
 }
 
@@ -621,6 +628,7 @@ const openEpics = () => board().epics.filter(e => e.stage === "open");
 const mark = key => project + "\n" + key;
 const auto = text => h("span", {dir: "auto"}, text);
 const isoDay = iso => iso && !isNaN(new Date(iso)) ? day(new Date(iso)) : "";
+const since = iso => new Date(iso).toDateString() === new Date().toDateString() ? when(new Date(iso) / 1000) : isoDay(iso);
 const dotted = parts => parts.flat().filter(Boolean).flatMap((x, i) => i ? [" \u00b7 ", x] : [x]);
 const minutesAgo = n => n < 1 ? "just now" : n < 60 ? n + " min ago" : n < 2880 ? Math.floor(n / 60) + " h ago" : Math.floor(n / 1440) + " days ago";
 const groupOf = args => { const t = !args.keys && ticketOf(args.key) || {}; return t.is_epic ? t.stage : t.group; };
@@ -674,7 +682,7 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
 }
 /* A change can be taken back, on the row of the ticket and in the message, only while the ticket is as it left it. All of
    the row counts but its times, which GitHub also moves by itself, and what cs adds from elsewhere. */
-const BY_ITSELF = ["updated", "last_activity", "created", "closed", "sessions", "group", "finish"];
+const BY_ITSELF = ["updated", "last_activity", "created", "closed", "sessions", "group", "finish", "seen"];
 const stateOf = t => JSON.stringify(Object.keys(t).filter(k => !BY_ITSELF.includes(k)).sort().map(k => [k, k === "claim" && t.claim ? {...t.claim, at: ""} : t[k]]));
 const asLeft = (t, left) => stateOf(t) === stateOf(left);
 /* Whether the list `b` with the ticket `t` is from before a change. `updated` alone cannot tell: it can be the old one still. */
@@ -716,14 +724,15 @@ function about(t) {
     t.finish && h("b", {}, "Merged, but the run stopped before it recorded the result"),
     t.group === "start-next" && (opened.has(mark(t.key)) ? "You opened a session for it" : next && next.reason),
     t.group === "to-decide" && !t.problem && (!t.key ? "Has no number yet: accepting gives it one" : isoDay(t.created) && "Written on " + isoDay(t.created)),
+    t.seen && !(session && isLive(session)) && "A session works on it, last seen " + ago(t.seen),
     t.group === "in-progress" && [
       session && isLive(session) && h("span", {}, h("span", {class: "dot " + session.runtime, "aria-hidden": "true"}), RUNTIME[session.runtime]),
-      t.claim && "On " + (t.claim.mine ? "this computer" : t.claim.machine) + (isoDay(t.claim.at) && " since " + isoDay(t.claim.at))],
+      t.claim && "On " + (t.claim.mine ? "this computer" : t.claim.machine) + (isoDay(t.claim.at) && " since " + since(t.claim.at))],
     t.hold && ["On hold: ", auto(t.hold)],
     on.length > 0 && h("span", {}, "Waits for ", waitsFor(on, nameOf(t))),
     wait.filter(w => w.dropped).map(w => "No longer waits for " + (w.key || w.title) + ", which was dropped"),
     t.open && t.questions.length > 0 && h("span", {}, count(t.questions.length, "open question") + ": ", auto(t.questions[0])),
-    !t.open && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
+    !t.open && !(t.finish && t.stage === "merged") && [STAGES[t.stage] || t.stage, t.stage === "delivered" && t.release && " in " + t.release, isoDay(t.closed) && " on " + isoDay(t.closed)].filter(Boolean).join("").replace(", not delivered", ""),
     pulls(t)].map(x => Array.isArray(x) && typeof x[0] === "string" ? h("span", {}, x) : x);
 }
 
@@ -748,7 +757,7 @@ function stepsOf(t, key) {
       change("Drop", "dr" + key, () => sendTicket("move", {key, to: "dropped"}, "Dropping\u2026"), "link")]];
   if (t.group === "start-next") return change("Start", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : "b p", off() || unsaved(key));
   if (t.group === "needs-detail") return change("Add detail", "ad" + key, toggle("improve" + key, "doimprove" + key), page);
-  if (begun(t)) return change("Start again", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : page, off() || unsaved(key));
+  if (begun(t)) return change("Start again", "st" + key, toggle("start" + key, "dostart" + key), t.seen ? "link" : opened.has(mark(key)) ? "b" : page, off() || unsaved(key));
   if (elsewhere(t)) return onGitHub("Open on GitHub", t, page, "gh" + key);
   return t.group === "in-progress" && session && button("Open session", "os" + key, () => openSession(session.id), page);
 }
@@ -762,7 +771,7 @@ function asksOf(t) {
     return h("form", {class: "ask", onsubmit: e => { e.preventDefault(); if (unread(t)) return toast(unread(t)); const epic = form.epic; form = null; accept(t, epic); }},
       h("p", {}, "Accept " + key + " as part of this epic:"), select, sender("Accept into it", "Work on it may start, in the order of the epic", unread(t)), cancel());
   }
-  return [t.group === "start-next" && startAsk(key), begun(t) && againAsk(key), t.finish && finishAsk(key),
+  return [t.group === "start-next" && startAsk(key), begun(t) && againAsk(key, t.seen), t.finish && finishAsk(key),
     t.group === "needs-detail" && askBox("improve" + key, "This opens a new Claude Code session in a terminal. It goes through the open questions of " + key + " with you and writes your answers into the ticket.", "Add detail to " + key, "improve", key),
     session && session.command && h("div", {class: "ask"}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox(key + session.id, session.command), button("Hide", "hide" + key, () => { expanded = null; draw(true); }))];
 }
@@ -884,7 +893,7 @@ function boardPage() {
     !b.tickets.length && b.synced && h("p", {class: "state"}, "No tickets yet. The first one appears here as soon as it is written."),
     epics.length + other.length > 0 && h("section", {class: "block"}, head("Where we stand", "house", "", 0), epics.length > 0 && [active.map(e => epicRow(e)),
         rest.length > 0 && fold(filtered ? "restq" : "rest", count(rest.length, "epic") + (rest.some(e => e.done) ? " not active now" : " not started"), "big rest", !active.length, rest.map(e => epicRow(e)))],
-      other.length > 0 && [h("div", {class: "hd sub"}, h("h3", {"data-n": other.length > 1 && other.length}, "Other work"), h("span", {class: "mut sm"}, "Without a ticket")), some("other", other, otherRow, 5)]),
+      other.length > 0 && [h("div", {class: "hd sub"}, h("h3", {"data-n": other.length > 1 && other.length}, "Other work"), h("span", {class: "mut sm"}, "Without an open ticket")), some("other", other, otherRow, 5)]),
     lanes.map(([l, rows]) => lane(l, rows)),
     done.length > 0 && fold(look.q ? "doneq" : "donelane", "Done (" + done.length + ")", "block big", !!look.q, some("done", done, t => ticketRow(t, actsOf(t)))),
     filtered && !tickets.length && !epics.length && !other.length && h("p", {class: "state"}, "Nothing matches. ", button("Show everything", "reset", () => { resetLook(); draw(true, "findticket"); }, "b", {"data-tip": "Empty the search and the epic"}))];
@@ -1098,7 +1107,7 @@ function textEditor(t) {
   const f = form, key = f.id, at = project;
   drawn.add(f);
   if (f.el) { f.beside(); return f.el; }
-  const words = () => ({title: f.title, body: f.body, was: f.was, seen: f.seen, sent: f.sent});
+  const words = () => ({title: f.title, body: f.body, was: f.was, seen: f.seen, sent: f.sent, unsure: f.unsure});
   const keep = () => {
     const mine = sameText(f, f.was) ? null : words(), turns = !mine !== !draftOf(key);
     keepDraft(key, mine, at);
@@ -1125,6 +1134,7 @@ function textEditor(t) {
     if (Object.keys(args).length > 1) {
       const out = await sendTicket("edit", {...args, seen: f.seen}, DOING.edit, at, "go");
       if (!out?.ok) {
+        f.unsure = !!out?.unsure;
         if (out?.text) refused.delete(at + "\n" + key); else { f.sent = {title: f.title, body: whole}; if (typed.get(at + "\n" + key)) keepDraft(key, words(), at); }
         if (form === f) draw(true, away() ? "" : newer() ? "newer" : "go");      // not on a button that overwrites: Enter can come twice
         return;
@@ -1210,7 +1220,7 @@ function ticketStep(t) {
   const [mine, say] = t.problem ? [true, t.problem] : {
     "start-next": [true, opened.has(mark(t.key)) ? "You opened a session for it" : "You can start it now"], "needs-detail": [true, t.questions.length === 1 ? "Answer one question first" : "Answer " + t.questions.length + " questions first"],
     "to-decide": [true, t.accepted === "changed" ? "Read it again, then accept it" : "Read it, then say whether it is to be done"],
-    "in-progress": t.finish ? [true, "Finish its recording"] : t.accepted !== "yes" ? [true, "Read its text, then accept it"] : [false, live && session.runtime === "running" ? "Claude is working on it" : session ? "Go on in its session" : begun(t) ? opened.has(mark(t.key)) ? "You opened a session for it" : "Work on it has begun, but no session of it is open here" : t.claim ? "It is being done on another computer" : "Work on it has begun"],
+    "in-progress": t.finish ? [true, "Finish its recording"] : t.accepted !== "yes" ? [true, "Read its text, then accept it"] : [false, live && session.runtime === "running" ? "Claude is working on it" : session ? "Go on in its session" : begun(t) ? t.seen ? "A session works on it" : opened.has(mark(t.key)) ? "You opened a session for it" : "Work on it has begun, but no session of it is open here" : t.claim ? "It is being done on another computer" : "Work on it has begun"],
     merged: [false, "The customer does not have it yet"], blocked: [false, t.hold || t.stage === "on-hold" ? t.hold || "It waits, without a reason" : on ? "Another ticket comes first" : "It cannot start now"],
   }[t.group] || [false, {delivered: "The customer has it", dropped: "It will not be done"}[t.stage] || "It is done"];
   const release = t.group === "merged" && !t.problem && change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", keys: new Set([t.key])}; draw(true, "release"); }, "b p", off(), "Say in which release the customer got it");
@@ -1228,7 +1238,7 @@ function textBlock(t, entry, editing) {
   ].filter(() => t.text_sha || entry.text);
 }
 /* Typed words that were not saved, on a page that is not being edited. */
-const leftover = (key, mine) => h("div", {class: "ask", style: "margin-top:16px"}, h("p", {}, refused.get(mark(key))?.out.unsure ? "You changed this text, and it may not be saved yet." : "You changed this text and have not saved it."), change("Go on editing", "edit" + key, () => startEdit(key), "b p", busyWith(key) || ""),
+const leftover = (key, mine) => h("div", {class: "ask", style: "margin-top:16px"}, h("p", {}, mine.unsure ? "You changed this text, and it may not be saved yet." : "You changed this text and have not saved it."), change("Go on editing", "edit" + key, () => startEdit(key), "b p", busyWith(key) || ""),
   button("Discard", "discard" + key, () => { throwAway(key, mine, "Your changes were thrown away.", project, () => draw(true)); draw(true, "edit" + key); }));
 const waiting = (key, entry) => h("div", {class: "body"}, entry.problem && !entry.loading ? [h("p", {class: "red", style: "margin-bottom:10px"}, entry.problem), button("Try again", "again" + key, () => { entry.stale = true; draw(true, "step"); })]
   : [h("p", {class: "mut", role: "status"}, "Reading the text\u2026"), h("div", {class: "wait", "aria-hidden": "true"}, h("i", {}), h("i", {}), h("i", {}))]);
@@ -1241,7 +1251,7 @@ function detailsBlock(t) {
   const row = (id, label, value, go, more) => {       // go: [label of the button, the form, what it sends, a hint]
     const on = form && form.kind === id && form.id === key && go, kept = id === "dhold" && draftOf("hold:" + key), at = project;
     if (on) drawn.add(form);
-    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value, kept && !on && kept.reason.trim() !== t.hold && h("p", {class: "red"}, refused.get(mark(key))?.out.unsure ? "Perhaps not saved: " : "Not saved: ", auto(kept.reason))), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: kept ? kept.reason : go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
+    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value, kept && !on && kept.reason.trim() !== t.hold && h("p", {class: "red"}, kept.unsure ? "Perhaps not saved: " : "Not saved: ", auto(kept.reason))), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: kept ? kept.reason : go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
       on && h("form", {class: "form", id: "detail", onsubmit: async e => {
         e.preventDefault();
         const no = off() || busyWith(key), value = form.value.trim();
@@ -1250,7 +1260,8 @@ function detailsBlock(t) {
         if (!sends) return;
         form = null;
         const out = await sendTicket(sends[0], {key, ...sends[1]}, sends[2] || DOING.edit, at, id + "go");
-        if (typed.get(at + "\nhold:" + key) && out?.ok && typed.get(at + "\nhold:" + key).reason.trim() === value) { keepDraft("hold:" + key, null, at); redraw(); }
+        const reason = typed.get(at + "\nhold:" + key);
+        if (reason?.reason.trim() === value) { keepDraft("hold:" + key, out?.ok ? null : {...reason, unsure: !!out?.unsure}, at); redraw(); }
       }}, go[1](), sender("Save", "Change it on GitHub", off()), id === "dhold" ? button("Cancel", "cancel", () => { keepDraft("hold:" + key, null); form = null; draw(true, id + "go"); }) : cancel(), go[4] && h("p", {class: "mut sm", style: "flex:1 0 100%"}, go[4])));
   };
   const wait = t.waits_for.filter(w => w.open), others = board().tickets.filter(x => x.open && x.key && !x.is_epic && x.key !== key && !wait.some(w => w.key === x.key)).map(x => [x.key, x.key + " " + x.title]), epics = openEpics().map(e => [e.key, e.title]);
@@ -1334,7 +1345,9 @@ function closeForm(e) {
   for (const t of rows) if (!isLeft(t)) f.drop.delete(t.number);       // undone, it is asked about anew
   const drops = left.filter(t => f.drop.has(t.number)).length;
   // A later list can settle it: the tickets in its way have left the epic, or what was not known is seen in the rows.
-  const w = f.why, later = w && w.since !== newest(f.at), settled = w && (w.ticket ? !left.some(t => t.number === w.ticket) : later && w.names.length > 0 && !left.some(t => w.names.includes(nameOf(t)) || w.names.includes("#" + t.number)));
+  const w = f.why, later = w && w.since !== newest(f.at);
+  if (w) for (const t of left) if (w.names.includes(nameOf(t)) || w.names.includes("#" + t.number)) w.inWay.add(t.number);      // only tickets of this epic: a message can hold "UTF-8"
+  const settled = w && (w.ticket ? !left.some(t => t.number === w.ticket) : later && !w.unsure && w.inWay.size > 0 && !left.some(t => w.inWay.has(t.number)));
   const why = w && !settled && (later && w.unsure ? w.where + "." : w.text);
   const pick = (t, away, label) => { const key = ownName(t), k = (away ? "drop" : "keep") + key; return h("label", {}, h("input", {type: "radio", name: "fate" + key, "data-k": k, checked: f.drop.has(t.number) === away, onchange: () => { f.drop[away ? "add" : "delete"](t.number); draw(true, k); }}), label); };
   const fate = t => !isLeft(t) ? "" : busy ? h("span", {class: "mut"}, f.drop.has(t.number) ? "Drop it" : "It stays") : [pick(t, false, "It stays"), !t.is_epic && pick(t, true, "Drop it")];
@@ -1358,7 +1371,7 @@ async function closeEpic(f, rows) {
   const send = (op, args, say) => sendTicket(op, args, say, f.at, "", true);
   const stop = (out = {message: "It is being changed right now: try again in a moment."}, ticket, at, was) => {
     const where = "Closing the epic stopped at " + at, b = data.pages[f.at]?.board, done = away => f.did.filter(d => d.away === away && b?.tickets.some(t => t.number === d.number && (stillSo(f, d, t) || isBefore(b, t, d)))).map(d => d.name);
-    f.why = {ticket, where, unsure: out.unsure, since: newest(f.at), names: (out.message || "").match(/#\d+|\b[A-Z][A-Z0-9]{1,9}-\d+/g)?.filter(k => k !== f.id) || [], text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};
+    f.why = {ticket, where, unsure: out.unsure, since: newest(f.at), names: (out.message || "").match(/#\d+|\b[A-Z][A-Z0-9]{1,9}-\d+/g) || [], inWay: new Set(), text: out.unsure ? where + ": " + reasonOf(out) : reasonOf(out, was)};
     const told = [true, false].filter(a => done(a).length).map((a, i) => (i ? "" : " Already done: ") + listed(done(a)) + " " + fateOf(a)).join("; ");
     if (form !== f) toast(f.why.text + (told && told + "."));
   };
@@ -1539,11 +1552,11 @@ const item = (id, title, sub, due) => h("li", {}, h("button", {class: "item", ty
 const group = (title, sign, cls, n, rows) => h("section", {class: "group"}, h("p", {class: "sect " + cls, "data-n": n > 0 && n}, icon(sign), title), h("ul", {}, rows));
 
 function drawList() {
-  const p = page(), fixes = proposals().length, b = p.board, some = (id, what) => { const n = b.tickets.filter(t => t.group === id).length; return n && n + " " + what; }, moves = p.matters.filter(m => m.move === "you").length;
+  const p = page(), fixes = proposals().length, b = p.board, some = (id, what) => { const n = b.tickets.filter(t => t.group === id).length; return n && n + " " + what; }, moves = p.matters.filter(m => m.move === "you").length, finish = b ? b.tickets.filter(t => t.finish).length : 0;
   const groups = p.groups.map(g => ({...g, list: g.matters.map(id => p.matters.find(m => m.id === id)).filter(m => m && found(m))})).filter(g => g.list.length);
   $("items").replaceChildren(...[
-    h("ul", {class: "group"}, item("home", "Overview", [moves ? count(moves, "move") + " for you" : "Nothing for you", fixes && count(fixes, "fix", "fixes")].filter(Boolean).join(", ")),
-      b ? item("board", "Board", [some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || (b.synced ? "Nothing to start" : "Not read yet")) : ""),
+    h("ul", {class: "group"}, item("home", "Overview", [[moves && count(moves, "move") + " for you", wanted(p).short].filter(Boolean).join(", ") || "Nothing for you", fixes && count(fixes, "fix", "fixes")].filter(Boolean).join(", ")),
+      b ? item("board", "Board", [finish > 0 && finish + " to finish", some("start-next", "can start"), some("in-progress", "in progress"), some("to-decide", "to decide")].filter(Boolean).join(", ") || (b.synced ? "Nothing to start" : "Not read yet")) : ""),
     ...groups.map(g => group(g.title, g.move, g.move, g.list.length, g.list.map(m => item(m.id, m.title, m.next.text, m.due)))),
     query() && !groups.length && h("p", {class: "sect none"}, "Nothing matches your search."),
     group("Housekeeping", "house", "house", 0, [fixes > 0 || p.applied.length || p.dismissed.length || cur === "fixes" ? item("fixes", fixes ? count(fixes, "fix", "fixes") + " to approve" : "Fixes", fixes ? "Sessions, tickets and notes out of step" : "Nothing to approve") : "",
