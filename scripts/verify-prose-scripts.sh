@@ -71,7 +71,7 @@ assert_absent "review-and-merge no longer re-queries the thread pages by hand" "
 assert_absent "github-api no longer lists the hand-run gate commands" "$GA" 1 "$(total_lines "$GA")" '^gh pr checks <pr> --required  '
 assert_present "the gate reads checks with \`--required\`" "$PG" 1 "$(total_lines "$PG")" '\["pr", "checks", str\(pr\)\] \+ \(\["--required"\] if required else \[\]\)'
 assert_present "the gate follows \`endCursor\` to the next page" "$PG" 1 "$(total_lines "$PG")" 'cursor = info\.get\("endCursor"\)'
-assert_present "the gate compares the live \`body\` with the frozen body file, CRLF as LF only" "$PG" 1 "$(total_lines "$PG")" 'if body is not None and lf\(facts\.get\("body"\)\) != body:'
+assert_present "the gate compares the live \`body\` with the frozen body file, CRLF as LF, through \`same_body\`" "$PG" 1 "$(total_lines "$PG")" 'if body is not None and not same_body[(]lf[(]facts[.]get[(]"body"[)][)], body[)]:'
 assert_present "the gate tells \`no (required )?checks reported\` from a failed read" "$PG" 1 "$(total_lines "$PG")" '^NO_CHECKS = re\.compile\(r"no \(required \)\?checks reported"\)$'
 
 echo "== closeout.py =="
