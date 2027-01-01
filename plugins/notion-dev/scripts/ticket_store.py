@@ -208,11 +208,11 @@ class Store:
 
     def fresh(self, number):
         """One ticket as GitHub has it now, with its `body` and `on_hold` (by label or by text). One call,
-        and one more per page of comments until its acceptance is found. Its epic and its claim are not
-        read, and nothing is saved."""
+        and one more per page of comments until its acceptance is found. Its epic is not read, its claim
+        is that of the last full reading, and nothing is saved."""
         with self._plainly():
             node = self._ask(model.TICKET_QUERY, number=number, cursor=None)["repository"]["issue"]
-            self.at, self.claims, self.all_nodes, self.nodes = self.now(), {}, [node], {number: node}
+            self.at, self.all_nodes, self.nodes = self.now(), [node], {number: node}
             while model.incomplete([node], self.settings):
                 self._page(number)
             self._parse()

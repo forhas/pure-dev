@@ -558,6 +558,29 @@ class RouteTests(Repo, Pulls):
             path.unlink()
         self.assertIn("other-machine", check())
 
+    def test_an_epic_with_several_tickets_begun_names_where_each_one_is(self):
+        """A single ticket read on its way must not lose what was read about the others."""
+        for first, second in (("there", "folder"), ("folder", "there"), ("here", "folder"), ("there", "here")):
+            with self.subTest(first=first, second=second):
+                self.setUp()
+                self.surfaces(t1="web/**", t2="api/**", t3="docs/**")
+                for key, where in (("SHOP-1", first), ("SHOP-2", second)):
+                    store = Store(self.root)
+                    if where != "here":
+                        store.me = {"machine": "other-machine" if where == "there" else store.me["machine"], "checkout": "/x"}
+                    store.claim(key, "r1")
+                here = [key for key, where in (("SHOP-1", first), ("SHOP-2", second)) if where == "here"]
+                for key in here:
+                    self.run_marker(key)
+                places = {key: {"there": "other-machine", "folder": "in /x"}[where]
+                          for key, where in (("SHOP-1", first), ("SHOP-2", second)) if where != "here"}
+                found = self.go("SHOP-5", unattended=True)
+                self.assertEqual((found["action"], found["key"]), ("pick", (here + ["SHOP-3"])[0]))
+                batches, skipped, asked = self.parallel()
+                self.assertEqual((batches, asked, list(skipped)), ([here + ["SHOP-3"]], [], list(places)))
+                for key, place in places.items():
+                    self.assertIn(place, skipped[key])
+
     def test_parallel_runs_nothing_beside_a_live_ticket_that_names_no_files(self):
         self.surfaces(t1="", t2="web/cart.ts", t3="api/**")
         Store(self.root).claim("SHOP-1", "r1")
