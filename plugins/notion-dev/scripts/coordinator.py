@@ -348,7 +348,8 @@ def settle_cleared(state):
             marker = read_object(paths(state["root"], state["epic"])[0].parent / (launch["ticket"] + ".json"))
         else:                                # `wait` had not named its ticket yet
             marker = run_marker(state["root"], launch["session"])
-        if marker and marker.get("state") == "dismissed" and epoch(marker.get("dismissed_at")) > epoch(launch["launched"]):
+        since = launch.get("since") or launch["launched"]       # a session resumed after the clear runs again
+        if marker and marker.get("state") == "dismissed" and epoch(marker.get("dismissed_at")) > epoch(since):
             launch["verdict"] = "declined"
             launch["notes"].append({"verdict": "declined", "note": "the owner cleared its run", "at": stamp()})
 

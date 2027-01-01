@@ -320,6 +320,24 @@ class StateTests(ProjectBase):
         self.assertEqual([l["verdict"] for l in state["launches"]], ["declined", "declined"])
         self.assertEqual(coordinator.live_phases(state), [])        # both places are free again
 
+    def test_a_session_resumed_after_its_run_was_cleared_is_still_waited_on(self):
+        started = coordinator.start(self.project, "STO-1", "a", False)
+        session = coordinator.record_launch(started["state"], "phase", "/notion-dev:work STO-1", "STO-7", None, phase="build",
+                                            role="build-product")["session"]
+        state = lambda: json.loads(Path(started["state"]).read_text(encoding="utf-8"))
+        def cleared():
+            time.sleep(0.05)            # Windows' clock ticks slowly: never the same moment as the launch or the resume
+            (Path(started["marker"]).parent / "STO-7.json").write_text(json.dumps(
+                {"run": "STO-7", "state": "dismissed", "dismissed_at": coordinator.stamp()}), encoding="utf-8")
+            time.sleep(0.05)
+        cleared()
+        coordinator.remediate(started["state"], session, "continue this run from its runtime", relay=True)
+        self.assertEqual(coordinator.start(self.project, "STO-1", "a", False)["open"], [session])
+        self.assertEqual(coordinator.live_phases(state()), [session])       # it runs, so it holds its place
+        cleared()
+        self.assertEqual(coordinator.start(self.project, "STO-1", "a", False)["open"], [])
+        self.assertEqual(coordinator.live_phases(state()), [])
+
     def test_remediation_bound_is_two_per_ticket(self):
         started = coordinator.start(self.project, "STO-1", "a", False)
         launched = coordinator.record_launch(started["state"], "next-task", "/notion-dev:work STO-1", "STO-7", None)
