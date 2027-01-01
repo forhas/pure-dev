@@ -11,7 +11,9 @@ import unittest
 from unittest import mock
 
 from cs_tool import board, facts, fixes, pages, projects, review, store
+from tests import demo
 from tests.base import ROOT, HomeCase
+from tests.test_page import NODE, PageCase
 
 PROVIDER = ROOT.parent / "notion-dev" / "scripts" / "facts_card.py"
 FAKES = ROOT.parent.parent / "scripts" / "tests"
@@ -19,6 +21,12 @@ FAKES = ROOT.parent.parent / "scripts" / "tests"
 GH = """import runpy, sys
 sys.argv[0] = %r if sys.argv[1] == "api" else %r
 runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+# What the window's server does with one change of the page, in a process of its own.
+CHANGE = """import json, sys
+from cs_tool import board
+body, boards = json.load(sys.stdin), board.Boards(lambda: None)
+print(json.dumps(boards.change(body["project"], body["op"], board.checked(body["op"], body["args"], None))))
 """
 BRIEF = """---
 type: Epic
@@ -122,6 +130,32 @@ class EndToEndTest(HomeCase):
         self.assertTrue(refused["message"])
         made = change("create", title="Print the report", type="feature", body="Print it.", once="click-1")
         self.assertTrue(made["ok"], made["message"])
+
+    @unittest.skipUnless(NODE, "needs node")
+    def test_the_page_closes_an_epic_with_every_kind_of_open_ticket(self):
+        add = lambda title, **more: self.github.add_issue(title, "Words.", parent=1, **more)
+        bare, twins = add("Without a key"), [add("[SHOP-46] Twin"), add("[SHOP-46] Twin")]
+        shown = self.look(board.Boards(lambda: None, time.time))
+        (self.tmp / "demo").mkdir()
+        demo_project, data = demo.payload(self.tmp / "demo")
+        name = lambda path: json.dumps(path)[1:-1]
+        data = json.loads(json.dumps(data).replace(name(demo_project), name(self.project)))
+        data["pages"][self.project]["board"] = shown
+        check = """answers.ticket = b => { const p = require("child_process").spawnSync(%s, ["-c", %s], {cwd: %s, input: JSON.stringify(b), encoding: "utf-8", env: {...process.env, PYTHONIOENCODING: "utf-8"}}); if (p.status) throw new Error(p.stderr); return JSON.parse(p.stdout); };
+const field = name => all(pane(), e => e.dataset.k === name)[0], wait = () => new Promise(r => setImmediate(r));
+pick(P); show("ticket:SHOP-40"); await press("Close epic\u2026"); for (const k of ["drop#%d", "dropSHOP-45"]) { const e = field(k); e.checked = true; e.on.change(); }
+await all(pane(), e => e.attrs.class === "ask")[0].on.submit({preventDefault() {}}); for (let i = 0; i < 20 || underway.size; i++) await wait();
+out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args.key]); out.refused = [...refused.values()].map(x => x.text);""" % (
+            json.dumps(sys.executable), json.dumps(CHANGE), json.dumps(str(ROOT)), twins[1])
+        out = PageCase.run_page(self, check, data)
+        self.assertEqual(out["refused"], [])
+        self.assertEqual(sorted(out["sent"][:-1]), sorted([["edit", "SHOP-44"], ["move", "SHOP-45"], ["edit", "#%d" % bare],
+                                                           ["edit", "#%d" % twins[0]], ["move", "#%d" % twins[1]]]))
+        issues = self.github.load()["issues"]
+        self.assertEqual({n: (i["state"], i["reason"] or "") for n, i in issues.items()}, {
+            "1": ("closed", "completed"), str(self.watch): ("open", ""), str(self.retry): ("closed", "not_planned"),
+            str(bare): ("open", ""), str(twins[0]): ("open", ""), str(twins[1]): ("closed", "not_planned")})
+        self.assertEqual(issues["1"]["sub_issues"], [self.retry, twins[1]])
 
     def test_a_fix_of_a_ticket_reaches_github_and_comes_back(self):
         found = facts.collect(self.project, store.all_records()[0], {}, "2026-12-01T00:00:00Z")

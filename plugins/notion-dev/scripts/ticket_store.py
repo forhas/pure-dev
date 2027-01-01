@@ -1010,9 +1010,12 @@ class Store:
             self.hint = hint
 
     def edit(self, key, title=None, type=None, epic=None, body=None, seen=None):
-        """`epic` "none" takes the ticket out of its epic. `seen` is `show(key)["text"]["seen"]`."""
+        """`epic` "none" takes the ticket out of its epic, and is all that one without a key can have changed.
+        `seen` is `show(key)["text"]["seen"]`."""
+        leaves = epic is not None and str(epic).strip().lower() in ("", "none")
+
         def attempt():
-            ticket = self._subject(key)
+            ticket = self._subject(key, keyless=leaves and title is type is body is None)
             number, node, live = ticket["number"], self.nodes[ticket["number"]], model.requirements(ticket["body"])
             name = ticket["title"] if title is None else self._title(title, ticket["key"])
             text = live if body is None else self._body(body)
@@ -1034,7 +1037,6 @@ class Store:
                 kind = self._type(type)
                 if (kind == "epic") != ticket["is_epic"]:
                     raise Refused("A ticket cannot become an epic, nor an epic a ticket: create a new one.")
-            leaves = epic is not None and str(epic).strip().lower() in ("", "none")
             above = self._epic(epic, ticket, ticket["is_epic"]) if epic is not None and not leaves else None
 
             renew = retitled and ticket["accepted"] == "yes" and self._is_owner()
@@ -1082,7 +1084,7 @@ class Store:
             args["epic"] = was["epic"] or "none"
         if was["type"] and was["type"] != (kind or was["type"]):
             args["type"] = was["type"]
-        return self._request("edit", ticket, **args) if args else None
+        return self._request("edit", ticket, **args) if args and ticket["key"] else None
 
     def _same_text(self, ticket, seen):
         """Only text the caller saw is accepted: `seen` is the `text_sha` it showed, and nothing may have

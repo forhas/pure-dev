@@ -251,6 +251,8 @@ class Tickets:
         if args.get("key") == "SHOP-58" or args.get("title") == "refuse":
             return self.reply(False, "The text of SHOP-58 changed since you saw it: read the newer text and accept that."
                               if op != "create" else "The text has 70,000 characters and GitHub takes 65,536: make it shorter."), None
+        if rows[0] and not rows[0]["key"] and op != "accept" and not (op == "move" and args["to"] in ("to-decide", "dropped")) and args != {"key": args["key"], "epic": "none"}:
+            return self.reply(False, "%s has no ticket number yet: accept it first." % args["key"]), None
         change = getattr(self, "_" + op, None)
         if not change:
             return self.reply(False, "The demo cannot do this."), None
@@ -272,8 +274,11 @@ class Tickets:
         t.update(stage=stage, open=stage not in ("merged", "delivered", "dropped", "done"), closed=_days_ago(0), **more)
         t["accepted"] = "no" if stage == "to-decide" else "yes"
 
+    def _next(self):
+        return 1 + max(max(t["number"], int((t["key"] or "-0").split("-")[1])) for t in self.board["tickets"])
+
     def _accept(self, args, row, rows):
-        row["key"] = row["key"] or "SHOP-67"
+        row["key"] = row["key"] or "SHOP-%d" % self._next()
         self._to(row, "can-start", epic=args.get("epic") or row["epic"])
         return row["key"] + " can start.", ("move", {"to": "to-decide"})
 
@@ -290,7 +295,7 @@ class Tickets:
     def _create(self, args, row, rows):
         number = self.made.get(args["once"])
         if not number:
-            number = self.made[args["once"]] = max(t["number"] for t in self.board["tickets"]) + 1
+            number = self.made[args["once"]] = self._next()
             self.board["tickets"].append(_ticket(number, args["title"], "to-decide", days=0, type=args["type"], created=_days_ago(0)))
             self.texts["SHOP-%d" % number] = args["body"]
         return "SHOP-%d is in To decide." % number, ("move", {"to": "dropped"})
@@ -313,7 +318,7 @@ class Tickets:
                 e["title"] = row["title"]
                 for d in e["done_when"]:
                     d["met"] = d["met"] if d["kind"] == "ticket" else "- external: %s — met" % d["text"] in self.texts[row["key"]]
-        return row["key"] + " is saved.", ("edit", {"title": was["title"], "body": was["body"], "seen": self.text(row)["seen"]}) if "seen" in args else None
+        return args["key"] + " is saved.", ("edit", {"title": was["title"], "body": was["body"], "seen": self.text(row)["seen"]}) if "seen" in args else None
 
     def _hold(self, args, row, rows):
         row.update(stage="on-hold", hold=args["reason"])

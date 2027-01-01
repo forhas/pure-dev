@@ -1155,8 +1155,9 @@ function gonePage(key, mine) {
 const actAsk = (key, at) => ({improve: () => askBox("improve" + key, "This opens a new Claude Code session in a terminal. Claude reads " + key + ", asks what is missing and writes what you agree on into its text.", "Open a session", "improve", key)})[at]();
 
 function ticketPage(key) {
-  const t = ticketOf(key), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), entry = textOf(key), no = refusal(key), editing = form && form.kind === "text" && form.id === key, mine = !editing && draftOf(key);
-  if (mine && entry.text && isThere(mine, entry.text)) keepDraft(key, null);
+  const t = ticketOf(key), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), entry = textOf(key), editing = form && form.kind === "text" && form.id === key, mine = !editing && draftOf(key);
+  if (mine && entry.text && isThere(mine, entry.text)) { keepDraft(key, null); if (refused.get(mark(key))?.op === "edit") refused.delete(mark(key)); }
+  const no = refusal(key);
   return [h("div", {class: "bar1"}, h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})), !t.problem && !(elsewhere(t) && !begun(t)) && onGitHub("Open on GitHub", t, "link", "gh" + key)),
     h("div", {class: "tags"}, h("span", {class: "key"}, key), h("span", {}, e ? "Epic" : typeName(t.type)), epic && h("span", {}, "Part of ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": "ep" + epic.key, "data-tip": epic.key, onclick: () => show("ticket:" + epic.key)}, epic.title))),
     h("h2", {dir: "auto"}, entry.text?.title || t.title || "Without a title"),
@@ -1260,12 +1261,15 @@ function historyBlock(t, text) {
 
 // ---- an epic
 
+/* Two tickets can have one key, and then only the number of the issue names one of them. */
+const ownName = t => t.key && board().tickets.some(x => x !== t && x.key === t.key) ? "#" + t.number : nameOf(t);
+const listed = names => names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
 const insideOf = e => board().tickets.filter(x => x.epic === e.key);
 function epicStep(t, e) {
   const open = insideOf(e).filter(x => x.open), of = id => inLane(id, open.filter(x => x.group)), next = of("start-next")[0], look = of("in-progress").find(x => x.finish || x.accepted !== "yes") || of("to-decide")[0] || of("needs-detail")[0], runs = of("in-progress")[0], reached = e.goal_state === "met" && open.length > 0, now = epicNow(e, next && e.goal_state !== "invalid" && !reached);
   const line = [t.open ? "Open epic" : STAGES[t.stage], e.total > 0 && e.done + " of " + e.total + " done"].filter(Boolean).join(" \u00b7 "), bar = h("div", {class: "bar", "aria-hidden": "true"}, h("i", {style: "width:" + (e.total ? e.done / e.total * 100 : 0) + "%"}));
   const back = undoOf(t) && actsOf(t), outsideOpen = e.done_when.some(d => d.kind === "external" && !d.met);
-  const close = cls => e.closable && (open.length || e.goal_state !== "met" || outsideOpen ? change("Close epic\u2026", "close" + e.key, () => { ask = null; form = {kind: "close", id: e.key, drop: new Set(), shown: open.map(nameOf)}; draw(true, "go"); }, cls)
+  const close = cls => e.closable && (open.length || e.goal_state !== "met" || outsideOpen || refused.get(mark(e.key))?.again ? change("Close epic\u2026", "close" + e.key, () => { ask = null; form = {kind: "close", id: e.key, drop: new Set(), shown: open.map(ownName)}; draw(true, "go"); }, cls)
     : change("Close epic", "close" + e.key, () => closeEpic(e.key, [], new Set(), project), cls));
   const to = x => button("Look at " + nameOf(x), "look" + nameOf(x), () => show("ticket:" + nameOf(x)), "b p", {"data-tip": x.title});
   const [mine, say, acts] = !t.open ? [false, t.stage === "dropped" ? "It will not be done" : "It is done", !back && change("Open it again", "reopen" + e.key, () => sendTicket("move", {key: e.key, to: "ready"}, "Opening\u2026"))]
@@ -1284,39 +1288,55 @@ function epicAsks(t, e) {
 /* What happens to each open ticket of an epic that is closed. */
 function closeForm(e) {
   drawn.add(form);
-  const open = insideOf(e).filter(x => x.open).sort((a, b) => e.order.indexOf(a.key) - e.order.indexOf(b.key)), drop = form.drop, kept = open.filter(x => !drop.has(nameOf(x))), at = project;
+  const open = insideOf(e).filter(x => x.open).sort((a, b) => e.order.indexOf(a.key) - e.order.indexOf(b.key)), drop = form.drop, kept = open.filter(x => !drop.has(ownName(x))), at = project;
   const undone = e.done_when.filter(d => !d.met), no = off();
-  const pick = (x, away, label) => { const key = nameOf(x), box = h("input", {type: "radio", name: "fate" + key, "data-k": (away ? "drop" : "keep") + key, checked: drop.has(key) === away, onchange: () => { drop[away ? "add" : "delete"](key); draw(true, (away ? "drop" : "keep") + key); }}); return h("label", {}, box, label); };
+  const pick = (x, away, label) => { const key = ownName(x), box = h("input", {type: "radio", name: "fate" + key, "data-k": (away ? "drop" : "keep") + key, checked: drop.has(key) === away, onchange: () => { drop[away ? "add" : "delete"](key); draw(true, (away ? "drop" : "keep") + key); }}); return h("label", {}, box, label); };
   return h("form", {class: "ask", onsubmit: e2 => {
     e2.preventDefault();
     if (off()) return toast(off());
-    if (open.some(x => !form.shown.includes(nameOf(x))) || insideOf(e).some(x => x.open && !open.includes(x))) { form.shown = insideOf(e).filter(x => x.open).map(nameOf); toast("A ticket joined the epic meanwhile. Look at the list again."); return draw(true); }
+    if (open.some(x => !form.shown.includes(ownName(x))) || insideOf(e).some(x => x.open && !open.includes(x))) { form.shown = insideOf(e).filter(x => x.open).map(ownName); toast("A ticket joined the epic meanwhile. Look at the list again."); return draw(true); }
     form = null; closeEpic(e.key, open, drop, at);
   }}, h("p", {}, h("b", {}, open.length ? "What happens to " + (open.length === 1 ? "the open ticket" : "the " + open.length + " open tickets") + "?" : "Close this epic?"), open.length > 0 && " A ticket that stays goes on without an epic."),
+    form.done && h("p", {}, form.done),
     undone.length > 0 && h("p", {}, "Not reached yet: ", dotted(undone.map(d => auto(d.kind === "ticket" ? d.key + (ticketOf(d.key) ? " " + ticketOf(d.key).title : "") : d.text)))),
-    open.length > 0 && h("div", {class: "fate"}, open.map(x => h("div", {role: "radiogroup", "aria-label": nameOf(x)}, h("span", {class: "k"}, nameOf(x)), h("div", {}, auto(x.title), h("div", {class: "mut sm"}, x.group === "in-progress" ? STAGES["in-progress"] : STAGES[x.stage])), h("div", {}, pick(x, false, "It stays"), !x.is_epic && pick(x, true, "Drop it"))))),
+    open.length > 0 && h("div", {class: "fate"}, open.map(x => h("div", {role: "radiogroup", "aria-label": ownName(x)}, h("span", {class: "k"}, ownName(x)), h("div", {}, auto(x.title), h("div", {class: "mut sm"}, x.group === "in-progress" ? STAGES["in-progress"] : STAGES[x.stage])), h("div", {}, pick(x, false, "It stays"), !x.is_epic && pick(x, true, "Drop it"))))),
     sender("Close the epic" + (drop.size && kept.length ? ", drop " + drop.size : drop.size ? " and drop " + (drop.size > 1 ? "them" : "it") : ""), drop.size ? "A dropped ticket will not be done. You can open it again" : "Its open tickets stay on the Board", no), cancel());
 }
-/* Only what was listed is dropped or taken out. What joined meanwhile makes the provider refuse, and is asked about. */
+/* Only what was listed is dropped or taken out. What joined meanwhile makes the provider refuse, and is asked about.
+   If it stops on the way, it says what is done already: that stays done. */
 let askAgain = null;
 async function closeEpic(key, open, drop, at) {
-  if (underway.has(at + "\n" + key)) return;
-  steps++; underway.set(at + "\n" + key, DOING.close_epic);
+  const epic = at + "\n" + key, rows = open.map(ownName), gone = [], out = [], step = () => cur === "ticket:" + key && "step";
+  if (underway.has(epic)) return;
+  const done = () => gone.length + out.length ? "Already done: " + [gone.length && listed(gone) + " dropped", out.length && listed(out) + " taken out of the epic"].filter(Boolean).join("; ") + "." : "";
+  const stop = (what, name, reply, again) => {
+    underway.delete(epic);
+    const text = [what, !reply ? "It is being changed right now: try again in a moment." : reply.message || refused.get(at + "\n" + name)?.text, done()].filter(Boolean).join(" ");
+    refused.set(epic, {group: "", text, again}); toast(text); draw(true);
+  };
+  steps++; underway.set(epic, DOING.close_epic); refused.delete(epic);
   try {
-    for (const x of open) {
-      const name = nameOf(x), away = drop.has(name), out = await sendTicket(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit, at, cur === "ticket:" + key && "step");
-      if (!out?.ok) { underway.delete(at + "\n" + key); refused.set(at + "\n" + key, {group: "", text: name + (away ? " was not dropped" : " was not taken out") + ", so the epic stays open. " + (out?.message || "")}); return draw(true); }
+    for (const name of rows) {
+      const away = drop.has(name), reply = await sendTicket(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit, at, step());
+      if (!reply?.ok) return stop(name + (away ? " was not dropped" : " was not taken out") + ", so the epic stays open.", name, reply);
+      (away ? gone : out).push(name);
     }
-    underway.delete(at + "\n" + key);
-    if (!(await sendTicket("close_epic", {key}, DOING.close_epic, at, cur === "ticket:" + key && "step"))?.ok) askAgain = {key, at, since: newest(at)};
-  } finally { steps--; underway.delete(at + "\n" + key); }
+    underway.delete(epic);
+    const reply = await sendTicket("close_epic", {key}, DOING.close_epic, at, step());
+    if (reply?.ok) return;
+    askAgain = {key, at, since: newest(at), done: done()};
+    if (rows.length) stop((rows.length > 1 ? "The tickets are" : "The ticket is") + " handled, but the epic is still open.", key, reply, true);
+  } finally { steps--; underway.delete(epic); }
 }
-/* With the first list after the refusal that shows an open ticket in the epic. */
+/* With the first list after the refusal, if it shows an open ticket in the epic. */
 function closeAgain() {
-  const a = askAgain, e = a && a.at === project && newest(a.at) !== a.since && !form && cur === "ticket:" + a.key && board()?.epics.find(x => x.key === a.key), open = e && e.stage === "open" ? insideOf(e).filter(x => x.open) : [];
+  const a = askAgain;
+  if (!a || newest(a.at) === a.since) return;
+  askAgain = null;
+  const e = a.at === project && !form && cur === "ticket:" + a.key && board()?.epics.find(x => x.key === a.key), open = e && e.stage === "open" ? insideOf(e).filter(x => x.open) : [];
   if (!open.length) return;
-  askAgain = null; refused.delete(mark(a.key)); ask = null;
-  form = {kind: "close", id: a.key, drop: new Set(), shown: open.map(nameOf)};
+  refused.delete(mark(a.key)); ask = null;
+  form = {kind: "close", id: a.key, drop: new Set(), shown: open.map(ownName), done: a.done};
   toast("A ticket joined the epic meanwhile. Say what happens to it.");
 }
 /* A condition outside the tickets is one line of the text; the owner says when it is met. */
@@ -1421,6 +1441,8 @@ function newTicketForm() {
       return toast(nameOf(made) + " was made with your first words. Save to put in the newer ones.");
     }
     keepDraft("new", null, at);
+    // It can be the ticket of another tab, with other words.
+    if (made && !was) { keepDraft(nameOf(made), {title: f.title, body: f.body, was: now, seen: ""}, at); toast(nameOf(made) + " was made, but its text could not be read. Your words are kept on its page until they can be compared."); }
     if (form === f) { form = null; landed = made ? nameOf(made) : ""; resetLook(); wide.add("to-decide"); show("board", "itboard"); }
   }
   async function write() {

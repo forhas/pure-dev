@@ -744,6 +744,28 @@ class EditTest(Base):
         self.refused(lambda: self.store().edit("SHOP-40", epic="SHOP-41"), "epic")
         self.assertEqual(self.store().edit("SHOP-1", epic="none").tickets[0]["epic"], "")
 
+    def test_one_without_a_key_can_only_leave_its_epic(self):
+        epic = self.add(40, labels=["epic"])
+        name = "#%d" % self.add(0, accept=False, parent=epic)
+        for change in (dict(epic="SHOP-40"), dict(title="Basket"), dict(type="bug"), dict(body="More"), dict(epic="none", title="Basket"),
+                       dict(epic="none", type="bug"), dict(epic="none", body="More"), dict(seen="x"), {}):
+            with self.subTest(change=change):
+                self.refused(lambda: self.store().edit(name, **change), name, "accept it first")
+        got = self.store().edit(name, epic="none")
+        self.assertEqual((got.tickets[0]["epic"], got.tickets[0]["stage"], got.undo), ("", "to-decide", None))
+        self.assertEqual(self.world.issue(epic)["sub_issues"], [])
+        before = len(self.world.writes)
+        self.store().edit(name, epic="none")        # again, after a lost reply
+        self.assertEqual(len(self.world.writes), before)
+
+    def test_two_with_the_same_key_leave_their_epic_by_their_issue(self):
+        epic = self.add(40, labels=["epic"])
+        numbers = [self.add(4, accept=False, parent=epic) for _ in range(2)]
+        self.refused(lambda: self.store().edit("SHOP-4", epic="none"), "2 issues")
+        for number in numbers:
+            self.assertTrue(self.store().edit("#%d" % number, epic="none").ok)
+        self.assertEqual(self.world.issue(epic)["sub_issues"], [])
+
     def test_crlf_from_the_browser_is_no_change(self):
         self.add(1, BODY.replace("\n", "\r\n") + "\r\n")
         before = len(self.world.writes)
@@ -881,6 +903,20 @@ class EpicTest(Base):
         self.assertEqual(self.stage("SHOP-40"), "open")
         self.store().move("SHOP-40", "dropped")
         self.refused(lambda: self.store().close_epic("SHOP-40"), "dropped")
+
+    def test_an_unreadable_ticket_is_in_no_epic_and_does_not_keep_it_open(self):
+        epic = self.add(40, labels=["epic"])
+        number, real = self.add(1, parent=epic), model.parse
+
+        def broken(nodes, *rest):
+            next(n for n in nodes if n["number"] == number).update(blockedBy=None)
+            return real(nodes, *rest)
+        with mock.patch.object(model, "parse", broken):
+            self.assertEqual([self.row("SHOP-1")[name] for name in ("epic", "text_sha")], ["", ""])
+            for call in (lambda: self.store().edit("#%d" % number, epic="none"), lambda: self.store().move("#%d" % number, "dropped")):
+                self.refused(call, "could not be read")
+            self.store().close_epic("SHOP-40")
+            self.assertEqual(self.stage("SHOP-40"), "done")
 
     def test_epic_full(self):
         epic = self.add(40, labels=["epic"])
