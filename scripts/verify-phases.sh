@@ -85,6 +85,9 @@ assert_order "finish-run: on the \`internal\` lane knowledge is captured only wh
 # #108: an internal child of an epic still updates that epic, which it may be the last ticket of. epic-doc
 # stops only on `EPIC-UPDATE: none`, which is for a ticket without an epic.
 REC=$ND/references/record.md
+assert_present "record: an interactive run's last message leaves out an empty \`CLOSEOUT:\` block and \`NEW-INFO: none\`" \
+  "$REC" 1 "$(total_lines "$REC")" '^`CLOSEOUT:` block, `NEW-INFO: none` and refused commands'
+assert_present "intake: \`unpushed\` commits are asked about before the claim" "$INTAKE" 1 "$(total_lines "$INTAKE")" '^`unpushed` not empty: ask about it now; run its commands only on a yes'
 assert_present "record: \`epic-record\` runs epic-update on both lanes for every ticket with an epic" \
   "$REC" 1 "$(total_lines "$REC")" '[*][*]epic-record:[*][*] on both lanes, with an epic or a follow-up, invoke epic-update'
 assert_present "epic-doc record stops for a missing epic on \`EPIC-UPDATE: none\` alone" \

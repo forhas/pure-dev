@@ -137,6 +137,20 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def unpushed(root):
+    """What to do about commits of the primary's branch that `origin` does not have, or "". The merge of a
+    ticket would part the two, and the recording after it stops there."""
+    branch = git(root, "branch", "--show-current")
+    there = "refs/remotes/origin/" + branch
+    if not branch or not exists(root, there): return ""
+    ahead, behind = (int(git(root, "rev-list", "--count", span)) for span in (there + "..HEAD", "HEAD.." + there))
+    if not ahead: return ""
+    at = '`git -C "%s" ' % Path(root).as_posix()
+    return "%s has %s never pushed, so the result of a ticket could not be recorded after its merge. Push first: %s%spush origin %s`" % (
+        branch, "1 commit that was" if ahead == 1 else "%d commits that were" % ahead,
+        at + "pull --rebase origin " + branch + "`, then " if behind else "", at, branch)
+
+
 def preflight(project, session, non_interactive=False):
     root = primary(project)
     directory = local_dir(root)
@@ -166,7 +180,8 @@ def preflight(project, session, non_interactive=False):
         return {"root": str(root), "marker": str(marker), "invocation": invocation,
                 "config": str(root / ".claude/notion-dev.config.json"),
                 "runtime": str(directory / "runtime" / invocation / "state.json"),
-                "preexisting_status": status, "stop_protection": bool(session) and non_interactive}
+                "preexisting_status": status, "unpushed": unpushed(root),
+                **({"stop_protection": bool(session)} if non_interactive else {})}
     except Exception as error:
         body.update(state="stopped", cause=str(error), heartbeat=now())
         atomic_json(marker, body)
@@ -360,6 +375,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
+            if pending.get("non_interactive") and unpushed(root):
+                return {"passed": False, "reason": unpushed(root)}
             require(not worktree.exists(), "existing unowned worktree %s%s; inspect rather than overwrite" % (
                 worktree, " (%s)" % NOT_MERGED if marker.exists() and read_json(marker).get("merged") is False else ""))
         # The branch the PR will actually target, which is what the implementation
@@ -1772,7 +1789,7 @@ def edit_of(item):
 
 
 def review_seen(project, pr, output=None):
-    """The ids of every review and comment on the PR now: `await-review`'s snapshot."""
+    """Every review and comment on the PR now, with its last edit: `await-review`'s snapshot."""
     output = output or seen_path(project, pr)
     items = review_items(project, pr, time.monotonic() + AWAIT_MAX_SECONDS)
     seen = {kind: sorted({i.get("id") for i in items[kind] if i.get("id") is not None}, key=str) for kind in SEEN_KINDS}

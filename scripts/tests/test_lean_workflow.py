@@ -288,6 +288,36 @@ class LeanTests(unittest.TestCase):
         self.assertTrue(any(m["state"] == "stopped" and m["claude_session"] == "different-host" for m in markers))
         self.assertEqual(self.code.read_text(), "user changes\n")
 
+    def test_stop_protection_is_told_only_to_an_unattended_run(self):
+        self.config()
+        self.assertNotIn("stop_protection", workflow.preflight(self.repo, "host", False))
+        self.assertFalse(workflow.preflight(self.repo, "", True)["stop_protection"])
+
+    def test_commits_that_were_never_pushed_are_said_before_the_claim(self):
+        """After the merge the base would have diverged, and the recording would stop."""
+        self.config(); self.run_git("branch", "-M", "main")
+        remote = self.root / "origin.git"
+        subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
+        self.run_git("remote", "add", "origin", str(remote))
+        self.assertEqual(workflow.preflight(self.repo, "host", False)["unpushed"], "")     # origin was never fetched
+        self.run_git("fetch", "origin")
+        self.assertEqual(workflow.preflight(self.repo, "host", False)["unpushed"], "")
+        self.run_git("commit", "--allow-empty", "-m", "chore: set up")
+        said = workflow.preflight(self.repo, "host", False)["unpushed"]
+        self.assertIn("main has 1 commit that was never pushed", said)
+        self.assertIn('push origin main`', said)
+        pending = workflow.preflight(self.repo, "host", True)
+        refused = claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        self.assertEqual((refused["passed"], refused["reason"]), (False, said))
+        self.assertFalse((self.repo / ".claude/notion-dev/runs/TEST-1.json").exists())
+        self.assertFalse((self.root / (self.repo.name + "-worktrees")).exists())
+        self.run_git("push", "origin", "main")
+        claimed = claim_run(self, self.repo, pending["marker"], "TEST-1", "A generic feature", self.state)
+        self.run_git("commit", "--allow-empty", "-m", "later")
+        workflow.marker_update(claimed["marker"], "host", "implementation", "stopped", "handoff")
+        again = workflow.preflight(self.repo, "host", True)                                # a begun run is not held up
+        self.assertIn("marker", claim_run(self, self.repo, again["marker"], "TEST-1", "x", self.state, True))
+
     def test_marker_updates_require_ownership(self):
         self.config(); result = workflow.preflight(self.repo, "owner", True)
         with self.assertRaises(ValueError): workflow.marker_update(result["marker"], "other", "complete")

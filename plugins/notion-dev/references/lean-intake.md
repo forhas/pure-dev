@@ -15,18 +15,18 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" preflight --project "$REPO_R
 
 Omit the flag for interactive runs. Save the returned `marker`, `runtime`, `invocation` and
 `root`; the helper creates the ignored local directory and session-owned preflight marker
-before checking config/cleanliness. It preserves pre-existing changes. Missing session ID
-means no Stop-hook protection; say so. Missing config means run `/notion-dev:setup`, not invent defaults.
+before checking config/cleanliness. It preserves pre-existing changes.
+`unpushed` not empty: ask about it now; run its commands only on a yes. `stop_protection: false` means no Stop-hook
+protection; say so. Missing config means run `/notion-dev:setup`, not invent defaults.
 A refused branch check means the primary is off its configured base: ask, never switch it back.
 Clearing dirt is the user's call; any commit or pull you then make in the primary runs inside
 `knowledge.py lock take --section preflight`, released after. Do not leave a running preflight marker on an abort: use `workflow.py marker --path <marker>
 --phase <phase> --status stopped --cause <actual-cause>` before ending the turn.
 
-Probe `gh auth status`, `jq --version`, Git origin and the configured interpreter. The lean
-flow has no Superpowers/feature-dev dependency. Missing tools stop with install/auth
+Probe `gh auth status`, `jq --version`, Git origin and the configured interpreter. Missing tools stop with install/auth
 guidance; do not install or modify credentials automatically. `iwe >=0.19` is needed for
 knowledge operations: missing/unavailable knowledge is reported, never silently replaced by
-an invented brief. Installation alternatives include `cargo install iwe --root ~/.local`
+an invented brief. Install it with `cargo install iwe --root ~/.local`
 (Ubuntu 22.04/older GLIBC), `brew install iwe`, or `npm i -g @iwe-org/iwe` where supported.
 
 ## Fetch authoritative intent
@@ -83,11 +83,11 @@ pointless — stops the run with a `drop` recommendation instead of building. Th
 
 Start a resume with `workflow.py resume-view --state <existing-state> [--worktree <path>]`.
 This read-only index references full evidence and identifies outstanding work; it is not an
-authorization or a replacement requirement inventory. Preserve the runtime, not the whole chat.
+authorization or a replacement requirement inventory.
 After a long interruption in a large conversation, recommend a fresh conversation running
 `/notion-dev:work <key>`, which finds this runtime. Do not automatically spawn a replacement,
 abandon live workers, or replay an old approval. If this host cannot safely switch sessions,
-continue with scoped retrieval or explain the handoff; no user-created test project is needed.
+continue with scoped retrieval or explain the handoff.
 Read the retained compact context and full current ticket; retrieve specific evidence as needed.
 
 Inspect `.claude/notion-dev/runs/<key>.json` before initializing a new ticket runtime. One that is
