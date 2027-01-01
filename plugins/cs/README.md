@@ -81,9 +81,9 @@ both. Point at a button to read more about it. Light or dark follows your system
 |---|---|
 | **Overview** | Where the project stands in one sentence, your moves, what waits for you on the Board, and what was done since your last look |
 | **Board** | Every ticket, by what it needs, and the work without an open ticket |
-| **Needs you** | Matters you can act on now |
-| **Waiting for someone else** | Matters that wait for a person, with the name |
-| **Nothing left to do** | Matters that are finished or put off on purpose |
+| **Your move** | Matters you can act on now |
+| **Waiting for** and a name | Matters that wait for this person |
+| **Parked** | Matters that are finished or put off on purpose |
 | **Housekeeping** | **Fixes** to approve, and **Closed** sessions and notes, with **Reopen** |
 
 | Key | Does |
@@ -115,7 +115,7 @@ From the top, and only what is not empty:
 then the epic's own order.
 
 - **Find a ticket** and the epic filter work on all parts.
-- A change is made at once and read back from GitHub, one after the other. **Undo** is on the ticket's row.
+- A change is made at once and read back from GitHub, one after the other. **Undo** is on the ticket's row, except for a delivery.
 - While the window is visible, the list is read again about once a minute, and with it which runs stopped or still go on. Hidden, it is not.
   That costs no tokens and reads no mail.
 - A line at the top speaks up when more than three epics are active, when nothing happened on a ticket in progress for 3 days, or when an epic

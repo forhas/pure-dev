@@ -52,8 +52,8 @@ pull request, waits for the review, merges, closes the ticket and records. With 
 own background sessions and each outcome is checked before the next one starts; watch one with
 `claude attach <id>`. To run unattended, start `--all` in Claude Code's permission mode `auto`. Two small epics ran
 through in it with nobody answering, on Linux with `Edit` allowed in the settings. No other mode, and no run on
-Windows, has been shown to get through. `--all --parallel` also runs tickets together that share no files. You can
-close the terminal: the same command goes on later.
+Windows, has been shown to get through. `--all --parallel` also runs tickets together that share no files; that was
+not tried with real sessions. You can close the terminal: the same command goes on later.
 
 **What it asks.** `work <key>`, typed by you, asks once before it starts a ticket that is blocked, on hold or not
 accepted, and it asks the open questions of a ticket that needs detail. An epic run passes such tickets over and
