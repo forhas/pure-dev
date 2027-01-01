@@ -137,13 +137,32 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def unpushed(root):
-    """What to do about commits of the primary's branch that `origin` does not have, or "". The merge of a
-    ticket would part the two, and the recording after it stops there."""
-    branch = git(root, "branch", "--show-current")
-    there = "refs/remotes/origin/" + branch
-    if not branch or not exists(root, there): return ""
-    ahead, behind = (int(git(root, "rev-list", "--count", span)) for span in (there + "..HEAD", "HEAD.." + there))
+PUSH_WAIT_SECONDS = 30      # a recording pushes within seconds of its commit; less than a claim waits for its lock
+
+
+def push_pause():
+    time.sleep(2)
+
+
+def unpushed(root, config, patient=True):
+    """`never_on_origin`, with patience for another run's recording that is between its commit and its push:
+    it holds the primary lock of knowledge.py. Without one, a second look, as it can have ended just now."""
+    lock, until, free = local_dir(Path(root)) / "locks/primary", time.monotonic() + PUSH_WAIT_SECONDS, False
+    while True:
+        said = never_on_origin(root, config)
+        if not said or not patient or free or time.monotonic() >= until: return said
+        free = not lock.is_dir()
+        push_pause()
+
+
+def never_on_origin(root, config):
+    """What to do about commits that `origin` does not have on the branch tickets are merged into, or "".
+    The merge of a ticket would part the two, and the recording after it stops there."""
+    settings = config.get("git") or {}
+    branch = settings.get("prTargetBranch") or settings.get("baseBranch")
+    here, there = "refs/heads/" + str(branch), "refs/remotes/origin/" + str(branch)
+    if not branch or not exists(root, here) or not exists(root, there): return ""
+    ahead, behind = (int(git(root, "rev-list", "--count", span)) for span in (there + ".." + here, here + ".." + there))
     if not ahead: return ""
     at = '`git -C "%s" ' % Path(root).as_posix()
     return "%s has %s never pushed, so the result of a ticket could not be recorded after its merge. Push first: %s%spush origin %s`" % (
@@ -180,7 +199,7 @@ def preflight(project, session, non_interactive=False):
         return {"root": str(root), "marker": str(marker), "invocation": invocation,
                 "config": str(root / ".claude/notion-dev.config.json"),
                 "runtime": str(directory / "runtime" / invocation / "state.json"),
-                "preexisting_status": status, "unpushed": unpushed(root),
+                "preexisting_status": status, "unpushed": unpushed(root, config, not non_interactive),
                 **({"stop_protection": bool(session)} if non_interactive else {})}
     except Exception as error:
         body.update(state="stopped", cause=str(error), heartbeat=now())
@@ -375,8 +394,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
         else:
-            if pending.get("non_interactive") and unpushed(root):
-                return {"passed": False, "reason": unpushed(root)}
+            ahead = pending.get("non_interactive") and unpushed(root, config)
+            if ahead: return {"passed": False, "reason": ahead}
             require(not worktree.exists(), "existing unowned worktree %s%s; inspect rather than overwrite" % (
                 worktree, " (%s)" % NOT_MERGED if marker.exists() and read_json(marker).get("merged") is False else ""))
         # The branch the PR will actually target, which is what the implementation

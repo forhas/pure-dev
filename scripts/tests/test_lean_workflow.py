@@ -318,6 +318,65 @@ class LeanTests(unittest.TestCase):
         again = workflow.preflight(self.repo, "host", True)                                # a begun run is not held up
         self.assertIn("marker", claim_run(self, self.repo, again["marker"], "TEST-1", "x", self.state, True))
 
+    def with_origin(self, *branches, target=None):
+        """The repository on main, with an origin that has main and `branches`."""
+        config = self.config(); self.run_git("branch", "-M", "main")
+        if target:
+            config["git"]["prTargetBranch"] = target
+            runtime.atomic_json(self.repo / ".claude/notion-dev.config.json", config)
+        for name in branches: self.run_git("branch", name)
+        remote = self.root / "origin.git"
+        subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
+        self.run_git("remote", "add", "origin", str(remote)); self.run_git("fetch", "origin")
+
+    def test_only_the_branch_that_tickets_merge_into_is_compared(self):
+        self.with_origin("develop", target="develop")
+        said = lambda: workflow.preflight(self.repo, "host", False)["unpushed"]
+        self.run_git("commit", "--allow-empty", "-m", "on main")
+        self.assertEqual(said(), "")                             # main is checked out, but no ticket goes there
+        self.run_git("push", "origin", "main"); self.run_git("checkout", "develop")
+        self.run_git("commit", "--allow-empty", "-m", "on develop"); self.run_git("checkout", "main")
+        self.assertIn("develop has 1 commit that was never pushed", said())
+        self.assertIn("push origin develop`", said())
+        self.assertNotIn("main", said().split("Push first:")[1])
+
+    def test_a_recording_between_its_commit_and_its_push_is_waited_for(self):
+        self.with_origin()
+        lock = self.repo / ".claude/notion-dev/locks/primary"
+        lock.mkdir(parents=True)
+        self.run_git("commit", "--allow-empty", "-m", "the other run records")
+        pauses = []
+
+        def pause():
+            pauses.append(1)
+            if len(pauses) == 3:
+                self.run_git("push", "origin", "main"); lock.rmdir()
+        pending = workflow.preflight(self.repo, "host", True)
+        with patch.object(workflow, "push_pause", pause):
+            self.assertIn("marker", claim_run(self, self.repo, pending["marker"], "TEST-1", "A feature", self.state))
+        self.assertEqual(len(pauses), 3)
+        self.run_git("commit", "--allow-empty", "-m", "nobody records")
+        pauses.clear()
+        with patch.object(workflow, "push_pause", lambda: pauses.append(1)):
+            self.assertTrue(workflow.preflight(self.repo, "host", False)["unpushed"])
+            self.assertEqual(len(pauses), 1)                     # one more look: the push can have been just before
+            lock.mkdir()
+            with patch.object(workflow, "PUSH_WAIT_SECONDS", 0):
+                self.assertTrue(workflow.preflight(self.repo, "host", False)["unpushed"])
+
+    def test_resume_pr_waits_for_a_claim_as_long_as_claim_does(self):
+        self.config(); pending = workflow.preflight(self.repo, "host", True)
+        told = []
+
+        def lock(path, seconds):
+            told.append(seconds)
+            raise TimeoutError()
+        with patch.object(workflow, "state_lock", lock):
+            for start in (lambda: claim_run(self, self.repo, pending["marker"], "TEST-1", "x", self.state),
+                          lambda: resume_run(self, self.repo, pending["marker"], "TEST-1", self.state, self.repo, "b")):
+                with self.assertRaises(TimeoutError): start()
+        self.assertEqual(told, [60, 60])
+
     def test_marker_updates_require_ownership(self):
         self.config(); result = workflow.preflight(self.repo, "owner", True)
         with self.assertRaises(ValueError): workflow.marker_update(result["marker"], "other", "complete")

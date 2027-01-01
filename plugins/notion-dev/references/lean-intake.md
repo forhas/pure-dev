@@ -16,8 +16,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" preflight --project "$REPO_R
 Omit the flag for interactive runs. Save the returned `marker`, `runtime`, `invocation` and
 `root`; the helper creates the ignored local directory and session-owned preflight marker
 before checking config/cleanliness. It preserves pre-existing changes.
-`unpushed` not empty: ask about it now; run its commands only on a yes. `stop_protection: false` means no Stop-hook
-protection; say so. Missing config means run `/notion-dev:setup`, not invent defaults.
+`unpushed` not empty: interactive, ask now whether to push and go on after a no; non-interactive, go on
+(`claim` refuses new tickets). `stop_protection: false`: say that no Stop hook protects the run. Missing config means run `/notion-dev:setup`, not invent defaults.
 A refused branch check means the primary is off its configured base: ask, never switch it back.
 Clearing dirt is the user's call; any commit or pull you then make in the primary runs inside
 `knowledge.py lock take --section preflight`, released after. Do not leave a running preflight marker on an abort: use `workflow.py marker --path <marker>
@@ -86,8 +86,7 @@ This read-only index references full evidence and identifies outstanding work; i
 authorization or a replacement requirement inventory.
 After a long interruption in a large conversation, recommend a fresh conversation running
 `/notion-dev:work <key>`, which finds this runtime. Do not automatically spawn a replacement,
-abandon live workers, or replay an old approval. If this host cannot safely switch sessions,
-continue with scoped retrieval or explain the handoff.
+abandon live workers, or replay an old approval.
 Read the retained compact context and full current ticket; retrieve specific evidence as needed.
 
 Inspect `.claude/notion-dev/runs/<key>.json` before initializing a new ticket runtime. One that is
