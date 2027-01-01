@@ -43,7 +43,7 @@ globalThis.innerWidth = 1280; globalThis.scrollY = 0; globalThis.matchMedia = ()
 let selection = "";
 globalThis.getSelection = () => ({toString: () => selection, removeAllRanges: () => { selection = ""; }});
 globalThis.addEventListener = (k, f) => { listeners[k] = f; };
-globalThis.setInterval = () => {};
+const every = []; globalThis.setInterval = f => every.push(f);
 globalThis.setTimeout = () => 0; globalThis.clearTimeout = () => {};
 globalThis.EventSource = class {};
 globalThis.fetch = async (u, o) => { const body = JSON.parse(o.body); sent.push(body); const a = answers[body.action], out = typeof a === "function" ? await a(body) : a; return {json: async () => out || {ok: true, message: ""}}; };
@@ -333,6 +333,15 @@ out.steps = all(pane(), e => e.tag === "button" && e.attrs["data-k"]?.startsWith
         self.assertIn("Fix the search index", out["done"][1])
         self.assertEqual(out["steps"], ["Send the follow-up mail to Dana", "Send the plan to Dana", "Finish recording the ticket", "Approve 5 fixes"])
         self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("talk", ""))
+
+    def test_the_tickets_are_looked_at_while_the_page_is_visible(self):
+        out = self.run_page("""const looks = () => { sent.length = 0; every.forEach(f => f()); return sent.map(b => [b.action, b.project]); };
+out.seen = looks(); selection = "text"; looks(); await new Promise(r => setImmediate(r)); out.selected = selection; selection = ""; document.hidden = true; out.hidden = looks(); document.hidden = false;
+answers.tickets = () => { throw new Error("gone"); }; $("toast").hidden = true; looks(); await new Promise(r => setImmediate(r)); out.quiet = $("toast").hidden;
+project = ALL; out.all = looks(); project = NONE; out.none = looks(); project = P; DATA.pages[P].board = null; out.without = looks();""")
+        self.assertEqual(out["seen"], [["tickets", self.project]])
+        self.assertEqual((out["selected"], out["quiet"]), ("text", True))
+        self.assertEqual([out[k] for k in ("hidden", "all", "none", "without")], [[]] * 4)
 
     def test_a_hint_is_a_quiet_line_of_the_overview(self):
         out = self.run_page("""const p = DATA.pages[P]; out.without = text(); p.hint = "Tickets show here later."; draw(true);

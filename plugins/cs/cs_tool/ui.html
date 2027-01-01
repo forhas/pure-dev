@@ -244,15 +244,16 @@ const scriptError = text => api({action: "script_error", text: String(text).slic
 addEventListener("error", e => scriptError(e.message + " at line " + e.lineno));
 addEventListener("unhandledrejection", e => scriptError(e.reason));
 
+const NOSERVER = "The cs server is not running. Run \"cs ui\" again.";
 async function api(body, quiet) {
   try {
     const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});
     const out = await r.json();
     if (!out.ok) quiet || toast(out.message);
-    else if (!["refresh", "visible", "look", "ticket_text"].includes(body.action) && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) getSelection().removeAllRanges();  // or the result stays invisible
+    else if (!["refresh", "visible", "look", "tickets", "ticket_text"].includes(body.action) && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) getSelection().removeAllRanges();  // or the result stays invisible
     return out;
   } catch {
-    if (!quiet) toast("The cs server is not running. Run \"cs ui\" again.");
+    if (!quiet) toast(NOSERVER);
     return {ok: false, unsure: true};
   }
 }
@@ -647,7 +648,7 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   } else if (!part) {
     refused.set(reason, {group, op, out});
     const own = form?.el && (op === "create" ? form.kind === "new" : op === "edit" && form.id === args.key);
-    if (!own) toast(out.message || "The cs server is not running. Run \"cs ui\" again.");      // an open form says it itself
+    if (!own) toast(out.message || NOSERVER);      // an open form says it itself
   }
   redraw();
   return out;
@@ -1720,6 +1721,8 @@ document.addEventListener("selectionchange", () => { if (pending && !form && !St
 document.addEventListener("visibilitychange", () => api({action: "visible", value: !document.hidden}));
 addEventListener("focus", refresh);
 setInterval(() => draw(), 60000);
+/* The server reads the tickets at most once a minute, however many windows ask. Asked often, it is done as soon as it is due. */
+setInterval(() => { if (!document.hidden && connected && project && data.pages[project]?.board) api({action: "tickets", project}, true); }, 10000);
 connect();
 api({action: "refresh"});
 </script>
