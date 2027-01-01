@@ -538,6 +538,14 @@ class StartTest(FixesCase):
             self.assertEqual(fixes.start(self.root, self.found, kind, key, board)[0], ok, (kind, key))
         self.assertEqual(self.opened, ["/notion-dev:work SHOP-52"] + ["/notion-dev:new " + k for k in ("SHOP-13", "SHOP-40", "#15")])
 
+    def test_work_begun_on_this_computer_goes_on(self):
+        board = json.loads(json.dumps(BOARD))
+        row = next(t for t in board["tickets"] if t["key"] == "SHOP-13")
+        for mine, accepted, ok in ((False, "yes", False), (True, "changed", False), (True, "yes", True)):
+            row.update(under_way=True, accepted=accepted, problem="", claim={"mine": mine, "machine": "laptop", "at": ""})
+            self.assertEqual(fixes.start(self.root, self.found, "start", "SHOP-13", board)[0], ok)
+        self.assertEqual(self.opened, ["/notion-dev:work SHOP-13"])
+
     def test_a_refused_start_says_why(self):
         next(t for t in self.found["tickets"] if t["key"] == "SHOP-44")["blocked"] = "its text changed since you accepted it; in progress on this machine"
         self.assertIn("its text changed since you accepted it", self.start("start", "SHOP-44")[1])

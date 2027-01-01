@@ -248,6 +248,10 @@ def start(project, facts, kind, target, board=None):
     if kind == "start":
         row = checker.by_id.get("ticket:" + target, {})
         ready = target in [e["key"] for e in board["start_next"]] if board else checker.fits("start_ticket", "ticket:" + target)
+        # Work that began on this computer goes on with the same command.
+        mine = next((t for t in board["tickets"] if t["key"] == target), None) if board else None
+        ready = ready or bool(mine and board_of.under_way(mine) and (mine["claim"] or {}).get("mine")
+                              and mine["accepted"] == "yes" and not mine["problem"])
         why = "" if ready else "This ticket cannot start now%s." % (": " + row["blocked"].rstrip(".") if row.get("blocked") else "")
     elif kind == "finish":
         ok = checker.fits("finish_run", "run:" + target)

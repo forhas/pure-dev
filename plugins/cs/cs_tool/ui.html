@@ -151,7 +151,7 @@ label.k{cursor:pointer;margin:-13px -14px -13px -18px;padding:13px 14px 13px 18p
 .bar1{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:-12px 0 16px -9px} .bar1 .back{margin:0} .tags{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px;color:var(--mut);font-size:14.5px} .tags .key{margin:0;color:var(--ink)}
 #step{margin-top:20px} #step:focus{outline:none} #step p,#step li{font-size:15.5px;max-width:68ch} #step p{margin-top:4px} #step ul{list-style:disc;padding:6px 0 0 20px} #step p .mut{display:inline;font:inherit;color:var(--mut)} #step.you p .mut{color:inherit} #step .bar{max-width:320px;margin:8px 0 10px} #step.you .bar{background:oklch(.25 .05 50/.18)} #step.you .bar i{background:var(--youink)} #step.you .ref{text-decoration-color:currentColor}
 #step+.ask,#step+.red+.ask{margin:10px 0} .body{padding:16px 22px 20px}
-.md{font-size:16px;line-height:1.6} .md>*{max-width:72ch} .md>*+*,.md>*+ul,.md>*+ol{margin-top:10px} .md h4{font-size:16.5px;font-weight:700;line-height:1.35;margin-top:22px} .md h5{font-size:15px;font-weight:700;margin-top:16px} .md h4,.md h5{margin-bottom:0;unicode-bidi:plaintext} .md>:first-child{margin-top:0} .md h4+*,.md h5+*{margin-top:4px}
+.md{font-size:16px;line-height:1.6} .body.md{max-width:calc(72ch + 44px)} .mine{margin:0;white-space:pre-wrap;font:inherit;font-size:16px;line-height:1.6;max-width:72ch;overflow-wrap:anywhere} .md>*+*,.md>*+ul,.md>*+ol{margin-top:10px} .md h4{font-size:16.5px;font-weight:700;line-height:1.35;margin-top:22px} .md h5{font-size:15px;font-weight:700;margin-top:16px} .md h4,.md h5{margin-bottom:0;unicode-bidi:plaintext} .md>:first-child{margin-top:0} .md h4+*,.md h5+*{margin-top:4px}
 .md p,.md li{white-space:pre-line} .md ul{list-style:disc} .md ol{list-style:decimal} .md ul,.md ol{padding-inline-start:24px} .md li{margin:4px 0} .md li li{margin:2px 0} .md li.task{list-style:none;margin-inline-start:-24px;padding-inline-start:28px;position:relative}
 .md li li.task,.md li .task{margin-inline-start:-24px} .tick{position:absolute;inset-inline-start:0;top:4px;width:17px;height:17px;border:2px solid var(--strong);border-radius:5px;display:grid;place-items:center} .tick .i{width:13px;height:13px;stroke-width:4;color:var(--bg)} .tick.on{background:var(--run);border-color:var(--run)}
 .md pre{margin:10px 0;padding:12px 14px;background:var(--wash);border:1px solid var(--line);border-radius:8px;overflow-x:auto;max-width:100%} .md pre code{background:none;border:0;padding:0;white-space:pre;overflow-wrap:normal} .md code{background:var(--wash);padding:1px 6px;unicode-bidi:isolate} .md blockquote{margin:10px 0 0;padding-inline-start:14px;border-inline-start:3px solid var(--line);color:var(--mut)} .md hr{border:0;border-top:1px solid var(--line);margin:16px 0} .md .ref{font-size:inherit}
@@ -160,7 +160,7 @@ label.k{cursor:pointer;margin:-13px -14px -13px -18px;padding:13px 14px 13px 18p
 .diff{max-height:40vh;overflow:auto;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;font-size:14.5px;line-height:1.5} .diff>div{unicode-bidi:plaintext;padding:0 6px;min-height:1.5em} .diff .add{background:oklch(.6 .15 155/.18);font-weight:600} .diff .del{color:var(--mut);text-decoration:line-through}
 .dl{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:4px 16px;padding:8px 18px;align-items:start;min-height:48px;border-top:1px solid var(--line)} .hd+.dl{border-top:0} .dl>h4{margin:0;padding:5px 0;font-size:14.5px;font-weight:600;color:var(--mut)} .dl>div{padding:4px 0} .dl>.acts{padding:0;margin:-1px -9px -1px 0} .dl>form{grid-column:2/-1;margin:2px 0 8px} .dl li{display:flex;gap:10px;align-items:center;justify-content:space-between} .dl li .link{margin:-4px -9px -4px 0}
 .dw{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 12px;padding:11px 18px;align-items:center;border-top:1px solid var(--line)} .dw .tick{position:static} .goal{padding:14px 18px;font-size:16px;max-width:72ch} .sub4{padding:10px 18px;border-top:1px solid var(--line);font-size:14.5px;font-weight:700;display:flex;justify-content:space-between;background:var(--wash)} .sub4+.dw{border-top:1px solid var(--line)}
-.badline{padding-bottom:0} .ord{padding:5px 7px} .ord .i{width:16px;height:16px} .ord+.ord{margin-left:-4px} .hist{padding:12px 18px;border-top:1px solid var(--line)} .hd+.hist{border-top:0} .hist>p{color:var(--mut);font-size:14px} .hist .md{margin-top:6px;font-size:15px} .hist .fold{margin-top:0} .hist .md p,.hist .md li{max-width:72ch}
+.badline{padding-bottom:0} .ord{padding:5px 7px} .ord .i{width:16px;height:16px} .ord+.ord{margin-left:-4px} .hist{padding:12px 18px;border-top:1px solid var(--line)} .hd+.hist{border-top:0} .hist>p{color:var(--mut);font-size:14px} .hist .md{margin-top:6px;font-size:15px} .hist .fold{margin-top:0} .hist .md{max-width:72ch}
 .fate{flex:1 0 100%;display:grid;gap:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden} .fate>div{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:2px 12px;padding:9px 14px;align-items:center} .fate>div+div{border-top:1px solid var(--line)} .fate label{display:inline-flex;gap:6px;align-items:center;font-weight:600;font-size:14.5px;padding:4px 0;cursor:pointer} .fate label+label{margin-left:14px} .fate input{margin:0;width:17px;height:17px;accent-color:var(--act)}
 .ask{padding:16px 18px;margin:0 18px 16px;border-radius:10px;background:var(--youwash);display:flex;flex-wrap:wrap;gap:10px} .next+.ask,.nudge+.ask{margin:10px 0} .ask p{flex:1 0 100%} .ask .cmd{flex:1 0 100%}
 .talk{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:28px} .talk .cmd{flex:1 0 100%}
@@ -217,13 +217,14 @@ const folds = new Map(), unticked = new Set(), ticked = new Set(), drafts = new 
 
 // Element builder. Text always goes through text nodes, so topic text can never become markup.
 function h(tag, props, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
+  const el = document.createElement(tag), {dir, ...rest} = props || {};
+  for (const [k, v] of Object.entries(rest)) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
   el.append(...children.flat(9).filter(c => c != null && c !== false && c !== ""));
+  if (dir) el.setAttribute("dir", dir);      // last: with "auto", a browser reads the whole text again for each child that is added
   return el;
 }
 
@@ -291,7 +292,7 @@ const TIPS = {
   "Talk it through": "Open a Claude session that goes through the project with you", "Edit next action": "Write what comes next in this session yourself",
   "Accept": "You agree to the text as it is now. Work on it may start. You can undo this", "Into an epic\u2026": "Accept it as part of an epic", "Drop": "It will not be done. You can undo this",
   "Mark delivered\u2026": "Say in which release the customer got the ticked tickets", "Close epic": "Mark the epic as done. You can undo this", "Look at it": "Show what is known about it",
-  "Add detail": "See what this does, then confirm", "Work on it with Claude": "See what this does, then confirm", "Open a session": "Opens a terminal with Claude",
+  "Add detail": "See what this does, then confirm", "Work on it with Claude": "Claude asks what is missing and improves this text. It starts no work on the ticket", "Start again": "See what this does, then confirm", "Open a session": "Opens a terminal with Claude",
   "Try again": "Read it from GitHub again", "Go on editing": "Your words are still here", "Discard": "Throw your unsaved words away. You can undo this", "Save mine instead": "Your text replaces the one on GitHub. You can undo this",
   "Take the newer text": "Put the text from GitHub into the form. You can undo this", "Change": "Choose another one", "Add": "Choose a ticket that must be done first", "Put on hold\u2026": "Nobody starts it until you take it off hold",
   "Take off hold": "It may start again", "Pin": "Put it at the top of Start next", "Unpin": "Give it back its usual place", "Mark as met": "You confirm that this has happened", "Not met": "Take this confirmation back",
@@ -299,6 +300,7 @@ const TIPS = {
   "Change status": "Say whose move this session is", "Let the review decide": "Drop your own words and use the review's"};
 const button = (label, key, onclick, cls = "b", props = {}) => h("button", {class: cls, "data-k": key, "data-tip": TIPS[label], "aria-description": TIPS[label], type: "button", onclick, ...props}, label);
 const outside = (label, url, cls, key) => /^https:\/\//.test(url || "") && h("a", {class: cls, "data-k": key, href: url, target: "_blank", rel: "noopener noreferrer"}, label);
+const onGitHub = (label, t, cls, key) => /^https:\/\/github\.com\//.test(t.url || "") && outside(label, t.url, cls, key);
 const dot = state => h("span", {class: "dot " + state, role: "img", "aria-label": RUNTIME[state], "data-tip": RUNTIME[state]});
 const fold = (key, summary, cls, open, ...inside) => h("details", {class: cls, open: folds.has(key) ? folds.get(key) : open,
   ontoggle: e => { folds.set(key, e.target.open); }}, h("summary", {"data-k": key}, summary), ...inside);
@@ -406,9 +408,10 @@ const cancel = () => drawn.add(form) && button("Cancel", "cancel", () => { form 
 // ---- a matter
 
 function askBox(key, explain, label, kind, target) {
-  return ask === key && drawn.add(key) && h("div", {class: "ask"}, h("p", {}, explain), change(label, "do" + key, () => begin(kind, target, key), "b p"),
+  return ask === key && drawn.add(key) && h("div", {class: "ask"}, h("p", {}, explain), change(label, "do" + key, () => kind === "start" && unsaved(target) ? toast(unsaved(target)) : begin(kind, target, key), "b p"),
     button("Cancel", "no" + key, () => { ask = null; draw(true); }), commands.has(key) && commandBox(key, commands.get(key)));
 }
+const againAsk = key => askBox("start" + key, "This opens a new Claude Code session in a terminal. It goes on with the work on " + key + " that began on this computer.", "Go on with " + key, "start", key);
 const startAsk = (key, at = "") => askBox(at + "start" + key, "This opens a new Claude Code session in a terminal. It builds " + key + " in its own worktree, opens a pull request, has it reviewed and merges it.", "Start " + key, "start", key);
 const finishAsk = (key, at = "") => askBox(at + "finish" + key, "This opens a new Claude Code session in a terminal. It finishes the recording that " + key + " still needs: ticket status, epic and knowledge.", "Finish " + key, "finish", key);
 
@@ -638,8 +641,9 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
     toast(out.message, back && back.go);
     checkUndos();
   } else {
-    refused.set(reason, {group, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
-    if (!form?.el) toast(out.message || "The cs server is not running. Run \"cs ui\" again.");      // an open form says it itself
+    refused.set(reason, {group, op, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
+    const own = form?.el && (op === "create" ? form.kind === "new" : op === "edit" && form.id === args.key);
+    if (!own) toast(out.message || "The cs server is not running. Run \"cs ui\" again.");      // an open form says it itself
   }
   redraw();
   return out;
@@ -694,10 +698,13 @@ function about(t) {
     pulls(t)].map(x => Array.isArray(x) && typeof x[0] === "string" ? h("span", {}, x) : x);
 }
 
+/* Work has begun, and no session of it is known here; `begun`: on this computer, where it can go on. */
+const elsewhere = t => t.group === "in-progress" && !t.finish && !t.problem && t.accepted === "yes" && !sessionOf(t);
+const begun = t => elsewhere(t) && !!(t.claim && t.claim.mine);
 const toggle = (key, focus) => () => { ask = ask === key ? null : key; draw(true, focus); };
 /* On its own page the text that is shown there is accepted, which can be newer or older than the list. */
 const shownSha = t => cur === "ticket:" + nameOf(t) ? (texts.get(mark(nameOf(t))) || {}).sha : t.text_sha;
-const unread = t => off() || (shownSha(t) ? "" : "Its text is not here yet, so you cannot accept it.");
+const unread = t => off() || unsaved(nameOf(t)) || (shownSha(t) ? "" : "Its text is not here yet, so you cannot accept it.");
 const accept = (t, epic) => sendTicket("accept", {key: nameOf(t), seen: shownSha(t), ...(epic ? {epic} : {})}, DOING.accept);
 function actsOf(t) {
   const key = nameOf(t), back = undoOf(t);
@@ -705,13 +712,15 @@ function actsOf(t) {
 }
 function stepsOf(t, key) {
   const session = sessionOf(t), page = cur === "ticket:" + key ? "b p" : "b";
-  if (t.problem) return outside("Open on GitHub", t.url, "b", "gh" + key);
+  if (t.problem) return onGitHub("Open on GitHub", t, "b", "gh" + key);
   if (t.finish) return change("Finish it", "fi" + key, toggle("finish" + key, "dofinish" + key), "b p");
   if (t.open && t.accepted !== "yes" && (t.group === "to-decide" || t.group === "in-progress")) return [change("Accept", "ac" + key, () => accept(t), "b p", unread(t)),
     t.group === "to-decide" && [!t.epic && openEpics().length > 0 && change("Into an epic\u2026", "in" + key, () => { ask = null; form = {kind: "into", id: key, epic: openEpics()[0].key}; draw(true, "into"); }, "link", unread(t)),
       change("Drop", "dr" + key, () => sendTicket("move", {key, to: "dropped"}, "Dropping\u2026"), "link")]];
-  if (t.group === "start-next") return change("Start", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : "b p");
+  if (t.group === "start-next") return change("Start", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : "b p", off() || unsaved(key));
   if (t.group === "needs-detail") return change("Add detail", "ad" + key, toggle("improve" + key, "doimprove" + key), page);
+  if (begun(t)) return change("Start again", "st" + key, toggle("start" + key, "dostart" + key), opened.has(mark(key)) ? "b" : page, off() || unsaved(key));
+  if (elsewhere(t)) return onGitHub("Open on GitHub", t, page, "gh" + key);
   return t.group === "in-progress" && session && button("Open session", "os" + key, () => openSession(session.id), page);
 }
 /* Whether a question about the ticket is open. Its row is shown then, whatever the filter says. */
@@ -724,7 +733,7 @@ function asksOf(t) {
     return h("form", {class: "ask", onsubmit: e => { e.preventDefault(); if (unread(t)) return toast(unread(t)); const epic = form.epic; form = null; accept(t, epic); }},
       h("p", {}, "Accept " + key + " as part of this epic:"), select, sender("Accept into it", "Work on it may start, in the order of the epic", unread(t)), cancel());
   }
-  return [t.group === "start-next" && startAsk(key), t.finish && finishAsk(key),
+  return [t.group === "start-next" && startAsk(key), begun(t) && againAsk(key), t.finish && finishAsk(key),
     t.group === "needs-detail" && askBox("improve" + key, "This opens a new Claude Code session in a terminal. It goes through the open questions of " + key + " with you and writes your answers into the ticket.", "Add detail to " + key, "improve", key),
     session && session.command && h("div", {class: "ask"}, h("p", {}, "The terminal did not open. Run this in one yourself:"), commandBox(key + session.id, session.command), button("Hide", "hide" + key, () => { expanded = null; draw(true); }))];
 }
@@ -840,6 +849,7 @@ function boardPage() {
   const age = b.synced && minutesAgo(b.age);
   return [h("div", {class: "top"}, h("h2", {}, "Board"), !b.offline && h("span", {class: "mut sm", "data-tip": b.synced && new Date(b.synced).toLocaleString()}, "Tickets read " + age)),
     b.offline && h("div", {class: "nudge off", role: "status"}, icon("parked"), h("p", {}, h("b", {}, b.synced ? "This list is from " + age + ". " : "The tickets have not been read yet. "), b.offline + (b.synced ? " Until it works again, nothing can be changed here." : ""))),
+    b.synced && goneWords().map(key => h("div", {class: "nudge"}, icon("note"), h("p", {}, "Your unsaved text for " + key + " is still here. The ticket is gone."), button("Look at it", "gone" + key, () => show("ticket:" + key), "b", {"data-tip": "Copy or discard your text"}))),
     b.nudges.slice(0, 2).map(nudgeRow),
     b.tickets.length > 0 && [h("div", {class: "glance"}, lanes.slice(0, 4).map(cell)), tools],
     !b.tickets.length && b.synced && h("p", {class: "state"}, "No tickets yet. The first one appears here as soon as it is written."),
@@ -854,40 +864,87 @@ const all$ = (el, what) => el.querySelector?.(what);
 
 // ---- the text of a ticket, as GitHub shows it
 
-const MARKER = /^\s*<!-- notion-dev:[a-z-]+ [\w:.-]{1,200} -->\s*$/, FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/, HEADING = /^ {0,3}(#{1,6})(?:\s|$)/, RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/, QUOTE = /^ {0,3}>/, ITEM = /^( *)([-*+]|\d{1,9}[.)])(?: +|$)(.*)$/;
-const INLINE = /\\([\\`*_[\]()#!<>~-])|(?<!`)(`+)(?!`)([\s\S]{1,2000}?)(?<!`)\2(?!`)|(!?)\[([^\]\n]{0,500})\]\(([^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)?)(?: "[^"\n]*")?\)|(https?:\/\/[^\s<>"'`]+)|(\*\*|__)(?=\S)([\s\S]{1,2000}?)(?<=\S)\8|(?<![\w*])([*_])(?=[^\s*_])([^*_\n]{0,1000}[^\s*_])\10(?![\w*])|(?<![\w-])([A-Z][A-Z0-9]{1,9}-\d+)(?![\w-])/g;
+const MARKER = /^\s*<!-- notion-dev:[a-z-]+ [\w:.-]{1,200} -->\s*$/, HEADING = /^ {0,3}(#{1,6})(?:\s|$)/, RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/, QUOTE = /^ {0,3}>/, ITEM = /^( *)([-*+]|\d{1,9}[.)])(?: +|$)(.*)$/;
+const LINK = /!?\[([^\]\n]{0,500})\]\(([^\s()<>]{1,2000}(?:\([^\s()<>]{0,500}\)[^\s()<>]{0,500})?)(?: "[^"\n]{0,500}")?\)/y, URL_ = /https?:\/\/[^\s<>"'`]+/y, KEY_ = /[A-Z][A-Z0-9]{1,9}-\d{1,12}(?![\w-])/y;
+const fenceOf = line => { const m = /^ {0,3}(`{3,}|~{3,})/.exec(line); return m && (m[1][0] === "~" || line.indexOf("`", m[0].length) < 0) ? m[1] : ""; };
+const closes = (line, fence) => { const x = line.trim(); return x.length >= fence.length && x === fence[0].repeat(x.length); };
+/* The lines of a text, and for each whether it is a part of a code block. */
+function linesOf(text) {
+  let fence = "";
+  return text.replace(/\r\n?/g, "\n").split("\n").map(line => {
+    if (!fence) return [line, !!(fence = fenceOf(line))];
+    if (closes(line, fence)) fence = "";
+    return [line, true];
+  });
+}
+const marksOf = text => linesOf(text).filter(([line, code]) => !code && MARKER.test(line)).map(([line]) => line);
+/* The first place of `mark` from `from` on that `fits`. Asked from left to right, it reads the text once, however often there is none. */
+function finder(src, mark, fits = () => true) {
+  let at = -1;
+  return from => { if (at < from) { at = src.indexOf(mark, from); while (at >= 0 && !fits(at)) at = src.indexOf(mark, at + 1); if (at < 0) at = Infinity; } return at; };
+}
 /* Nodes for a text: built from text nodes only. Of comments, only notion-dev's own marks are left out: whatever else the
    text holds is part of what the owner accepts. `at` makes the keys of its links unique. */
+const parsed = new Map();      // by place: the nodes, as long as the text and the titles of the tickets it names are the same
 function markdown(text, at) {
-  let n = 0, fence = "";
-  const own = key => at + ":" + ++n + (key || "");
+  const old = parsed.get(at);
+  if (old && old.text === text && old.named.every(([key, title]) => ticketOf(key)?.title === title)) return old.nodes;
+  const named = new Map(), nodes = readMarkdown(text, at, key => { const t = ticketOf(key); named.set(key, t?.title); return t; });
+  if (parsed.size > 200) parsed.clear();
+  parsed.set(at, {text, named: [...named], nodes});
+  return nodes;
+}
+function readMarkdown(text, at, ticket) {
+  let n = 0;
+  const own = () => at + ":" + ++n;
   function inline(src, depth = 0) {
-    const out = []; let from = 0;
-    for (const m of src.matchAll(INLINE)) {
-      let whole = m[0], node = null;
-      if (m[1]) node = m[1];
-      else if (m[2]) node = h("code", {dir: "ltr"}, m[3]);
-      else if (m[6]) node = /^https?:\/\//i.test(m[6]) && link((m[4] ? "Picture: " : "") + (m[5] || m[6]), m[6]);
-      else if (m[7]) { whole = whole.replace(whole.includes("(") ? /[.,;:!?'*_]+$/ : /[.,;:!?'*_)\]]+$/, ""); node = link(whole, whole); }
-      else if (m[8]) node = depth < 3 && h("strong", {}, inline(m[9], depth + 1));
-      else if (m[10]) node = depth < 3 && h("em", {}, inline(m[11], depth + 1));
-      else if (at !== m[12] && ticketOf(m[12])) node = showTicket(m[12], own());
-      if (!node) continue;
-      out.push(src.slice(from, m.index), node); from = m.index + whole.length;
+    const out = [], ticks = new Map(), strong = {}, next = /[\\`![h*_A-Z]/g, bracket = finder(src, "]"); let from = 0, i = 0, stop = -1;
+    const at_ = (re, i) => { re.lastIndex = i; return re.exec(src); };
+    const plain = (c, i) => !c || !/\w/.test(c) && c !== i;
+    for (const m of src.matchAll(/`+/g)) { if (!ticks.has(m[0].length)) ticks.set(m[0].length, []); ticks.get(m[0].length).push(m.index); }
+    for (const list of ticks.values()) list.reverse();
+    const put = (node, end) => { out.push(src.slice(from, i), node); from = i = end; };
+    while ((next.lastIndex = i, next.exec(src))) {
+      i = next.lastIndex - 1;
+      const c = src[i], before = src[i - 1];
+      if (c === "\\") { if (src[i + 1] && "\\`*_[]()#!<>~-".includes(src[i + 1])) put(src[i + 1], i + 2); else i++; }
+      else if (c === "`") {
+        let end = i; while (src[end] === "`") end++;
+        const list = ticks.get(end - i) || []; while (list.length && list[list.length - 1] <= i) list.pop();
+        if (list.length) { const to = list[list.length - 1]; put(h("code", {dir: "ltr"}, src.slice(end, to)), to + end - i); } else i = end;
+      } else if (c === "!" || c === "[") {
+        const start = c === "!" ? i + 1 : i, m = src[start] === "[" && bracket(start) - start < 502 && src[bracket(start) + 1] === "(" && at_(LINK, i);
+        if (m && /^https?:\/\//i.test(m[2])) put(link((c === "!" ? "Picture: " : "") + (m[1] || m[2]), m[2]), i + m[0].length); else i = m ? i + m[0].length : i + 1;
+      } else if (c === "h") {
+        const m = at_(URL_, i);
+        if (!m) { i++; continue; }
+        const ends = m[0].includes("(") ? ".,;:!?'*_" : ".,;:!?'*_)]"; let end = m[0].length; while (ends.includes(m[0][end - 1])) end--;
+        put(link(m[0].slice(0, end), m[0].slice(0, end)), i + end);
+      } else if ((c === "*" || c === "_") && src[i + 1] === c) {
+        strong[c] = strong[c] || finder(src, c + c, j => !/\s/.test(src[j - 1]));
+        const to = depth < 3 && src[i + 2] && !/\s/.test(src[i + 2]) ? strong[c](i + 3) : Infinity;
+        if (to < Infinity) put(h("strong", {}, inline(src.slice(i + 2, to), depth + 1)), to + 2); else i += 2;
+      } else if (c === "*" || c === "_") {
+        if (stop <= i) { const any = /[*_\n]/g; any.lastIndex = i + 1; stop = any.exec(src)?.index ?? Infinity; }
+        if (depth < 3 && plain(before, "*") && stop > i + 1 && src[stop] === c && plain(src[stop + 1], "*") && !/\s/.test(src[i + 1]) && !/\s/.test(src[stop - 1])) put(h("em", {}, inline(src.slice(i + 1, stop), depth + 1)), stop + 1); else i++;
+      } else {
+        const m = plain(before, "-") && at_(KEY_, i);
+        if (m && at !== m[0] && ticket(m[0])) put(showTicket(m[0], own()), i + m[0].length); else i += m ? m[0].length : 1;
+      }
     }
     return [...out, src.slice(from)];
   }
   const link = (label, url) => h("a", {href: url, target: "_blank", rel: "noopener noreferrer", "data-k": own(), "data-tip": label === url ? null : url}, label);
-  const starts = line => FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || /^ *(?:[-*+]|1[.)])(?: |$)/.test(line);
+  const starts = line => fenceOf(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || /^ *(?:[-*+]|1[.)])(?: |$)/.test(line);
   function blocks(lines, depth) {
     const out = []; let i = 0;
     while (i < lines.length) {
-      const line = lines[i], m = ITEM.exec(line), open = FENCE.exec(line), head = HEADING.exec(line);
+      const line = lines[i], m = ITEM.exec(line), open = fenceOf(line), head = HEADING.exec(line);
       if (!line.trim()) i++;
       else if (depth > 8) { out.push(h("p", {dir: "auto"}, lines.slice(i).join("\n"))); break; }
       else if (open) {
         const code = []; i++;
-        while (i < lines.length && !(lines[i].trim().startsWith(open[1]) && !lines[i].trim().replaceAll(open[1][0], ""))) code.push(lines[i++]);
+        while (i < lines.length && !closes(lines[i], open)) code.push(lines[i++]);
         i++; out.push(h("pre", {dir: "ltr", tabindex: 0}, h("code", {}, code.join("\n"))));
       } else if (head) { i++; out.push(h(head[1].length < 3 ? "h4" : "h5", {dir: "auto"}, inline(line.trim().slice(head[1].length).replace(/ #+$/, "").trim()))); }
       else if (RULE.test(line)) { i++; out.push(h("hr", {})); }
@@ -911,11 +968,7 @@ function markdown(text, at) {
     }
     return out;
   }
-  const lines = text.replace(/\r\n?/g, "\n").split("\n").filter(line => {
-    if (fence) { if (line.trim().startsWith(fence) && !line.trim().replaceAll(fence[0], "")) fence = ""; return true; }
-    fence = (FENCE.exec(line) || ["", ""])[1];
-    return !MARKER.test(line);
-  }).map(line => line.replace(/^\t+/, tabs => "    ".repeat(tabs.length)));
+  const lines = linesOf(text).filter(([line, code]) => code || !MARKER.test(line)).map(([line]) => line.replace(/^\t+/, tabs => "    ".repeat(tabs.length)));
   return blocks(lines, 0);
 }
 const tickBox = on => h("span", {class: on ? "tick on" : "tick", role: "img", "aria-label": on ? "Done" : "Open"}, on && icon("done"));
@@ -942,6 +995,7 @@ async function readText(key, row, entry) {
 function learn(at, args, out) {
   const entry = texts.get(at + "\n" + args.key), now = out.text || out.ok && entry?.text && {...entry.text, title: args.title ?? entry.text.title, body: args.body ?? entry.text.body};
   for (const t of out.tickets || []) { const other = texts.get(at + "\n" + nameOf(t)); if (other) other.stale = true; }
+  if (entry && !out.ok) entry.stale = true;      // perhaps it was done after all
   if (entry && now) Object.assign(entry, {text: now, stale: true}, out.text && {sha: ""});
 }
 
@@ -957,7 +1011,21 @@ function keepDraft(key, draft, at = project) {
   typed.set(name, draft);
   try { if (draft) sessionStorage.setItem("cs-draft:" + name, JSON.stringify(draft)); else sessionStorage.removeItem("cs-draft:" + name); } catch { /* private window, or full */ }
 }
-const sameText = (a, b) => a.title.trim() === b.title.trim() && a.body.trim() === b.body.trim();
+const goneWords = () => [...typed].filter(([name, mine]) => mine && name.startsWith(project + "\n")).map(([name]) => name.slice(project.length + 1)).filter(key => key !== "new" && !key.startsWith("hold:") && !ticketOf(key));
+/* Ends typed words; the message can bring them back, but not over newer ones. */
+function throwAway(key, mine, say, at, then) {
+  keepDraft(key, null, at);
+  toast(say, () => { if (typed.get(at + "\n" + key)) return toast("You have typed newer words since, and they stay."); keepDraft(key, mine, at); if (form?.el && form.id === key) form = null; then(); });
+}
+/* Blank lines around a text and blanks at the ends of its lines do not count; the indent of its first line does. */
+const tidy = text => text.trimEnd().replace(/^(?:[ \t]*\r?\n)+/, "");
+const plainText = t => [t.title.trim().replace(/\s+/g, " "), ...tidy(t.body).split("\n").map(x => x.trimEnd())].join("\n");
+const sameText = (a, b) => plainText(a) === plainText(b);
+/* The body to send: with the lines of programs that the owner took out. */
+const wholeBody = f => { const has = new Set(f.body.split("\n")); return tidy([f.body.trimEnd(), ...marksOf(f.was.body).filter(line => !has.has(line))].join("\n\n")); };
+const isThere = (f, text) => sameText({title: f.title, body: wholeBody(f)}, text);
+/* Why a ticket cannot be accepted or started from its page, where other words than those on GitHub stand. */
+const unsaved = key => cur === "ticket:" + key && draftOf(key) ? "Save or cancel your changes first." : "";
 const LOST = "The window lost its server, so it is not known whether this was saved. Saving again is safe";
 
 /* Both forms with long texts are one element for as long as they are open. `beside` renews only what stands beside the
@@ -980,7 +1048,7 @@ function editorForm(shape, fields, side, submit) {
 /* The lines of two texts: kept, taken out ("del") or put in ("add"). */
 function changesIn(before, after) {
   const a = before.split("\n"), b = after.split("\n"), w = b.length + 1, out = [];
-  if (a.length * b.length > 2e6) return b.map(line => ["", line]);
+  if (a.length * b.length > 2e6) return null;
   const same = new Uint16Array((a.length + 1) * w);
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i * w + j] = a[i] === b[j] ? same[(i + 1) * w + j + 1] + 1 : Math.max(same[(i + 1) * w + j], same[i * w + j + 1]);
   for (let i = 0, j = 0; i < a.length || j < b.length;)
@@ -993,7 +1061,7 @@ function changesIn(before, after) {
 function startEdit(key) {
   const text = textOf(key).text;
   if (!draftOf(key)) { if (!text) return; typed.set(mark(key), null); }
-  form = {kind: "text", id: key, ...(draftOf(key) || {title: text.title, body: text.body, was: {title: text.title, body: text.body}, seen: text.seen})};
+  form = {kind: "text", id: key, ...(draftOf(key) || {title: text.title, body: text.body, was: {title: text.title, body: text.body}, seen: text.seen, sent: null})};
   ask = null;
   draw(true, "etext");
 }
@@ -1001,7 +1069,12 @@ function textEditor(t) {
   const f = form, key = f.id, at = project;
   drawn.add(f);
   if (f.el) { f.beside(); return f.el; }
-  const keep = () => keepDraft(key, sameText(f, f.was) ? null : {title: f.title, body: f.body, was: f.was, seen: f.seen}, at);
+  const words = () => ({title: f.title, body: f.body, was: f.was, seen: f.seen, sent: f.sent});
+  const keep = () => {
+    const mine = sameText(f, f.was) ? null : words(), turns = !mine !== !draftOf(key);
+    keepDraft(key, mine, at);
+    if (turns && !row().is_epic) spots().find(e => e.dataset.k === "step")?.replaceChildren(...ticketStep(row()).children);      // accepting goes off or on
+  };
   const title = h("input", {"data-k": "etitle", value: f.title, dir: "auto", maxlength: 250, autocomplete: "off", oninput: () => { f.title = title.value; f.missing = false; keep(); f.beside(); }});
   const body = h("textarea", {"data-k": "etext", dir: "auto", rows: 14, spellcheck: "true", oninput: () => { f.body = body.value; keep(); }}, f.body);
   const fill = ({title: a, body: b}) => { f.title = title.value = a; f.body = body.value = b; keep(); f.beside(); };
@@ -1010,37 +1083,41 @@ function textEditor(t) {
   const newer = () => { const text = textOf(key).text; if (text && sameText(text, f.was)) f.seen = text.seen; return text && !sameText(text, f.was) ? text : null; };
   const fate = () => row().is_epic || !row().open ? "" : row().accepted === "yes" ? (row().group === "in-progress" ? "Work on it has begun with the text as it was: tell its session what you changed. " : "") + "The ticket stays accepted, with your new text."
     : row().accepted === "changed" ? "After saving, accept it again: the text is no longer the one you accepted." : "It stays in To decide until you accept it.";
+  const done = say => { keepDraft(key, null, at); if (say) toast(say); if (form === f) { form = null; draw(true, "edit" + key); } else redraw(); };
   async function save(over) {
     const busy = busyWith(key), text = newer();
     if (busy || form !== f) return;
     if (off()) return toast(off());
     if (!f.title.trim()) { f.missing = true; f.beside(); return title.focus(); }
+    if (text && isThere(f, text)) return done("This text is on GitHub already.");
     if (text && !over) return f.beside();
     if (over) Object.assign(f, {was: {title: text.title, body: text.body}, seen: text.seen});
-    const lost = f.was.body.split("\n").filter(line => MARKER.test(line) && !f.body.split("\n").includes(line)), whole = [f.body.trimEnd(), ...lost].join("\n\n").trim();
-    const args = {key, ...(f.title.trim() !== f.was.title && {title: f.title.trim()}), ...(whole !== f.was.body.trim() && {body: whole})};
+    const whole = wholeBody(f), args = {key, ...(f.title.trim() !== f.was.title && {title: f.title.trim()}), ...(whole !== tidy(f.was.body) && {body: whole})};
     if (Object.keys(args).length > 1) {
       const out = await sendTicket("edit", {...args, seen: f.seen}, DOING.edit, at, "go");
-      if (!out?.ok) { if (out?.text) refused.delete(at + "\n" + key); if (form === f) draw(true); return; }
+      if (!out?.ok) {
+        if (out?.text) refused.delete(at + "\n" + key); else { f.sent = {title: f.title, body: whole}; if (typed.get(at + "\n" + key)) keepDraft(key, words(), at); }
+        if (form === f) draw(true, newer() ? "newer" : "go");      // not on a button that overwrites: Enter can come twice
+        return;
+      }
     }
-    keepDraft(key, null, at);
-    if (form === f) { form = null; draw(true, "edit" + key); } else redraw();
+    done();
   }
   const leave = () => {
-    const mine = {title: f.title, body: f.body, was: f.was, seen: f.seen}, changed = !sameText(f, f.was);
-    keepDraft(key, null, at); form = null;
-    if (changed) toast("Your changes were thrown away.", () => { keepDraft(key, mine, at); draw(true); });
+    const changed = !sameText(f, f.was);
+    form = null;
+    if (changed) throwAway(key, words(), "Your changes were thrown away.", at, () => draw(true)); else keepDraft(key, null, at);
     draw(true, "edit" + key);
   };
   const shape = () => { const text = newer(), busy = busyWith(key); title.readOnly = body.readOnly = !!busy; return [off(), busy, text, refusal(key), f.missing, fate()]; };
   const side = () => {
-    const text = newer(), busy = busyWith(key), no = refusal(key);
+    const text = newer(), busy = busyWith(key), no = refusal(key), diff = text && changesIn(f.was.body, text.body);
     return [f.missing && h("p", {class: "red", role: "alert"}, "A ticket needs a title."),
-      no && h("p", {class: "red", role: "alert"}, "Not saved. " + no),
-      text && h("div", {class: "warnbox", role: "status"}, h("p", {}, h("b", {}, "The text on GitHub changed while you were writing."), " Your words are still in the form above. This is the text there now, with what changed:"),
+      no && h("p", {class: "red", role: "alert"}, (refused.get(mark(key)).op === "edit" ? "Not saved. " : "Not done. ") + no),
+      text && h("div", {class: "warnbox", role: "status", tabindex: "-1", "data-k": "newer"}, h("p", {}, h("b", {}, "The text on GitHub changed while you were writing."), " Your words are still in the form above. This is the text there now" + (diff ? ", with what changed:" : ":")),
         h("div", {class: "diff", tabindex: 0, role: "group", "aria-label": "The text on GitHub"}, text.title !== f.was.title && [h("div", {class: "del"}, "Title: " + f.was.title), h("div", {class: "add"}, "Title: " + text.title)],
-          changesIn(f.was.body, text.body).map(([kind, line]) => h("div", {class: kind, "aria-label": kind === "add" ? "New: " + line : kind === "del" ? "Gone: " + line : null}, line)))),
-      h("div", {class: "acts"}, busy ? sender(busy, "", "This is being saved.") : text ? [change("Save mine instead", "go", () => save(true), "b p"), button("Take the newer text", "taketheirs", () => {
+          (diff || text.body.split("\n").map(line => ["", line])).map(([kind, line]) => h("div", {class: kind, "aria-label": kind === "add" ? "New: " + line : kind === "del" ? "Gone: " + line : null}, line)))),
+      h("div", {class: "acts"}, busy ? sender(busy, "", "This is being saved.") : text ? [change("Save mine instead", "mine", () => save(true), "b p"), button("Take the newer text", "taketheirs", () => {
           const mine = {title: f.title, body: f.body}, was = f.was, seen = f.seen;
           Object.assign(f, {was: {title: text.title, body: text.body}, seen: text.seen}); fill(text);
           toast("The form has the text from GitHub now.", () => { if (form === f) { Object.assign(f, {was, seen}); fill(mine); } });
@@ -1048,17 +1125,39 @@ function textEditor(t) {
       !text && fate() && h("p", {class: "mut sm"}, fate()), /<!--/.test(f.was.body) && h("p", {class: "mut sm"}, "Lines like <!-- \u2026 --> are notes of programs. Leave them as they are.")];
   };
   Object.assign(f, editorForm(shape, [h("label", {}, "Title", title), h("label", {}, "Text", body)], side, () => save()));
+  const beside = f.beside;
+  f.beside = () => {
+    if (form === f && !composing && !busyWith(key)) {
+      if (board() && !ticketOf(key)) { form = null; return draw(true); }
+      const text = f.sent && textOf(key).text;
+      if (text && sameText(text, f.sent)) {      // the answer was lost, but not the change
+        Object.assign(f, {was: {title: text.title, body: text.body}, seen: text.seen, sent: null});
+        if (isThere(f, text)) { refused.delete(at + "\n" + key); return done("Your text is saved."); }
+        keep();
+      }
+    }
+    beside();
+  };
   f.beside();
   return f.el;
 }
 
 // ---- the page of a ticket or an epic
 
+/* The words for a ticket that is gone: nothing else shows them any more. */
+function gonePage(key, mine) {
+  const at = project;
+  return [h("div", {class: "bar1"}, h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "itboard"), "link", {"data-key": "Esc"}))), h("div", {class: "tags"}, h("span", {class: "key"}, key)), h("h2", {dir: "auto"}, mine.title || "Without a title"),
+    h("p", {class: "state"}, key + " is no longer among the tickets of this project, so your text cannot be saved there. Copy it, or discard it."),
+    h("section", {class: "block"}, head("Your text", "note", "", 0, [button("Discard", "discard" + key, () => { throwAway(key, mine, "Your text was thrown away.", at, () => { if (project === at) show("ticket:" + key); }); show("board", "itboard"); }, "link"), button("Copy", "copytext", () => copy([mine.title, mine.body].join("\n\n")), "b p", {"data-tip": "Copy the title and the text"})]),
+      h("div", {class: "body"}, h("pre", {class: "mine", dir: "auto", tabindex: 0}, mine.body)))];
+}
 const actAsk = (key, at) => ({improve: () => askBox("improve" + key, "This opens a new Claude Code session in a terminal. Claude reads " + key + ", asks what is missing and writes what you agree on into its text.", "Open a session", "improve", key)})[at]();
 
 function ticketPage(key) {
-  const t = ticketOf(key), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), entry = textOf(key), no = refusal(key), editing = form && form.kind === "text" && form.id === key;
-  return [h("div", {class: "bar1"}, h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})), !t.problem && outside("Open on GitHub", t.url, "link", "gh" + key)),
+  const t = ticketOf(key), e = t.is_epic && board().epics.find(x => x.key === key), epic = epicOf(t), entry = textOf(key), no = refusal(key), editing = form && form.kind === "text" && form.id === key, mine = !editing && draftOf(key);
+  if (mine && entry.text && isThere(mine, entry.text)) keepDraft(key, null);
+  return [h("div", {class: "bar1"}, h("div", {class: "back"}, button("Back to the Board", "back", () => show("board", "tt" + key), "link", {"data-key": "Esc"})), !t.problem && !(elsewhere(t) && !begun(t)) && onGitHub("Open on GitHub", t, "link", "gh" + key)),
     h("div", {class: "tags"}, h("span", {class: "key"}, key), h("span", {}, e ? "Epic" : typeName(t.type)), epic && h("span", {}, "Part of ", h("button", {class: "ref", type: "button", dir: "auto", "data-k": "ep" + epic.key, "data-tip": epic.key, onclick: () => show("ticket:" + epic.key)}, epic.title))),
     h("h2", {dir: "auto"}, entry.text?.title || t.title || "Without a title"),
     e ? epicStep(t, e) : ticketStep(t), no && !editing && h("p", {class: "state red"}, "Not done. " + no),
@@ -1081,12 +1180,12 @@ function ticketStep(t) {
   const [mine, say] = t.problem ? [true, t.problem] : {
     "start-next": [true, opened.has(mark(t.key)) ? "You opened a session for it" : "You can start it now"], "needs-detail": [true, t.questions.length === 1 ? "Answer one question first" : "Answer " + t.questions.length + " questions first"],
     "to-decide": [true, t.accepted === "changed" ? "Read it again, then accept it" : "Read it, then say whether it is to be done"],
-    "in-progress": t.finish ? [true, "Finish its recording"] : t.accepted !== "yes" ? [true, "Read its text, then accept it"] : [false, live && session.runtime === "running" ? "Claude is working on it" : session ? "Go on in its session" : t.claim && !t.claim.mine ? "It is being done on another computer" : "Work on it has begun"],
+    "in-progress": t.finish ? [true, "Finish its recording"] : t.accepted !== "yes" ? [true, "Read its text, then accept it"] : [false, live && session.runtime === "running" ? "Claude is working on it" : session ? "Go on in its session" : begun(t) ? opened.has(mark(t.key)) ? "You opened a session for it" : "Work on it has begun, but no session of it is open here" : t.claim ? "It is being done on another computer" : "Work on it has begun"],
     merged: [false, "The customer does not have it yet"], blocked: [false, t.hold || t.stage === "on-hold" ? t.hold || "It waits, without a reason" : on ? "Another ticket comes first" : "It cannot start now"],
   }[t.group] || [false, {delivered: "The customer has it", dropped: "It will not be done"}[t.stage] || "It is done"];
   const release = t.group === "merged" && !t.problem && change("Mark delivered\u2026", "deliver", () => { ask = null; form = {kind: "deliver", keys: new Set([t.key])}; draw(true, "release"); }, "b p", off(), "Say in which release the customer got it");
   return stepPanel(nameOf(t), {"in-progress": "session", merged: "done", done: "done", blocked: "parked", "start-next": "next"}[t.group] || "you", mine, t.group === "in-progress" ? STAGES["in-progress"] : t.text_sha ? STAGES[t.stage] || t.stage : "Not readable", say,
-    [known.length > 0 && !(t.group === "done" && known.length < 2) && h("p", {}, known), t.group === "needs-detail" && h("ul", {}, t.questions.map(q => h("li", {}, q)))], [release, t.stage === "on-hold" && !t.problem && change("Take off hold", "offhold", () => sendTicket("resume", {key: t.key}, DOING.edit)), t.problem ? outside("Look at it on GitHub", t.url, "b p", "look" + nameOf(t)) : actsOf(t)]);
+    [known.length > 0 && !(t.group === "done" && known.length < 2) && h("p", {}, known), t.group === "needs-detail" && h("ul", {}, t.questions.map(q => h("li", {}, q)))], [release, t.open && (t.hold || t.stage === "on-hold") && !t.problem && change("Take off hold", "offhold", () => sendTicket("resume", {key: t.key}, DOING.edit)), t.problem ? onGitHub("Look at it on GitHub", t, "b p", "look" + nameOf(t)) : actsOf(t)]);
 }
 
 function textBlock(t, entry, editing) {
@@ -1100,7 +1199,7 @@ function textBlock(t, entry, editing) {
 }
 /* Typed words that were not saved, on a page that is not being edited. */
 const leftover = (key, mine) => h("div", {class: "ask", style: "margin-top:16px"}, h("p", {}, "You changed this text and have not saved it."), change("Go on editing", "edit" + key, () => startEdit(key), "b p", busyWith(key) || ""),
-  button("Discard", "discard" + key, () => { const at = project; keepDraft(key, null); toast("Your changes were thrown away.", () => { keepDraft(key, mine, at); draw(true); }); draw(true, "edit" + key); }));
+  button("Discard", "discard" + key, () => { throwAway(key, mine, "Your changes were thrown away.", project, () => draw(true)); draw(true, "edit" + key); }));
 const waiting = (key, entry) => h("div", {class: "body"}, entry.problem && !entry.loading ? [h("p", {class: "red", style: "margin-bottom:10px"}, entry.problem), button("Try again", "again" + key, () => { entry.stale = true; draw(true, "step"); })]
   : [h("p", {class: "mut", role: "status"}, "Reading the text\u2026"), h("div", {class: "wait", "aria-hidden": "true"}, h("i", {}), h("i", {}), h("i", {}))]);
 
@@ -1110,9 +1209,9 @@ const pickFrom = (label, list, value) => { const pick = h("select", {"aria-label
 function detailsBlock(t) {
   const key = t.key, busy = busyWith(key), open = t.open && !t.problem;
   const row = (id, label, value, go, more) => {       // go: [label of the button, the form, what it sends, a hint]
-    const on = form && form.kind === id && form.id === key && go;
+    const on = form && form.kind === id && form.id === key && go, kept = id === "dhold" && draftOf("hold:" + key), at = project;
     if (on) drawn.add(form);
-    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
+    return h("div", {class: "dl", id}, h("h4", {}, label), h("div", {}, value, kept && !on && h("p", {class: "red"}, "Not saved: ", auto(kept.reason))), h("div", {class: "acts"}, more, go && !on && change(go[0], id + "go", () => { ask = null; form = {kind: id, id: key, value: kept ? kept.reason : go[3]}; draw(true, "value"); }, "link", off() || busy || "")),
       on && h("form", {class: "form", id: "detail", onsubmit: async e => {
         e.preventDefault();
         const no = off() || busyWith(key), value = form.value.trim();
@@ -1120,8 +1219,9 @@ function detailsBlock(t) {
         const sends = go[2](value);
         if (!sends) return;
         form = null;
-        await sendTicket(sends[0], {key, ...sends[1]}, sends[2] || DOING.edit, project, id + "go");
-      }}, go[1](), sender("Save", "Change it on GitHub", off()), cancel(), go[4] && h("p", {class: "mut sm", style: "flex:1 0 100%"}, go[4])));
+        const out = await sendTicket(sends[0], {key, ...sends[1]}, sends[2] || DOING.edit, at, id + "go");
+        if (typed.get(at + "\nhold:" + key) && out?.ok && typed.get(at + "\nhold:" + key).reason.trim() === value) { keepDraft("hold:" + key, null, at); redraw(); }
+      }}, go[1](), sender("Save", "Change it on GitHub", off()), id === "dhold" ? button("Cancel", "cancel", () => { keepDraft("hold:" + key, null); form = null; draw(true, id + "go"); }) : cancel(), go[4] && h("p", {class: "mut sm", style: "flex:1 0 100%"}, go[4])));
   };
   const wait = t.waits_for.filter(w => w.open), others = board().tickets.filter(x => x.open && x.key && !x.is_epic && x.key !== key && !wait.some(w => w.key === x.key)).map(x => [x.key, x.key + " " + x.title]), epics = openEpics().map(e => [e.key, e.title]);
   const stages = t.open ? [t.group === "in-progress" && t.accepted === "yes" && ["ready", "Can start: nobody works on it now"], (t.accepted === "yes" || t.group === "in-progress") && ["to-decide", "To decide: it waits for your decision again"], ["merged", board().delivers ? "Merged: the work is done, the customer does not have it yet" : "Done"], ["dropped", "Dropped: it will not be done"]].filter(Boolean)
@@ -1135,17 +1235,17 @@ function detailsBlock(t) {
         open && w.key && change("Remove", "unwait" + i, () => sendTicket("unblock", {key, by: [w.key]}, DOING.edit, project, "dwaitsgo"), "link", off() || busy || "", key + " no longer waits for " + w.key)))) : h("span", {class: "mut"}, "Nothing"),
       open && others.length > 0 && ["Add", () => pickFrom("Waits for", others, form.value), v => ["block", {by: [v]}], (others[0] || [""])[0]]),
     (open || t.hold) && row("dhold", "On hold", t.hold ? auto(t.hold) : h("span", {class: "mut"}, t.stage === "on-hold" ? "Without a reason" : "Not on hold"),
-      open && [t.hold || t.stage === "on-hold" ? "Change" : "Put on hold\u2026", () => { const why = h("input", {"aria-label": "Why it is on hold", "data-k": "value", dir: "auto", placeholder: "What does it wait for?", maxlength: 500, value: form.value, style: "flex:1 1 260px", oninput: () => { form.value = why.value; }}); return why; },
-        v => v ? ["hold", {reason: v}] : toast("Write a reason first."), t.hold || ""], open && (t.hold || t.stage === "on-hold") && quick("Take off hold", "resume", "resume", {}, DOING.edit)),
+      open && [t.hold || t.stage === "on-hold" ? "Change" : "Put on hold\u2026", () => { const why = h("input", {"aria-label": "Why it is on hold", "data-k": "value", dir: "auto", placeholder: "What does it wait for?", maxlength: 500, value: form.value, style: "flex:1 1 260px", oninput: () => { form.value = why.value; keepDraft("hold:" + key, why.value.trim() ? {reason: why.value} : null); }}); return why; },
+        v => v ? ["hold", {reason: v}] : toast("Write a reason first."), t.hold || ""]),
     open && row("dorder", "Order", t.pinned ? "Pinned: it comes first in Start next" : h("span", {class: "mut"}, "Its usual place in Start next"), null, t.pinned ? quick("Unpin", "pin", "order", {pin: false}, DOING.edit) : quick("Pin", "pin", "order", {pin: true}, DOING.edit)),
     !t.problem && row("dstage", "Stage", STAGES[t.group === "in-progress" ? "in-progress" : t.stage] + (t.release && t.stage === "delivered" ? " in " + t.release : ""), ["Change", () => pickFrom("Stage", stages, form.value), v => ["move", {to: v}, "Moving\u2026"], stages[0][0], t.group === "in-progress" && "A session that works on it is not told."]));
 }
 
 function workBlock(t) {
-  const sessions = t.sessions.map(topic).filter(Boolean);
-  return sessions.length + t.prs.length > 0 && h("section", {class: "block"}, head(!t.prs.length ? "Sessions" : sessions.length ? "Sessions and pull requests" : t.prs.length > 1 ? "Pull requests" : "Pull request", "session", "", 0),
+  const sessions = t.sessions.map(topic).filter(Boolean), prs = t.prs.length > 1 || t.is_epic ? t.prs : [];      // the panel links the only one
+  return sessions.length + prs.length > 0 && h("section", {class: "block"}, head(!prs.length ? "Sessions" : sessions.length ? "Sessions and pull requests" : prs.length > 1 ? "Pull requests" : "Pull request", "session", "", 0),
     sessions.map(s => h("div", {class: "row line"}, h("div", {}, dot(s.runtime), h("b", {dir: "auto"}, s.title), h("span", {class: "when"}, when(s.updated) + (s.closed ? ", closed" : ""))), h("div", {class: "acts"}, button("Open", "op" + s.id, () => openSession(s.id))))),
-    t.prs.length > 0 && h("div", {class: "row acts"}, t.prs.map(url => outside("Pull request " + url.split("/").pop(), url, "b", "work:" + url))));
+    prs.length > 0 && h("div", {class: "row acts"}, prs.map(url => outside("Pull request " + url.split("/").pop(), url, "b", "work:" + url))));
 }
 
 const KINDS = {claim: "Work began", pr: "Pull request", implementation: "What was built", resolution: "How it ended", delivery: "Delivered", "epic-log": "Progress of the epic", note: "Note", import: "From before the move", accept: "Accepted"};
@@ -1162,19 +1262,20 @@ function historyBlock(t, text) {
 
 const insideOf = e => board().tickets.filter(x => x.epic === e.key);
 function epicStep(t, e) {
-  const open = insideOf(e).filter(x => x.open), of = id => inLane(id, open.filter(x => x.group)), next = of("start-next")[0], look = of("in-progress").find(x => x.finish || x.accepted !== "yes") || of("to-decide")[0] || of("needs-detail")[0], runs = of("in-progress")[0], now = epicNow(e, next && e.goal_state !== "invalid");
+  const open = insideOf(e).filter(x => x.open), of = id => inLane(id, open.filter(x => x.group)), next = of("start-next")[0], look = of("in-progress").find(x => x.finish || x.accepted !== "yes") || of("to-decide")[0] || of("needs-detail")[0], runs = of("in-progress")[0], reached = e.goal_state === "met" && open.length > 0, now = epicNow(e, next && e.goal_state !== "invalid" && !reached);
   const line = [t.open ? "Open epic" : STAGES[t.stage], e.total > 0 && e.done + " of " + e.total + " done"].filter(Boolean).join(" \u00b7 "), bar = h("div", {class: "bar", "aria-hidden": "true"}, h("i", {style: "width:" + (e.total ? e.done / e.total * 100 : 0) + "%"}));
   const back = undoOf(t) && actsOf(t), outsideOpen = e.done_when.some(d => d.kind === "external" && !d.met);
   const close = cls => e.closable && (open.length || e.goal_state !== "met" || outsideOpen ? change("Close epic\u2026", "close" + e.key, () => { ask = null; form = {kind: "close", id: e.key, drop: new Set(), shown: open.map(nameOf)}; draw(true, "go"); }, cls)
-    : change("Close epic", "close" + e.key, () => sendTicket("close_epic", {key: e.key}, DOING.close_epic), cls));
+    : change("Close epic", "close" + e.key, () => closeEpic(e.key, [], new Set(), project), cls));
   const to = x => button("Look at " + nameOf(x), "look" + nameOf(x), () => show("ticket:" + nameOf(x)), "b p", {"data-tip": x.title});
   const [mine, say, acts] = !t.open ? [false, t.stage === "dropped" ? "It will not be done" : "It is done", !back && change("Open it again", "reopen" + e.key, () => sendTicket("move", {key: e.key, to: "ready"}, "Opening\u2026"))]
     : e.goal_state === "invalid" ? [true, "Correct its \u201cDone when\u201d list: a part of it cannot be read", textOf(e.key).text && change("Edit", "fix" + e.key, () => startEdit(e.key), "b p", off(), "Change the text of the epic")]
     : !open.length && e.total ? [true, e.goal_state === "met" ? "Everything is done: you can close it" : "All its tickets are done: see whether its goal is reached", close("b p")]
+    : reached ? [true, "Its goal is reached: close it, or go on with what is left", close("b p")]
     : next ? [true, "Next: " + next.title, change("Start", "epicst" + next.key, toggle("epicstart" + next.key, "doepicstart" + next.key), opened.has(mark(next.key)) ? "b" : "b p", off(), "See what starting " + next.key + " does, then confirm")]
     : look ? [true, "Waits for you: " + look.title, to(look)] : runs ? [false, "In progress: " + runs.title, to(runs)]
     : [false, open.length ? "Everything that is left waits" : "It has no tickets yet"];
-  return stepPanel(e.key, "house", mine, line, say, [e.total > 0 && bar, t.open && now.map(x => h("p", {}, x)), t.problem && h("p", {}, t.problem)], [acts, t.open && (open.length || !e.total) ? close("link") : "", back]);
+  return stepPanel(e.key, "house", mine, line, say, [e.total > 0 && bar, t.open && now.map(x => h("p", {}, x)), t.problem && h("p", {}, t.problem)], [acts, t.open && (open.length || !e.total) && !reached ? close("link") : "", back]);
 }
 function epicAsks(t, e) {
   const next = inLane("start-next", insideOf(e))[0];
@@ -1196,18 +1297,28 @@ function closeForm(e) {
     open.length > 0 && h("div", {class: "fate"}, open.map(x => h("div", {role: "radiogroup", "aria-label": nameOf(x)}, h("span", {class: "k"}, nameOf(x)), h("div", {}, auto(x.title), h("div", {class: "mut sm"}, x.group === "in-progress" ? STAGES["in-progress"] : STAGES[x.stage])), h("div", {}, pick(x, false, "It stays"), !x.is_epic && pick(x, true, "Drop it"))))),
     sender("Close the epic" + (drop.size && kept.length ? ", drop " + drop.size : drop.size ? " and drop " + (drop.size > 1 ? "them" : "it") : ""), drop.size ? "A dropped ticket will not be done. You can open it again" : "Its open tickets stay on the Board", no), cancel());
 }
+/* Only what was listed is dropped or taken out. What joined meanwhile makes the provider refuse, and is asked about. */
+let askAgain = null;
 async function closeEpic(key, open, drop, at) {
-  const away = open.filter(x => drop.has(nameOf(x))), every = away.length === open.length;
-  steps++;
+  if (underway.has(at + "\n" + key)) return;
+  steps++; underway.set(at + "\n" + key, DOING.close_epic);
   try {
-    if (!every) for (const x of away) {
-      const out = await sendTicket("move", {key: nameOf(x), to: "dropped"}, "Dropping\u2026", at, "step");
-      if (!out?.ok) { refused.set(at + "\n" + key, {group: "", text: nameOf(x) + " was not dropped, so the epic stays open. " + (out?.message || "")}); return draw(true); }
+    for (const x of open) {
+      const name = nameOf(x), away = drop.has(name), out = await sendTicket(away ? "move" : "edit", {key: name, ...(away ? {to: "dropped"} : {epic: "none"})}, away ? "Dropping\u2026" : DOING.edit, at, cur === "ticket:" + key && "step");
+      if (!out?.ok) { underway.delete(at + "\n" + key); refused.set(at + "\n" + key, {group: "", text: name + (away ? " was not dropped" : " was not taken out") + ", so the epic stays open. " + (out?.message || "")}); return draw(true); }
     }
-    await sendTicket("close_epic", {key, ...(open.length && {open_tickets: every ? "drop" : "keep"})}, DOING.close_epic, at, "step");
-  } finally { steps--; }
+    underway.delete(at + "\n" + key);
+    if (!(await sendTicket("close_epic", {key}, DOING.close_epic, at, cur === "ticket:" + key && "step"))?.ok) askAgain = {key, at, since: newest(at)};
+  } finally { steps--; underway.delete(at + "\n" + key); }
 }
-
+/* With the first list after the refusal that shows an open ticket in the epic. */
+function closeAgain() {
+  const a = askAgain, e = a && a.at === project && newest(a.at) !== a.since && !form && cur === "ticket:" + a.key && board()?.epics.find(x => x.key === a.key), open = e && e.stage === "open" ? insideOf(e).filter(x => x.open) : [];
+  if (!open.length) return;
+  askAgain = null; refused.delete(mark(a.key)); ask = null;
+  form = {kind: "close", id: a.key, drop: new Set(), shown: open.map(nameOf)};
+  toast("A ticket joined the epic meanwhile. Say what happens to it.");
+}
 /* A condition outside the tickets is one line of the text; the owner says when it is met. */
 const outsideLine = (text, d, met) => { const lines = text.body.split("\n"), at = lines.flatMap((x, i) => x === "- external: " + d.text + " \u2014 " + (met ? "met" : "open") ? [i] : []); return at.length === 1 ? at[0] : -1; };
 function goalBlock(t, e, entry) {
@@ -1241,6 +1352,10 @@ async function reorder(e, keys, key, step) {
   const at = project, name = mark(e.key), i = keys.indexOf(key), want = keys.slice();
   [want[i], want[i + step]] = [want[i + step], want[i]];
   const w = orders.get(name) || {have: keys};
+  // What joined or left since the last click did so on GitHub as well.
+  w.have = w.have.filter(k => keys.includes(k));
+  const place = k => { const at = e.order.indexOf(k); return at < 0 ? Infinity : at; };
+  for (const k of keys) if (!w.have.includes(k)) { const before = w.have.findIndex(x => place(x) > place(k)); w.have.splice(before < 0 ? w.have.length : before, 0, k); }
   Object.assign(w, {want, done: "", more: !!w.busy}); orders.set(name, w); refused.delete(name + "\norder");
   draw(true, (step < 0 ? "up" : "dn") + key);
   if (w.busy) return;
@@ -1250,7 +1365,8 @@ async function reorder(e, keys, key, step) {
     w.more = false;
     const out = await inTurn(() => api({action: "ticket", project: at, op: "order", args: {key: moved, before}}, true));
     if (!out.ok) { orders.delete(name); refused.set(name + "\norder", {text: out.message || "The window lost its server."}); return redraw(); }
-    w.have = w.have.filter(k => k !== moved); w.have.splice(w.have.indexOf(before), 0, moved);
+    refused.delete(name + "\norder");
+    w.have = w.have.filter(k => k !== moved); w.have.splice(w.have.includes(before) ? w.have.indexOf(before) : w.have.length, 0, moved);
   }
   Object.assign(w, {busy: false, done: newest(at)});
   redraw();
@@ -1282,22 +1398,29 @@ function newTicketForm() {
     if (busy() || form !== f) return;
     if (off()) return toast(off());
     if (!f.title.trim()) { f.missing = true; f.beside(); return title.focus(); }
-    const before = f.sent;
-    f.sent = {title: f.title, body: f.body}; keep();
-    const out = await sendTicket("create", {title: f.title.trim(), type: f.type, body: f.body.trim(), to_decide: true, once: f.once}, DOING.edit, at, "go"), made = out?.ok && out.tickets?.[0];
+    const before = f.sent || [], now = {title: f.title, body: f.body};
+    f.sent = [...before, now]; keep();
+    const create = () => sendTicket("create", {title: f.title.trim(), type: f.type, body: tidy(f.body), to_decide: true, once: f.once}, DOING.edit, at, "go");
+    let out = await create(), made = out?.ok && out.tickets?.[0];
     if (!out?.ok) return f.beside();
-    keepDraft("new", null, at);
-    // A lost answer, and then other words: the ticket was made with the first ones. Both are shown on its page.
-    if (made && before && !sameText(before, f)) {
-      const shown = await api({action: "ticket_text", project: at, key: nameOf(made)}, true), was = shown.text && {title: shown.text.title, body: shown.text.body};
-      if (!was || !sameText(was, f)) {
-        keepDraft(nameOf(made), {title: f.title, body: f.body, was: was || before, seen: shown.text?.seen || ""}, at);
-        if (form !== f) return;
-        if (was) texts.set(at + "\n" + nameOf(made), {text: shown.text, sha: shown.tickets[0].text_sha, updated: shown.tickets[0].updated, asked: shown.tickets[0].updated});
-        form = null; show("ticket:" + nameOf(made)); if (ticketOf(nameOf(made))) startEdit(nameOf(made));
-        return toast(nameOf(made) + " was made with your first words. Save to put in the newer ones.");
-      }
+    // The ticket of this `once` can be an earlier one: of this form, before a lost answer, or of a copy of this tab.
+    underway.set(at + "\nnew", DOING.edit); f.beside();
+    const shown = made ? await api({action: "ticket_text", project: at, key: nameOf(made)}, true) : {}, was = shown.text && {title: shown.text.title, body: shown.text.body};
+    underway.delete(at + "\nnew");
+    const same = was ? sameText(was, now) : !made || sameText({title: made.title, body: ""}, {title: now.title, body: ""});
+    if (!same && !(was && before.some(x => sameText(x, was))) && (was || !before.length)) {
+      f.once = crypto.randomUUID(); f.sent = [now]; keep();
+      out = await create(); made = out?.ok && out.tickets?.[0];
+      if (!out?.ok) return f.beside();
+    } else if (!same || !was && before.some(x => !sameText(x, now))) {      // made with the first words: both are shown on its page
+      keepDraft("new", null, at);
+      keepDraft(nameOf(made), {title: f.title, body: f.body, was: was || before[0], seen: shown.text?.seen || ""}, at);
+      if (form !== f) return;
+      if (was) texts.set(at + "\n" + nameOf(made), {text: shown.text, sha: shown.tickets[0].text_sha, updated: shown.tickets[0].updated, asked: shown.tickets[0].updated});
+      form = null; show("ticket:" + nameOf(made)); if (ticketOf(nameOf(made))) startEdit(nameOf(made));
+      return toast(nameOf(made) + " was made with your first words. Save to put in the newer ones.");
     }
+    keepDraft("new", null, at);
     if (form === f) { form = null; landed = made ? nameOf(made) : ""; resetLook(); wide.add("to-decide"); show("board", "itboard"); }
   }
   async function write() {
@@ -1313,8 +1436,8 @@ function newTicketForm() {
   }
   const leave = () => {
     const mine = {title: f.title, body: f.body, type: f.type, once: f.once, sent: f.sent};
-    keepDraft("new", null, at); form = null;
-    if (f.title.trim() || f.body.trim()) toast("The new ticket was thrown away.", () => { keepDraft("new", mine, at); if (project === at && board()) show("new"); });
+    form = null;
+    if (f.title.trim() || f.body.trim()) throwAway("new", mine, "The new ticket was thrown away.", at, () => { if (project === at && board()) show("new"); }); else keepDraft("new", null, at);
     show("board", "itboard");
   };
   const shape = () => { title.readOnly = body.readOnly = type.disabled = !!busy(); return [off(), busy(), refusal("new"), f.missing, !!f.sent, commands.get("write")]; };
@@ -1439,10 +1562,13 @@ function draw(force, focusKey) {
   $("warnings").replaceChildren(...[!connected && "Not connected. Run \"cs ui\" again if this stays.", ...data.warnings, ...(p ? p.warnings : [])].filter(Boolean).map(w => h("p", {class: "warn"}, w)));
   drawn.clear();
   const matter = p && p.matters.find(m => m.id === cur);
-  if (p && cur.startsWith("ticket:") && !ticketOf(cur.slice(7))) cur = "board";
+  if (p && cur.startsWith("ticket:") && !ticketOf(cur.slice(7))) {
+    const key = cur.slice(7), now = p.board && p.board.tickets.find(t => "#" + t.number === key);      // accepting gave it a key
+    if (now) cur = "ticket:" + nameOf(now); else if (!p.board || !draftOf(key)) cur = "board";
+  }
   if (p && !matter && !["home", "fixes", "closed", p.board && "board", p.board && "new"].includes(cur) && !cur.startsWith("ticket:")) cur = "home";  // the matter ended
   if (!all) drawList();
-  const content = all ? allPage() : matter ? matterPage(matter) : cur.startsWith("ticket:") ? ticketPage(cur.slice(7)) : {home: homePage, board: boardPage, new: newTicketForm, fixes: fixesPage, closed: closedPage}[cur]();
+  const content = all ? allPage() : matter ? matterPage(matter) : cur.startsWith("ticket:") ? ticketOf(cur.slice(7)) ? ticketPage(cur.slice(7)) : gonePage(cur.slice(7), draftOf(cur.slice(7))) : {home: homePage, board: boardPage, new: newTicketForm, fixes: fixesPage, closed: closedPage}[cur]();
   fillPane(content.flat(9).filter(Boolean));
   const stay = () => { pane.scrollTop = at; if (scrollY !== y) scrollTo(0, y); };
   stay();
@@ -1484,7 +1610,7 @@ function receive(fresh) {
   // News of the tickets changes what an open question of the Board can do.
   const news = () => boardForm() && JSON.stringify([off(), page().board?.tickets, page().board?.changing]), was = data && news();
   data = fresh; connected = true;
-  checkUndos();
+  checkUndos(); closeAgain();
   if (project === null) pick(firstProject()); else if (was === news()) draw(); else redraw();
 }
 

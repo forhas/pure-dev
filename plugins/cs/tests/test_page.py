@@ -444,7 +444,7 @@ out.b = Object.fromEntries(Object.keys(out.t).map(k => [k, buttons(row(k)).slice
         for key, part in {"SHOP-46": "1 ticket waits for it", "SHOP-13": "On this computer since", "SHOP-17": "On office-pc since", "SHOP-51": "stopped before it recorded", "SHOP-61": "Its text changed since you accepted it",
                           "#31": "Has no number yet", "SHOP-66": "could not be read", "SHOP-47": "Waits for SHOP-46", "SHOP-45": "On hold: Dana confirms", "SHOP-62": "2 open questions: For guests too?", "SHOP-41": "Delivered in 3.4.8"}.items():
             self.assertIn(part, out["t"][key])
-        self.assertEqual(out["b"], {"SHOP-46": ["Start"], "SHOP-13": [], "SHOP-17": [], "SHOP-51": ["Finish it"], "SHOP-61": ["Accept", "Drop"], "#31": ["Accept", "Into an epic…", "Drop"], "SHOP-66": [],
+        self.assertEqual(out["b"], {"SHOP-46": ["Start"], "SHOP-13": ["Start again"], "SHOP-17": [], "SHOP-51": ["Finish it"], "SHOP-61": ["Accept", "Drop"], "#31": ["Accept", "Into an epic…", "Drop"], "SHOP-66": [],
                                     "SHOP-47": ["SHOP-46"], "SHOP-45": [], "SHOP-62": ["Add detail"], "SHOP-41": []})
         self.assertEqual(out["links"], ["https://github.com/example/shop/issues/66"])
 
@@ -958,10 +958,11 @@ await press("Remove", field("dwaits")); await press("Pin", field("dorder")); out
 
     def test_sessions_pull_requests_and_history(self):
         next(t for t in self.page["board"]["tickets"] if t["key"] == "SHOP-13")["sessions"] = ["pay"]
-        out = self.on_ticket("SHOP-13", """out.work = section("Sessions and pull requests").textContent; out.history = section("History").textContent; out.folds = all(section("History"), e => e.tag === "summary").map(e => e.textContent);""",
+        out = self.on_ticket("SHOP-13", """out.work = section("Sessions").textContent; out.step = field("step").textContent; out.history = section("History").textContent; out.folds = all(section("History"), e => e.tag === "summary").map(e => e.textContent);""",
                              comments=[{"by": "dana", "at": "2026-12-20T10:00:00Z", "kind": "", "text": "Please hurry"}, {"by": "example", "at": "2026-12-22T10:00:00Z", "kind": "implementation", "text": "It is built"}])
         self.assertIn("Payment provider re-plan", out["work"])
-        self.assertIn("Pull request 188", out["work"])
+        self.assertIn("Pull request 188", out["step"])      # said once
+        self.assertNotIn("Pull request", out["work"])
         self.assertLess(out["history"].index("It is built"), out["history"].index("Please hurry"))
         self.assertEqual(len(out["folds"]), 1)
         self.assertIn("What was built", out["folds"][0])
@@ -1029,11 +1030,13 @@ sent.length = 0; answers.ticket = b => b.op === "move" ? {ok: false, message: "N
         for part in ("SHOP-45", "SHOP-46", "SHOP-47"):
             self.assertIn(part, out["ask"])
         self.assertEqual(out["none"], 0)
-        self.assertEqual(out["keep"], [["close_epic", {"key": "SHOP-40", "open_tickets": "keep"}]])
+        moved = lambda key, drop: ["move", {"key": key, "to": "dropped"}] if drop else ["edit", {"key": key, "epic": "none"}]
+        keys, close = ("SHOP-46", "SHOP-47", "SHOP-45"), [["close_epic", {"key": "SHOP-40"}]]      # without a word about tickets it did not list
+        self.assertEqual(out["keep"], [moved(k, False) for k in keys] + close)
         self.assertIn("drop 1", out["label"])
-        self.assertEqual(out["mixed"], [["move", {"key": "SHOP-45", "to": "dropped"}], ["close_epic", {"key": "SHOP-40", "open_tickets": "keep"}]])
-        self.assertEqual(out["drop"], [["close_epic", {"key": "SHOP-40", "open_tickets": "drop"}]])
-        self.assertEqual(out["refused"][0], [["move", {"key": "SHOP-45", "to": "dropped"}]])
+        self.assertEqual(out["mixed"], [moved(k, k == "SHOP-45") for k in keys] + close)
+        self.assertEqual(out["drop"], [moved(k, True) for k in keys] + close)
+        self.assertEqual(out["refused"][0], [moved("SHOP-46", False), moved("SHOP-47", False), moved("SHOP-45", True)])
         self.assertIn("SHOP-45 was not dropped, so the epic stays open", out["refused"][1])
 
     def test_a_ticket_that_joins_while_the_question_is_open_is_shown_first(self):
@@ -1045,7 +1048,7 @@ sent.length = 0; answers.ticket = b => b.op === "move" ? {ok: false, message: "N
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); out.at = document.activeElement.dataset.k; await save(); out.empty = [tickets().length, field("editor").textContent];
 type("newtitle", "Count the boxes"); type("newtext", "A few words"); answers.ticket = () => { throw new Error("gone"); }; await save(); out.lost = [field("newtext").value, field("editor").textContent];
 pick("*"); pick(P); typed.clear(); await $("new").on.click({}); out.reload = [field("newtitle").value || field("newtitle").attrs.value, field("newtext").value];
-answers.ticket = {ok: true, message: "SHOP-67 is in To decide.", tickets: [{key: "SHOP-67", title: "Count the boxes", type: "feature", stage: "to-decide"}]}; await save(); out.sent = tickets(); out.cur = cur; out.said = said(); await $("new").on.click({}); out.clean = field("newtext").value; out.stored = Object.keys(session);""")
+onGitHub = {...TEXT, title: "Count the boxes", body: "A few words"}; answers.ticket_text = () => ({ok: true, message: "", tickets: [{}], text: onGitHub}); answers.ticket = {ok: true, message: "SHOP-67 is in To decide.", tickets: [{key: "SHOP-67", title: "Count the boxes", type: "feature", stage: "to-decide"}]}; await save(); out.sent = tickets(); out.cur = cur; out.said = said(); await $("new").on.click({}); out.clean = field("newtext").value; out.stored = Object.keys(session);""")
         self.assertEqual(out["at"], "newtitle")
         self.assertEqual(out["empty"][0], 0)
         self.assertIn("Write a title first", out["empty"][1])
@@ -1061,7 +1064,7 @@ answers.ticket = {ok: true, message: "SHOP-67 is in To decide.", tickets: [{key:
 
     def test_words_changed_after_a_lost_answer_are_not_lost(self):
         out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); type("newtext", "First"); answers.ticket = () => { throw new Error("gone"); }; await save(); type("newtext", "Second");
-const made = {...ticketOf("SHOP-57")}; onGitHub = {...TEXT, title: "Count", body: "First", seen: "seen-9"}; answers.ticket = {ok: true, message: "", tickets: [made]}; await save(); out.cur = cur; out.typed = field("etext").value; out.says = text(); await save(); out.sent = tickets().pop();""")
+const made = ticketOf("SHOP-57"); onGitHub = {...TEXT, title: "Count", body: "First", seen: "seen-9"}; answers.ticket = {ok: true, message: "", tickets: [made]}; await save(); out.cur = cur; out.typed = field("etext").value; out.says = text(); await save(); out.sent = tickets().pop();""")
         self.assertEqual((out["cur"], out["typed"]), ("ticket:SHOP-57", "Second"))
         self.assertEqual(out["sent"], ["edit", {"key": "SHOP-57", "body": "Second", "seen": "seen-9"}])
 
@@ -1074,7 +1077,7 @@ await answer({ok: false, message: "No.", tickets: []}); await settle(); out.afte
         self.assertNotEqual(out["said"], "No.")
 
     def test_the_new_row_has_the_focus(self):
-        out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); answers.ticket = {ok: true, message: "", tickets: [ticketOf("SHOP-57")]}; await save(); out.at = document.activeElement.dataset.k;""")
+        out = self.on_ticket("SHOP-46", """await $("new").on.click({}); type("newtitle", "Count"); onGitHub = {...TEXT, title: "Count", body: ""}; answers.ticket = {ok: true, message: "", tickets: [ticketOf("SHOP-57")]}; await save(); out.at = document.activeElement.dataset.k;""")
         self.assertEqual(out["at"], "ttSHOP-57")
 
     def test_a_second_click_on_save_makes_nothing(self):
@@ -1087,6 +1090,124 @@ await answer({ok: false, message: "No.", tickets: []}); await settle(); out.afte
 answers.write = {ok: true, message: "It opens."}; await press("Write it with Claude"); await settle(); out.sent = last("write"); out.cur = cur;""")
         self.assertIn("claude new", out["manual"])
         self.assertEqual((out["kept"], out["sent"]["text"], out["cur"]), ("Boxes", "Count\n\nBoxes", "board"))
+
+    def test_unsaved_words_hold_back_accepting_and_starting(self):
+        out = self.on_ticket("SHOP-57", """const off = k => field(k).attrs["aria-disabled"] === "true"; await press("Edit"); out.clean = off("acSHOP-57"); const f = typing("etext", "Mine"); out.same = document.activeElement === f;
+out.b = [off("acSHOP-57"), off("inSHOP-57"), off("drSHOP-57"), field("acSHOP-57").attrs["data-tip"]]; await press("Accept"); out.sent = tickets().length; type("etext", TEXT.body); out.back = off("acSHOP-57");
+await open("SHOP-46"); await press("Edit"); await press("Start", field("step")); typing("etext", "Mine"); out.start = off("stSHOP-46"); await press("Start SHOP-46"); await press("Cancel", field("editor")); out.started = !!last("start"); out.free = off("stSHOP-46");""")
+        self.assertEqual((out["clean"], out["same"], out["back"]), (False, True, False))
+        self.assertEqual(out["b"], [True, True, False, "Save or cancel your changes first."])
+        self.assertEqual((out["sent"], out["start"], out["started"], out["free"]), (0, True, False, False))
+
+    def test_a_refused_close_asks_about_what_joined_meanwhile(self):
+        out = self.on_ticket("SHOP-40", """answers.ticket = b => b.op === "close_epic" ? {ok: false, message: "SHOP-40 still has open tickets (SHOP-52)."} : {ok: true, message: ""}; await press("Close epic\u2026"); await submit(); await settle();
+const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; for (const t of b.tickets) if (t.epic === "SHOP-40" && t.open) t.epic = ""; b.tickets.find(t => t.key === "SHOP-52").epic = "SHOP-40"; b.synced = "2999-01-01T00:00:00Z"; receive(fresh); out.ask = asked().textContent; out.text = text();""", self.EPIC)
+        self.assertIn("SHOP-52", out["ask"])
+        self.assertNotIn("SHOP-45", out["ask"])
+        self.assertNotIn("Not done", out["text"])
+
+    def test_an_epic_that_is_being_closed_says_so(self):
+        out = self.on_ticket("SHOP-40", """hold(); await press("Close epic\u2026"); await submit(); await settle(); out.step = field("step").textContent; out.sent = tickets(); await answer({ok: false, message: "No."}); await settle(); out.after = field("step").textContent;""", self.EPIC)
+        self.assertIn("Closing", out["step"])
+        self.assertNotIn("Close epic", out["step"])
+        self.assertEqual(len(out["sent"]), 1)
+        self.assertIn("Close epic", out["after"])
+
+    def test_the_reader_takes_time_in_step_with_the_length(self):
+        out = self.on_ticket("SHOP-46", """const best = (piece, n) => { let least = 1e9; for (let i = 0; i < 3; i++) { const text = piece.repeat(Math.ceil(n / piece.length)) + "b", t = performance.now(); readMarkdown(text, "z", ticketOf); least = Math.min(least, performance.now() - t); } return least; };
+for (const piece of ["**`[ ", "https://x/....", "`a ", "**x", "[a](b ", "_a ", ".", "``a`", "` "]) { const small = best(piece, 16000), big = best(piece, 64000); if (big > 12 * Math.max(small, 4)) out[piece] = [small, big]; }
+const dots = best("https://x/" + ".".repeat(64000), 1), one = markdown("a **b**", "q"); out.dots = dots < 400; const add = El.prototype.append; El.prototype.append = function (...c) { if (this.attrs.dir === "auto" && c.length) out.rescans = true; add.apply(this, c); }; readMarkdown("- a **b**\\n\\n> c", "z", ticketOf); out.kept = one === markdown("a **b**", "q") && one !== markdown("a **c**", "q");""")
+        self.assertEqual(out, {"dots": True, "kept": True})
+
+    def test_the_marks_inside_a_line(self):
+        cases = ["a **b** __c__ *d* _e_ f_g_h 2*3*4", "`` a`b `` `c", "**a `b**", "***x***", "see https://example.com/a_(b), and (https://example.com/c).", "[a](https://example.com/x_(y)) [b](mailto:x)", r"\*no\*", "** no ** *no *", "**a *b* c**", "SHOP-47 xSHOP-47 SHOP-47x"]
+        out = self.on_ticket("SHOP-46", """const shape = e => typeof e === "string" ? e : Array.isArray(e) ? e.map(shape).join("") : "<" + e.tag + ">" + e.children.map(shape).join("") + "</>"; out.r = %s.map((c, i) => shape(markdown(c, "m" + i)[0].children));""" % json.dumps(cases))
+        self.assertEqual(out["r"], ["a <strong>b</> <strong>c</> <em>d</> <em>e</> f_g_h 2*3*4", "<code> a`b </> `c", "<strong>a `b</>", "<strong>*x</>*", "see <a>https://example.com/a_(b)</>, and (<a>https://example.com/c</>).",
+                                    "<a>a</> [b](mailto:x)", "*no*", "** no ** *no *", "<strong>a <em>b</> c</>", "<button>SHOP-47</> xSHOP-47 SHOP-47x"])
+
+    def test_a_copied_tab_makes_its_own_ticket(self):
+        out = self.on_ticket("SHOP-46", """const made = ticketOf("SHOP-57"), firsts = new Map(); answers.ticket = b => { if (b.op === "create" && !firsts.has(b.args.once)) firsts.set(b.args.once, b.args); onGitHub = {...TEXT, title: firsts.get(b.args.once).title, body: firsts.get(b.args.once).body}; return {ok: true, message: "", tickets: [{...made, title: onGitHub.title}]}; };
+await $("new").on.click({}); type("newtitle", "First wish"); firsts.set(form.once, {title: "Of the other tab", body: ""}); await save(); out.sent = tickets().map(t => [t[1].title, t[1].once]); out.cur = cur; out.left = Object.keys(session);""")
+        self.assertEqual([t for t, _ in out["sent"]], ["First wish", "First wish"])
+        self.assertNotEqual(out["sent"][0][1], out["sent"][1][1])
+        self.assertEqual((out["cur"], out["left"]), ("board", []))
+
+    def test_a_reason_for_the_hold_outlives_a_failure_and_a_reload(self):
+        out = self.on_ticket("SHOP-52", """await press("Put on hold\u2026"); type("value", "Dana decides"); answers.ticket = {ok: false, message: "No."}; await field("detail").on.submit({preventDefault() {}}); await settle(); out.says = field("dhold").textContent;
+pick("*"); pick(P); typed.clear(); await open("SHOP-52"); await press("Put on hold\u2026"); out.back = field("value").attrs.value || field("value").value; answers.ticket = {ok: true, message: ""}; await field("detail").on.submit({preventDefault() {}}); await settle(); out.sent = tickets().pop(); out.left = Object.keys(session);
+await press("Put on hold\u2026"); type("value", "x"); await press("Cancel", field("dhold")); out.cancelled = Object.keys(session);""")
+        self.assertIn("Dana decides", out["says"])
+        self.assertEqual((out["back"], out["sent"], out["left"], out["cancelled"]), ("Dana decides", ["hold", {"key": "SHOP-52", "reason": "Dana decides"}], [], []))
+
+    def test_only_github_is_called_github(self):
+        for key in ("SHOP-46", "SHOP-17", "SHOP-66"):
+            out = self.on_ticket(key, """ticketOf(cur.slice(7)).url = "https://github.com.evil.example/x"; draw(true); out.links = links().filter(a => /GitHub/.test(a.textContent)).length; show("board"); out.board = links().filter(a => (a.attrs.href || "").includes("evil")).length;""")
+            self.assertEqual(out, {"links": 0, "board": 0}, key)
+
+    def test_a_reached_goal_offers_closing_first(self):
+        self.epic("SHOP-40", goal_state="met")
+        out = self.on_ticket("SHOP-40", """out.step = field("step").textContent; out.b = buttons(field("step")); out.main = field("closeSHOP-40").attrs.class;""", self.EPIC)
+        self.assertIn("Its goal is reached: close it, or go on with what is left", out["step"])
+        self.assertEqual((out["b"].count("Close epic…"), out["main"]), (1, "b p"))
+        self.assertNotIn("Start", out["b"])
+
+    def test_a_mark_inside_a_code_block_stays_deleted_and_an_indent_stays(self):
+        body = "    code first\n\n```\n<!-- notion-dev:note in -->\n```\n\n<!-- notion-dev:note out -->"
+        out = self.on_ticket("SHOP-46", """await press("Edit"); typing("etext", "\\n\\n    code first\\n"); await save(); out.sent = tickets().pop()[1].body;""", body)
+        self.assertEqual(out["sent"], "    code first\n\n<!-- notion-dev:note out -->")
+
+    def test_a_save_whose_answer_was_lost_is_noticed(self):
+        out = self.on_ticket("SHOP-46", """await press("Edit"); typing("etext", "Mine"); answers.ticket = b => { onGitHub = {...TEXT, title: "@", body: b.args.body, seen: "seen-2"}; throw new Error("gone"); }; await save(); await settle(); out.closed = !field("editor"); out.left = Object.keys(session); out.said = said(); out.text = text();""")
+        self.assertEqual((out["closed"], out["left"], out["said"]), (True, [], "Your text is saved."))
+        self.assertNotIn("Not done", out["text"])
+
+    def test_a_number_that_got_a_key_is_followed(self):
+        out = self.on_ticket("#31", """const fresh = JSON.parse(JSON.stringify(data)), t = fresh.pages[P].board.tickets.find(t => t.number === 31); t.key = "SHOP-67"; receive(fresh); out.cur = cur;""")
+        self.assertEqual(out["cur"], "ticket:SHOP-67")
+
+    def test_words_for_a_ticket_that_is_gone_can_be_copied_or_discarded(self):
+        out = self.on_ticket("SHOP-52", """await press("Edit"); typing("etext", "An hour of work"); const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; b.tickets = b.tickets.filter(t => t.key !== "SHOP-52"); b.start_next = b.start_next.filter(e => e.key !== "SHOP-52"); receive(fresh); await settle();
+out.text = text(); out.b = buttons(); show("board"); out.board = text(); await press("Look at it", all(pane(), e => e.attrs.class === "nudge").find(e => e.textContent.includes("unsaved text"))); await press("Discard"); let warned = false; listeners.beforeunload({preventDefault() { warned = true; }}); out.end = [cur, warned, Object.keys(session)];""")
+        self.assertIn("An hour of work", out["text"])
+        self.assertIn("Copy", out["b"])
+        self.assertIn("Your unsaved text for SHOP-52", out["board"])
+        self.assertEqual(out["end"], ["board", False, []])
+
+    def test_enter_twice_does_not_overwrite_and_undo_does_not_either(self):
+        out = self.on_ticket("SHOP-46", """await press("Edit"); typing("etext", "Mine"); onGitHub = {...TEXT, title: "@", body: "Dana's", seen: "s2"}; answers.ticket = {ok: false, message: "Changed.", text: {...onGitHub, title: ticketOf("SHOP-46").title}}; await save(); out.at = document.activeElement?.dataset.k; out.go = !!field("go");
+await press("Cancel"); const back = $("toast").lastElementChild.on.click; await press("Edit"); typing("etext", "Newer"); back(); out.kept = draftOf("SHOP-46").body;""")
+        self.assertEqual((out["at"], out["go"], out["kept"]), ("newer", False, "Newer"))
+
+    def test_a_refusal_of_something_else_is_said_beside_the_editor(self):
+        out = self.on_ticket("SHOP-57", """hold(); field("acSHOP-57").on.click(); await settle(); await open("SHOP-46"); await press("Edit"); await answer({ok: false, message: "No."}); out.other = said();
+await open("SHOP-57"); await press("Edit"); out.same = field("editor").textContent;""")
+        self.assertEqual(out["other"], "No.")
+        self.assertIn("Not done. No.", out["same"])
+        self.assertNotIn("Not saved", out["same"])
+
+    def test_the_order_when_a_ticket_joins_meanwhile(self):
+        out = self.on_ticket("SHOP-40", """hold(); field("dnSHOP-46").on.click(); await tick(); const fresh = JSON.parse(JSON.stringify(data)), b = fresh.pages[P].board; b.tickets.find(t => t.key === "SHOP-52").epic = "SHOP-40"; b.epics.find(e => e.key === "SHOP-40").order.push("SHOP-52"); receive(fresh);
+field("dnSHOP-46").on.click(); await tick(); while (gates.length) { await answer({ok: true, message: ""}); await settle(); } out.sent = tickets().map(t => [t[1].key, t[1].before]); out.text = text();""", self.EPIC)
+        self.assertEqual(out["sent"], [["SHOP-47", "SHOP-46"], ["SHOP-45", "SHOP-46"]])
+        self.assertNotIn("was not saved", out["text"])
+
+    def test_a_text_too_long_to_compare_is_shown_without_marks(self):
+        out = self.on_ticket("SHOP-46", """await press("Edit"); typing("etext", "Mine"); onGitHub = {...TEXT, title: "@", body: "line\\n".repeat(1600) + "End", seen: "s2"}; textOf("SHOP-46").stale = true; textOf("SHOP-46"); await settle(); out.says = field("newer").textContent.slice(0, 400);""", "old\n" * 1600)
+        self.assertIn("changed while you were writing", out["says"])
+        self.assertNotIn("with what changed", out["says"])
+
+    def test_begun_work_without_a_session_says_where_and_offers_what_helps(self):
+        rows = {t["key"]: t for t in self.page["board"]["tickets"]}
+        rows["SHOP-13"].update(sessions=[], claim={"mine": True, "machine": "laptop", "at": "2026-12-31T10:00:00Z"})
+        rows["SHOP-17"].update(sessions=[], claim={"mine": False, "machine": "office-pc", "at": "2026-12-31T10:00:00Z"})
+        out = self.on_ticket("SHOP-13", """await press("Start again"); out.ask = asked().textContent; await press("Go on with SHOP-13"); out.sent = last("start"); await open("SHOP-17"); out.other = field("step").textContent; out.links = links().filter(a => a.textContent === "Open on GitHub").length;
+show("board"); out.rows = [buttons(row("SHOP-13")), links(row("SHOP-17")).map(a => a.textContent)];""")
+        self.assertIn("goes on with the work", out["ask"])
+        self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("start", "SHOP-13"))
+        self.assertIn("office-pc", out["other"])
+        self.assertEqual(out["links"], 1)
+        self.assertIn("Start again", out["rows"][0])
+        self.assertIn("Open on GitHub", out["rows"][1])
 
     def test_keys_open_the_form_and_every_control_has_a_key_and_a_reason(self):
         out = self.on_ticket("SHOP-46", """const controls = () => all(pane(), e => ["a", "button", "input", "select", "textarea", "summary"].includes(e.tag)), bad = new Set();
