@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -1058,6 +1059,30 @@ class ClaimTests(unittest.TestCase):
 
     def test_a_first_claim_says_nothing_about_its_start(self):
         self.assertNotIn("start", self.claim())
+
+    def test_local_work_that_was_never_pushed_is_named(self):
+        """It begins where it would have, and says where such commits of the ticket are."""
+        commit = lambda: self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "mine")
+        pushed = self.push("ticket/TEST-1-pushed", "new"); squashed = self.push("ticket/TEST-1-squashed", "old", "2026-12-29T10:00:00Z")
+        self.board.world.add_pull("Old", head="ticket/TEST-1-squashed", merged=squashed)
+        self.run_git("fetch", "-q", "origin")
+        for name, start in (("ticket/TEST-1-mine", "main"), ("ticket/TEST-10-other", "main")):
+            self.git("checkout", "-q", "--no-track", "-b", name, start); commit()
+        self.git("checkout", "-q", "main")
+        for name, start in (("ticket/TEST-1-empty", "main"), ("ticket/TEST-1-same", pushed), ("ticket/TEST-1-squashed", squashed)):
+            self.git("branch", "--no-track", name, start)
+        self.git("push", "-q", "origin", "--delete", "ticket/TEST-1-squashed")
+        got = self.claim()
+        self.assertEqual(got["branch"], "ticket/TEST-1-pushed")
+        said = got["start"].split("never pushed")
+        self.assertEqual(len(said), 2, got["start"])
+        self.assertEqual(re.findall(r"ticket/TEST-[\w-]+", said[1]), ["ticket/TEST-1-mine"])
+
+    def test_local_work_is_named_also_when_nothing_was_pushed(self):
+        self.git("checkout", "-q", "-b", "ticket/TEST-1-mine")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "mine")
+        self.git("checkout", "-q", "main")
+        self.assertIn("ticket/TEST-1-mine", self.claim()["start"])
 
     def test_a_merged_branch_is_not_gone_on_from(self):
         """Its commits are in the base, or (a squash merge) its pull request was merged at that commit."""

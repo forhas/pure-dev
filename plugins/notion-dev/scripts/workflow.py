@@ -244,6 +244,13 @@ def pushed_branches(root, ticket, base):
     return [(name, found[name], base in found and holds(root, found[base], found[name])) for name in names]
 
 
+def never_pushed(root, ticket, base, pushed):
+    """The ticket's local branches with commits that neither the base nor `pushed` has."""
+    there = list(pushed) + (["refs/remotes/origin/" + base] if exists(root, "refs/remotes/origin/" + base) else [])
+    names = git(root, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/ticket/" + ticket, "refs/heads/ticket/" + ticket + "-*").splitlines()
+    return [name for name in names if git(root, "rev-list", "--max-count=1", "refs/heads/" + name, "--not", *there)]
+
+
 def keep_local(root, branch, commit):
     """Stop where going on from `commit` would leave work behind that is on this machine only."""
     if not exists(root, "refs/heads/" + branch): return
@@ -348,7 +355,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                 "a takeover needs the actual host session in preflight --session")
         # A resume is a takeover: the ticket may have been read by an earlier owner (read again after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
-        submodules, citations, start, pushed, commit = "", None, "", "", ""
+        submodules, citations, start, pushed, commit, alone = "", None, "", "", "", []
         if old:
             require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
                     "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
@@ -386,6 +393,8 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                     while branch in merged or count > 1 and exists(root, "refs/heads/" + branch):
                         count += 1
                         branch = plain + "-" + str(count)
+                alone = [name for name in never_pushed(root, ticket, base, [last for _, last, _ in found]) if name != branch
+                         and not any(holds(root, head, "refs/heads/" + name) for head in store.merged_heads(name, base))]
             claimed = store.claim(ticket, identity["run"], take_over).message
         except Refused as error:
             held = store.claims.get(ticket)
@@ -406,6 +415,7 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
                 if pushed: start = "Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." + NOT_HERE
                 elif merged: start = "What was pushed to " + ", ".join(merged) + " is already merged, so it starts from origin/" + base + "." + (NOT_HERE if take_over else "")
                 elif take_over: start = "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + "." + NOT_HERE
+                if alone: start = (start + " Commits of " + ticket + " that were never pushed are here on " + ", ".join(alone) + ".").strip()
                 submodules = init_submodules(worktree)
                 specs = spec_config(worktree)
                 if specs:    # opt-in only: a bad citation stops here, before anything is built
