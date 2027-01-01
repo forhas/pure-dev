@@ -377,6 +377,17 @@ class AwaitReviewTests(RepoBase):
                     "reviews": [{"id": 1, "submitted_at": iso(5)}]})            # its review is an answer, whatever the cell says
         self.assertTrue(workflow.await_review(self.project, 41, None, seconds=0)["changed"])
 
+    def test_only_the_code_review_says_whether_it_runs(self):
+        workflow.review_seen(self.project, 41)
+        security = self.RUNNING.replace('"status":"running"', '"status":"completed"').replace('"status":null', '"status":"running"')
+        self.assertIn("Running</summary>", security)
+        self.comment(security, iso(10))
+        self.assertTrue(workflow.await_review(self.project, 41, None, seconds=0)["changed"])
+        row = "| \U0001f4dd **%s** | \U0001f504 **%s** since now | `daa75d4` |\n"
+        for code, other, answer in (("Running", "Completed", False), ("Completed", "Running", True)):
+            self.comment(row % ("Code Review", code) + row % ("Security Review", other), iso(10))       # without the hidden state
+            self.assertEqual(workflow.await_review(self.project, 41, None, seconds=0)["changed"], answer)
+
     def test_a_snapshot_without_times_still_works(self):
         self.comment("a comment of a person", iso(40))
         seen = self.dir / "old.json"

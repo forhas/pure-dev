@@ -1691,7 +1691,9 @@ AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no 
 AWAIT_RETRY_SECONDS = 5
 TRIGGERS = {"@codex review"}  # the request itself is not a response to it
 # Codex says in one comment that it has started, and edits its answer into the same comment.
-STARTED = re.compile(r"<!-- codex-review-state:v1 .*\"status\"\s*:\s*\"running\"|<strong>Codex Review Summary</strong>:\W*Running\b")
+# Its security review can run on after the code review is done, so only the code review counts.
+CODEX_STATE = re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->")
+CODE_REVIEW_RUNS = re.compile(r"\*\*Code Review\*\*\s*\|[^|\w]*Running\b")
 CI_GREEN = {"success", "skipped", "neutral"}
 SEEN_KINDS = ("reviews", "issue_comments", "review_comments")
 
@@ -1783,6 +1785,15 @@ def seen_path(project, pr):
     return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")
 
 
+def started(body):
+    """Whether this is Codex's comment while its code review still runs."""
+    state = CODEX_STATE.search(body)
+    try:
+        return json.loads(state.group(1))["code_review"]["status"] == "running"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return bool(CODE_REVIEW_RUNS.search(body))       # without the hidden state: its row in the table
+
+
 def edit_of(item):
     """What changes when a review or a comment is edited: its time, or its text where GitHub gives no time."""
     return item.get("updated_at") or hashlib.sha256(str(item.get("body") or "").encode("utf-8")).hexdigest()
@@ -1845,7 +1856,7 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
             return [i for i in items[kind] if (i.get("id") not in seen[kind] or edited(i)) and after(i.get("updated_at") or i.get(stamp))]
         reviews = fresh("reviews", "submitted_at")
         issue = [c for c in fresh("issue_comments", "created_at") if str(c.get("body") or "").strip() not in TRIGGERS]
-        running = [c for c in issue if STARTED.search(str(c.get("body") or ""))]
+        running = [c for c in issue if started(str(c.get("body") or ""))]
         issue = [c for c in issue if c not in running]
         inline = fresh("review_comments", "created_at")
         changed = bool(reviews or issue or inline)
