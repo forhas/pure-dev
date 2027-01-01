@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live probe of the Claude Code background-session behaviour /notion-dev:run-epic rests on
+# Live probe of the Claude Code background-session behaviour /notion-dev:work --all rests on
 # (spec docs/superpowers/specs/2026-11-03-epic-coordinator-design.md, facts 3-11, gate G1).
 #
 #   bash scripts/analysis/probe-background-sessions.sh <trusted-dir> [9|iso|env]
@@ -91,7 +91,7 @@ work = os.path.dirname(os.path.abspath(__file__))
 def command():
     sys.path.insert(0, os.environ["PROBE_PLUGIN_SCRIPTS"])
     import coordinator
-    return coordinator.claude_command()      # exactly what run-epic will run
+    return coordinator.claude_command()      # exactly what work --all will run
 def agents():
     out = subprocess.run(command() + ["agents", "--json", "--all"], capture_output=True, encoding="utf-8").stdout
     return json.loads(out)
@@ -101,7 +101,7 @@ def log(name):
     path = os.path.join(work, name + ".log")
     return [json.loads(l) for l in open(path, encoding="utf-8")] if os.path.exists(path) else []
 def bg(*args):
-    """`claude --bg …` started from Python, as run-epic starts it. From Git Bash a native
+    """`claude --bg …` started from Python, as work --all starts it. From Git Bash a native
     .exe gets every argument that begins with `/` rewritten into a Windows path, so a
     `/plugin:command` prompt launched from bash arrives mangled; Python passes it intact."""
     out = subprocess.run(command() + ["--bg", *args, "--plugin-dir", os.path.join(work, "plugin"),
@@ -129,7 +129,7 @@ elif cmd == "model":          # model <short> <session>: the model as listed, el
                 model = r.get("message", {}).get("model") if r.get("type") == "assistant" else None
                 if model and model not in seen: seen.append(model)
         print("transcript:" + ",".join(seen) if seen else "none")
-elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the settings run-epic gives a record, new-info or follow-up session
+elif cmd == "iso":            # iso <settings json> <prompt> [sessionId]: the settings work --all gives a record, new-info or follow-up session
     extra = ["--resume", sys.argv[4]] if len(sys.argv) > 4 else []
     out = subprocess.run(command() + ["--bg", *extra, "--model", "haiku", "--permission-mode", "acceptEdits",
                                       *(["--settings", sys.argv[2]] if sys.argv[2] else []), sys.argv[3]],
@@ -321,7 +321,7 @@ esac
 fi
 
 # 10-12. Worktree isolation: a --bg session cannot edit the primary checkout unless it is launched
-# with worktree.bgIsolation "none" (how run-epic launches and resumes a record, new-info or follow-up session).
+# with worktree.bgIsolation "none" (how work --all launches and resumes a record, new-info or follow-up session).
 if [ "$only" != 9 ] && [ "$only" != env ]; then
 if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "" ] && [ "$(git rev-parse --git-dir)" = .git ]; then
   total=$((total + 3))

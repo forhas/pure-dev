@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Epic docs — the per-epic markdown brief and /notion-dev:next-task.
+# Epic docs — the per-epic markdown brief and its use by /notion-dev:work.
 #
 # Spec: docs/superpowers/specs/2026-09-13-epic-doc-design.md
 #
@@ -7,8 +7,8 @@
 # reads one markdown brief from origin/<base> (skills/epic-doc, `read`), and every
 # resolution rewrites that brief and commits it straight to base (`record`) —
 # after the draft report is composed, before the closeout workspace pass, under
-# the three assertions the post-merge hooks already use. /notion-dev:next-task
-# reads the same brief and delegates the recommended ticket to /notion-dev:ticket.
+# the three assertions the post-merge hooks already use. /notion-dev:work <epic>
+# reads the same brief before it picks a ticket.
 #
 # Every one of those is prose, and prose reverts by accident. Like
 # verify-post-merge-ordering.sh this asserts a standing invariant: no baseline,
@@ -28,8 +28,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 ND=plugins/notion-dev
 ED=$(instruction_view epic-doc)
-TS=$(instruction_view ticket-system)
-TSREAD=$(instruction_view ticket-reads)
 SIG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
 README=$ND/README.md
@@ -40,10 +38,14 @@ echo "== epic-doc: format owner =="
 # ---------------------------------------------------------------------------
 if [ -f "$ED" ]; then
   L=$(total_lines "$ED")
-  for h in '## Why' '## Goal' '## Where we stand' '## Open threads' '## Decisions & constraints' '## Next'; do
+  for h in '## Why' '## Where we stand' '## Open threads' '## Decisions & constraints' '## Release obligations'; do
     assert_present "epic-doc template carries the \`$h\` heading" "$ED" 1 "$L" "^${h}\$"
   done
-  assert_has "epic-doc names the soft budget" "$ED" '120 lines'
+  # GitHub holds the plan (docs/superpowers/plans/2026-12-31-ticket-board.md): `brief-plan-out` takes these out of a brief.
+  assert_absent "epic-doc template has no \`## Goal\`, \`Done when:\`, \`## Next\` and no status line" "$ED" 1 "$L" '^(## Goal|Done when:|## Next|Epic: .* Status: .*)$'
+  assert_present "epic-doc says that a thread stops no ticket: \`tickets hold <KEY>-<n> --reason\` does" "$ED" 1 "$L" 'tickets hold <KEY>-<n> --reason'
+  assert_present "epic-doc reads the goal with \`knowledge.py epic-goal --epic <KEY>-<n>\`" "$ED" 1 "$L" '`knowledge[.]py epic-goal --epic <KEY>-<n>`'
+  assert_present "epic-doc names the soft budget" "$ED" 1 "$L" '^- [*][*]Budget:[*][*] both `convergence[.]briefBudget` lines'
   assert_has "epic-doc read path resolves the file by key, never slug" "$ED" '<KEY>-<n>-*.md'
   assert_has "epic-doc supports \`--bootstrap\`" "$ED" '--bootstrap'
   assert_has "epic-doc removes the seed with \`git rm\`" "$ED" 'git rm'
@@ -54,12 +56,10 @@ if [ -f "$ED" ]; then
   # touches git directly" checks below must not spill into it.
   RB=$(find_line "$ED" 1 "$L" '^## Bootstrap')
   [ -n "$RB" ] || RB=$R1
-  # `refresh` and `## The write path` now sit between `## Bootstrap` and
-  # `## \`record(` — the write path legitimately runs `git commit`/`git push`,
-  # so the "read never commits/pushes" checks below must end at RF, not R1,
-  # or they'd spill into the write path's own commands.
-  RF=$(find_line "$ED" 1 "$L" '^## `refresh\(<epic-id>, <reason>\)` — the derived writer$')
-  [ -n "$RF" ] || RF=$R1
+  # `## The write path` sits between `## Bootstrap` and `## \`record(` and legitimately runs
+  # `git commit`/`git push`, so the "read never commits/pushes" checks end there, not at R1.
+  WP=$(find_line "$ED" 1 "$L" '^## The write path — every commit from the primary checkout$')
+  [ -n "$WP" ] || WP=$R1
   # The record region ends where `note` begins (verify-new-info.sh owns that
   # section); without a note heading it runs to end of file as before.
   R2=$(find_line "$ED" 1 "$L" '^## `note\(')
@@ -77,24 +77,24 @@ if [ -f "$ED" ]; then
       "$ED" 1 "$R0" '^\*\*Branch\.\*\* The brief lives on .* called `<epicBranch>` below'
     assert_absent "epic-doc never reads \`origin/<git.baseBranch>\` directly" \
       "$ED" 1 "$L" 'origin/<git\.baseBranch>'
-    assert_absent "read: never commits" "$ED" "$R0" "$RF" 'git commit'
-    assert_absent "read: never pushes"  "$ED" "$R0" "$RF" 'git push'
+    assert_absent "read: never commits" "$ED" "$R0" "$WP" 'git commit'
+    assert_absent "read: never pushes"  "$ED" "$R0" "$WP" 'git push'
     assert_present "record: asserts the primary is on the base branch" \
       "$ED" "$R1" "$R2" 'rev-parse --abbrev-ref HEAD'
     assert_present "record: asserts the merge commit is an ancestor" \
       "$ED" "$R1" "$R2" 'merge-base --is-ancestor'
     assert_present "record: asserts the primary equals the remote base" \
       "$ED" "$R1" "$R2" 'rev-parse origin/<baseRefName>'
-    assert_present "record: output block states its seven values" \
-      "$ED" "$R1" "$R2" '^EPIC-DOC: created \| updated \| closed \| refreshed \| unchanged \| none \| failed'
+    assert_present "record: output block states its four values" \
+      "$ED" "$R1" "$R2" '^EPIC-DOC: created \| updated \| none \| failed$'
     assert_present "record: output block carries \`PATH:\`" \
       "$ED" "$R1" "$R2" '^PATH: '
     assert_present "record: output block carries \`SEED:\`" \
       "$ED" "$R1" "$R2" '^SEED: '
     assert_present "record: output block carries \`THREADS:\`" \
       "$ED" "$R1" "$R2" '^THREADS: '
-    assert_present "record: output block carries \`NEXT:\`" \
-      "$ED" "$R1" "$R2" '^NEXT: '
+    assert_absent "record: output block carries no \`NEXT:\`, \`IN-PROGRESS:\` or \`DRIFT:\`: GitHub says which ticket is next" \
+      "$ED" "$R1" "$R2" '^(NEXT|IN-PROGRESS|DRIFT): '
     assert_present "record: output block carries \`CAUSE:\`" \
       "$ED" "$R1" "$R2" '^CAUSE: '
     assert_present "record: a rejected push is never forced" \
@@ -107,7 +107,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "== epic-doc: refresh and the write path (spec 2026-09-15 §2–§3) =="
+echo "== epic-doc: the write path (spec 2026-09-15 §3) =="
 # ---------------------------------------------------------------------------
 if [ -f "$ED" ]; then
   L=$(total_lines "$ED")
@@ -117,21 +117,10 @@ if [ -f "$ED" ]; then
   [ -n "$RB" ] || RB=$R1
   R2=$(find_line "$ED" 1 "$L" '^## `note\(')
   [ -n "$R2" ] || R2=$L
-  # RF (the `refresh` heading) is computed once, above, in the "format owner"
-  # block, and reused here — same variable, same meaning.
-  RF=$(find_line "$ED" 1 "$L" '^## `refresh\(<epic-id>, <reason>\)` — the derived writer$')
   WP=$(find_line "$ED" 1 "$L" '^## The write path — every commit from the primary checkout$')
   OB=$(find_line "$ED" 1 "$L" '^## Output block$')
-  [ -n "$RF" ] && ok "epic-doc defines \`refresh(<epic-id>, <reason>)\`" || bad "epic-doc lacks the refresh heading (L1)"
   [ -n "$WP" ] && ok "epic-doc defines \`## The write path\`" || bad "epic-doc lacks the write path heading (L2)"
-  if [ -n "$RF" ] && [ -n "$WP" ] && [ -n "$R0" ] && [ -n "$R1" ]; then
-    assert_present "template carries the \`In progress:\` line" "$ED" 1 "$R0" '^In progress: \[STO-72\] Backfill v2 — since 2026-09-15$'
-    assert_present "refresh: the four reasons are \`start\`, \`stop\`, \`create\`, \`drift\`" "$ED" "$RF" "$WP" '`start <KEY>-<n>`.*`stop <KEY>-<n> <phase> <cause> <worktree-path>`.*`create <KEY>-<n>`.*`drift`'
-    assert_present "refresh: derivation uses progressive next with brief/state/today" "$ED" "$RF" "$WP" 'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/knowledge.py" next --progressive --brief <tmp brief> --state <tmp state.json> --today <YYYY-MM-DD>'
-    assert_present "refresh: \`stop\` adds the bullet, \`start\` removes it" "$ED" "$RF" "$WP" '`stop` adds .* `start` removes'
-    assert_present "refresh: byte-identical → \`unchanged\`, no commit" "$ED" "$RF" "$WP" 'Byte-identical .* `unchanged`, no commit'
-    assert_present "refresh: the state JSON shape names \`status_class\`, \`blocked_by\`, \`thread_blocked\`" "$ED" "$RF" "$WP" '`status_class`.*`blocked_by`.*`thread_blocked`'
-    assert_present "refresh: exit-code contract (0 unchanged, 1 differs, 2 malformed)" "$ED" "$RF" "$WP" 'exit 0 = .*exit 1 = .*exit 2 = '
+  if [ -n "$WP" ] && [ -n "$R0" ] && [ -n "$R1" ]; then
     # Lock, fetch, checkout and ff-pull are one call; their order and the release-on-failure are
     # primary_sync.py's, proven by test_primary_sync.py through verify-prose-scripts.sh.
     assert_present "write path step 1: one \`primary_sync.py\` \`take\`, \`--held\` under \`LOCK_HELD\`" "$ED" "$WP" "$R1" 'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/primary_sync.py" take --project "\$REPO_ROOT" --session <run id> --section <name> --wait <seconds>`, with `--held` when the caller passed `LOCK_HELD`'
@@ -150,24 +139,17 @@ if [ -f "$ED" ]; then
     assert_order "write path: take, commit, push, converge, release in that order" "$ED" "$WP" "$R1" \
       take 'primary_sync.py" take --project' commit 'git commit --only' push 'git push origin <epicBranch>' revlist 'git rev-list origin/<epicBranch>\.\.HEAD' stash 'stash push --include-untracked --quiet --' reset 'reset --hard origin/<epicBranch>' release 'primary_sync.py" release --project'
     if [ -n "$OB" ]; then
-      assert_present "output block lists \`refreshed\` and \`unchanged\`" "$ED" "$OB" "$L" '^EPIC-DOC: created \| updated \| closed \| refreshed \| unchanged \| none \| failed$'
-      assert_present "output block carries \`IN-PROGRESS:\`" "$ED" "$OB" "$L" '^IN-PROGRESS: '
-      assert_present "output block carries \`DRIFT:\`" "$ED" "$OB" "$L" '^DRIFT: '
       assert_present "output block carries \`ATTEMPTS:\`" "$ED" "$OB" "$L" '^ATTEMPTS: '
     else
       bad "epic-doc lacks the ## Output block heading"
     fi
-    assert_present "read reports \`DRIFT: true\` and writes nothing" "$ED" "$R0" "$RB" 'DRIFT: true.*writes nothing'
-    assert_present "read: title and order drift are findings" "$ED" "$R0" "$RB" 'title differs from its live title.*numbered order differs'
-    assert_present "read assembles \`thread_blocked\` from \`## Open threads\`" "$ED" "$R0" "$RB" 'thread_blocked.*## Open threads'
     assert_absent "read never takes the lock" "$ED" "$R0" "$RB" 'lock take'
-    assert_present "record marks unexamined dependencies unknown before deriving Next" "$ED" "$R1" "$R2" 'dependencies_known: false'
     assert_count "record commits through the write path (cited twice on purpose: the resolution path's step 4, and the bootstrap path's)" \
       "$ED" "$R1" "$R2" 'through `## The write path`' 2
-    assert_count "commit subjects: after, bootstrap, note, start, stop, create, refresh (lines citing \`docs(epic):\`)" \
-      "$ED" 1 "$L" 'docs\(epic\):' 8
+    assert_count "commit subjects: after, bootstrap, note (lines citing \`docs(epic):\`)" \
+      "$ED" 1 "$L" 'docs\(epic\):' 4
   else
-    bad "epic-doc: could not locate the refresh/write-path/read/record operation headings"
+    bad "epic-doc: could not locate the write-path/read/record operation headings"
   fi
 else
   bad "epic-doc skill missing: $ED"
@@ -180,13 +162,6 @@ assert_lacks "schema no longer declares \`epicDocs\`" "$SCHEMA" '"epicDocs"'
 assert_has "config schema: \`knowledge\` block's dir key defaults to \`knowledge\`" "$SCHEMA" '"default": "knowledge"'
 
 # ---------------------------------------------------------------------------
-echo "== ticket-system: getEpicContext kept as the bootstrap source =="
-# ---------------------------------------------------------------------------
-assert_has "ticket-system still defines \`## getEpicContext(\`" "$TSREAD" '## getEpicContext('
-assert_has "ticket-system: getEpicContext superseded by \`notion-dev:knowledge\` \`retrieve\`; only \`notion-dev:epic-doc\`'\''s Notion-source bootstrap still calls it" \
-  "$TSREAD" 'superseded by `notion-dev:knowledge` `retrieve` for every context read; only `notion-dev:epic-doc`'\''s Notion-source bootstrap still calls it.'
-
-# ---------------------------------------------------------------------------
 echo "== issue-log: partial:epic-doc =="
 # ---------------------------------------------------------------------------
 assert_has "signature registry has the \`partial:epic-doc\` row" "$SIG" '| `partial:epic-doc` |'
@@ -194,7 +169,6 @@ assert_has "signature registry has the \`partial:epic-doc\` row" "$SIG" '| `part
 # ---------------------------------------------------------------------------
 echo "== README and release =="
 # ---------------------------------------------------------------------------
-assert_has "README documents \`/notion-dev:next-task\`" "$README" '`/notion-dev:next-task'
 assert_has "README has the Knowledge bundle section"      "$README" '### Knowledge bundle'
 assert_has "README documents \`knowledge.dir\`"           "$README" '`knowledge.dir`'
 assert_has "README tree lists epic-doc"                  "$README" 'epic-doc/'

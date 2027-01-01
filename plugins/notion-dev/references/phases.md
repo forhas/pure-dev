@@ -1,28 +1,25 @@
 # Phases — one ticket, a fresh session per phase
 
-`ticket --phase build` and every `finalize` read this file.
-
 ## Which sessions run a ticket
 
 | lane | sessions, in order |
 |---|---|
-| `product` | `/notion-dev:ticket <key> --phase build` → `/notion-dev:finalize <pr> --phase review` → `/notion-dev:finalize <pr> --phase record` |
-| `internal` | `/notion-dev:ticket <key> --phase build` (build and review in one session) → `/notion-dev:finalize <pr> --phase record` |
+| `product` | `/notion-dev:work <key> --phase build` → `… --phase review` → `… --phase record` |
+| `internal` | `/notion-dev:work <key> --phase build` (build and review in one session) → `… --phase record` |
 
-`phases.splitReview: false` runs a `product` build like an `internal` one. `/notion-dev:run-epic`
-launches each phase as its own background session. `--phase all`, the default for both
-commands, is the single interactive session: `ticket` builds, reviews, merges and records;
-`finalize` resumes at the first incomplete stage.
+`phases.splitReview: false` runs a `product` build like an `internal` one. `--all`
+launches each phase as its own background session. `--phase all`, the default, is the single
+interactive session: it builds, reviews, merges and records, or goes on at the first incomplete stage.
 
 ## Adoption: every phase is a new host session
 
-Each phase session takes over the same run, its runtime, budgets and journal: `ticket`
-through `claim --resume` (lean-intake), `finalize` through `workflow.py resume-pr`. Stop before
+Each phase session takes over the same run, its runtime, budgets and journal: a build
+through `claim --resume` (lean-intake), review and record through `workflow.py resume-pr`. Stop before
 any write if another session owns the run or an earlier worker is unaccounted for. Adopt the
 marker for this host session only after ownership is resolved; create its preflight marker
 with `workflow.py preflight` and never hand-edit runtime or ownership state. Adoption checks
-the retained readiness and moves `host_session` to this session, which then captures the ticket
-again (`capture-ticket`) before any review, recording or Notion write.
+the retained readiness and moves `host_session` to this session, which then reads the ticket
+again (`runtime.py ticket`) before any review, recording or ticket change.
 
 Read the lane from the runtime, never from an earlier session's prose: `resume-view` prints
 `lane`, which intake recorded and `lane-recheck` may have raised to `product`.
@@ -62,8 +59,6 @@ running again with `workflow.py marker` and continues where it stopped. An open-
 Non-interactive follows authorized work through completion. When a worker waits or asks,
 follow `workflow.py guide --stage dispatch`; safe yield is not abandonment. For a large paused run,
 prefer a fresh conversation running the phase's own command with the existing runtime path
-(`/notion-dev:ticket <key> --phase build` for build, `/notion-dev:finalize <pr>` with its
-`--phase` for review, record or all); start from resume-view and referenced evidence, not the
-prior chat. Re-issue any required session-bound approval challenge after adoption; this is
-context recovery, never a fresh attempt budget.
+(`/notion-dev:work <key>` with its `--phase`); start from resume-view and referenced evidence, not the
+prior chat. Re-issue any required session-bound approval challenge after adoption.
 Never repeat provider writes because a human-readable report is malformed.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Parallel ticket picking — `claimed-elsewhere` stays a run outcome, the rebase at
 # the merge gate, per-invocation run ids and the `new-info --pr` epic-branch rebase;
-# and 2.0's run-epic --parallel: script waits, compatible batches, the merge turn.
+# and 2.0's work --all --parallel: script waits, compatible batches, the merge turn.
 # 2.0.0 removed the legacy ticket/next-task marker prose this also pinned; the lean
 # claim and marker live in workflow.py and are unit-tested (verify-lean-workflow.sh).
 #
@@ -48,13 +48,13 @@ for f in .claude/skills/review-and-merge/SKILL.md; do
 done
 
 echo "== per-invocation run ids (#44) =="
-for f in plugins/notion-dev/commands/new-info.md plugins/notion-dev/commands/knowledge.md plugins/notion-dev/commands/create-task.md; do
+for f in plugins/notion-dev/commands/new-info.md plugins/notion-dev/commands/knowledge.md; do
   n=$(total_lines "$f")
   assert_present "$f: defines \`<run id>\` once as a per-invocation token with \`date -u +%Y%m%dT%H%M%SZ\`" "$f" 1 "$n" '<run id>.*\$\(date -u \+%Y%m%dT%H%M%SZ\)'
   assert_absent "$f: no bare per-command label remains as the run id" "$f" 1 "$n" '`<run id>` is `(new-info|knowledge|create-task|next-task <KEY>-<n>)`'
 done
 echo "== new-info --pr rebase (#46) =="
-NI=plugins/notion-dev/commands/new-info.md; LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Notion epic')
+NI=plugins/notion-dev/commands/new-info.md; LI=$(total_lines "$NI"); A0=$(find_line "$NI" 1 "$LI" '^### Apply'); A1=$(find_line "$NI" 1 "$LI" '^### Epic note')
 assert_present "apply: a failed ancestry check rebases the note branch onto origin/<epicBranch>" "$NI" "$A0" "$A1" 'git -C \$REPO_ROOT rebase origin/<epicBranch>'
 assert_present "apply: a conflicting rebase aborts, releases, and stops with the remaining epics skipped" "$NI" "$A0" "$A1" 'git -C \$REPO_ROOT rebase --abort.*release.*skipped'
 assert_present "apply: on a later epic under --pr, the note branch is rebased only when \`origin/<epicBranch>\` is no longer an ancestor of HEAD" "$NI" "$A0" "$A1" 'git -C \$REPO_ROOT merge-base --is-ancestor origin/<epicBranch> HEAD'
@@ -130,27 +130,35 @@ assert_present "merge-turn.md: adoption only when the run marker names the calle
   'ticket.s run marker names the caller \(`claude_session`\); otherwise it waits for the stale rule'
 assert_present "merge-turn.md: a refused release is never retried; \`take\` again before any merge" "$MT" 1 "$LM" \
   '^and is no longer yours: never retry it, and `take` again before any merge\.$'
-RE=$ND/commands/run-epic.md; LE=$(total_lines "$RE")
-assert_present "run-epic argument hint offers \`--parallel\`" "$RE" 1 5 '^argument-hint: .*\[--serial[|]--parallel\]'
-assert_lacks "run-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
-assert_present "run-epic --parallel batches through \`compatible\` on stdin (\`--from -\`)" "$RE" 1 "$LE" \
-  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --from - <<.JSON.$'
-assert_present "run-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
+RE=$ND/references/drive-epic.md; LE=$(total_lines "$RE")
+assert_present "work's argument hint offers \`--all\` and \`--parallel\`" "$ND/commands/work.md" 1 5 '^argument-hint: .*\[--all\] \[--parallel\]'
+assert_lacks "drive-epic no longer refuses \`--parallel\` as not available" "$RE" 'is not available yet'
+assert_present "drive-epic --parallel batches through \`compatible --project . --epic <epic>\`" "$RE" 1 "$LE" \
+  '^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/coordinator\.py" compatible --project \. --epic <epic>$'
+assert_present "drive-epic --parallel waits on every open session in one \`wait\`" "$RE" 1 "$LE" \
   'coordinator\.py" wait --state "\$STATE" --session <session> --session <session> --seconds 540$'
-assert_present "run-epic: a ticket with no declared \`surface\` runs alone" "$RE" 1 "$LE" '^`surface` .*none declared$'
-assert_present "run-epic: the parallel mode (§3a) given \`--ticket\` stops before any launch" "$RE" 1 "$LE" '\(§3a\); with `--ticket` it stops before anything is launched'
-assert_present "run-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
+assert_present "drive-epic: a ticket that was passed over is shown and never accepted" "$RE" 1 "$LE" '^lines and go on: never accept a ticket'
+assert_present "drive-epic --parallel: a begun ticket in \`needs_owner\` stops the run before any launch" "$RE" 1 "$LE" '^`needs_owner` is not empty → launch nothing'
+assert_present "drive-epic: a question that names \`/notion-dev:work <key>\` is never relayed back" "$RE" 1 "$LE" '^[*][*]A question that names `/notion-dev:work <key>`[*][*] is never relayed'
+assert_present "drive-epic: a follow-up that waits for a decision starts after the yes and \`tickets accept <key> --seen <id>\`" "$RE" 1 "$LE" 'On their yes run `tickets accept <key> --seen <id>`.*launch only when that succeeded'
+assert_present "drive-epic --parallel: the \`goal.recommendation\` of \`close\` or \`rescope\` begins nothing new" "$RE" 1 "$LE" 'on a `goal[.]recommendation` of `close` or `rescope` only$'
+assert_present "drive-epic: the last message leaves out the \`CLOSEOUT:\` block" "$RE" 1 "$LE" '^waits for the owner[.] No `CLOSEOUT:` block'
+assert_present "drive-epic: the last message is capped, at most 80 words" "$RE" 1 "$LE" '^[*][*]The last message: at most 80 words[*][*]'
+assert_present "drive-epic: a block that stays (\`again: true\`) ends the run with the \`attach\` line" "$RE" 1 "$LE" '^[|] `blocked` [|].*tell the user the `attach` line.*`again: true`: end the run'
+assert_present "drive-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
+assert_present "drive-epic: a ticket of a batch (§3a) that has nothing to do ends alone" "$RE" 1 "$LE" '^   [|] `end` [|].*[(]§3a[)] only that ticket ends'
+assert_present "drive-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \
   '^   `python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/workflow\.py" await-ci --project \. --ref <sha> --seconds 540`$'
-assert_lacks "run-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
-assert_present "run-epic: \`none\` only when no workflow runs on the push" "$RE" 1 "$LE" \
+assert_lacks "drive-epic no longer re-reads CI from the model every 60 s" "$RE" 're-read every 60 s'
+assert_present "drive-epic: \`none\` only when no workflow runs on the push" "$RE" 1 "$LE" \
   '`none` \(no workflow runs on a push of those files\)$'
-assert_present "run-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
+assert_present "drive-epic: runs not listed yet are \`pending\` (exit 1)" "$RE" 1 "$LE" \
   '`pending` \(exit 1, including runs not listed yet\) means run it$'
-assert_present "run-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \
+assert_present "drive-epic: \`superseded\` (runs \`cancelled\` by a later push) re-checks \`--ref <base branch>\`" "$RE" 1 "$LE" \
   '^   again\. `superseded` \(a later push `cancelled` the runs\) means run it with `--ref <base branch>`;$'
-assert_present "run-epic: still \`pending\` or \`superseded\` after 20 minutes is an escalation (one clock)" "$RE" 1 "$LE" \
+assert_present "drive-epic: still \`pending\` or \`superseded\` after 20 minutes is an escalation (one clock)" "$RE" 1 "$LE" \
   'Still `pending` or `superseded` after 20 minutes is an escalation\.$'
-assert_present "run-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
+assert_present "drive-epic reports a \`blocked\` session once per block" "$RE" 1 "$LE" '^\| `blocked` \| .*reported once per block'
 assert_lacks "README no longer says \`--parallel\` is not available" "$ND/README.md" 'is not available yet'
 
 if [ "$fails" -gt 0 ]; then echo "verify-parallel: $fails FAIL"; exit 1; fi

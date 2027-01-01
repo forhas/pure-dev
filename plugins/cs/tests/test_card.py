@@ -322,8 +322,8 @@ class CliTest(RepoCase):
         store.add_note("renew key", due=date.today().isoformat(), project=root)
         code, out = self.cs("card", cwd=root)
         self.assertEqual(code, 0, out)
-        order = [out.index(t) for t in ("demo", "since ", "In flight", "STO-42 stopped", "Tickets",
-                                        "tickets as of 2026-12-10 (stale)", "Sources", "! slack: timed out",
+        order = [out.index(t) for t in ("demo", "since ", "In flight", "STO-42 stopped", "Epics",
+                                        "tickets as of 2026-12-10 (stale)", "Start next", "Sources", "! slack: timed out",
                                         "Due", "due today · renew key", "/notion-dev:status")]
         self.assertEqual(order, sorted(order))
         self.assertIn("last_render", json.loads((store.home() / "projects.json").read_text())[os.path.normcase(root)])

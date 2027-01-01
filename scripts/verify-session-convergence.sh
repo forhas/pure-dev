@@ -407,7 +407,7 @@ else
 fi
 
 # Each phase worker reads the reference and runs its own pass of it; none loads the whole skill.
-for pair in "$ND/commands/ticket.md workspace" "$ND/commands/finalize.md workspace" \
+for pair in "$ND/references/run-ticket.md workspace" "$ND/references/finish-run.md workspace" \
             "$ND/skills/review-and-merge/SKILL.md completion"; do
   f=${pair% *}; pass=${pair#* }
   n=$(total_lines "$f")

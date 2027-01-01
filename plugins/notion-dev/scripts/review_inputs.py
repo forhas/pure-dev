@@ -1,7 +1,6 @@
 """Typed review inputs, generated from git and read-only provider observations.
 
-No provider writes. GitHub is queried through gh in the host's configured environment;
-Notion source snapshots come from the existing actual-host capture boundary.
+No provider writes. GitHub is queried through gh in the host's configured environment.
 """
 import hashlib
 import json
@@ -11,7 +10,7 @@ import re
 import subprocess
 import tempfile
 
-from runtime import Runtime, atomic_json, digest, git, read_json, require, revision
+from runtime import Runtime, atomic_json, digest, git, read_json, require, revision, supported
 
 
 def github(pr):
@@ -38,13 +37,25 @@ def save(directory, value):
     return str(path)
 
 
-SESSION_LINK = re.compile(r"https://claude\.ai/code/session_\S+")
+# The lines Claude Code puts below a PR body: that it made it, and its session.
+ATTRIBUTION = re.compile("(?:\U0001f916 )?Generated with (?:Claude Code|\\[Claude Code\\]\\(https://claude\\.(?:com/claude-code|ai/code)\\))"
+                         r"|https://claude\.ai/code/session_\S+")
+
+
+def same_body(one, other):
+    """Whether two PR bodies are equal, but for attribution lines at their very end."""
+    def parted(text):
+        lines = text.split("\n")
+        while lines and (not lines[-1].strip() or ATTRIBUTION.fullmatch(lines[-1].strip())): lines.pop()
+        return "\n".join(lines), any(ATTRIBUTION.fullmatch(row.strip()) for row in text.split("\n")[len(lines):])
+    (words, footer), (others, another) = parted(one), parted(other)
+    return one == other or (footer or another) and words == others
 
 
 def attribution_only(frozen, live):
-    """Whether `live` is the rendered body `frozen` plus only host session-attribution lines.
+    """Whether `live` is the rendered body `frozen` plus only host attribution lines.
 
-    The host appends one such line to a PR body the build posts, so the live body can never equal
+    The host appends such lines to a PR body the build posts, so the live body can never equal
     the render: pr_gate --state binds the frozen file and review-check binds the reviewed body, and
     removing the line fails the second. Nothing else may differ: not a word, not a changed line.
     """
@@ -53,11 +64,11 @@ def attribution_only(frozen, live):
     if not live.startswith(head):
         return False
     lines = [line.strip() for line in live[len(head):].split("\n") if line.strip()]
-    return bool(lines) and all(SESSION_LINK.fullmatch(line) for line in lines)
+    return bool(lines) and all(ATTRIBUTION.fullmatch(line) for line in lines)
 
 
-def prepare(state, worktree, pr, sources=None, specs=None):
-    identity = read_json(state)
+def prepare(state, worktree, pr, specs=None):
+    identity = supported(read_json(state))
     current = revision(worktree)
     require(current["clean"], "commit changes before preparing review inputs")
     observed = github(pr)
@@ -76,7 +87,7 @@ def prepare(state, worktree, pr, sources=None, specs=None):
     attributed = frozen.exists() and not ours and \
         attribution_only(frozen.read_bytes().decode("utf-8"), observed["body"])
     if not frozen.exists() or ours or attributed:
-        # No build rendered one (finalize's existing-PR recovery): the reviewed live body is the
+        # No build rendered one (a pull request without a run here): the reviewed live body is the
         # frozen body pr_gate --state compares with, refreshed when a reviewed correction changes
         # it. A body anything else wrote (the build's render) no longer matches the marker: kept,
         # unless the live body is that render plus the host's session-attribution line (`attributed`).
@@ -85,23 +96,9 @@ def prepare(state, worktree, pr, sources=None, specs=None):
         with os.fdopen(fd, "wb") as stream: stream.write(data)
         os.replace(temporary, str(frozen))
         marker.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8")
-    provenance, captures = {}, {}
-    for label, source in (sources or {}).items():
-        require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", label) and label not in {"diff", "pr_body", "review_inputs", "verification_receipts", "ticket", "inventory"}, "reserved/invalid source label")
-        path = str(Path(source).resolve())
-        binding = identity.get("record_captures", {}).get(path)
-        require(binding and binding["session"] == identity.get("host_session") and digest(path) == binding["sha256"],
-                "source must be an unchanged actual host page capture, not a relabelled log")
-        age = Runtime(state).clock.stamp()["wall"] - binding["fetched_at"]
-        require(0 <= age <= 300, "source capture stale; fetch the current source")
-        page = read_json(path)["page"]
-        # Provider exchange timestamps are provenance, not changed requirements.
-        # Equal page content keeps the same review input even after a fresh fetch.
-        files[label] = save(directory, {"kind": "notion-page", **page})
-        provenance[label] = {"kind": "notion-page", "page": page["page"], "url": page["url"]}
-        captures[label] = {"path": path, "sha256": binding["sha256"]}
+    provenance = {}
     ticket = identity.get("ticket_source")
-    require(ticket and digest(ticket["source"]) == ticket["source_sha256"], "capture authoritative ticket before preparing review inputs")
+    require(ticket and digest(ticket["source"]) == ticket["source_sha256"], "bind the ticket (runtime.py ticket) before preparing review inputs")
     files["ticket"] = ticket["source"]
     files["inventory"] = save(directory, identity["requirements"])
     cited = None
@@ -109,7 +106,7 @@ def prepare(state, worktree, pr, sources=None, specs=None):
         from specs import snapshot
         values, cited = snapshot(specs["sources"], Path(ticket["source"]).read_text(encoding="utf-8"), worktree, specs["python"])
         files.update({label: save(directory, value) for label, value in values.items()})
-        # Registered like a captured source, so a later delta that no longer produces one must say so
+        # Registered as a source, so a later delta that no longer produces one must say so
         # explicitly (workflow.review_prepare) instead of silently inheriting the obsolete sections.
         provenance.update({label: {"kind": "spec-source", "name": value["name"], "revision": value["revision"]}
                            for label, value in values.items()})
@@ -119,7 +116,7 @@ def prepare(state, worktree, pr, sources=None, specs=None):
     with Runtime(state).transaction() as data:
         require(data.get("host_session") == identity.get("host_session") and data["requirements"] == identity["requirements"], "owner/requirements changed during input capture")
         data["review_inputs"] = {"path": path, "sha256": digest(path), "revision": current,
-                                 "session": data.get("host_session"), "captures": captures}
+                                 "session": data.get("host_session")}
         data.pop("review_input_check", None)
     result = {"inputs": path, "files": sorted(files), "head": current["head"],
               "instruction": "Pass --inputs to review-prepare. Before any extra-review approval, prepare these inputs first; authorization binds this exact scope."}
@@ -128,14 +125,12 @@ def prepare(state, worktree, pr, sources=None, specs=None):
 
 
 def validate(state, worktree, path, live=False):
-    identity = read_json(state)
+    identity = supported(read_json(state))
     manifest = read_json(path)
     binding = identity.get("review_inputs")
     require(binding and binding["path"] == str(Path(path).resolve()) and binding["sha256"] == digest(path)
             and binding["session"] == identity.get("host_session"), "review inputs not bound to this session")
     require(manifest["revision"] == revision(worktree), "review inputs describe a stale revision")
-    for value in binding.get("captures", {}).values():
-        require(digest(value["path"]) == value["sha256"], "review source changed")
     for value in manifest["files"].values():
         require(digest(value["path"]) == value["sha256"], "review source changed")
     require(read_json(manifest["files"]["inventory"]["path"]) == identity["requirements"], "review inventory changed")
@@ -146,7 +141,7 @@ def validate(state, worktree, path, live=False):
 
 
 def check(state, worktree, worker):
-    identity = read_json(state)
+    identity = supported(read_json(state))
     reviewed = identity["workers"][worker]
     require(reviewed.get("accepted") and not reviewed["terminated"], "check requires accepted review")
     source = reviewed["files"].get("review_inputs")

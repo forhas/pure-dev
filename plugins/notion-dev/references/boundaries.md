@@ -1,6 +1,6 @@
 # Deterministic boundaries
 
-Runs use schema 5 / result contract 5. No new agent, scheduler or provider-authentication
+Runs use schema 6 / result contract 5. No new agent, scheduler or provider-authentication
 stack. Platform caveats: `references/runtime.md`, Platform.
 
 Review consumption uses `references/review-accounting.md`: bounded index, lossless finding pages,
@@ -14,27 +14,15 @@ payload. Restart Claude Code after updating. Custom Claude homes work without gu
 An explicit --transcript/--session may name the actual parent log when the hook lacks the path;
 never select another session or synthesize a log. Windows paths are decoded and shell-quoted.
 
-After notion-fetch completes, select its actual exchange by the known Notion page UUID:
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.py" --state "$RUNTIME_STATE" capture-ticket --page <page-uuid> --config "$REPO_ROOT/.claude/notion-dev.config.json"
-```
-If the host exposes the tool ID, --call-id <actual-id> is also supported. Do not read the entire
-transcript into model context to discover it. The helper selects the last matching call, then
-requires its completed successful response; it never falls back past a failed/incomplete call.
-This extracts the complete provider object and generates ticket.md. Foreign/child sessions,
-conflicting IDs, failed responses, incomplete tails and unsupported shapes fail closed. If the
-exchange is not yet flushed, wait for the existing delivery and retry capture, not the fetch.
-No retyping, escaping, patching old captures, or replacing them with summaries.
+The transcript is evidence for two things: an approval the owner typed, and the tool call of a
+Skill hook. Foreign/child sessions, conflicting IDs, failed responses and incomplete tails fail
+closed. If a message or call is not yet flushed, wait and retry the capture, not the call. No
+retyping, escaping or summaries. The local host and its log are trusted, not attested: a forged log
+can forge local evidence. Missing evidence stops; no fabricated fallback.
 
-Final freshness: `refresh-ticket --worker <accepted-id>`, NEW full notion-fetch, then
-`capture-ticket --worker <accepted-id> --request <token>` (page comes from the challenge). The actual call
-must follow this challenge, in the bound session, for the bound page. The 5-minute gate and
-all-body comparison remain: human constraints under Implementation/Merged are never stripped.
-On an authorized takeover, claim/resume-pr first transfers session ownership and clears
-old freshness receipts. Refresh the source next, before implementation/review or any provider write.
-
-The local host/log is trusted, not cryptographic provider attestation. Forging that log can
-forge local evidence. Unsupported/missing host evidence stops explicitly; no fabricated fallback.
+The ticket itself is not captured: `runtime.py ticket` and `refresh` read it from GitHub.
+On an authorized takeover, claim/resume-pr first transfers session ownership and clears the old
+freshness receipt; run `ticket` next, before implementation, review or any write.
 
 ## One factual owner; freeze author-written ticket narrative
 
@@ -43,8 +31,7 @@ Accepted recording facts own downstream summaries after review. Correct affected
 occurrences in one batch, in place, rather than appending a story while retaining the old claim.
 A new factual claim requires evidence and review even when labeled non-blocking.
 
-Freeze author-written Notion narrative before internal review. Live status/ownership still use
-properties. Final Implementation/review history is written once during recording. If a required
+Freeze author-written ticket narrative before internal review. Its stage and claim are read live. Final Implementation/review history is written once during recording. If a required
 pre-merge narrative edit cannot wait, include it before its source is independently reviewed.
 Never ignore human changes under the same headings.
 
@@ -80,7 +67,7 @@ a config line, a measurement that gates delivery — is one `## Release obligati
 the epic brief (epic-doc `format.md`), with its source ticket, whether sign-off is needed and the
 automated gate (if any) that surfaces it. Request sign-off once per release from that list, not
 per ticket; who signs off is project knowledge (its instructions file), never plugin logic. A
-deliverable promised to someone is a `commitment:` item; next-task warns when it is merged but
+deliverable promised to someone is a `commitment:` item; selection warns when it is merged but
 undelivered while later children keep adding obligations ahead of it.
 
 ## Compact delta publication
@@ -99,8 +86,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" review-prepare --project "$R
 ```
 The first helper reads the live PR with gh, verifies its HEAD, derives the actual base/head diff
 and snapshots the authoritative ticket/inventory. Fetch missing base commits through the host,
-then retry; never guess a base. For a Notion specification use live fetch → record-capture, then
-`review-inputs --source spec=<capture-path>`; arbitrary coverage/log files cannot become a spec.
+then retry; never guess a base. Specifications come from the project's `specSources`; arbitrary
+coverage/log files cannot become a spec.
 Do not dispatch with instructions to ignore stale inputs. Full/delta dispatches use this path.
 Extra immutable benchmark archives may use `--file <name>=<path>` under accurate labels.
 Once a run binds typed inputs it cannot downgrade.
@@ -148,8 +135,6 @@ remain in the same result.
 
 ## Canonical recording and execution
 
-Recovery (reconcile, unknown outcome, mismatched readback) is `references/record-recovery.md`.
-
 `record-plan --review-worker <final-accepted-id>` selects the actual result, inventory and
 runtime verification receipts; no consume wrapper, older result or manual evidence copying. Unknown verification stays unknown. Full review archives
 remain intact; only the redundant rendered narrative is omitted from the canonical view.
@@ -161,13 +146,26 @@ release_obligations/accepted_claim_corrections for complete scoped facts, never 
 `confirm-children` returns the receipt for already-confirmed children; confirm that parent through
 record-outcome. `complete` means the plan is reconciled, not that closeout may be skipped.
 
-New host-write children include exact authorized tool arguments:
+Declare children with record-children. A change to a ticket is a `ticket_call`:
 ```json
-[{"name":"implementation","target":"<actual page>","data":{
- "host_call":{"name":"<actual tool name>","input":{"<provider key>":"<complete intended value>"}}
+[{"name":"epic-log","target":"<ticket or epic URL>","data":{
+ "ticket_call":{"op":"comment","args":{"key":"SHOP-40","kind":"epic-log","text":"<Markdown for people>"}}
 }}]
 ```
-Declare with record-children, then `record-next --begin`. Invoke that exact tool/input once.
+| `op` | `args` |
+|---|---|
+| `create` | `title`, `type`, `body`; optional `epic`, `waits_for` (list), `to_decide` (true/false) |
+| `comment` | `key`, `kind` (`epic-log`, `note`, …), `text`: what was done, checks, decisions, open points; no hashes, internal ids or operation names |
+| `tick` | `key`, `verdicts`: criterion text to `met`, `not-met` or `unverified` |
+| `move` | `key`, `to`; optional `reason`; `ready` needs `seen`. A dropped or delivered ticket stays so; a merged one is not dropped |
+| `accept` | `key` of a ticket this run created for the owner, never its own; `seen`, which `tickets show` prints with the text; optional `epic` |
+| `close_epic` | `key`; optional `open_tickets` (`keep` or `drop`) |
+
+`record-run` makes it (`references/record.md` step 2), once, however often it is run. Do not make it with
+`tickets` or `gh`.
+
+A configured Skill hook is a `host_call`, `{"name":"Skill","input":{"skill":"<name>","args":"<text>"}}`:
+`record-next --begin`, then invoke that exact tool/input once.
 `record-receipt --state <state> --operation <id>` selects the exact frozen tool/input and binds it to
 the session, frozen input and durable begin. Inspect the response/readback before record-outcome
 confirmed with its actual receipt. Tool transport success alone is not successful provider work.
@@ -184,41 +182,17 @@ Use actual UTF-8 JSON files, not /dev/fd or hand-escaped Python path literals.
 
 ### Common recording builders
 
-For ticket-status/ticket-resolution `plan-children`, use a NEW live notion-fetch of the target
-page, then:
+For ticket-status, ticket-resolution and epic-record `plan-children`:
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-capture --state "$RUNTIME_STATE" --page <page-uuid>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id> --config "$REPO_ROOT/.claude/notion-dev.config.json" --snapshot <returned-snapshot>
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-next --state "$RUNTIME_STATE" --begin
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-build --state "$RUNTIME_STATE" --parent <operation-id>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" record-next --state "$RUNTIME_STATE"
 ```
-Dispatch the returned `data.host_call` exactly once. Existing record-receipt, provider-effect
-verification, record-outcome and parent confirmation remain mandatory. No inline Python,
-JSON envelope decoding, copied review report or handwritten child wrapper is required.
-The capture is session-owned, immutable and at most five minutes old at planning. This does
-not provide atomic provider revision locking: still validate live schema/ownership, and let
-exact old_str anchors reject conflicting section edits. Reconcile lost responses; never retry
-an unknown outcome blindly. A host timeout or unsupported provider shape is not success.
-Large successful fetches persisted by Claude are read from the exact session's tool-results
-directory (at most 4 MiB), not copied/decoded by the model. Other paths and failed/incomplete
-results fail closed. For epic/adapter planning, `record-page --state <state> --snapshot <path>`
-returns properties/heading index; add `--heading "Tasks"` (or another exact heading) for that
-complete section. This is a scoped snapshot, not a new live status check or a claim that the
-model read the whole epic. Authoritative ticket requirement extraction still reads the full ticket.
+then `record-run` for each change it returns. The builder takes the text from the accepted review; it
+does not paraphrase acceptance criteria, infer approval, or decide an epic is complete. In a comment's `text`,
+`{{follow-up-1}}` becomes a link to the ticket that the change of that name, of the same parent, made.
 
-Implementation/Merged additions preserve existing section content and heading attributes.
-Ambiguous headings, nonmatching criterion text, HTML code blocks, pre-existing identical entries
-and unknown review coverage require the existing adapter's explicit reconciliation. The builder
-does not paraphrase acceptance criteria, infer approval, or decide an epic is complete.
-
-For epic/follow-up/Skill writes whose semantics require the existing adapter, `record-children`
-also accepts flat recipes. Declare the complete set after live schema/child/scope checks and
-approved filing decisions; this only removes wrapper construction, not those decisions:
-```json
-[{"name":"resolution","target":"<actual-page-url>","tool":"mcp__notion__notion-update-page",
-  "input":{"page_id":"<actual-uuid>","command":"update_content","content_updates":[{"old_str":"<exact live anchor>","new_str":"<approved replacement>"}]}}]
-```
-Use the actual host tool and exact arguments for approved follow-up creation or configured Skill
-hooks too. The helper normalizes into the original immutable child protocol. Local synchronous
+`record-children` also accepts flat recipes for a host tool: `{"name","target","tool","input"}`. This only
+removes wrapper construction, not scope checks. Local synchronous
 hooks still use local_command/record-run; never replace a configured skill with an invented script.
 
 ## Performance checks

@@ -15,7 +15,6 @@ ABSORB_CLASSES = {
 }
 FILE_CRITERIA = {"1", "2", "3"}
 DEFAULT_FILE_THRESHOLD_LINES = 800
-DESTINATIONS = ("backlog", "related")
 
 
 def text(value):
@@ -50,29 +49,6 @@ def disposition_problems(d, threshold=DEFAULT_FILE_THRESHOLD_LINES):
     if action == "drop" and d.get("no_consumer") is True and not text(d.get("reopen_trigger")):
         problems.append("a no-consumer drop records its reopen_trigger")
     return problems
-
-
-def destination_problems(blocks_goal, destination, source_epic=None, routed=False):
-    """Where a filed follow-up is created: goal work stays under the epic, other work leaves it."""
-    if routed:
-        # A project routing rule chose it; only the shape is checked here.
-        if destination in ("epic",) + DESTINATIONS or re.fullmatch(r"epic:[A-Z][A-Z0-9]{1,9}-\d+", str(destination)):
-            return []
-        return ["routed destination must be epic, backlog, related or epic:<KEY>-<n>"]
-    if blocks_goal == "yes":
-        return [] if destination == "epic" else ["a goal-blocking follow-up is a child of its epic"]
-    if blocks_goal != "no":
-        return ["blocks_goal must be yes or no"]
-    if destination in DESTINATIONS:
-        return []
-    match = re.fullmatch(r"epic:([A-Z][A-Z0-9]{1,9}-\d+)", str(destination))
-    if not match:
-        return ["non-goal destination must be backlog, related or epic:<KEY>-<n>"]
-    if not source_epic:
-        return ["an epic:<KEY>-<n> destination needs source_epic to prove it is not the source epic"]
-    if match.group(1) == source_epic:
-        return ["a non-goal follow-up cannot be filed under the epic whose goal it does not block"]
-    return []
 
 
 # A figure is a number with a unit, a percentage or a multiplier. Ticket keys, versions,
@@ -161,21 +137,30 @@ def is_generated(path, globs):
 
 
 def route_followup(blocks_goal, labels, convergence):
-    """(destination, reason). Project routing rules win, then meta-work, then the goal judgment.
+    """(destination, reason, accepted). Project routing rules win, then meta-work, then the goal judgment.
 
     The plugin never knows what a label means: `convergence.destinations` maps a label
     pattern (e.g. a severity) to a destination, so a finding the project must not lose
     (one that gates its launch or release) is not quietly sent to the backlog.
+
+    `accepted`: it joins that epic at once, because the epic's goal needs it or a label rule of the
+    project names the epic. Any other destination is only proposed to the owner.
     """
     labels = [str(l) for l in labels or []]
     for i, rule in enumerate(convergence.get("destinations") or []):
         if any(re.fullmatch(rule["match"], l, re.I) for l in labels):
-            return rule["to"], "convergence.destinations[%d] (%s)" % (i, rule["match"])
-    if any(l.casefold() == "meta" for l in labels):
-        return convergence.get("metaDestination", "backlog"), "meta-work (tooling, knowledge, plugin) stays off product epics"
+            return (rule["to"], "convergence.destinations[%d] (%s)" % (i, rule["match"]),
+                    rule["to"] == "epic" or rule["to"].startswith("epic:"))
+    if is_meta(labels):
+        return (convergence.get("metaDestination", "backlog"),
+                "meta-work (tooling, knowledge, plugin) stays off product epics", False)
     if blocks_goal == "yes":
-        return "epic", "blocks the epic goal"
-    return convergence.get("nonGoalDestination", "backlog"), "does not block the epic goal"
+        return "epic", "blocks the epic goal", True
+    return convergence.get("nonGoalDestination", "backlog"), "does not block the epic goal", False
+
+
+def is_meta(labels):
+    return any(str(l).casefold() == "meta" for l in labels)
 
 
 FOLD_RE = re.compile(r"\b(?:fold(?:ed|s)?\s+into|land(?:s|ed)?\s+(?:with|before|alongside)|"
@@ -213,14 +198,15 @@ def fold_declarations(target, pages):
     return found
 
 
-PREMISES_HEADING_RE = re.compile(r"^(?:#{1,4}\s+|<h[1-4]\b[^>]*>\s*)Premises to verify\b", re.I)
-HEADING_LINE_RE = re.compile(r"^(?:#{1,6}\s|<h[1-6]\b[^>]*>)")   # a markdown heading or a Notion block-tag heading
+PREMISES_HEADING_RE = re.compile(r"^#{1,4}\s+Premises to verify\b", re.I)
+HEADING_LINE_RE = re.compile(r"^#{1,6}\s")
 
 
 def premise_items(ticket_text):
-    """Bullets under a ticket's `Premises to verify` heading, verbatim."""
+    """Bullets under a ticket's `Premises to verify` heading, as a person reads them."""
+    from ticket_model import typed
     items, inside = [], False
-    for line in ticket_text.replace("\r\n", "\n").split("\n"):
+    for line in typed(ticket_text).replace("\r\n", "\n").split("\n"):
         if HEADING_LINE_RE.match(line):
             inside = bool(PREMISES_HEADING_RE.match(line))
             continue
@@ -233,6 +219,7 @@ def premise_items(ticket_text):
 
 def premise_problems(ticket_text, checks):
     """Every premise is checked against the code before planning; a moot ticket stops."""
+    from ticket_model import typed
     wanted = premise_items(ticket_text)
     if not wanted:
         return []
@@ -240,10 +227,11 @@ def premise_problems(ticket_text, checks):
         return ["check every premise to verify against the code before planning"]
     problems, seen = [], set()
     for check in checks:
-        if not isinstance(check, dict) or check.get("text") not in wanted:
+        quoted = typed(str(check.get("text"))) if isinstance(check, dict) else None
+        if quoted not in wanted:
             problems.append("premise check must quote a listed premise verbatim")
             continue
-        seen.add(check["text"])
+        seen.add(quoted)
         if check.get("verdict") not in {"holds", "false", "moot"} or not text(check.get("evidence")):
             problems.append("premise check needs verdict holds|false|moot and evidence")
         elif check["verdict"] == "false" and not text(check.get("correction")):

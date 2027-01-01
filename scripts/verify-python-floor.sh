@@ -53,7 +53,7 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 . ./scripts/lib/assert.sh
 
-# python3, python, or "py -3" — the same value /notion-dev:init records as
+# python3, python, or "py -3" — the same value /notion-dev:setup records as
 # knowledge.python, and the same convention verify-knowledge-py.sh uses, so this
 # harness runs on the Windows leg where `python3` may not resolve.
 PYBIN=${KNOWLEDGE_PY:-python3}

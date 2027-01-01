@@ -31,8 +31,8 @@ assert_present "the Authorization header follows no redirect: \`NoRedirect\`" "$
 assert_present "a full read stays under the output cut: \`TOTAL_LIMIT\`" "$SC" 1 "$L" '^TOTAL_LIMIT = 25000 '
 ST=plugins/notion-dev/commands/status.md
 assert_present "a block read ends before facts_card.py's cap: \`BLOCKS_DEADLINE_SECONDS\`" "$SC" 1 "$L" '^BLOCKS_DEADLINE_SECONDS = 50 '
-IN=plugins/notion-dev/commands/init.md
-assert_present "init.md writes the source's \`review\` with \`--blocks\`" "$IN" 1 "$(total_lines "$IN")" \
+IN=plugins/notion-dev/references/setup-sources.md
+assert_present "setup-sources.md writes the source's \`review\` with \`--blocks\`" "$IN" 1 "$(total_lines "$IN")" \
   'same command with `--blocks` into `review`'
 assert_present "status.md: the Slack source is read with \`--full\`" "$ST" 1 "$(total_lines "$ST")" \
   '^Append `--full` to a `read` command that runs `slack_source[.]py read`'

@@ -18,13 +18,12 @@ import host_capture
 class ReviewRepairTests(unittest.TestCase):
     setUp = boundaries.BoundaryTests.setUp
     config = boundaries.BoundaryTests.config
-    fetch = boundaries.BoundaryTests.fetch
     prepare = boundaries.BoundaryTests.prepare
     result = boundaries.BoundaryTests.result
     resolve = boundaries.BoundaryTests.resolve
     run_git = boundaries.BoundaryTests.run_git
     log = boundaries.BoundaryTests.log
-    capture = boundaries.BoundaryTests.capture
+    refresh = boundaries.BoundaryTests.refresh
     reviewed = boundaries.BoundaryTests.reviewed
 
     @staticmethod
@@ -39,11 +38,8 @@ class ReviewRepairTests(unittest.TestCase):
         self.rt.consume(key, summary=True)
         return key
 
-    def fresh_gate(self, key, fetched):
-        pending = self.rt.refresh_ticket(key)
-        self.clock.seconds += 2
-        self.rt.capture_ticket(self.log(fetched, "fresh"), "fixture-session", "fresh",
-                               worker=key, request=pending["request"])
+    def fresh_gate(self, key):
+        self.refresh(key)
         return self.rt.merge_gate(key, self.repo)
 
     def test_hidden_third_finding_cannot_be_lost_in_clipped_summary(self):
@@ -95,11 +91,10 @@ class ReviewRepairTests(unittest.TestCase):
         self.assertTrue(self.rt.result_view(key)["findings"]["accounted"])
 
     def test_advisory_only_result_passes_all_gates_after_disposition(self):
-        fetched = self.capture()
         value = self.result(); value["code_review"].update(verdict="findings", findings=[self.finding()])
         key = self.published(value)
         account_findings(self.rt, key); self.rt.accept(key); self.resolve(key)
-        self.assertTrue(self.fresh_gate(key, fetched)["passed"])
+        self.assertTrue(self.fresh_gate(key)["passed"])
 
     def test_mandatory_unknown_and_unverified_cannot_be_disposed_away(self):
         key = self.prepare()
@@ -107,24 +102,13 @@ class ReviewRepairTests(unittest.TestCase):
         for kind in ("mandatory", "unknown"):
             value = self.result(); value["code_review"].update(verdict="findings", findings=[self.finding(kind)])
             runtime.validate_result(worker, value)
-            self.assertFalse(runtime.review_pass(worker, value["code_review"]))
+            self.assertFalse(runtime.review_pass(value["code_review"]))
             value["code_review"]["findings"][0]["blocking"] = False
             with self.assertRaisesRegex(runtime.Invalid, "nonblocking"): runtime.validate_result(worker, value)
         value = self.result(); value["code_review"]["verdict"] = "unverified"
-        self.assertFalse(runtime.review_pass(worker, value["code_review"]))
+        self.assertFalse(runtime.review_pass(value["code_review"]))
         value["code_review"]["verdict"] = "findings"
         with self.assertRaisesRegex(runtime.Invalid, "enumerate"): runtime.validate_result(worker, value)
-
-    def test_legacy_prose_findings_remain_unknown_and_nonpassing(self):
-        # A schema-5 run begun on 0.38-0.40 still holds contract-4 workers, whose findings were prose.
-        key = self.prepare(); value = self.result()
-        with self.rt.transaction() as state: state["workers"][key]["contract_version"] = 4
-        value["code_review"] = {"verdict": "findings", "citation": "Three prose-only findings"}
-        self.rt.publish(key, value); self.rt.consume(key, summary=True)
-        self.assertEqual(self.rt.result_view(key)["findings"]["counts"], {"unknown": 1})
-        with self.assertRaises(runtime.Invalid): self.rt.accept(key)
-        account_findings(self.rt, key); self.rt.accept(key); self.resolve(key)
-        self.assertIn("independent code-quality review is not clean", self.rt.merge_gate(key, self.repo)["reasons"])
 
     def test_correction_advisories_use_same_gate_and_stale_dependencies_still_fail(self):
         self.rt.correction_needed(self.repo, "claim correction")
@@ -204,7 +188,7 @@ class ReviewRepairTests(unittest.TestCase):
         self.code.write_text("original\n", encoding="utf-8")
         self.rt.budget_extend(request["request"], path, "fixture-session", "human-approval", self.repo)
         with self.rt.transaction() as state: state["host_session"] = "new-owner"
-        test_runtime.RuntimeTests.recapture(self, "new-owner")
+        test_runtime.RuntimeTests.read_ticket(self, "new-owner")
         with self.assertRaisesRegex(runtime.Invalid, "budget exhausted"):
             self.rt.prepare("completeness", {}, self.repo, previous=key)
 
@@ -228,7 +212,7 @@ class ReviewRepairTests(unittest.TestCase):
         with self.assertRaisesRegex(runtime.Invalid, "latest accepted"):
             self.rt.prepare("completeness", {}, self.repo, previous=key)
 
-    def test_compact_advisory_delta_preserves_accounting_and_legacy_clean_upgrade(self):
+    def test_compact_advisory_delta_preserves_accounting(self):
         value = self.result()
         value["code_review"].update(verdict="findings", findings=[self.finding()])
         key = self.published(value); account_findings(self.rt, key); self.rt.accept(key); self.resolve(key)
@@ -243,21 +227,6 @@ class ReviewRepairTests(unittest.TestCase):
         with self.assertRaisesRegex(runtime.Invalid, "unaccounted"): self.rt.accept(delta)
         account_findings(self.rt, delta); self.rt.accept(delta)
         self.assertEqual(runtime.read_json(self.state)["workers"][delta]["result"]["code_review"], value["code_review"])
-
-    def test_legacy_clean_delta_needs_no_reviewer_just_to_add_empty_field(self):
-        with patch.object(runtime, "RESULT_CONTRACT_VERSION", 4): key = self.prepare()
-        value = self.result(); value["code_review"].pop("findings")
-        self.rt.publish(key, value); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
-        prepared = self.rt.prepare("completeness", {}, self.repo, previous=key)
-        packet = runtime.read_json(prepared["packet"])
-        compact = {"report": "Indirect effects checked", "requirements_complete": True,
-            "delta_review": {**packet["result_contract"]["required"]["delta_review"], "disposition": "sufficient"},
-            "delta_result": {"baseline_sha256": packet["delta_publication"]["baseline_sha256"],
-                "changed_requirements": [], "reused_requirement_ids": [i["id"] for i in self.inventory["items"]],
-                "updated_sections": {}, "reused_sections": ["code_review", "blocking_findings", "claims", "caveats", "triage", "recording"]}}
-        delta = prepared["worker"]; self.rt.attach(delta, "host-delta"); self.rt.publish(delta, compact)
-        self.assertEqual(self.rt.consume(delta)["result"]["code_review"]["findings"], [])
-        self.rt.accept(delta)
 
     def test_approval_partial_conflicting_and_replayed_transcripts_fail(self):
         key = self.exhausted(); request = self.rt.budget_request(key, self.repo, "reason", "scope")
@@ -287,7 +256,7 @@ class ReviewRepairTests(unittest.TestCase):
         cases = [
             ("test_hidden_third_finding_cannot_be_lost_in_clipped_summary", runtime, "findings_accounted", lambda w: True),
             ("test_hidden_third_finding_cannot_be_lost_in_clipped_summary", runtime, "finding_ledger", lambda r: ledger(r)[:2]),
-            ("test_advisory_only_result_passes_all_gates_after_disposition", runtime, "review_pass", lambda w, r: r.get("verdict") == "clean"),
+            ("test_advisory_only_result_passes_all_gates_after_disposition", runtime, "review_pass", lambda r: r.get("verdict") == "clean"),
             ("test_mandatory_unknown_and_unverified_cannot_be_disposed_away", runtime, "validate_findings", lambda r: None),
             ("test_approval_rejects_agent_tool_meta_foreign_stale_and_wrong_phrase", host_capture, "user_approval", lambda *a: {"invented": True}),
             ("test_exhausted_preparation_does_not_rerun_validation", workflow.Runtime, "check_review_budget", lambda *a: None),

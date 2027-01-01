@@ -1,0 +1,1557 @@
+[
+ {
+  "name": "met, others open",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "met",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [
+    {
+     "key": "SHOP-5",
+     "title": "Connection audit",
+     "status_class": "open"
+    },
+    {
+     "key": "SHOP-6",
+     "title": "Stale JSDoc",
+     "status_class": "open"
+    }
+   ],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 2
+   },
+   "recommendation": "close"
+  }
+ },
+ {
+  "name": "a claimed ticket is re-homed too",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "in_progress"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "met",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [
+    {
+     "key": "SHOP-5",
+     "title": "Connection audit",
+     "status_class": "open"
+    },
+    {
+     "key": "SHOP-6",
+     "title": "Stale JSDoc",
+     "status_class": "in_progress"
+    }
+   ],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 2
+   },
+   "recommendation": "close"
+  }
+ },
+ {
+  "name": "open",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "open",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "open",
+     "satisfied": false
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "external open",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n- external: Dana approves the release — open\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "met",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "external",
+     "condition": "Dana approves the release",
+     "state": "open",
+     "satisfied": false
+    }
+   ],
+   "errors": [],
+   "external_open": [
+    "Dana approves the release"
+   ],
+   "epic_status": "open",
+   "rehome": [
+    {
+     "key": "SHOP-5",
+     "title": "Connection audit",
+     "status_class": "open"
+    },
+    {
+     "key": "SHOP-6",
+     "title": "Stale JSDoc",
+     "status_class": "open"
+    }
+   ],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 2
+   },
+   "recommendation": "close"
+  }
+ },
+ {
+  "name": "only external",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- external: Dana approves the release — open\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "undefined",
+   "done_when": [
+    {
+     "kind": "external",
+     "condition": "Dana approves the release",
+     "state": "open",
+     "satisfied": false
+    }
+   ],
+   "errors": [],
+   "external_open": [
+    "Dana approves the release"
+   ],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "no list",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "undefined",
+   "done_when": [],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "a line that does not parse",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- SHOP-3 is done\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "invalid",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [
+    "unparsed Done when item: - SHOP-3 is done"
+   ],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "repair-goal"
+  }
+ },
+ {
+  "name": "a ticket outside the epic",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-9] resolved\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "open",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-9",
+     "required": "resolved",
+     "status": "unknown",
+     "satisfied": false
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "a wrapped line and prose after the list",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded — build\n  or drop\n\nNothing else is needed.\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "met",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [
+    {
+     "key": "SHOP-5",
+     "title": "Connection audit",
+     "status_class": "open"
+    },
+    {
+     "key": "SHOP-6",
+     "title": "Stale JSDoc",
+     "status_class": "open"
+    }
+   ],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 2
+   },
+   "recommendation": "close"
+  }
+ },
+ {
+  "name": "too many follow-ups",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "## Resolution Log\n\n### [SHOP-2] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed** — [SHOP-7] t · https://x.invalid/SHOP-7, [SHOP-8] t · https://x.invalid/SHOP-8\n**Epic status** — open\n\n### [SHOP-7] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed** — [SHOP-9] t · https://x.invalid/SHOP-9, [SHOP-10] t · https://x.invalid/SHOP-10\n**Epic status** — open\n\n### [SHOP-9] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed** — [SHOP-11] t · https://x.invalid/SHOP-11, [SHOP-12] t · https://x.invalid/SHOP-12\n**Epic status** — open\n\n",
+  "result": {
+   "goal": "open",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "open",
+     "satisfied": false
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 3,
+    "filed_goal": 6,
+    "filed_outside": 0,
+    "rate": 2.0,
+    "threshold": 1.0,
+    "rescope": true,
+    "legacy_entries": 3,
+    "generation": {
+     "max": 3,
+     "by_key": {
+      "SHOP-10": 2,
+      "SHOP-11": 3,
+      "SHOP-12": 3,
+      "SHOP-7": 1,
+      "SHOP-8": 1,
+      "SHOP-9": 2
+     }
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "rescope"
+  }
+ },
+ {
+  "name": "follow-ups outside the goal",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "## Resolution Log\n\n### [SHOP-2] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed outside the goal** — [SHOP-7] t · backlog, [SHOP-8] t · backlog\n**Epic status** — open\n\n### [SHOP-3] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed** — [SHOP-9] t · https://x.invalid/SHOP-9\n**Follow-ups filed outside the goal** — [SHOP-10] t · backlog\n**Epic status** — open\n\n### [SHOP-4] resolved — 2026-09-01 10:00 UTC\n**Summary** — work landed.\n**Follow-ups filed outside the goal** — [SHOP-11] t · backlog\n**Epic status** — open\n\n",
+  "result": {
+   "goal": "open",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "open",
+     "satisfied": false
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 3,
+    "filed_goal": 1,
+    "filed_outside": 4,
+    "rate": 0.333,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 1,
+     "by_key": {
+      "SHOP-10": 1,
+      "SHOP-11": 1,
+      "SHOP-7": 1,
+      "SHOP-8": 1,
+      "SHOP-9": 1
+     }
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "the specification changed",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-1] Example epic\"\ndescription: \"Stop the reported failure\"\nstatus: stable\nepic: SHOP-1\n---\n# [SHOP-1] Example epic\nEpic: https://example.invalid/ex-1 · Status: open · Updated: 2026-09-01 after refresh\n\n## Why\nA reported failure.\n\n## Goal\nClose the reported failure and record a build-or-drop verdict.\nDone when:\n- [SHOP-2] resolved\n- [SHOP-3] resolved\n- [SHOP-4] verdict recorded\n\n## Where we stand\nWork started.\n\n## Open threads\n- **Re-scope pending** — spec v3, 2026-09-20. Unblocked by: task-breakdown re-scope.\n\n## Decisions & constraints\n\n## Release obligations\n- [SHOP-2] new status value in the public schema — sign-off: yes — gate: none — released: no\n- [SHOP-5] stored field renamed — sign-off: yes — gate: contract test — released: no\n- commitment: fixed retry for the requesting team — for: next deployment — ticket: [SHOP-2] — released: no\n\n## Next\n1. **[SHOP-5] Connection audit** — first in phase order\n2. [SHOP-6] Stale JSDoc — ready\n",
+  "epic": {
+   "key": "SHOP-1",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-2",
+    "title": "Task SHOP-2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-3",
+    "title": "Task SHOP-3",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-4",
+    "title": "Task SHOP-4",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-5",
+    "title": "Connection audit",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-6",
+    "title": "Stale JSDoc",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "met",
+   "done_when": [
+    {
+     "kind": "ticket",
+     "key": "SHOP-2",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-3",
+     "required": "resolved",
+     "status": "resolved",
+     "satisfied": true
+    },
+    {
+     "kind": "ticket",
+     "key": "SHOP-4",
+     "required": "verdict recorded",
+     "status": "resolved",
+     "satisfied": true
+    }
+   ],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": true,
+    "obligations": [
+     {
+      "key": "SHOP-2",
+      "obligation": "new status value in the public schema",
+      "signoff": true,
+      "gate": "none",
+      "released": false
+     },
+     {
+      "key": "SHOP-5",
+      "obligation": "stored field renamed",
+      "signoff": true,
+      "gate": "contract test",
+      "released": false
+     }
+    ],
+    "commitments": [
+     {
+      "deliverable": "fixed retry for the requesting team",
+      "for": "next deployment",
+      "key": "SHOP-2",
+      "released": false
+     }
+    ],
+    "errors": [],
+    "unreleased": 2,
+    "signoff_pending": 2,
+    "warnings": [
+     "commitment 'fixed retry for the requesting team' (SHOP-2) is merged but unreleased while SHOP-5 add unreleased obligations ahead of it"
+    ]
+   },
+   "rescope_pending": [
+    "spec v3, 2026-09-20. Unblocked by: task-breakdown re-scope."
+   ],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "rescope"
+  }
+ },
+ {
+  "name": "wallet, basic",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-60] Wallet Indexing\"\ndescription: \"Index every wallet once.\"\nstatus: stable\nepic: SHOP-60\ngenerated: { by: notion-dev:epic-doc, at: 2026-09-13T00:00:00Z }\nsources:\n  - { id: epic, resource: \"https://notion.so/SHOP-60\", title: \"[SHOP-60] Wallet Indexing\" }\n---\n# [SHOP-60] Wallet Indexing\nEpic: https://notion.so/SHOP-60 · Status: open · Updated: 2026-09-14 after [SHOP-70]\n\n## Why\nWallets are indexed twice today.\n\n## Goal\nIndex every wallet once.\n\n## Where we stand\nSHOP-70 landed the backfill.\n\n## Open threads\n- **Waiting on customer logs** for v1.4.2 — blocks SHOP-22. Unblocked by: logs attached to SHOP-22.\n\n## Decisions & constraints\n- Cache TTL is 60s.\n\n## Next\n1. **[SHOP-71] Cache metrics** — unblocked; SHOP-70 landed.\n2. [SHOP-73] Alerting — after SHOP-71\nIn progress: [SHOP-72] Backfill v2 — since 2026-09-14\nBlocked: SHOP-22 (see Open threads).\n",
+  "epic": {
+   "key": "SHOP-60",
+   "status_class": "open"
+  },
+  "children": [
+   {
+    "key": "SHOP-22",
+    "title": "Customer replay",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-70",
+    "title": "Backfill",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-71",
+    "title": "Cache metrics",
+    "status_class": "open"
+   },
+   {
+    "key": "SHOP-72",
+    "title": "Backfill v2",
+    "status_class": "in_progress"
+   },
+   {
+    "key": "SHOP-73",
+    "title": "Alerting",
+    "status_class": "open"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "undefined",
+   "done_when": [],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "open",
+   "rehome": [],
+   "release": {
+    "present": false,
+    "obligations": [],
+    "commitments": [],
+    "errors": [],
+    "warnings": []
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ },
+ {
+  "name": "wallet, complete",
+  "brief": "---\ntype: Epic\ntitle: \"[SHOP-60] Wallet Indexing\"\ndescription: \"Index every wallet once.\"\nstatus: stable\nepic: SHOP-60\ngenerated: { by: notion-dev:epic-doc, at: 2026-09-13T00:00:00Z }\nsources:\n  - { id: epic, resource: \"https://notion.so/SHOP-60\", title: \"[SHOP-60] Wallet Indexing\" }\n---\n# [SHOP-60] Wallet Indexing\nEpic: https://notion.so/SHOP-60 · Status: open · Updated: 2026-09-14 after [SHOP-70]\n\n## Why\nWallets are indexed twice today.\n\n## Goal\nIndex every wallet once.\n\n## Where we stand\nSHOP-70 landed the backfill.\n\n## Open threads\n- **Waiting on customer logs** for v1.4.2 — blocks SHOP-22. Unblocked by: logs attached to SHOP-22.\n\n## Decisions & constraints\n- Cache TTL is 60s.\n\n## Next\n1. **[SHOP-71] Cache metrics** — unblocked; SHOP-70 landed.\n2. [SHOP-73] Alerting — after SHOP-71\nIn progress: [SHOP-72] Backfill v2 — since 2026-09-14\nBlocked: SHOP-22 (see Open threads).\n",
+  "epic": {
+   "key": "SHOP-60",
+   "status_class": "resolved"
+  },
+  "children": [
+   {
+    "key": "SHOP-22",
+    "title": "Customer replay",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-70",
+    "title": "Backfill",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-71",
+    "title": "Cache metrics",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-72",
+    "title": "Backfill v2",
+    "status_class": "resolved"
+   },
+   {
+    "key": "SHOP-73",
+    "title": "Alerting",
+    "status_class": "resolved"
+   }
+  ],
+  "log": "",
+  "result": {
+   "goal": "undefined",
+   "done_when": [],
+   "errors": [],
+   "external_open": [],
+   "epic_status": "resolved",
+   "rehome": [],
+   "release": {
+    "present": false,
+    "obligations": [],
+    "commitments": [],
+    "errors": [],
+    "warnings": []
+   },
+   "rescope_pending": [],
+   "followups": {
+    "window": 3,
+    "resolutions": 0,
+    "filed_goal": 0,
+    "filed_outside": 0,
+    "rate": 0.0,
+    "threshold": 1.0,
+    "rescope": false,
+    "legacy_entries": 0,
+    "generation": {
+     "max": 0,
+     "by_key": {}
+    },
+    "children_after_goal": 0
+   },
+   "recommendation": "continue"
+  }
+ }
+]

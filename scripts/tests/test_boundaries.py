@@ -1,6 +1,5 @@
 """Generic host-boundary and compact delta regressions; no live provider writes."""
 import copy
-from datetime import datetime, timezone
 import io
 import json
 import os
@@ -12,15 +11,296 @@ from unittest.mock import patch
 
 import test_handoffs as handoffs
 from test_lean_workflow import runtime, workflow, ROOT
+import fake_github
+import github
 import host_capture
+import ticket_store
 from test_lean_workflow import account_findings
+import test_runtime as support
 from test_runtime import after_begin, typed_fixture  # noqa: F401 -- shared with the modules that borrow these fixtures
+
+
+def followup(**changes):
+    """A filed finding, as a run hands it to its recording."""
+    return {"title": "Bound retry", "type": "improvement", "goal": "Keep failures bounded", "scope": "Worker retry only",
+            "evidence": "The review saw it fail",
+            "verified_facts": [{"fact": "A transient failure is not retried", "citation": "worker.py:42"}],
+            "requirements": [{"text": "Retry a transient failure once", "facts": [1]}],
+            "premises_to_verify": ["The server returns 503 for transient failures"],
+            "hypothesis": ["Wrap the call in the existing retry helper"],
+            "blocks_goal": {"value": "no", "reason": "hardening outside the epic goal"},
+            "acceptance": ["test_transient_retry passes"], **changes}
+
+
+class TicketTests(unittest.TestCase):
+    """A run reads its ticket from GitHub, and looks at it once more before the merge."""
+    setUp = handoffs.HandoffTests.setUp
+    run_git = handoffs.HandoffTests.run_git
+    prepare = handoffs.HandoffTests.prepare
+    result = handoffs.HandoffTests.result
+    resolve = handoffs.HandoffTests.resolve
+    reviewed = handoffs.HandoffTests.reviewed
+    read_ticket = support.RuntimeTests.read_ticket
+    refresh = support.RuntimeTests.refresh
+
+    def bound(self):
+        return runtime.read_json(self.state)['ticket_source']
+
+    def edit(self, text, accept=False):
+        self.board.change(body=self.board.issue()['body'] + text)
+        if accept: self.board.accept()
+
+    def owner_accepts(self, seen):
+        with self.board.online():
+            return ticket_store.Store(self.board.config.parent).accept('TEST-1', seen=seen)
+
+    def test_ticket_file_is_title_and_requirements(self):
+        body = '## Requirements\r\n\r\nA cart → שלום  \r\n\r\n## Notes\r\n<!-- keep -->\r\n<!-- notion-dev:create abc -->'
+        self.board.change(title='[TEST-1] The "cart"', body=body)
+        self.board.accept()
+        found = self.read_ticket()
+        self.assertEqual(Path(found['source']).read_bytes().decode('utf-8'),
+                         '# The "cart"\n\n## Requirements\n\nA cart → שלום  \n\n## Notes\n<!-- keep -->\n')
+        self.assertEqual((found['key'], found['source_sha256']), ('TEST-1', runtime.digest(found['source'])))
+        self.assertEqual((self.bound()['number'], self.bound()['session']), (self.board.number, 'fixture-session'))
+
+    def test_a_ticked_box_keeps_the_source_and_its_inventory(self):
+        self.board.change(body='## Acceptance criteria\n\n- [ ] It adds')
+        self.board.accept()
+        before = self.read_ticket()
+        self.board.change(body='## Acceptance criteria\r\n\r\n- [x] It adds')
+        self.assertEqual(self.read_ticket()['source_sha256'], before['source_sha256'])
+        self.assertIn('- [ ] It adds', Path(before['source']).read_text(encoding='utf-8'))
+        Path(before['source']).write_text('damaged', encoding='utf-8')
+        self.read_ticket()
+        self.assertIn('It adds', Path(before['source']).read_text(encoding='utf-8'))
+
+    def test_changed_text_is_bound_only_after_the_owner_accepted_it(self):
+        before, state = self.bound(), self.state.read_bytes()
+        self.edit('\n- Works offline')
+        asked = self.read_ticket()
+        self.assertFalse(asked['passed'])
+        self.assertIn('changed since the owner accepted it', asked['reasons'][0])
+        self.assertIn('\n+- Works offline', asked['changes'])
+        self.assertNotIn('text', asked)
+        self.assertEqual(self.read_ticket(), asked)     # asking again changes nothing
+        self.assertEqual(self.state.read_bytes(), state)
+        self.assertEqual(runtime.digest(before['source']), before['source_sha256'])
+        self.edit('\n- And in Greek')      # not what the owner saw
+        with self.assertRaisesRegex(ticket_store.Refused, 'changed since you saw it'): self.owner_accepts(asked['seen'])
+        again = self.read_ticket()
+        self.assertFalse(again['passed'])
+        self.assertIn('\n+- And in Greek', again['changes'])
+        self.owner_accepts(again['seen'])
+        found = self.read_ticket()
+        self.assertIn('And in Greek', Path(found['source']).read_text(encoding='utf-8'))
+        self.assertEqual((self.bound()['text_sha'], self.bound()['source_sha256']), (again['seen'], found['source_sha256']))
+
+    def test_a_withdrawn_acceptance_binds_nothing(self):
+        before = self.bound()
+        with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
+        asked = self.read_ticket()
+        self.assertEqual((asked['passed'], asked['seen']), (False, before['text_sha']))
+        self.assertIn('taken back', asked['reasons'][0])
+        self.assertIn('Generic requirement', asked['text'])
+        self.assertNotIn('changes', asked)
+        self.assertEqual(self.bound(), before)
+
+    CLOSED = (('dropped', 'not_planned', []), ('merged', 'completed', []), ('delivered', 'completed', ['delivered']))
+
+    def test_a_ticket_on_hold_or_closed_is_not_bound(self):
+        state, body = self.state.read_bytes(), self.board.issue()['body']
+        held = body + '\n\n## On hold\n\nLegal\nlooks at it'
+        cases = [(dict(labels=['on hold']), 'TEST-1 is on hold'), (dict(labels=['on hold'], body=held), 'TEST-1 is on hold: Legal looks at it'),
+                 (dict(body=held), 'TEST-1 is on hold: Legal looks at it')]     # typed by hand
+        cases += [(dict(state='closed', reason=reason, labels=labels), 'TEST-1 is closed (%s)' % stage)
+                  for stage, reason, labels in self.CLOSED]
+        for change, reason in cases:
+            for text in ('', '\n\nNew text.'):      # accepting would not help, so it is not suggested
+                with self.subTest(change=change, text=text):
+                    self.board.change(**{'state': 'open', 'reason': None, 'labels': [], **change, 'body': text + change.get('body', body)})
+                    found = self.read_ticket()
+                    self.assertEqual((found['passed'], found['reasons']), (False, [reason]))
+                    self.assertNotIn('seen', found)
+                    self.assertNotIn('tickets accept', json.dumps(found))
+                    self.assertEqual('tickets resume' in found['instruction'], 'on hold' in reason)
+                    self.assertEqual(self.state.read_bytes(), state)
+
+    def test_only_a_recording_session_binds_a_ticket_nobody_may_work_on(self):
+        for stage, reason, labels in self.CLOSED:
+            for recording in (False, True):
+                with self.subTest(stage=stage, recording=recording):
+                    with self.rt.transaction() as state: state['record_recovery'] = recording
+                    self.board.change(state='closed', reason=reason, labels=labels)
+                    self.assertEqual(self.read_ticket().get('stage'), stage if recording else None)
+        self.edit('\n\nA note after the merge.')      # nobody can accept a closed ticket, and nothing is built from it
+        self.assertEqual(self.read_ticket()['stage'], 'delivered')
+        self.board.change(state='open', reason=None, labels=['on hold'])
+        self.assertEqual(self.read_ticket()['stage'], 'to-decide')
+
+    def test_nothing_is_built_from_a_ticket_that_was_read_to_record(self):
+        self.board.change(labels=['on hold'])
+        with self.rt.transaction() as state: state['record_recovery'] = True
+        self.read_ticket()
+        self.assertTrue(self.rt.ready()['passed'])
+        with self.rt.transaction() as state: state['record_recovery'] = False
+        self.assertIn('read only to record', self.rt.ready()['reasons'][0])
+        self.board.change(labels=[]); self.read_ticket()
+        self.assertTrue(self.rt.ready()['passed'])
+
+    def test_text_that_was_read_to_record_is_not_compared_with(self):
+        with self.rt.transaction() as state: state['record_recovery'] = True
+        self.edit('\n\nNew text.'); self.read_ticket()
+        with self.rt.transaction() as state: state['record_recovery'] = False
+        self.assertIn('New text.', self.read_ticket()['text'])      # nobody accepted it, so all of it is shown
+
+    def overlapping(self, key, first, second):
+        """Two looks at once: `first` begins, `second` begins and ends, then `first` ends."""
+        looks, results = [first, second], []
+
+        def stops(binding):
+            reasons = looks.pop(0)
+            if looks:
+                self.clock.seconds += self.step
+                results.append(self.rt.refresh(key))
+            return reasons, False
+        with patch.object(runtime, 'ticket_stops', stops): results.append(self.rt.refresh(key))
+        return results[::-1]
+
+    def test_the_later_of_two_looks_at_once_counts(self):
+        key = self.reviewed(); self.resolve(key)
+        gate = lambda: self.rt.merge_gate(key, self.repo)['passed']
+        for step, first, second, passes in ((0.0001, [], ['held'], False), (0.0001, ['held'], [], True),
+                                            (0, [], ['held'], False), (0, ['held'], [], False)):
+            with self.subTest(step=step, first=first):
+                self.step = step
+                self.clock.seconds += 1
+                slow, _ = self.overlapping(key, first, second)
+                self.assertEqual((slow['passed'], gate()), (passes, passes))
+        # One look after the other: the last one counts, also after a restart set the monotonic clock back.
+        for reasons in (['held'], []):
+            self.clock.seconds -= 50
+            with patch.object(runtime, 'ticket_stops', lambda binding: (reasons, False)):
+                self.assertEqual(self.rt.refresh(key)['passed'], not reasons)
+            self.assertEqual(runtime.read_json(self.state)['ticket_refresh']['reasons'], reasons)
+
+    def test_refresh_says_what_to_do_about_the_reason(self):
+        key = self.reviewed()
+        self.board.change(labels=['on hold'])
+        self.assertNotIn('inventory', self.refresh(key)['action'])
+        self.edit('\n\nNew text.')
+        self.assertIn('inventory', self.refresh(key)['action'])
+
+    def test_review_inputs_refuse_an_older_run_before_anything_else(self):
+        import review_inputs
+        value = runtime.read_json(self.state); value['schema'] = 5
+        runtime.atomic_json(self.state, value)
+        with patch.object(review_inputs, 'github') as asked, self.assertRaisesRegex(ValueError, 'finish this run with notion-dev 4.x'):
+            review_inputs.prepare(self.state, self.repo, 'example/project#7')
+        asked.assert_not_called()
+        self.assertFalse((self.state.parent / 'review-inputs').exists())
+
+    def test_a_ticket_nobody_accepted_shows_its_whole_text(self):
+        with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
+        self.board.comment('Accepted, go ahead!', user='lee')
+        with self.rt.transaction() as state: del state['ticket_source']
+        asked = self.read_ticket()
+        self.assertFalse(asked['passed'])
+        self.assertIn('never accepted', asked['reasons'][0])
+        self.assertIn(self.board.issue()['body'].strip(), asked['text'])
+        self.assertNotIn('ticket_source', runtime.read_json(self.state))
+
+    def test_ticket_refuses_a_foreign_session_a_missing_one_and_an_epic(self):
+        with self.assertRaisesRegex(runtime.Invalid, 'foreign host session'): self.read_ticket('other')
+        with self.assertRaisesRegex(runtime.Invalid, 'NOTION_DEV_SESSION_ID'): self.read_ticket('')
+        self.board.change(labels=['epic'])
+        self.assertIn('is an epic', self.read_ticket()['reasons'][0])
+
+    def test_unavailable_github_leaves_the_state_as_it_is(self):
+        key = self.reviewed(); self.resolve(key)
+        self.assertTrue(self.refresh(key)['passed'])
+        before, source = self.state.read_bytes(), Path(self.bound()['source']).read_bytes()
+        for read in (self.read_ticket, lambda: self.refresh(key)):
+            self.board.world.fail_next = 3
+            with self.assertRaisesRegex(github.Unavailable, 'could not reach GitHub'): read()
+            self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(Path(self.bound()['source']).read_bytes(), source)
+
+    def test_refresh_is_one_read_and_needs_the_final_accepted_review(self):
+        key = self.prepare()
+        with self.assertRaisesRegex(runtime.Invalid, 'accepted independent review'): self.refresh(key)
+        self.rt.publish(key, self.result()); self.rt.consume(key); self.rt.accept(key); self.resolve(key)
+        self.board.world.calls = []
+        self.assertTrue(self.refresh(key)['passed'])
+        self.assertEqual(len(self.board.world.calls), 2)        # the ticket and its claim
+        self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
+        later = self.reviewed(); self.resolve(later)
+        self.assertIn('final review (refresh)', ' '.join(self.rt.merge_gate(later, self.repo)['reasons']))
+        with self.assertRaisesRegex(runtime.Invalid, 'final independent review'): self.refresh(key)
+        self.assertTrue(self.refresh(later)['passed'])
+        self.assertTrue(self.rt.merge_gate(later, self.repo)['passed'])
+
+    def test_refresh_reads_every_comment_before_it_misses_an_acceptance(self):
+        key = self.reviewed()
+        with self.board.world.edit() as state: state['issues'][str(self.board.number)]['comments'] = []
+        self.board.world.page_size = 2
+        for _ in range(4): self.board.comment('Busy.', user='lee')
+        self.board.accept()
+        self.board.world.calls = []
+        self.assertTrue(self.refresh(key)['passed'])
+        self.assertEqual(len(self.board.world.calls), 4)
+
+    def test_what_stops_the_merge_while_the_text_stays(self):
+        key = self.reviewed(); self.resolve(key)
+        issue = self.board.issue()
+        same = {name: issue[name] for name in ('body', 'state', 'reason', 'comments', 'labels')}
+        cases = (({'comments': []}, 'no longer accepted'), ({'state': 'closed', 'reason': 'not_planned'}, 'is closed (dropped)'),
+                 ({'state': 'closed', 'reason': 'completed'}, 'is closed (merged)'),
+                 ({'labels': ['in progress', 'on hold']}, 'is on hold'),
+                 ({'labels': ['on hold'], 'body': issue['body'] + '\n\n## On hold\n\nLegal\nlooks at it'}, 'is on hold: Legal looks at it'),
+                 ({'title': '[TEST-1]  '}, 'changed since'))
+        for change, reason in cases:
+            with self.subTest(change=change):
+                self.board.change(**{**same, 'title': issue['title'], **change})
+                found = self.refresh(key)
+                self.assertFalse(found['passed'])
+                self.assertIn(reason, found['reasons'][0])
+                self.assertIn(found['reasons'][0], self.rt.merge_gate(key, self.repo)['reasons'])
+        self.board.change(**same, title=issue['title'])
+        self.assertTrue(self.refresh(key)['passed'])
+        self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
+        with self.board.world.edit() as state: del state['issues'][str(self.board.number)]
+        self.assertFalse(self.refresh(key)['passed'])
+        self.assertFalse(self.rt.merge_gate(key, self.repo)['passed'])
+
+    def test_a_claim_that_was_taken_over_stops_the_merge(self):
+        key = self.reviewed(); self.resolve(key)
+        checkout = self.board.config.parents[1]
+        def claimed(run, me=None, **more):
+            with self.board.online():
+                store = ticket_store.Store(checkout)
+                store.me = dict(store.me, **me or {})
+                store.claim('TEST-1', run, **more)
+        with self.board.world.edit() as state:      # the ref of another ticket whose key begins the same
+            fake = json.dumps({'machine': 'laptop', 'checkout': '/x', 'run': 'r', 'at': '2026-12-31T00:00:00Z'})
+            sha = fake_github.sha_of([fake]); state['commits'][sha] = {'message': fake, 'tree': fake_github.EMPTY_TREE, 'parents': []}
+            state['refs']['refs/notion-dev/claims/TEST-12'] = sha
+        self.assertTrue(self.refresh(key)['passed'])        # nobody holds it
+        claimed('r1')
+        self.assertTrue(self.refresh(key)['passed'])        # this checkout does
+        for me, place in (({'machine': 'laptop', 'checkout': '/x'}, 'on laptop'), ({'checkout': '/other'}, 'in /other')):
+            with self.subTest(place=place):
+                claimed('r9', me, take_over=True)
+                found = self.refresh(key)
+                self.assertFalse(found['passed'])
+                self.assertIn('TEST-1 is in progress', found['reasons'][0])
+                self.assertIn(place, found['reasons'][0])
+                self.assertIn(found['reasons'][0], self.rt.merge_gate(key, self.repo)['reasons'])
 
 
 class BoundaryTests(unittest.TestCase):
     setUp = handoffs.HandoffTests.setUp
     config = handoffs.HandoffTests.config
-    fetch = handoffs.HandoffTests.fetch
     reviewed = handoffs.HandoffTests.reviewed
     result = handoffs.HandoffTests.result
     run_git = handoffs.HandoffTests.run_git
@@ -29,54 +309,36 @@ class BoundaryTests(unittest.TestCase):
     resolve = handoffs.HandoffTests.resolve
     log = handoffs.HandoffTests.log
     fresh = handoffs.HandoffTests.fresh
+    refresh = handoffs.HandoffTests.refresh
+    read_ticket = support.RuntimeTests.read_ticket
     plan = handoffs.HandoffTests.plan
 
-    def capture(self):
-        self.config()
-        fetched = runtime.read_json(self.fetch())
-        transcript = self.log(fetched)
-        result = self.rt.capture_ticket(transcript, 'fixture-session', 'actual-1', self.repo / '.claude/notion-dev.config.json')
-        self.source = Path(result['source'])
-        self.inventory['source_sha256'] = result['source_sha256']
-        self.rt.requirements(self.source, self.inventory)
-        return fetched
-
-    def test_capture_preserves_raw_unicode_escaped_properties_and_source(self):
-        self.config()
-        fetched = runtime.read_json(self.fetch())
-        fetched['title'] = 'Quoted "name" → café [brackets]'
-        fetched['unknown_property'] = {'value': '\\path\\quote"'}
-        log = self.log(fetched, tail=b'{"partial":')
-        value = self.rt.capture_ticket(log, 'fixture-session', 'actual-1', self.repo / '.claude/notion-dev.config.json')
-        state = runtime.read_json(self.state)
-        self.assertEqual(runtime.read_json(state['ticket_source']['response']), fetched)
-        self.assertIn(fetched['title'], Path(value['source']).read_text(encoding='utf-8'))
-        with self.assertRaisesRegex(runtime.Invalid, 'capture-ticket'):
-            self.rt.ticket_source(self.fetch('copied.json'), self.repo / '.claude/notion-dev.config.json')
-
-    def test_capture_rejects_foreign_failed_missing_and_wrong_tool(self):
-        response = runtime.read_json(self.fetch())
-        for changes in ({'session': 'foreign'}, {'error': True}, {'name': 'mcp__notion__notion-query-data-sources'}):
+    def test_an_exchange_rejects_a_foreign_a_failed_and_an_invented_call(self):
+        for changes in ({'session': 'foreign'}, {'error': True}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                host_capture.notion_fetch(self.log(response, **changes), 'fixture-session', 'actual-1')
+                host_capture.exchange(self.log({'ok': True}, **changes), 'fixture-session', 'actual-1')
         with self.assertRaisesRegex(ValueError, 'completed tool exchange'):
-            host_capture.notion_fetch(self.log(response), 'fixture-session', 'invented-call')
-        with self.assertRaises(ValueError):
-            host_capture.notion_fetch(self.log(response, offset=1), 'fixture-session', 'actual-1', before=self.clock.stamp()['wall'])
+            host_capture.exchange(self.log({'ok': True}), 'fixture-session', 'invented-call')
+
+    def test_latest_call_takes_the_exact_arguments_and_never_an_older_one_over_a_partial_tail(self):
+        select = lambda log: host_capture.latest_call(log, 'fixture-session', 'Skill', {'skill': 'fixture'})
+        old = self.log({'ok': True}, 'old'); latest = self.log({'ok': True}, 'latest')
+        other = self.log({'ok': True}, 'other', args={'skill': 'another'})
+        old.write_bytes(old.read_bytes() + latest.read_bytes() + other.read_bytes())
+        self.assertEqual(select(old), 'latest')
+        old.write_bytes(old.read_bytes() + latest.read_bytes().splitlines()[0])
+        with self.assertRaisesRegex(ValueError, 'incomplete'): select(old)
 
     def test_host_request_mirror_rows_are_not_exchange_records(self):
         # Claude Code 2.1.306+ also writes each API request's blocks as `api-request-blob`
         # rows: no timestamp or uuid, and the result's copy lands before its user row.
-        self.config(); fetched = runtime.read_json(self.fetch())
-        path = self.log(fetched); call, result = (json.loads(r) for r in path.read_bytes().splitlines())
+        path = self.log({'ok': True}); call, result = (json.loads(r) for r in path.read_bytes().splitlines())
         mirror = lambda row: {'type': 'api-request-blob', 'sessionId': row['sessionId'], 'hash': '0' * 64,
                               'message': copy.deepcopy(row['message'])}
         stale = mirror(result); stale['message']['content'][0]['content'] = 'request copy, not the record'
         write = lambda rows: path.write_bytes(b''.join((json.dumps(r) + '\n').encode() for r in rows))
         write([call, mirror(call), stale, result])
-        value = self.rt.capture_ticket(path, 'fixture-session', 'actual-1', self.repo / '.claude/notion-dev.config.json')
-        self.assertEqual(runtime.read_json(runtime.read_json(self.state)['ticket_source']['response']), fetched)
-        self.assertTrue(Path(value['source']).is_file())
+        self.assertEqual(host_capture.exchange(path, 'fixture-session', 'actual-1')['result']['line'], 4)
         write([mirror(call), mirror(result)])
         with self.assertRaisesRegex(ValueError, 'completed tool exchange'): host_capture.exchange(path, 'fixture-session', 'actual-1')
         result['type'] = 'assistant'
@@ -84,58 +346,13 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'record role'): host_capture.exchange(path, 'fixture-session', 'actual-1')
 
     def test_conflicting_or_partial_result_never_becomes_a_receipt(self):
-        path = self.log(runtime.read_json(self.fetch()))
+        path = self.log({'ok': True})
         rows = path.read_bytes().splitlines(keepends=True)
         path.write_bytes(rows[0] + rows[1][:-1])
         with self.assertRaises(ValueError): host_capture.exchange(path, 'fixture-session', 'actual-1')
         conflict = json.loads(rows[1]); conflict['message']['content'][0]['content'] = 'different'
         path.write_bytes(b''.join(rows) + (json.dumps(conflict) + '\n').encode())
         with self.assertRaisesRegex(ValueError, 'conflicting'): host_capture.exchange(path, 'fixture-session', 'actual-1')
-
-    def test_automatic_capture_selects_exact_page_without_model_visible_call_id(self):
-        self.config(); fetched = runtime.read_json(self.fetch())
-        old = self.log(fetched, 'old'); latest = self.log(fetched, 'latest')
-        other = self.log(fetched, 'other', args={'id': 'b' * 32})
-        old.write_bytes(old.read_bytes() + latest.read_bytes() + other.read_bytes())
-        result = self.rt.capture_ticket(old, 'fixture-session', config=self.repo / '.claude/notion-dev.config.json', page='a' * 32)
-        state = runtime.read_json(self.state)
-        binding = state['host_captures'][state['ticket_source']['response']]
-        self.assertEqual(binding['call_id'], 'latest')
-        self.assertTrue(Path(result['source']).is_file())
-        with self.assertRaisesRegex(ValueError, 'UUID'): host_capture.latest_call(old, 'fixture-session', 'mcp__notion__notion-fetch', page='a')
-
-    def test_automatic_capture_does_not_fall_back_from_incomplete_or_failed_latest(self):
-        fetched = runtime.read_json(self.fetch()); old = self.log(fetched, 'old'); complete = old.read_bytes()
-        failed = self.log(fetched, 'latest', error=True).read_bytes()
-        for tail in (failed.splitlines(keepends=True)[0], failed, failed.splitlines()[0]):
-            old.write_bytes(complete + tail)
-            with self.assertRaises(ValueError): host_capture.notion_fetch(old, 'fixture-session', page='a' * 32)
-
-    def test_new_refresh_requires_actual_call_after_challenge(self):
-        fetched = self.capture(); key = self.reviewed(); self.resolve(key)
-        self.assertFalse(self.rt.merge_gate(key, self.repo)['passed'])
-        pending = self.rt.refresh_ticket(key)
-        with self.assertRaisesRegex(ValueError, 'window'):
-            self.rt.capture_ticket(self.log(fetched, 'old'), 'fixture-session', 'old', worker=key, request=pending['request'])
-        self.clock.seconds += 2
-        result = self.rt.capture_ticket(self.log(fetched, 'fresh'), 'fixture-session', 'fresh', worker=key, request=pending['request'])
-        self.assertTrue(result['passed'])
-        self.assertTrue(self.rt.merge_gate(key, self.repo)['passed'])
-        pending = self.rt.refresh_ticket(key); self.clock.seconds += 2
-        changed = {**fetched, 'text': fetched['text'].replace('</content>', '\n## Implementation\nHuman prerequisite: offline mode.\n</content>')}
-        self.assertFalse(self.rt.capture_ticket(self.log(changed, 'changed'), 'fixture-session', 'changed', worker=key, request=pending['request'])['passed'])
-        self.assertFalse(self.rt.merge_gate(key, self.repo)['passed'])
-
-    def test_refresh_rejects_wrong_page_and_changed_capture_bytes(self):
-        fetched = self.capture(); key = self.reviewed(); pending = self.rt.refresh_ticket(key)
-        self.clock.seconds += 2
-        wrong = runtime.read_json(self.fetch('wrong.json', page='b' * 32))
-        with self.assertRaisesRegex(runtime.Invalid, 'foreign'):
-            self.rt.capture_ticket(self.log(wrong, 'wrong', args={'id': 'b' * 32}), 'fixture-session', 'wrong', worker=key, request=pending['request'])
-        capture = Path(runtime.read_json(self.state)['ticket_source']['response'])
-        runtime.atomic_json(capture, {**fetched, 'title': 'changed'})
-        with self.assertRaisesRegex(runtime.Invalid, 'capture-ticket'):
-            self.rt.ticket_source(capture, self.repo / '.claude/notion-dev.config.json')
 
     def delta(self):
         key = self.reviewed(); self.resolve(key)
@@ -220,40 +437,37 @@ class BoundaryTests(unittest.TestCase):
     def test_authorized_resume_changes_host_without_resetting_journal(self):
         self.config()
         pending = workflow.preflight(self.repo, 'new-host', True)
-        with self.rt.transaction() as state:
-            state['ticket_refresh'] = {'old': True}; state['ticket_refresh_request'] = {'old': True}
+        with self.rt.transaction() as state: state['ticket_refresh'] = {'old': True}
         before = runtime.read_json(self.state)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         after = runtime.read_json(self.state)
         self.assertEqual(after['host_session'], 'new-host')
         self.assertEqual(after['workers'], before['workers'])
         self.assertEqual(after['record_journal'], before['record_journal'])
-        self.assertNotIn('ticket_refresh', after); self.assertNotIn('ticket_refresh_request', after)
+        self.assertNotIn('ticket_refresh', after)
 
     def test_merged_recovery_without_review_keeps_unknown_visible(self):
         self.config(); facts = self.facts()
         with self.assertRaisesRegex(workflow.Invalid, 'final accepted'): workflow.record_plan(self.state, facts)
         pending = workflow.preflight(self.repo, 'fixture-session', True)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         workflow.record_plan(self.state, facts)
         self.assertEqual(workflow.record_view(self.state, 'review')['data']['status'], 'unknown')
         self.assertIn('Unknown:', workflow.record_view(self.state, 'release_obligations')['data'][0])
 
-    def test_takeover_makes_previous_session_capture_not_ready(self):
-        self.capture()
+    def test_takeover_makes_the_previous_sessions_ticket_not_ready(self):
         self.assertTrue(self.rt.ready()['passed'])
         with self.rt.transaction() as state: state['host_session'] = 'new-host'
         self.assertIn('ticket source predates this host session', self.rt.ready()['reasons'][0])
 
-    def test_takeover_cannot_record_from_previous_session_capture(self):
-        self.capture(); facts = self.facts()
+    def test_takeover_cannot_record_from_the_previous_sessions_ticket(self):
+        self.config(); facts = self.facts()
         pending = workflow.preflight(self.repo, 'new-host', True)
-        workflow.resume_pr(self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
+        handoffs.lean.resume_run(self, self.repo, pending['marker'], 'TEST-1', self.state, self.root / 'removed', 'ticket/TEST-1', True)
         with self.assertRaisesRegex(workflow.Invalid, 'predates this host session'):
             workflow.record_plan(self.state, facts)
-        fetched = runtime.read_json(self.fetch())
-        self.rt.capture_ticket(self.log(fetched, 'recaptured', session='new-host'), 'new-host', 'recaptured',
-                               self.repo / '.claude/notion-dev.config.json')
+        with self.assertRaisesRegex(runtime.Invalid, 'foreign host session'): self.read_ticket()
+        self.read_ticket('new-host')
         workflow.record_plan(self.state, facts)
 
     def test_schema_five_claim_and_takeover_preserve_host_ownership(self):
@@ -281,24 +495,27 @@ class BoundaryTests(unittest.TestCase):
 
     def epic_plan(self, lane, **extra):
         key = self.reviewed(); path = self.facts()
-        runtime.atomic_json(path, {**runtime.read_json(path), 'epic': 'epic-page', **extra})
+        runtime.atomic_json(path, {**runtime.read_json(path), 'epic': 'TEST-40', 'project_root': str(self.repo), **extra})
         with self.rt.transaction() as data:
             data['lane'] = lane
         return {p['kind']: p for p in workflow.record_plan(self.state, path, key)['operations']}
 
-    def test_internal_lane_epic_record_needs_no_write_and_keeps_the_brief(self):
-        plan = self.epic_plan('internal')
-        epic = plan['epic-record']
+    def test_a_ticket_with_an_epic_is_recorded_there_on_both_lanes(self):
+        """An internal one can be the last ticket of the epic, and this entry is what closes it."""
+        for lane in ('internal', 'product'):
+            with self.subTest(lane=lane):
+                plan = self.epic_plan(lane)
+                self.assertTrue(plan['epic-record']['requires_children'])
+                self.assertEqual(plan['epic-brief']['target'], 'TEST-40')
+            self.doCleanups(); self.setUp()
+
+    def test_without_an_epic_there_is_nothing_to_write_but_follow_ups(self):
+        epic = self.epic_plan('internal', epic=None)['epic-record']
         self.assertFalse(epic['requires_children'])
-        self.assertEqual(plan['epic-brief']['target'], 'epic-page')
         workflow.record_input(self.state, epic['operation'], begin=True)
-        workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic-page entry (internal lane)')
-
-    def test_product_lane_epic_record_still_plans_its_writes(self):
-        self.assertTrue(self.epic_plan('product')['epic-record']['requires_children'])
-
-    def test_internal_lane_followups_still_plan_their_writes(self):
-        self.assertTrue(self.epic_plan('internal', followups=[{'title': 'x'}])['epic-record']['requires_children'])
+        workflow.record_outcome(self.state, epic['operation'], 'confirmed', 'no epic')
+        self.doCleanups(); self.setUp()
+        self.assertTrue(self.epic_plan('internal', epic=None, followups=[followup()])['epic-record']['requires_children'])
 
     def child(self, parent, data):
         manifest = self.root / 'writes.json'
@@ -441,12 +658,10 @@ class BoundaryTests(unittest.TestCase):
         proc = subprocess.run([runtime.bash_exe(), '-c', '. "$1"; printf "%s" "$NOTION_DEV_TRANSCRIPT"', 'fixture', str(target)], capture_output=True, check=True)
         self.assertEqual(proc.stdout.decode('utf-8'), path)
 
-    def test_session_hook_and_capture_cli_preserve_native_paths_and_utf8(self):
-        self.config()
-        fetched = runtime.read_json(self.fetch()); fetched['title'] = 'Quoted café → value'
-        original = self.log(fetched)
+    def test_session_hook_and_ticket_cli_preserve_native_paths_and_utf8(self):
+        self.board.change(title='[TEST-1] Quoted "café" → value $(touch never)')
+        self.board.accept()
         transcript = self.root / "parent's café log.jsonl"
-        original.rename(transcript)
         target = self.root / 'host env'
         env = {**os.environ, 'CLAUDE_ENV_FILE': str(target), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
         subprocess.run([runtime.bash_exe(), str(ROOT / 'plugins/notion-dev/hooks/session-env.sh')],
@@ -456,12 +671,28 @@ class BoundaryTests(unittest.TestCase):
             'fixture', str(target)], capture_output=True, check=True)
         session, path = proc.stdout.decode('utf-8').split('\n', 1)
         self.assertEqual(session, 'fixture-session'); self.assertEqual(path, str(transcript))
-        env.update(NOTION_DEV_TRANSCRIPT=path, NOTION_DEV_SESSION_ID=session)
-        proc = subprocess.run([sys.executable, str(ROOT / 'plugins/notion-dev/scripts/runtime.py'), '--state', str(self.state),
-            'capture-ticket', '--page', 'a' * 32, '--config', str(self.repo / '.claude/notion-dev.config.json')],
-            encoding='utf-8', capture_output=True, check=True, env=env)
+        env.update(NOTION_DEV_TRANSCRIPT=path, NOTION_DEV_SESSION_ID=session, **self.board.world.env())
+        self.board.world.calls = []
+        command = [sys.executable, str(ROOT / 'plugins/notion-dev/scripts/runtime.py'), '--state', str(self.state),
+                   'ticket', '--config', str(self.board.config)]
+        proc = subprocess.run(command, encoding='utf-8', capture_output=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
         result = json.loads(proc.stdout)
-        self.assertIn(fetched['title'], Path(result['source']).read_text(encoding='utf-8'))
+        self.assertEqual(Path(result['source']).read_bytes(),
+                         ('# Quoted "café" → value $(touch never)\n\n' + self.board.issue()['body'].strip('\n') + '\n').encode('utf-8'))
+        self.assertNotIn('café', json.dumps(self.board.world.calls, ensure_ascii=False))
+        # GitHub away: the exit code of the tickets command, and nothing written.
+        before = self.state.read_bytes()
+        self.board.world.signed_out = True
+        proc = subprocess.run(command, encoding='utf-8', capture_output=True, env=env)
+        self.assertEqual((proc.returncode, proc.stdout), (2, ''))
+        self.assertIn('gh auth login', proc.stderr)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.board.world.signed_out = False
+        self.board.change(title='[TEST-2] Another')
+        proc = subprocess.run(command, encoding='utf-8', capture_output=True, env=env)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn('There is no ticket TEST-1', json.loads(proc.stdout)['reasons'][0])
 
     def test_version_four_report_does_not_repeat_structured_audits(self):
         key = self.prepare(); result = self.result()

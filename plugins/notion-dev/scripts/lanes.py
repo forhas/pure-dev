@@ -1,6 +1,6 @@
 """Lane classification: product (full process) or internal (tooling/CI/docs/ops; light process).
 
-Deterministic. `internal` iff the ticket's type is the configured Internal label AND no changed
+Deterministic. `internal` iff the ticket's type is `internal` AND no changed
 path matches `lanes.highRiskPaths`; everything else is `product`. A caller-supplied lane can
 only move toward safety: an override to `internal` never survives a high-risk path, and never
 makes a non-internal ticket internal.
@@ -9,8 +9,6 @@ import json
 from pathlib import Path
 import re
 import subprocess
-
-DEFAULT_INTERNAL_LABEL = "Internal"
 
 
 def norm(path):
@@ -39,21 +37,16 @@ def risky(config, paths):
     return [p for p in map(norm, paths) if any(g.match(p.casefold()) for g in globs)]
 
 
-def internal_label(config):
-    return ((config.get("ticketSystem") or {}).get("typeMap") or {}).get("internal", DEFAULT_INTERNAL_LABEL)
-
-
 def classify(config, ticket_type, paths=(), override=None):
-    label = internal_label(config)
     hits = risky(config, paths)
-    typed = str(ticket_type or "").strip().casefold() in (label.casefold(), "internal")
+    typed = str(ticket_type or "").strip().casefold() == "internal"
     if hits:
         return {"lane": "product", "reason": "high-risk path touched: " + hits[0]}
     if override == "product":
         return {"lane": "product", "reason": "lane override to product"}
     if typed:
-        return {"lane": "internal", "reason": "ticket type is " + label + ", no high-risk path"}
-    return {"lane": "product", "reason": "ticket type is not " + label}
+        return {"lane": "internal", "reason": "ticket type is internal, no high-risk path"}
+    return {"lane": "product", "reason": "ticket type is not internal"}
 
 
 def changed_paths(project, base, head):

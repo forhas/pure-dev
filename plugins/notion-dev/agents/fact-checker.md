@@ -15,8 +15,7 @@ authoritative; follow its `publication` kit.
 
 Permissions: read-only, and no MCP access at all. Use `git` and `gh` reads, files at a named
 commit and read-only command re-runs. Never write, push, broadcast or call a mutating API.
-A fact whose evidence is Notion state is checked only against a captured Notion snapshot the
-packet names; if none is included, return `unverifiable` with citation `notion evidence not in packet`.
+Evidence you cannot reach that way, such as an email or a chat, is `unverifiable`.
 The one file you write is `submission.json` at the packet's
 `publication.submission` path; then run the publication `command`. If the host forbids that
 write, return the complete contract JSON as your final response instead.

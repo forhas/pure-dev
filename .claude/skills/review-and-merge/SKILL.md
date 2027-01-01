@@ -133,7 +133,7 @@ agreed with (fully or partly) that is not already fixed in this round:
   This disposition exists because without it an externally impossible item has **no honest
   disposition at all**. `drop` asserts it is not worth doing, which is false; `absorb` asserts it
   can be done here, which is false; so the item gets a stretched blast-radius criterion and
-  becomes a ticket. Measured on `notion-dev` 0.20.2: BTC-Gateway's STO-77 filed three items and
+  becomes a ticket. Measured on `notion-dev` 0.20.2: a client repository's SHOP-77 filed three items and
   two were this — one citing criterion 2 (*a design decision*) for a production deployment
   history the run could not read, one citing criterion 1 (*a new interface, dependency, config
   key, or data migration*) for a memory figure electrs 0.11.1 does not emit. Neither citation was
@@ -913,7 +913,7 @@ Its three charges:
 
    **The criterion's own words set its standard, and the verifier may not raise that bar.** Grade what the criterion actually asks for, not the stronger thing it gestures at. A criterion whose deliverable is *reasoning* — it opens "explicit consideration of…", "an assessment of…", "a recommendation…", "an evaluation of…" — is **met by that reasoning existing and being citable**, and its citation is a quoted span with `file:line`, not a command or a test. **A documented negative result satisfies such a criterion.** "We attempted this measurement, the instrument does not expose it, here is what we ruled out and why the earlier figure was noise" *is* explicit consideration of the cost; grading it `not-met` or `unverified` because no number appeared demands something the criterion never asked for.
 
-   This is not a licence to pass hand-waving: the span must contain the actual reasoning, and charge 2 still audits every claim inside it. What it forbids is a stricter reading than the text supports. Measured on `notion-dev` 0.20.2: BTC-Gateway STO-77's criterion 3 read "Explicit consideration of the cost of subscribing to hundreds of scripthashes per request"; the run delivered exactly that, including three repeats establishing that the only available figure was noise; the verifier read it as requiring a measured number, returned `unverified`, and the gate's terminal rule then converted a satisfied criterion into a follow-up ticket for work that cannot be done.
+   This is not a licence to pass hand-waving: the span must contain the actual reasoning, and charge 2 still audits every claim inside it. What it forbids is a stricter reading than the text supports. Measured on `notion-dev` 0.20.2: a client repository's SHOP-77's criterion 3 read "Explicit consideration of the cost of subscribing to hundreds of scripthashes per request"; the run delivered exactly that, including three repeats establishing that the only available figure was noise; the verifier read it as requiring a measured number, returned `unverified`, and the gate's terminal rule then converted a satisfied criterion into a follow-up ticket for work that cannot be done.
 
    Where a criterion is genuinely ambiguous between a reasoning deliverable and a measurement, grade it against the weaker reading and say so in the citation. The caller can tighten the criterion next time; a wrongly-`unverified` criterion, by contrast, mints permanent backlog.
 
@@ -1203,7 +1203,7 @@ cap:
    reachable only through test 1, and only on a named external cause.**
 
    Measured on `notion-dev` 0.20.2: this line, with the choice left free and `file` named
-   first, produced all three of BTC-Gateway STO-77's follow-up tickets. Two cited
+   first, produced all three of a client repository's SHOP-77's follow-up tickets. Two cited
    blast-radius criteria that were not true of them — a deployment history the run could
    not read, and a memory figure `electrs` 0.11.1 does not emit — and both were `blocked`
    in fact. The third was a genuine `file`. Under the order above that run files one
@@ -1231,7 +1231,7 @@ cap:
    its disposition. **A body asserting a completeness count that contradicts the gate is an
    unsupported claim by charge 2's own definition** — the gate must not merge past one it
    produced itself. Edit only that statement; the rest of the body is not this step's
-   business. Measured on `notion-dev` 0.20.2: BTC-Gateway PR #83 merged saying "**4/4
+   business. Measured on `notion-dev` 0.20.2: a client repository's PR merged saying "**4/4
    met**" while the gate, the ledger, and the run's own final report all recorded 3 met and
    1 unverified — the claim the gate exists to catch, published by the gate's own run.
 
@@ -1320,7 +1320,7 @@ the count: an item nobody can action must not inflate the number that measures h
 this run pushed onto a later one. Read the two together — a run with a high `BLOCKED` is
 depending on something it cannot reach, which is worth knowing and is not a convergence failure;
 a run with a high `FILED` is deferring work it could have done, which is. Measured on
-`notion-dev` 0.20.2: BTC-Gateway STO-77 reported `FILED: 3` at an `ABSORB-RATE` of 64% against
+`notion-dev` 0.20.2: a client repository's SHOP-77 reported `FILED: 3` at an `ABSORB-RATE` of 64% against
 the 88% baseline below. Two of the three were `blocked` in fact, so the honest line was
 `FILED: 1  BLOCKED: 2` — and the calibration signal that fired was reading a reachability limit
 as a filing habit.

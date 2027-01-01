@@ -1,0 +1,217 @@
+{
+ "object": "data_source",
+ "id": "a1a1a1a1-0000-4000-8000-0000000000aa",
+ "parent": {
+  "type": "database_id",
+  "database_id": "d0d0d0d0-0000-4000-8000-0000000000db"
+ },
+ "in_trash": false,
+ "title": [
+  {
+   "type": "text",
+   "plain_text": "Tickets"
+  }
+ ],
+ "properties": {
+  "Name": {
+   "id": "q0",
+   "name": "Name",
+   "description": null,
+   "type": "title",
+   "title": {}
+  },
+  "ID": {
+   "id": "q1",
+   "name": "ID",
+   "description": null,
+   "type": "unique_id",
+   "unique_id": {
+    "prefix": "SHOP"
+   }
+  },
+  "Status": {
+   "id": "q2",
+   "name": "Status",
+   "description": null,
+   "type": "status",
+   "status": {
+    "options": [
+     {
+      "id": "o1",
+      "name": "Backlog",
+      "color": "gray",
+      "description": null
+     },
+     {
+      "id": "o2",
+      "name": "In Progress",
+      "color": "blue",
+      "description": null
+     },
+     {
+      "id": "o3",
+      "name": "Implemented",
+      "color": "green",
+      "description": null
+     },
+     {
+      "id": "o4",
+      "name": "Delivered",
+      "color": "green",
+      "description": null
+     },
+     {
+      "id": "o5",
+      "name": "Done",
+      "color": "green",
+      "description": null
+     },
+     {
+      "id": "o6",
+      "name": "Cancelled",
+      "color": "red",
+      "description": null
+     }
+    ],
+    "groups": [
+     {
+      "id": "g1",
+      "name": "To-do",
+      "color": "gray",
+      "option_ids": [
+       "o1"
+      ]
+     },
+     {
+      "id": "g2",
+      "name": "In progress",
+      "color": "blue",
+      "option_ids": [
+       "o2"
+      ]
+     },
+     {
+      "id": "g3",
+      "name": "Complete",
+      "color": "green",
+      "option_ids": [
+       "o3",
+       "o4",
+       "o5",
+       "o6"
+      ]
+     }
+    ]
+   }
+  },
+  "Type": {
+   "id": "q3",
+   "name": "Type",
+   "description": null,
+   "type": "select",
+   "select": {
+    "options": [
+     {
+      "id": "t1",
+      "name": "Feature",
+      "color": "blue"
+     },
+     {
+      "id": "t2",
+      "name": "Bug",
+      "color": "red"
+     }
+    ]
+   }
+  },
+  "PR": {
+   "id": "q4",
+   "name": "PR",
+   "description": null,
+   "type": "url",
+   "url": {}
+  },
+  "Phase": {
+   "id": "q5",
+   "name": "Phase",
+   "description": null,
+   "type": "select",
+   "select": {
+    "options": [
+     {
+      "id": "p1",
+      "name": "First",
+      "color": "gray"
+     },
+     {
+      "id": "p2",
+      "name": "Second",
+      "color": "gray"
+     }
+    ]
+   }
+  },
+  "Step": {
+   "id": "q6",
+   "name": "Step",
+   "description": null,
+   "type": "number",
+   "number": {
+    "format": "number"
+   }
+  },
+  "Creation Date": {
+   "id": "q7",
+   "name": "Creation Date",
+   "description": null,
+   "type": "date",
+   "date": {}
+  },
+  "Parent task": {
+   "id": "q8",
+   "name": "Parent task",
+   "description": null,
+   "type": "relation",
+   "relation": {
+    "data_source_id": "a1a1a1a1-0000-4000-8000-0000000000aa",
+    "type": "single_property",
+    "single_property": {}
+   }
+  },
+  "Is Epic": {
+   "id": "q9",
+   "name": "Is Epic",
+   "description": null,
+   "type": "checkbox",
+   "checkbox": {}
+  },
+  "Project": {
+   "id": "q10",
+   "name": "Project",
+   "description": null,
+   "type": "select",
+   "select": {
+    "options": [
+     {
+      "id": "j1",
+      "name": "Shop",
+      "color": "gray"
+     },
+     {
+      "id": "j2",
+      "name": "Blog",
+      "color": "gray"
+     }
+    ]
+   }
+  },
+  "Customer": {
+   "id": "q11",
+   "name": "Customer",
+   "description": null,
+   "type": "rich_text",
+   "rich_text": {}
+  }
+ },
+ "request_id": "r-2"
+}

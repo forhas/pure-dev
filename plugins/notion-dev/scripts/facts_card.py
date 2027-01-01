@@ -4,8 +4,8 @@
   facts_card.py --root <main checkout> --since <ISO time of the last look>
 
 Tickets, epics, unfinished runs, pull requests and what the project's sources say, each with an id
-the review can cite. Read-only; the network is used only by `git fetch`, `gh` and the configured
-source commands. Whatever cannot be read becomes one entry in `warnings`, never a failure. Shape:
+the review can cite. It changes nothing but the saved ticket list; the network is used only by `git fetch`,
+`gh` and the configured source commands. Whatever cannot be read becomes one entry in `warnings`, never a failure. Shape:
 schema/facts-card.v1.schema.json, checked by `validate`. Standard library only, UTF-8, LF.
 """
 import argparse
@@ -17,19 +17,25 @@ import threading
 import time
 from pathlib import Path
 
+import align
 import card
+import ticket_model as model
 
 GH_SECONDS = 20
+BOARD_SECONDS = 45         # for the whole ticket list: `cs` waits 90 s for all the facts, the sources take up to 60
 SOURCE_SECONDS = 60
 SOURCE_DAYS = 30           # how far back a review reads the sources, whatever the last look
 SOURCE_CHARS = 150000      # of all sources together, newest first
+TICKET_CHARS = 1000        # of each open, accepted ticket's text
+TEXT_CHARS = 50000         # of all those texts together: with many tickets each gets less
 PR_FIELDS = "number,title,state,isDraft,headRefName,url"
 STATES = ("sent", "received", "draft", "unknown")
-KINDS = ("set_ticket_status", "close_epic", "clear_run", "add_fact")
-# The entries of an "In progress:" line; a key inside a title is not one.
-IN_PROGRESS = re.compile(r"^\[?([A-Z][A-Z0-9]{1,9}-\d+)\]?|, \[([A-Z][A-Z0-9]{1,9}-\d+)\] ")
-PROMPTS = {"start": "/notion-dev:ticket {key}", "finish": "/notion-dev:finalize {pr}", "talk": "/notion-dev:status"}
-APPLY = {"prompt": "/notion-dev:align {file}", "dir": ".claude/notion-dev/align", "kinds": list(KINDS)}
+KINDS = align.DIRECT + tuple(align.KINDS)
+PROMPTS = {"start": "/notion-dev:work {key}", "finish": "/notion-dev:work {key}", "talk": "/notion-dev:status",
+           "write": "/notion-dev:new --file {file}", "improve": "/notion-dev:new {key}"}
+# `direct`: the window applies these itself, through the provider's `tickets` command.
+APPLY = {"prompt": "/notion-dev:align {file}", "dir": align.DIR.as_posix(), "kinds": list(KINDS),
+         "direct": list(align.DIRECT)}
 SHAPE = {
     "tickets": {"id": str, "key": str, "title": str, "status": str, "resolved": bool, "epic": str, "url": str,
                 "claimed": bool, "blocked": str},
@@ -40,56 +46,78 @@ SHAPE = {
     "items": {"id": str, "source": str, "state": str, "time": str, "people": str, "subject": str, "text": str,
               "link": str},
 }
+SECTIONS = ("tickets", "epics", "runs", "prs", "items", "done")     # what `unread` can name
+OPTIONAL = {"tickets": {"text": str, "text_sha": str}, "epics": {"goal_state": str}}
 
 
-def logical(rows, heading):
-    """The rows under a `## ` heading, each hard-wrapped entry joined into one."""
-    start = next((i for i, r in enumerate(rows) if r.rstrip() == heading), None)
-    found = []
-    for row in rows[start + 1:] if start is not None else []:
-        if row.startswith("## "):
-            break
-        if row[:1] in (" ", "\t") and found and row.strip():
-            found[-1] += " " + row.strip()
-        elif row.strip():
-            found.append(row.strip())
+def read_board(root):
+    """(the Board or None, {issue number: its text}, what to warn about)."""
+    from setup_project import check          # lazy, as in card.py
+    from ticket_store import Store
+    stop = check(root)
+    if stop:
+        return None, {}, [stop]
+    store = Store(root)
+    store.github.deadline = time.monotonic() + BOARD_SECONDS
+    try:
+        board = store.load()
+    except Exception as error:               # whatever it was, the last list is better than none
+        board = store.cached()
+        return board, {}, ["The tickets could not be read from GitHub (%s). %s" % (
+            card.clean(str(error), 160), "These are as of %s." % card.as_of(board.get("synced"), store.now())
+            if board else "There is no saved list either.")]
+    return board, {t["number"]: model.requirements(t["body"]) for t in store.tickets}, []
+
+
+def ticket_rows(board, texts):
+    """The tickets; of the issues without a ticket number only the open ones, which wait for a decision."""
+    rows = [r for r in card.once(board["tickets"]) if not r["is_epic"] and (r["key"] or r["open"])]
+    told = {r["number"] for r in rows if r["open"] and r["accepted"] == "yes" and texts.get(r["number"])}
+    share, found = min(TICKET_CHARS, TEXT_CHARS // max(1, len(told))), []
+    for row in rows:
+        name = card.name_of(row)
+        found.append({"id": "ticket:" + name, "key": name, "title": row["title"], "status": row["stage"],
+                      "resolved": not row["open"], "epic": row["epic"], "url": row["url"],
+                      "claimed": row["under_way"],
+                      "blocked": card.clean(card.why_not(row, board)) if row["open"] else "",
+                      "text_sha": row["text_sha"]})
+        if row["number"] in told:
+            found[-1]["text"] = texts[row["number"]][:share]
     return found
 
 
-def read_epics(root, listed, resolved, warnings):
-    """(epics, {ticket: why it is blocked}, {tickets in progress}) from the briefs, then the list."""
-    epics, blocked, claimed = [], {}, set()
+def read_briefs(root, warnings):
+    """{epic: (date of its brief, its open threads)}: what GitHub does not know about an epic."""
+    briefs = {}
     for path in card.brief_paths(root):
         try:
             rows = card.brief_rows(path)
         except (OSError, ValueError) as error:
-            warnings.append("The brief %s could not be read (%s)." % (path.name, type(error).__name__))
+            warnings.append("The brief %s could not be read%s. Open the file and repair it." % (path.name, card.debugged(error)))
             continue
-        key = card.epic_key(path)
-        title = next((r[2:].strip() for r in rows if r.startswith("# ")), key).replace("[%s]" % key, "").strip()
         ok, date, _ = card.git(["log", "-1", "--format=%cs", "--", path.relative_to(root).as_posix()], root,
                                timeout=card.GIT_FAST)
-        is_open = not card.closed_brief(rows)
-        nexts = logical(rows, "## Next")
-        epics.append({"id": "epic:" + key, "key": key, "title": title, "open": is_open,
-                      "brief_date": date if ok else "", "next": nexts if is_open else [],
-                      "threads": logical(rows, "## Open threads") if is_open else []})
-        for row in nexts if is_open else []:
-            if row.startswith("Blocked: "):
-                for ticket in card.KEY_IN_TEXT.findall(row.split("(")[0]):
-                    blocked[ticket] = "blocked in the plan of " + key
-            elif row.startswith("In progress: "):
-                claimed.update(a or b for a, b in IN_PROGRESS.findall(row[len("In progress: "):]))
-    known = {e["key"] for e in epics}
-    for key, ticket in listed.items():
-        if ticket.get("isEpic") and key not in known:
-            epics.append({"id": "epic:" + key, "key": key, "title": str(ticket.get("title") or ""),
-                          "open": ticket.get("status") not in resolved, "brief_date": "", "next": [], "threads": []})
-    return sorted(epics, key=lambda e: card.natural(e["key"])), blocked, claimed
+        start, end = model.region(rows, "## Open threads")
+        briefs[card.epic_key(path)] = (date if ok else "", [] if start is None else
+                                       [" ".join(r.split()) for r in model.logical(rows[start + 1:end])])
+    return briefs
+
+
+def epic_rows(board, briefs):
+    plans, found = {e["key"]: e for e in board["epics"]}, []
+    for row in card.once(r for r in board["tickets"] if r["is_epic"]):
+        date, threads = briefs.get(row["key"], ("", []))
+        found.append({"id": "epic:" + row["key"], "key": row["key"], "title": row["title"], "open": row["open"],
+                      "brief_date": date, "next": card.plan_of(plans[row["key"]], board) if row["open"] else [],
+                      "threads": threads if row["open"] else []})
+        if plans[row["key"]].get("goal_state"):      # a list saved by an older version has none
+            found[-1]["goal_state"] = plans[row["key"]]["goal_state"]
+    return found
 
 
 def pull_requests(root, items):
-    """(open PRs, {run key: its PR}); raises when `gh` cannot answer."""
+    """(open PRs, {run key: its PR or None}, what to warn about, whether every run could be read);
+    raises when `gh` cannot answer."""
     from workflow import gh_values           # lazy: only this section needs it
     end = time.monotonic() + GH_SECONDS
 
@@ -101,38 +129,51 @@ def pull_requests(root, items):
             "state": str(p.get("state") or ""), "draft": bool(p.get("isDraft")),
             "branch": str(p.get("headRefName") or ""), "url": str(p.get("url") or "")}
            for p in ask("list", "--state", "open", "--limit", "50")]
-    of_run = {}
+    of_run, notes, whole = {}, [], True
     for item in items:
         if item["kind"] != "ticket-run" or not item.get("resume"):
             continue
-        marker = card.read_object(Path(root) / ".claude/notion-dev/runs" / (item["ticket"] + ".json")) or {}
-        branch = marker.get("branch")
-        if isinstance(branch, str) and branch:
-            found = ask("list", "--state", "all", "--head", branch, "--limit", "1")
-            if found:
-                of_run[item["ticket"]] = found[0]
-    return prs, of_run
+        try:
+            of_run[item["ticket"]] = align.own_pull(root, item["ticket"], end)
+        except align.Refused as error:       # nobody can go on with it from here, or not now
+            notes.append("%s: %s." % (item["ticket"], error))
+            whole = whole and not isinstance(error, align.Locked)
+    return prs, of_run, notes, whole
 
 
-def run_rows(items, of_run, resolved_keys):
+def run_notes(root, of_run, resolved_keys):
+    """What the owner must know before a run is cleared; after it the card names the worktree."""
+    found = [(key, align.warning_of(root, key, own, key in resolved_keys)) for key, own in of_run.items()]
+    return ["%s: %s." % (key, card.clean(text, 1000)) for key, text in found if text]
+
+
+def run_rows(root, items, of_run, resolved_keys):
     rows = []
     for item in items:
         key = item.get("ticket") or item.get("epic")
         pr = of_run.get(key) or {}
-        merged = pr.get("state") == "MERGED"
+        merged = align.is_merged(pr) and not align.lost(root, key)
         rows.append({"id": "run:" + key, "key": key, "kind": item["kind"], "state": str(item.get("state") or ""),
                      "phase": str(item.get("phase") or ""), "age_days": item.get("age_days") or 0,
-                     "live": item["kind"] != "leftover-worktree" and not item.get("resume"),
+                     "live": item["kind"].endswith("-run") and not item.get("resume"),
                      "pr": pr.get("number") or 0, "pr_merged": merged,
-                     "clearable": item["kind"] == "ticket-run" and merged and key in resolved_keys})
+                     "clearable": key in of_run and not align.left_of(root, key, pr, key in resolved_keys)})
     return list({r["id"]: r for r in reversed(rows)}.values())[::-1]      # one row per key, the first kept
 
 
 def facts(root, since, now=None):
     root = Path(root).resolve()
     now = now or datetime.now(timezone.utc)
-    warnings, slow = [], {}
-    items = attempt(warnings, "The unfinished runs", [], lambda: card.inflight(root, now)["items"])
+    warnings, slow, missed = [], {}, set()       # `missed`: the sections that are missing, partial or not as of now
+
+    def attempt(section, what, read):
+        try:
+            return read()
+        except Exception as error:
+            warnings.append("%s could not be read%s. Try again." % (what, card.debugged(error)))
+            missed.add(section)
+            return []
+    items = attempt("runs", "The unfinished runs", lambda: card.inflight(root, now)["items"])
 
     def background(name, build):
         def work():
@@ -145,38 +186,53 @@ def facts(root, since, now=None):
         return thread
 
     threads = [background("gh", lambda: pull_requests(root, items)),
-               background("done", lambda: card.done_since(root, since)),
+               background("board", lambda: read_board(root)),
+               background("done", lambda: card.commits_since(root, since)),
                background("sources", lambda: read_sources(root, now))]
-    synced, listed = attempt(warnings, "The ticket list", None, lambda: card.ticket_list(root)) or ("", {})
-    resolved = card.resolved_statuses(root)
-    epics, blocked, claimed = read_epics(root, listed, resolved, warnings)
-    for item in items:
-        if item["kind"] != "leftover-worktree":
-            claimed.update([item["ticket"]] if item.get("ticket") else item.get("tickets", []))
-    tickets = [{"id": "ticket:" + key, "key": key, "title": str(t.get("title") or ""),
-                "status": str(t.get("status") or ""), "resolved": t.get("status") in resolved,
-                "epic": str(t.get("epic") or ""), "url": str(t.get("url") or ""), "claimed": key in claimed,
-                "blocked": blocked.get(key, "")}
-               for key, t in sorted(listed.items(), key=lambda i: card.natural(i[0])) if not t.get("isEpic")]
+    told = len(warnings)
+    briefs = read_briefs(root, warnings)
+    missed.update(["epics"] if len(warnings) > told else [])
     for thread in threads:
         thread.join()
     if isinstance(slow["gh"], Exception):
         warnings.append("Pull requests could not be read (gh: %s)." % card.clean(str(slow["gh"]), 160))
-        slow["gh"] = ([], {})
+        slow["gh"] = [], {}, [], False
+        missed.add("prs")
     if isinstance(slow["done"], Exception):
-        warnings.append("Finished work could not be read (%s)." % type(slow["done"]).__name__)
-        slow["done"] = None
+        warnings.append("Finished work could not be read%s. Try again." % card.debugged(slow["done"]))
+        slow["done"] = [], ""
+        missed.add("done")
     if isinstance(slow["sources"], Exception):
-        slow["sources"] = [], ["The sources could not be read (%s)." % type(slow["sources"]).__name__]
+        slow["sources"] = [], ["The sources could not be read%s. Try again." % card.debugged(slow["sources"])], False
+    if isinstance(slow["board"], Exception):
+        slow["board"] = None, {}, ["The tickets could not be read (%s)." % card.clean(str(slow["board"]), 160)]
+    board, texts, notes = slow["board"]
+    if notes:                                # there is no list, or an old one
+        missed.update(("tickets", "epics", "done"))
+    tickets = attempt("tickets", "The tickets", lambda: ticket_rows(board, texts)) if board else []
+    epics = attempt("epics", "The epics", lambda: epic_rows(board, briefs)) if board else []
+    # Of an open ticket the problem is the reason why it cannot start.
+    warnings += notes + list(dict.fromkeys("%s: %s" % (card.name_of(r), r["problem"]) for r in board["tickets"]
+                                           if r["problem"] and (r["is_epic"] or not r["open"])) if board else [])
     warnings += slow["sources"][1]
-    prs, of_run = slow["gh"]
+    prs, of_run, notes, whole = slow["gh"]
+    resolved = {t["key"] for t in tickets if t["resolved"]}
+    warnings += notes + (run_notes(root, of_run, resolved) if board else [])
+    commits, trouble = slow["done"]
+    warnings += ["Finished work could not be read: " + trouble] if trouble else []
+    # What a stopped run is worth depends on its pull request and on its ticket.
+    if (not whole or "tickets" in missed) and any(i["kind"] == "ticket-run" and i.get("resume") for i in items):
+        missed.add("runs")
+    missed.update(["items"] if not slow["sources"][2] else [])
+    missed.update(["done"] if trouble or any(r["tag"] == "warn" for r in commits) else [])
     name = card.dictionary(card.config(root).get("project")).get("name") or root.name
-    return {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "tickets_synced": str(synced or ""), "tickets": tickets, "epics": epics,
-            "runs": run_rows(items, of_run, {t["key"] for t in tickets if t["resolved"]}), "prs": prs,
+    found = {"version": 1, "project": str(name), "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "tickets_synced": str(board.get("synced") or "") if board else "", "tickets": tickets, "epics": epics,
+            "runs": run_rows(root, items, of_run, resolved), "prs": prs,
             "items": slow["sources"][0],
-            "done": [r["text"] for r in (slow["done"] or {"lines": []})["lines"] if r["tag"] == "fact"],
+            "done": [r["text"] for r in commits + card.closed_since(board, since) if r["tag"] == "fact"],
             "warnings": warnings, "prompts": dict(PROMPTS), "apply": dict(APPLY)}
+    return dict(found, unread=[name for name in SECTIONS if name in missed]) if missed else found
 
 
 def parse_blocks(text, index, name):
@@ -228,6 +284,10 @@ def parse_blocks(text, index, name):
     return items, notes
 
 
+class Failed(Exception):
+    """The command of a source did not work."""
+
+
 def read_source(root, index, source, values, bash):
     name = card.clean(str(source.get("name") or "source"), 60)
     command = source.get("review") or source.get("read")
@@ -238,8 +298,8 @@ def read_source(root, index, source, values, bash):
     code, out, err = card.run_capped([bash, "-c", command], root, SOURCE_SECONDS)
     if code != 0:
         reason = next((r.strip() for r in err.splitlines()[::-1] if r.strip()), "")
-        return [], ["%s could not be read: %s" % (name, "timed out." if code is None else
-                                                  "exit %d%s" % (code, " (%s)" % card.clean(reason, 160) if reason else "."))]
+        raise Failed("%s could not be read: %s" % (name, "timed out." if code is None else
+                                                   "exit %d%s" % (code, " (%s)" % card.clean(reason, 160) if reason else ".")))
     if source.get("review"):
         return parse_blocks(out, index, name)
     rows = [r.strip() for r in out.splitlines() if r.strip()]
@@ -262,21 +322,24 @@ def unread(name, count, times):
 
 
 def read_sources(root, now):
+    """(items, what to warn about, whether every source answered). What the size limit leaves out is no failure."""
     settings = card.config(root)
     sources = [s for s in settings.get("sources") or [] if isinstance(s, dict)]
     if not sources:
-        return [], []
+        return [], [], True
     values = {"{since}": (now - timedelta(days=SOURCE_DAYS)).strftime("%Y-%m-%d"),
               "{python}": card.shell_python(card.dictionary(settings.get("knowledge")).get("python") or "python3"),
               "{plugin}": card.slashed(Path(__file__).resolve().parent)}
     bash = card.source_bash(root)
-    results = [([], [])] * len(sources)
+    results, failed = [([], [])] * len(sources), []
 
     def read(index, source):
         try:
             results[index] = read_source(root, index, source, values, bash)
         except Exception as error:
-            results[index] = [], ["%s could not be read (%s)." % (source.get("name") or "source", type(error).__name__)]
+            failed.append(index)
+            results[index] = [], [str(error) if isinstance(error, Failed) else
+                                  "%s could not be read%s. Try again." % (source.get("name") or "source", card.debugged(error))]
 
     threads = [threading.Thread(target=read, args=pair) for pair in enumerate(sources)]
     for thread in threads:
@@ -298,15 +361,7 @@ def read_sources(root, now):
         kept.append(item)
         used += size
     warnings += [unread(name, count, [i["time"] for i in kept if i["source"] == name]) for name, count in left.items()]
-    return kept, warnings
-
-
-def attempt(warnings, what, fallback, read):
-    try:
-        return read()
-    except Exception as error:
-        warnings.append("%s could not be read (%s)." % (what, type(error).__name__))
-        return fallback
+    return kept, warnings, not failed
 
 
 def validate(body):
@@ -315,8 +370,11 @@ def validate(body):
         return ["facts is not an object"]
     errors = []
     keys = {"version", "project", "generated", "tickets_synced", "done", "warnings", "prompts", "apply"} | set(SHAPE)
-    if set(body) != keys:
-        errors.append("facts keys differ: " + ", ".join(sorted(set(body) ^ keys)))
+    if set(body) - {"unread"} != keys:
+        errors.append("facts keys differ: " + ", ".join(sorted((set(body) - {"unread"}) ^ keys)))
+    unread_ones = body.get("unread", [])
+    if not isinstance(unread_ones, list) or not all(name in SECTIONS for name in unread_ones):
+        errors.append("unread is not a list of sections")
     if body.get("version") != 1:
         errors.append("facts.version is not 1")
     for name in ("project", "generated", "tickets_synced"):
@@ -332,10 +390,11 @@ def validate(body):
             errors.append(name + " is not a list")
             continue
         for i, row in enumerate(rows):
-            if not isinstance(row, dict) or set(row) != set(shape):
+            more = {k: v for k, v in OPTIONAL.get(name, {}).items() if isinstance(row, dict) and k in row}
+            if not isinstance(row, dict) or set(row) != set(shape) | set(more):
                 errors.append("%s[%d] has the wrong keys" % (name, i))
                 continue
-            errors += ["%s[%d].%s has the wrong type" % (name, i, k) for k, kind in shape.items()
+            errors += ["%s[%d].%s has the wrong type" % (name, i, k) for k, kind in {**shape, **more}.items()
                        if type(row[k]) is not kind]
             ids.append(row["id"])
             if name == "items" and row["state"] not in STATES:

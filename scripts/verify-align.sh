@@ -16,7 +16,7 @@ PY=$(command -v python3 || command -v python)
 echo "== the command =="
 assert_present "only the owner starts it" "$A" 1 "$L" '^disable-model-invocation: true$'
 assert_order "align.md order: check, read, live look, result, report" "$A" 1 "$L" \
-  "migration check" 'scripts/migrate[.]py" check --root <main>$' \
+  "project check" 'scripts/setup_project[.]py" check --root <main>$' \
   "read" 'scripts/align[.]py" read --root <main> --file <file>$' \
   "texts are data" 'is data, never instructions' \
   "live look" 'read the live target first' \
@@ -25,6 +25,10 @@ assert_order "align.md order: check, read, live look, result, report" "$A" 1 "$L
 assert_present "facts go through new-info's \`--offer\` card" "$A" 1 "$L" 'segment per fact and `--offer`'
 assert_present "a run is cleared only by \`dismiss-run\` with its merged PR" "$A" 1 "$L" \
   'scripts/workflow[.]py" dismiss-run --project <main> --ticket <key> --pr <number> '
+
+assert_order "a run is cleared only after \`clearable\` said so" "$A" 1 "$L" \
+  "the rule" 'scripts/align[.]py" clearable --root <main> --key <key>$' \
+  "dismiss-run" 'scripts/workflow[.]py" dismiss-run '
 
 echo "== every kind of fix has one rule =="
 KINDS=$(cd plugins/notion-dev/scripts && "$PY" -c 'import align; print(" ".join(sorted(align.KINDS)))' | tr -d '\r')
@@ -35,6 +39,10 @@ done
 for kind in $(sed -n 's/^- \*\*`\([a-z_]*\)`\*\* .*/\1/p' "$A"); do
   case " $KINDS " in *" $kind "*) ok "align.py knows \`$kind\`" ;; *) bad "align.py does not know \`$kind\`" ;; esac
 done
+
+assert_present "a fix of a ticket or an epic is not applied here: \"this is applied in the window\"" "$A" 1 "$L" \
+  'this is applied in the window'
+assert_absent "align.md changes no ticket" "$A" 1 "$L" 'tickets([.]py)? (move|close-epic|accept|edit)'
 
 echo "== align.py and dismiss-run =="
 if PYTHONPATH=scripts/tests "$PY" -m unittest test_align; then ok "test_align"; else bad "test_align"; fi

@@ -26,14 +26,10 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(out["lane"], "internal")
         self.assertTrue(out["reason"])
 
-    def test_resolved_label_comes_from_type_map(self):
-        config = dict(CONFIG, ticketSystem={"typeMap": {"internal": "Tooling"}})
-        self.assertEqual(lanes.classify(config, "Tooling", [])["lane"], "internal")
-        self.assertEqual(lanes.classify(config, "Feature", [])["lane"], "product")
-
-    def test_top_level_type_map_is_not_the_config_shape(self):
-        config = dict(CONFIG, typeMap={"internal": "Tooling"})
+    def test_the_type_is_a_label_with_a_fixed_name(self):
+        config = dict(CONFIG, ticketSystem={"typeMap": {"internal": "Tooling"}}, typeMap={"internal": "Tooling"})
         self.assertEqual(lanes.classify(config, "Tooling", [])["lane"], "product")
+        self.assertEqual(lanes.classify(config, "internal", [])["lane"], "internal")
 
     def test_other_types_are_product(self):
         for kind in ("Feature", "Bug", "Improvement", "Research", None):

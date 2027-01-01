@@ -8,7 +8,8 @@ before `merge-turn confirm` -> `gh pr merge`. It passes only when every one of t
   worktree's HEAD) and its live base the reviewed base (`--base`, when given; never retargeted);
 - its live body equals the frozen rendered body (`--body-file`, or with `--state` the run's
   `pr-body.md` beside its runtime, which must exist: the build renders it, or `review-inputs`
-  freezes the reviewed live body when no build did; CRLF read as LF, no other normalisation);
+  freezes the reviewed live body when no build did; CRLF read as LF, and the attribution lines Claude Code
+  puts at the very end left out on both sides, nothing else);
 - the base is current: `origin/<base>`, freshly fetched, is contained in the head;
 - `gh pr checks --required`: every required check passed or was skipped, none pending; and no
   check at all failed (a pending optional check alone does not block). "No checks reported" is
@@ -25,6 +26,7 @@ import re
 import subprocess
 import sys
 
+from review_inputs import same_body
 from runtime import Invalid, require
 
 GREEN = {"pass", "skipping"}
@@ -131,7 +133,7 @@ def check(project, pr, head=None, base=None, body_file=None):
             reasons.append("PR is a draft")
         if facts.get("headRefOid") != head:
             reasons.append("live PR head " + str(facts.get("headRefOid")) + " is not the reviewed head " + head)
-        if body is not None and lf(facts.get("body")) != body:
+        if body is not None and not same_body(lf(facts.get("body")), body):
             reasons.append("live PR body differs from the reviewed body in " + str(body_file))
         if base and live_base != base:
             reasons.append("PR base is " + str(live_base) + ", not the reviewed base " + base + "; never retarget")
@@ -177,7 +179,7 @@ def main():
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--head", help="the reviewed head SHA (default: the worktree's HEAD)")
     p.add_argument("--base", help="the reviewed base branch; a different live base fails")
-    p.add_argument("--body-file", help="the frozen rendered PR body; any difference in the live body fails")
+    p.add_argument("--body-file", help="the frozen rendered PR body; any other difference than a Claude Code footer fails")
     p.add_argument("--state", help="the run's runtime state: its frozen pr-body.md is the body file")
     args = parser.parse_args()
     body_file = args.body_file

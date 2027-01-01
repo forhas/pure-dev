@@ -1,4 +1,4 @@
-"""Cited spec sections (`specSources`, opt-in; spec in the README): the review packet, the claim
+"""Cited spec sections (`specSources`, opt-in; guide: references/spec-sources.md): the review packet, the claim
 check, and `drift`, which compares cited sections between two pins of the spec.
 
 Imported only when the config declares `specSources`: a project without the key never loads

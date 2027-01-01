@@ -1,6 +1,6 @@
 """Which tickets may run together (spec §5.5, parallel): `parallel.batches`, deterministic.
 
-Two tickets share a batch only with no `Blocked by` relation either way and disjoint declared
+Two tickets share a batch only with when neither waits for the other and disjoint declared
 surfaces, where two globs overlap when either matches the other's literal prefix (or one
 literal prefix contains the other), and two surfaces that both reach one `hotFiles` glob
 overlap too. A ticket with no declared surface runs alone: fail closed.
@@ -16,15 +16,15 @@ import parallel
 from runtime import Invalid
 
 
-def ticket(key, surface=None, blocked_by=()):
-    value = {"key": key, "blocked_by": list(blocked_by)}
+def ticket(key, surface=None, waits_for=()):
+    value = {"key": key, "waits_for": list(waits_for)}
     if surface is not None:
         value["surface"] = surface
     return value
 
 
 class BatchTests(unittest.TestCase):
-    def test_batches_respect_blocked_by(self):
+    def test_batches_respect_waits_for(self):
         tickets = [ticket("STO-3", ["web/**"], ["STO-1"]), ticket("STO-1", ["api/**"]), ticket("STO-2", ["docs/**"])]
         self.assertEqual(parallel.batches(tickets), [["STO-1", "STO-2"], ["STO-3"]])
         # The relation counts either way: the blocker never shares the blocked ticket's batch.
@@ -32,7 +32,7 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(parallel.batches(chain), [["STO-1"], ["STO-2"], ["STO-3"]])
         outside = [ticket("STO-1", ["a/**"], ["STO-99"]), ticket("STO-2", ["b/**"])]
         self.assertEqual(parallel.batches(outside), [["STO-1", "STO-2"]])
-        with self.assertRaisesRegex(Invalid, "cycle"):
+        with self.assertRaisesRegex(Invalid, "wait for each other"):
             parallel.batches([ticket("STO-1", ["a/**"], ["STO-2"]), ticket("STO-2", ["b/**"], ["STO-1"])])
 
     def test_batches_split_on_hot_file(self):
@@ -72,7 +72,7 @@ class BatchTests(unittest.TestCase):
 
     def test_malformed_input_is_refused(self):
         for bad in ([{"key": ""}], [{"key": "STO-1"}, {"key": "STO-1"}], [{"key": "STO-1", "surface": "a/**"}],
-                    [{"key": "STO-1", "blocked_by": "STO-2"}], {"key": "STO-1"}, ["STO-1"]):
+                    [{"key": "STO-1", "waits_for": "STO-2"}], {"key": "STO-1"}, ["STO-1"]):
             with self.assertRaises(Invalid):
                 parallel.batches(bad)
         with self.assertRaises(Invalid):

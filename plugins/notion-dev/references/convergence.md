@@ -2,12 +2,12 @@
 
 This slice targets repeated completeness work after branch/body mutations, unregistered
 flow reviewers, and repeated context transport. It does not replace the knowledge graph,
-change Notion schemas, relax requirements, or skip configured validation. All changes
+change ticket data, relax requirements, or skip configured validation. All changes
 belong to notion-dev; use synthetic projects to exercise them.
 
 ```text
-next-task: select + artifact references
-  ticket: validate source → claim → start brief → synchronize fresh worktree
+work <epic>: select + artifact references
+  ticket: validate source → claim → fresh worktree
     scout/plan → scoped implementation workers → registered branch reviewer
       review loop → stabilize base/version + mutating closeout/checks
         freeze inputs → full completeness → resolve citations
@@ -102,13 +102,13 @@ failure-mode classes, figure units and spec citations, generated paths for filin
 label-based follow-up routing (so a launch-gating finding is not un-parented), meta-work off
 product epics, and a brief budget checked against the retrieve budget. Three generic efficiency
 gaps are addressed: declared fold targets are checked at intake, follow-ups carry their surface and
-dependencies into the next `## Next`, and a spec or decision change triggers the re-scope pass.
+dependencies into the next selection, and a spec or decision change triggers the re-scope pass.
 
 **Cost.** No review seat, round or base commit is added. `references/scope.md` grows ~3.1 KB and
 is loaded only at the stages that need it; the entry points are unchanged. The fold scan adds one
 capability-dependent body search and fetches only its hits (coverage caveat above);
 `failure-modes` and `changed-lines` are local
-commands. Native dependency relations are not adopted: the ticket-system reference keeps blocking
+commands. Native dependency relations are not adopted: the reference of that time kept blocking
 order in the `## Blocked by` body section by design, and follow-up dependencies now reach the
 brief at the filing boundary instead.
 
@@ -117,11 +117,11 @@ brief at the filing boundary instead.
 ## Epic convergence (0.44.0)
 
 **What changed.** `references/scope.md` lists each rule and the helper that enforces it:
-goal-based closure (`knowledge.py epic-goal`, the goal-met `## Next` form), `blocks_goal` on
+goal-based closure (`knowledge.py epic-goal`), `blocks_goal` on
 every filed follow-up with non-goal work routed off the epic, mandatory-absorb and size rules
 in `judge-findings`, verified-fact follow-ups and intake premise checks, artifact-bound PR
 figures and a prose-rewrite cap, the follow-up rate breaker, a release-obligation ledger, a
-brief budget and deferred claim-only refreshes. The evaluation fixture gains a sibling
+brief budget. The evaluation fixture gains a sibling
 defect that a one-site fix leaves behind.
 
 **What it does not change.** Review seats, golden tests, requirement coverage and the merge

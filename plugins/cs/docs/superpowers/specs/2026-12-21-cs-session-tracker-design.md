@@ -111,4 +111,4 @@ that clearly and keep the topic listed.
 - Cleanup retention is already 365 days (`cleanupPeriodDays`).
 - The registry holds prompt and reply text in plaintext under the user profile, as transcripts do.
 - The tool lives in its own private repository (`github.com/forhas/claude-sessions`), **not** in
-  BTC-Gateway, whose `master` is published to the customer.
+  a client repository, whose `master` is published to the customer.

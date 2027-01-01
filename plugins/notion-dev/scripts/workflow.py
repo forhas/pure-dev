@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Small workflow operations. No provider writes, credentials or merge authority.
+"""Small workflow operations. No credentials or merge authority.
 
-Run with knowledge.python. Provider writes remain with the host's authorized tools.
+Run with knowledge.python. A run's ticket changes go through its journal (`record-run`, `ticket-pr`).
 """
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -102,6 +103,18 @@ def windows_path(path):
     return re.match(r"[A-Za-z]:[\\/]|\\\\", str(path)) is not None
 
 
+def on_windows():
+    return os.name == "nt"
+
+
+def other_system(path):
+    """"Windows" or "WSL" when this is a path of the other system of a shared checkout, else "". What is no
+    absolute path of either, such as a damaged record holds, belongs to neither."""
+    if not isinstance(path, str): return ""
+    if on_windows(): return "WSL" if re.match(r"/(?!/)", path) else ""
+    return "Windows" if windows_path(path) else ""
+
+
 def require_same_platform(path, ticket):
     """A worktree's git links name the platform that created it.
 
@@ -109,9 +122,7 @@ def require_same_platform(path, ticket):
     `/mnt/c/...`. Neither git can follow the other's link, so a run claimed on one side
     cannot be resumed on the other even though both see the same checkout.
     """
-    here = os.name == "nt"
-    require(windows_path(path) == here,
-            "run " + ticket + " was claimed from " + ("Windows" if windows_path(path) else "WSL/Linux") +
+    require(not other_system(path), "run " + ticket + " was claimed from " + other_system(path).replace("WSL", "WSL/Linux") +
             " and its worktree's git links only resolve there; resume it from that platform")
 
 
@@ -132,6 +143,39 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+PUSH_WAIT_SECONDS = 30      # a recording pushes within seconds of its commit; less than a claim waits for its lock
+
+
+def push_pause():
+    time.sleep(2)
+
+
+def unpushed(root, config, patient=True):
+    """`never_on_origin`, with patience for another run's recording that is between its commit and its push:
+    it holds the primary lock of knowledge.py. Without one, a second look, as it can have ended just now."""
+    lock, until, free = local_dir(Path(root)) / "locks/primary", time.monotonic() + PUSH_WAIT_SECONDS, False
+    while True:
+        said = never_on_origin(root, config)
+        if not said or not patient or free or time.monotonic() >= until: return said
+        free = not lock.is_dir()
+        push_pause()
+
+
+def never_on_origin(root, config):
+    """What to do about commits that `origin` does not have on the branch tickets are merged into, or "".
+    The merge of a ticket would part the two, and the recording after it stops there."""
+    settings = config.get("git") or {}
+    branch = settings.get("prTargetBranch") or settings.get("baseBranch")
+    here, there = "refs/heads/" + str(branch), "refs/remotes/origin/" + str(branch)
+    if not branch or not exists(root, here) or not exists(root, there): return ""
+    ahead, behind = (int(git(root, "rev-list", "--count", span)) for span in (there + ".." + here, here + ".." + there))
+    if not ahead: return ""
+    at = '`git -C "%s" ' % Path(root).as_posix()
+    return "%s has %s never pushed, so the result of a ticket could not be recorded after its merge. Push first: %s%spush origin %s`" % (
+        branch, "1 commit that was" if ahead == 1 else "%d commits that were" % ahead,
+        at + "pull --rebase origin " + branch + "`, then " if behind else "", at, branch)
+
+
 def preflight(project, session, non_interactive=False):
     root = primary(project)
     directory = local_dir(root)
@@ -144,8 +188,8 @@ def preflight(project, session, non_interactive=False):
     try:
         config = read_json(root / ".claude/notion-dev.config.json")
         require_current(config)
-        require(isinstance(config, dict) and config.get("ticketSystem", {}).get("databaseId"),
-                "Notion database config missing; run /notion-dev:init")
+        from ticket_store import NOT_SET_UP
+        require(isinstance(config, dict) and (config.get("tickets") or {}).get("repo"), NOT_SET_UP)
         status = subprocess.check_output(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "-z"], encoding="utf-8")
         exempt = {".claude/notion-dev.config.json", ".mcp.json", ".claude/settings.local.json"}
         dirty = [row for row in status.split("\0") if row and row[3:] not in exempt]
@@ -161,7 +205,8 @@ def preflight(project, session, non_interactive=False):
         return {"root": str(root), "marker": str(marker), "invocation": invocation,
                 "config": str(root / ".claude/notion-dev.config.json"),
                 "runtime": str(directory / "runtime" / invocation / "state.json"),
-                "preexisting_status": status, "stop_protection": bool(session) and non_interactive}
+                "preexisting_status": status, "unpushed": unpushed(root, config, not non_interactive),
+                **({"stop_protection": bool(session)} if non_interactive else {})}
     except Exception as error:
         body.update(state="stopped", cause=str(error), heartbeat=now())
         atomic_json(marker, body)
@@ -169,12 +214,12 @@ def preflight(project, session, non_interactive=False):
 
 
 def legacy_runs(project):
-    """Run markers 2.0.0 cannot resume: a non-lean flow, or a runtime older than schema 5.
+    """Run markers this release cannot resume: a non-lean flow, or a runtime with a retired schema.
 
     Read-only, for the client move-over: only unfinished (running or stopped) runs are
-    listed, since each still needs notion-dev 1.x to finish. Unreadable files are skipped.
+    listed, since each still needs an older notion-dev to finish. Unreadable files are skipped.
     Only ticket run markers (`<KEY>-<id>.json`) are judged: a `preflight-*` marker and
-    run-epic's `coordinator-*` marker share the directory, carry no `flow`, and are not
+    an epic run's `coordinator-*` marker share the directory, carry no `flow`, and are not
     ticket runs, so a missing `flow` means a pre-0.36 run only on a ticket marker.
     """
     runs = primary(project) / ".claude/notion-dev/runs"
@@ -213,8 +258,101 @@ def marker_update(path, session, phase, state="running", cause=None):
     return marker
 
 
-def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
-    """Serialize ownership and Git worktree creation with a process-death-safe lock."""
+NOT_HERE = " Work on the other machine that was not committed or not pushed is not here."
+
+
+def exists(root, ref):
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref], capture_output=True).returncode == 0
+
+
+def holds(root, commit, other):
+    """Whether `commit` has everything that `other` has."""
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", other, commit], capture_output=True).returncode == 0
+
+
+def pushed_branches(root, ticket, base):
+    """[(branch, commit, whether the base has it)] of the ticket on the remote, newest first. Moves no ref."""
+    found = {}
+    for line in git(root, "ls-remote", "--heads", "origin", *("refs/heads/" + name for name in (
+            base, "ticket/" + ticket, "ticket/" + ticket + "-*"))).splitlines():
+        commit, ref = line.split("\t", 1)
+        found[ref[len("refs/heads/"):]] = commit
+    names = [name for name in found if name != base]
+    if not names: return []
+    git(root, "fetch", "--no-tags", "--refmap=", "origin", *("refs/heads/" + name for name in found))
+    names.sort(key=lambda name: (int(git(root, "show", "-s", "--format=%ct", found[name])), name), reverse=True)
+    return [(name, found[name], base in found and holds(root, found[base], found[name])) for name in names]
+
+
+def never_pushed(root, ticket, base, pushed):
+    """The ticket's local branches with commits that neither the base nor `pushed` has."""
+    there = list(pushed) + (["refs/remotes/origin/" + base] if exists(root, "refs/remotes/origin/" + base) else [])
+    names = git(root, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/ticket/" + ticket, "refs/heads/ticket/" + ticket + "-*").splitlines()
+    return [name for name in names if git(root, "rev-list", "--max-count=1", "refs/heads/" + name, "--not", *there)]
+
+
+def keep_local(root, branch, commit):
+    """Stop where going on from `commit` would leave work behind that is on this machine only."""
+    if not exists(root, "refs/heads/" + branch): return
+    place = None
+    for line in git(root, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "): place = line[9:]
+        require(line != "branch refs/heads/" + branch, branch + " is checked out in " + str(place) + ": go on there")
+    require(holds(root, commit, "refs/heads/" + branch),
+            "the local branch " + branch + " has commits that were never pushed: push or rename it first")
+
+
+def catch_up_worktree(worktree, branch, pushed, commit):
+    """A resumed worktree gets the commits pushed elsewhere, when nothing here is in their way."""
+    if not pushed: return "There is no pushed branch of this ticket, so it goes on from this worktree." + NOT_HERE
+    if holds(worktree, "HEAD", commit): return "This worktree has all that was pushed to " + pushed + "." + NOT_HERE
+    if pushed == branch and holds(worktree, commit, "HEAD"):
+        try:
+            git(worktree, "merge", "--ff-only", commit)
+            return "Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." + NOT_HERE
+        except subprocess.CalledProcessError: pass
+    return (pushed + " has commits that are not in this worktree (up to " + commit[:9] + "), and work here is in their way: "
+            "nothing was changed, bring them together first." + NOT_HERE)
+
+
+def release_claim(project, ticket):
+    """Give the ticket's claim back. One sentence; never an error, since what the caller did stands."""
+    from ticket_store import Store
+    try:
+        return Store(project).release(ticket).message
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return ("The claim of %s may still be on GitHub: %s Run this command again, or, while the ticket is open, "
+                "`tickets move %s ready`." % (ticket, str(error).rstrip(". ") + ".", ticket))
+
+
+def is_mine(store, claim):
+    return bool(claim) and (claim["machine"], claim["checkout"]) == (store.me["machine"], store.me["checkout"])
+
+
+def lost_claim(store, ticket):
+    """After a take-over that failed: a sentence on the claim it replaced, "" if this call replaced none."""
+    former = (store.first[2] if store.first else {}).get(ticket)
+    if not former or is_mine(store, former) or not (store.landed or store.landed is None and store.claims_stale): return ""
+    return (" The claim of " + former["machine"] + (" is gone" if store.landed else " may be gone") +
+            ": this take-over replaced it. Claim the ticket again, here or there.")
+
+
+def former_run(marker, runtime_path):
+    """The marker of the ticket's run here, or None. A finished one gives way to a new run: its runtime stays."""
+    old = read_json(marker) if marker.exists() else None
+    if old and old.get("state") in ("complete", "dismissed"):
+        former = old.get("runtime_state")
+        if not isinstance(former, str) or Path(former).resolve() != Path(runtime_path).resolve():
+            return None
+    return old
+
+
+def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, take_over=False):
+    """One claim on GitHub, then the worktree, under a process-death-safe lock. A ticket that may not be
+    taken gives `passed: False`, before any Git change."""
+    from card import NOT_MERGED
+    from github import Unavailable
+    from ticket_store import Refused, Store
     root = primary(project)
     directory = local_dir(root)
     config = read_json(root / ".claude/notion-dev.config.json")
@@ -233,9 +371,14 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
             "preflight marker must belong to this primary checkout")
     pending = read_json(preflight_marker)
     require(pending.get("state") == "running", "preflight has already stopped")
-    with state_lock(marker.with_suffix(".claim.lock"), 5):
-        old = read_json(marker) if marker.exists() else None
+    # Another session's claim speaks to GitHub and makes a worktree while it holds the lock.
+    with state_lock(marker.with_suffix(".claim.lock"), 60):
+        old = former_run(marker, runtime_path)
         if old:
+            owner = old.get("claude_session")
+            if not resume and old.get("state") == "running" and (not owner or owner != pending.get("claude_session")):
+                return {"passed": False, "claimed_elsewhere": True,
+                        "reason": "another session on this machine works on " + ticket + " in " + str(old.get("worktree"))}
             require(resume, "existing run; use explicit resume, never replace its runtime")
             require(old.get("flow") == "lean", "the " + str(old.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
             require(old.get("state") != "running" or old.get("session") == pending["session"],
@@ -249,24 +392,73 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
         identity = read_json(runtime_path)
         require(identity["ticket"] == ticket, "runtime belongs to another ticket")
         require(not old or pending.get("claude_session"),
-                "schema-5 takeover needs the actual host session in preflight --session")
-        # A resume is a takeover: the capture may be an earlier owner's (re-captured after).
+                "a takeover needs the actual host session in preflight --session")
+        # A resume is a takeover: the ticket may have been read by an earlier owner (read again after).
         require(Runtime(runtime_path).ready(takeover=bool(old))["passed"], "requirements/readiness must pass before claiming")
-        submodules = ""
-        citations = None
+        submodules, citations, start, pushed, commit, alone = "", None, "", "", "", []
+        if old:
+            require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
+                    "resume worktree missing or on another branch; `/notion-dev:work " + ticket + "` finds the pull request if there is one")
+        else:
+            ahead = pending.get("non_interactive") and unpushed(root, config)
+            if ahead: return {"passed": False, "reason": ahead}
+            require(not worktree.exists(), "existing unowned worktree %s%s; inspect rather than overwrite" % (
+                worktree, " (%s)" % NOT_MERGED if marker.exists() and read_json(marker).get("merged") is False else ""))
+        # The branch the PR will actually target, which is what the implementation
+        # must be written and tested against. Every other consumer in this plugin
+        # already reads it this way -- `run-ticket.md`, `epic-doc`,
+        # `knowledge` -- and the legacy flow states the reason outright: with the
+        # two differing, `baseBranch` alone "would misstate the PR's contents". The
+        # lean flow has no unconditional pre-implementation sync to catch it later.
+        base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
+        store = Store(root)
+        try:
+            if not old: store.may_claim(ticket, take_over)
+            found = pushed_branches(root, ticket, base) if take_over or not old else []
+            if old: pushed, commit = found[0][:2] if found else ("", "")
+            else:
+                # In the base, or squash-merged: then its commits are not there, but its pull request ended at or after them.
+                merged = {}
+                for name, last, in_base in found:
+                    if in_base or any(head == last or holds(root, head, last) for head in store.merged_heads(name, base)): merged[name] = last
+                    else:
+                        pushed, commit = name, last
+                        break
+                if pushed:
+                    keep_local(root, pushed, commit)
+                    branch = pushed
+                else:
+                    require(not exists(root, "refs/heads/" + branch) or branch in merged and holds(root, merged[branch], "refs/heads/" + branch),
+                            "the local branch " + branch + " already exists: rename it, or push it to go on from it")
+                    # Beside a merged branch of that name: commits pushed onto it would mix with the merged ones.
+                    plain, count = branch, 1
+                    while branch in merged or count > 1 and exists(root, "refs/heads/" + branch):
+                        count += 1
+                        branch = plain + "-" + str(count)
+                alone = [name for name in never_pushed(root, ticket, base, [last for _, last, _ in found]) if name != branch
+                         and not any(holds(root, head, "refs/heads/" + name) for head in store.merged_heads(name, base))]
+            claimed = store.claim(ticket, identity["run"], take_over).message
+        except Refused as error:
+            held = store.claims.get(ticket)
+            return {"passed": False, "reason": str(error) + lost_claim(store, ticket),
+                    "claimed_elsewhere": bool(held) and not is_mine(store, held)}
+        except Unavailable as error:
+            raise Unavailable(str(error) + lost_claim(store, ticket), error.until) from error
         if not old:
-            require(not worktree.exists(), "existing unowned worktree; inspect rather than overwrite")
-            # The branch the PR will actually target, which is what the implementation
-            # must be written and tested against. Every other consumer in this plugin
-            # already reads it this way -- `commands/ticket.md`, `epic-doc`, `knowledge`,
-            # `create-task` -- and the legacy flow states the reason outright: with the
-            # two differing, `baseBranch` alone "would misstate the PR's contents". The
-            # lean flow has no unconditional pre-implementation sync to catch it later.
-            base = config["git"].get("prTargetBranch") or config["git"]["baseBranch"]
-            git(root, "fetch", "origin")
-            git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
-            submodules = init_submodules(worktree)
+            here = exists(root, "refs/heads/" + branch)
+            before = git(root, "rev-parse", "refs/heads/" + branch) if here else ""
             try:
+                git(root, "fetch", "origin")
+                if pushed and here:
+                    git(root, "worktree", "add", str(worktree), branch)
+                    git(worktree, "merge", "--ff-only", commit)
+                elif pushed: git(root, "worktree", "add", "--no-track", str(worktree), commit, "-b", branch)
+                else: git(root, "worktree", "add", str(worktree), "origin/" + base, "-b", branch)
+                if pushed: start = "Went on from the last pushed commit " + commit[:9] + " of " + pushed + "." + NOT_HERE
+                elif merged: start = "What was pushed to " + ", ".join(merged) + " is already merged, so it starts from origin/" + base + "." + (NOT_HERE if take_over else "")
+                elif take_over: start = "There is no pushed branch of " + ticket + ", so it starts from origin/" + base + "." + NOT_HERE
+                if alone: start = (start + " Commits of " + ticket + " that were never pushed are here on " + ", ".join(alone) + ".").strip()
+                submodules = init_submodules(worktree)
                 specs = spec_config(worktree)
                 if specs:    # opt-in only: a bad citation stops here, before anything is built
                     from specs import digests
@@ -276,28 +468,46 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False):
                         citations = digests(specs["sources"], text, worktree, specs["python"])
                     except Uninitialised as error:    # init_submodules is never fatal; review still checks
                         submodules = "%s%scited spec IDs were not checked: %s" % (submodules, "; " if submodules else "", error)
-            except (Invalid, OSError):
+            except Exception as error:
                 # Nothing points at these yet (no marker), so a retry would refuse them as unowned.
-                git(root, "worktree", "remove", "--force", str(worktree))
-                git(root, "branch", "-D", branch)
-                raise
-        else:
-            require(worktree.exists() and git(worktree, "branch", "--show-current") == branch,
-                    "resume worktree missing or on another branch; use finalize if a PR exists")
+                left = undo_worktree(root, worktree, branch, before)
+                if (store.claims.get(ticket) or {}).get("sha") in store.own:
+                    said = release_claim(root, ticket)
+                    if "may still be on GitHub" in said: left.append(said)
+                gone = lost_claim(store, ticket).strip()
+                if gone: left.append(gone)
+                why = getattr(error, "stderr", "")
+                if not left and not why: raise
+                raise Invalid(" ".join([str(error) + (": " + why.strip() if why else "")] + left)) from error
+        elif take_over: start = catch_up_worktree(worktree, branch, pushed, commit)
         body = {**pending, "run": ticket, "session": identity["run"], "worktree": str(worktree), "branch": branch,
                 "phase": "implementation", "heartbeat": now(), "runtime_state": str(runtime_path)}
         with Runtime(runtime_path).transaction() as state:
             state["host_session"] = pending.get("claude_session") or state.get("host_session")
             state.pop("ticket_refresh", None)
-            state.pop("ticket_refresh_request", None)
             state.pop("record_recovery", None)
             if citations is not None: state["spec_citations"] = citations
         atomic_json(marker, body)
         preflight_marker.unlink()
     result = {"marker": str(marker), "worktree": str(worktree), "branch": branch,
-              "runtime": str(runtime_path), "resumed": bool(old)}
+              "runtime": str(runtime_path), "resumed": bool(old), "claim": claimed}
+    if start: result["start"] = start
     if submodules: result["submodules"] = submodules
     return result
+
+
+def undo_worktree(root, worktree, branch, before):
+    """Take back what a failed claim made. `before` is the branch's commit if it was here already."""
+    left = []
+    def quietly(*args):
+        try: git(root, *args)
+        except (OSError, subprocess.SubprocessError) as error:
+            left.append("Still to undo: git " + " ".join(args) + " (" + (getattr(error, "stderr", "") or str(error)).strip() + ").")
+    if worktree.exists(): quietly("worktree", "remove", "--force", str(worktree))
+    if before:
+        if git(root, "rev-parse", "refs/heads/" + branch) != before: quietly("branch", "-f", branch, before)
+    elif exists(root, "refs/heads/" + branch): quietly("branch", "-D", branch)
+    return left
 
 
 def init_submodules(worktree):
@@ -362,13 +572,17 @@ def remove_worktree(project, worktree):
     return {"removed": str(target), "container_removed": container_removed}
 
 
-def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch, merged=False):
-    """Bind a verified PR to its original invocation, including post-cleanup recovery.
+def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch, merged=False, take_over=False):
+    """Bind the ticket's pull request to its original invocation, including post-cleanup recovery.
 
-    The host verifies PR state/head with GitHub first. This helper neither merges nor
-    infers provider state from a missing worktree. A running foreign owner is never stolen.
+    `merged` is looked up on GitHub, never taken from the caller. A run here has the pull request of its own
+    branch only, and a merged one only if the merge came after its start. A ticket held elsewhere gives
+    `passed: False`; an open pull request takes the claim nobody has. A running foreign owner is never stolen.
     """
+    from route import began, latest, pulls
+    from ticket_store import Refused, Store
     root = primary(project)
+    recorded = {}
     marker = local_dir(root) / "runs" / (ticket + ".json")
     require(re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", ticket), "invalid ticket key")
     pending_path = Path(preflight_marker).resolve()
@@ -379,9 +593,9 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     runtime_path = Path(runtime_path).resolve()
     identity = supported(read_json(runtime_path))
     require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
-    require(pending.get("claude_session"), "schema-5 recovery needs the actual host session in preflight --session")
-    with state_lock(marker.with_suffix(".claim.lock"), 5):
-        old = read_json(marker) if marker.exists() else None
+    require(pending.get("claude_session"), "recovery needs the actual host session in preflight --session")
+    with state_lock(marker.with_suffix(".claim.lock"), 60):
+        old = former_run(marker, runtime_path)
         if old:
             require(old.get("flow") == "lean" and Path(old["runtime_state"]).resolve() == runtime_path,
                     "resume must retain the original lean runtime")
@@ -392,23 +606,38 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
                     "another session owns this run; resolve ownership before resume")
         require(not Runtime(runtime_path).summary()["end_to_end"]["unaccounted_workers"],
                 "resolve outstanding workers before resuming")
+        if old and old.get("branch") not in (None, branch):
+            return {"passed": False, "reason": "the run of %s here works on branch %s, not on %s" % (ticket, old["branch"], branch)}
+        if merged:
+            found = pulls(root, ticket, branch)
+            still, request = latest(found, "OPEN"), latest(found, "MERGED", began(identity) if old else "")
+            if still or not request:
+                return {"passed": False, "reason": "%s has no merged pull request of this run from the branch %s%s" % (
+                    ticket, branch, ": #%d is still open" % still["number"] if still else "")}
+            recorded = {"pr": request["number"], "merge_sha": (request.get("mergeCommit") or {}).get("oid")}
         worktree = Path(worktree).resolve()
         if not merged:
             require(worktree != root and worktree.is_dir(), "OPEN PR requires its own worktree")
             require(git(worktree, "branch", "--show-current") == branch, "PR worktree branch mismatch")
-            # Each phase is a new host session; an earlier owner's capture is expected here.
+            # Each phase is a new host session; a ticket read by an earlier owner is expected here.
             require(Runtime(runtime_path).ready(takeover=True)["passed"], "requirements/readiness must pass before review")
+        store = Store(root)
+        try:
+            (store.claim_record if merged else store.claim)(ticket, identity["run"], take_over)
+        except Refused as error:
+            elsewhere = bool(store.claims.get(ticket)) and not is_mine(store, store.claims[ticket])
+            return {"passed": False, "claimed_elsewhere": elsewhere, "reason": str(error) + (
+                " `/notion-dev:work %s` offers that." % ticket if elsewhere else "")}
         body = {**pending, "run": ticket, "session": identity["run"], "runtime_state": str(runtime_path),
                 "worktree": str(worktree), "branch": branch, "phase": "record" if merged else "review"}
         with Runtime(runtime_path).transaction() as state:
             state.pop("completed", None)  # Explicit verified PR recovery; budgets/journal unchanged.
             state["host_session"] = pending.get("claude_session") or None
             state.pop("ticket_refresh", None)
-            state.pop("ticket_refresh_request", None)
             state["record_recovery"] = merged
         atomic_json(marker, body)
         pending_path.unlink()
-    return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch}
+    return {"marker": str(marker), "runtime": str(runtime_path), "worktree": str(worktree), "branch": branch, **recorded}
 
 
 def verify_config(state, project, worktree, depends=(), outputs=()):
@@ -444,7 +673,7 @@ def resume_view(state, worktree=None):
     canonical archive; this view must be regenerated after adopting its ownership.
     """
     from runtime import digest, revision, findings_accounted
-    identity = read_json(state)
+    identity = supported(read_json(state))
     workers = list(identity["workers"].values())
     reviews = [w for w in workers if w["role"] == "completeness"]
     latest = next((w for w in reversed(reviews) if not w["terminated"]), None)
@@ -456,7 +685,7 @@ def resume_view(state, worktree=None):
             "stage": identity.get("stage"), "lane": identity.get("lane"), "completed": identity.get("completed", False),
             "revision": revision(worktree) if worktree else None,
             "requirements": {"count": len(inventory.get("items", [])), "source": inventory.get("source"),
-                             "provider_response": source.get("response"),
+                             "url": source.get("url"),
                              "source_sha256": inventory.get("source_sha256"),
                              "instruction": "Read the full current ticket and inventory before review/implementation; never infer AC from this index."},
             "context": str(directory / "context.md") if (directory / "context.md").exists() else None,
@@ -470,7 +699,7 @@ def resume_view(state, worktree=None):
             "record_plan": str(directory / "record/plan.json") if (directory / "record/plan.json").exists() else None,
             "record_outcomes": {v["operation"]: v["outcome"] for v in identity.get("record_journal", [])},
             "approval_transfer": False,
-            "instruction": "Reuse this invocation, not its conversation. Resolve workers/ownership, then use claim --resume or resume-pr. Re-capture current source under the new host session. Do not copy approval phrases or reset budgets. After verified merge use record-next, not a new review."}
+            "instruction": "Reuse this invocation, not its conversation. Resolve workers/ownership, then use claim --resume or resume-pr. Then read the ticket again with runtime.py ticket under the new host session. Do not copy approval phrases or reset budgets. After verified merge use record-next, not a new review."}
 
 
 def review_prepare(state, project, worktree, files, previous=None, depends=(), outputs=(), remove_inputs=(), inputs_file=None, corrections=None):
@@ -482,19 +711,16 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
         from review_inputs import validate
         managed = validate(state, worktree, inputs_file, live=True)
         require(not set(files) & set(managed) and not set(remove_inputs) & set(managed), "cannot override managed review inputs")
-        require("spec" not in files, "spec requires a typed captured --source, not --file")
         if previous:
             prior = read_json(state)["workers"][previous]["files"]
-            old_sources = {"spec"} & set(prior)
-            if "review_inputs" in prior:
-                old_sources.update(read_json(prior["review_inputs"]["path"])["sources"])
-            require(old_sources <= set(managed) | set(remove_inputs), "refresh or explicitly remove previous typed sources; never inherit stale source captures")
+            old_sources = set(read_json(prior["review_inputs"]["path"])["sources"]) if "review_inputs" in prior else set()
+            require(old_sources <= set(managed) | set(remove_inputs), "refresh or explicitly remove previous typed sources; never inherit stale ones")
         files = {**files, **managed}
     else:
         identity = read_json(state)
         require(not identity.get("review_inputs"), "bound review inputs require --inputs; do not fall back to stale files")
         # Caller-supplied diff/PR files would skip the merge gate's live-PR freshness check.
-        raise Invalid("schema 5 reviews require typed --inputs from review-inputs")
+        raise Invalid("reviews require typed --inputs from review-inputs")
     correction_preflight = None
     if previous:
         from corrections import batch
@@ -531,6 +757,24 @@ def review_prepare(state, project, worktree, files, previous=None, depends=(), o
             "correction_preflight": correction_preflight}
 
 
+def places(project):
+    """Asks the Board, once and only if needed: raises for a key that is no ticket, and says whether an epic takes one
+    more, counting those it was asked about before. A frozen payload could not be corrected."""
+    from ticket_store import Refused, Store
+    board, asked = [], Counter()
+    def ask(keys=(), epic=""):
+        if not (keys or epic): return True
+        if not board:
+            store = Store(project); store.load()
+            board.append(store)
+        board[0].check(keys)
+        try: board[0].check(epic=epic, more=asked[epic] + 1)
+        except Refused: return False
+        asked[epic] += 1
+        return True
+    return ask
+
+
 def record_plan(state, facts_file, review_worker=None):
     """Prepare immutable payloads; execute with provider tools, then journal readback."""
     facts = json_input(facts_file)
@@ -538,9 +782,8 @@ def record_plan(state, facts_file, review_worker=None):
     source = identity.get("ticket_source")
     if source:
         # A takeover clears refresh receipts but not this binding; never write from it.
-        capture = identity.get("host_captures", {}).get(source["response"])
-        require(capture and capture["session"] == identity.get("host_session"),
-                "ticket source predates this host session; capture-ticket again before recording")
+        require(source["session"] == identity.get("host_session"),
+                "ticket source predates this host session; run runtime.py ticket again before recording")
     reviews = [w for w in identity["workers"].values() if w["role"] == "completeness" and not w["terminated"]]
     require(not any(k in facts for k in ("requirements", "review", "verification")),
             "worker-bound recording derives requirements/review/verification; do not copy them into facts")
@@ -575,10 +818,33 @@ def record_plan(state, facts_file, review_worker=None):
         facts["knowledge_delta"] = accepted["technical_delta"]
         facts["accepted_claim_corrections"] = accepted["claim_corrections"]
         facts["release_obligations"] = accepted["release_obligations"]
+    from ticket_model import KEY
+    epic, followups = facts.get("epic") or None, facts.get("followups") or []
+    require(epic is None or re.fullmatch(KEY, str(epic)), "epic is the epic's key, or null")
+    if followups:       # made here, so that a gap shows before anything is written
+        from lanes import load_config
+        from recording import followup_body
+        require(facts.get("project_root"), "follow-ups need project_root: its config says where they go")
+        convergence = load_config(facts["project_root"]).get("convergence", {})
+        origin = {"ticket": facts["ticket"], "epic": epic, "pr_url": facts["pr_url"]}
+        # What a plan decided stays, whatever GitHub says by the time it is made again.
+        frozen = output / "epic-record.json"
+        decided = read_json(frozen)["data"].get("followups", []) if frozen.exists() else []
+        if len(decided) == len(followups):
+            followups = [followup_body(packet, convergence, origin, lambda _: bool(made["epic"]))
+                         for packet, made in zip(followups, decided)]
+        else:
+            place = places((identity.get("ticket_source") or {}).get("project") or facts["project_root"])
+            packets, followups = followups, []
+            for packet in packets:
+                followups.append(followup_body(packet, convergence, origin, lambda epic: place(epic=epic)))
+                place(keys=packet.get("waits_for", []) + ([packet["lands_with"]] if packet.get("lands_with") else []))
     payloads = {
         "ticket-status": {"status": "implemented"},
         "ticket-resolution": {k: facts[k] for k in required if k != "ticket"},
-        "epic-record": {"ticket": facts["ticket"], "epic": facts.get("epic"), "followups": facts.get("followups", [])},
+        "epic-record": {"ticket": facts["ticket"], "epic": epic, "pr_url": facts["pr_url"], "merged_at": facts["merged_at"],
+                        "title": bound_title(state), "followups": followups,
+                        "done": [entry["fact"] if isinstance(entry, dict) else entry for entry in facts.get("knowledge_delta", [])] if reviews else []},
         "cleanup": {"merge_sha": facts["merge_sha"], "worktree": facts.get("worktree"), "branch": facts.get("branch"), "base": facts["base"]},
         "knowledge-delta": {"merge_sha": facts["merge_sha"], "facts": facts.get("knowledge_delta", [])},
         "post-merge-hooks": {"merge_sha": facts["merge_sha"], "hooks": facts.get("hooks", [])},
@@ -602,11 +868,13 @@ def record_plan(state, facts_file, review_worker=None):
         check = runtime.record_check(operation, targets.get(name, facts["ticket_url"]), path)
         operations.append({**check, "kind": name, "payload": str(path),
                            "requires_children": name in {"ticket-status", "ticket-resolution"}
-                           or (name == "epic-record" and bool(facts.get("followups")
-                               or (facts.get("epic") and identity.get("lane") != "internal")))
+                           or (name == "epic-record" and bool(followups or epic))
                            or (name == "post-merge-hooks" and bool(facts.get("hooks")))})
     atomic_json(output / "plan.json", operations)
     return {"plan": str(output / "plan.json"), "operations": operations}
+
+
+BUILT = {"ticket-status", "ticket-resolution", "epic-record"}     # record-build declares their ticket changes
 
 
 def record_view(state, name, field=None):
@@ -624,8 +892,9 @@ def record_view(state, name, field=None):
 
 
 def record_next(state, begin=False):
-    """One pending operation, in the existing plan order; no new scheduler/state."""
-    plan = read_json(Path(state).resolve().parent / "record/plan.json")
+    """One pending operation, in the existing plan order; no new scheduler/state. A refused ticket change holds
+    up its own parent only, and is named at the end."""
+    plan, refused = read_json(Path(state).resolve().parent / "record/plan.json"), []
     for parent in plan:
         current = record_input(state, parent["operation"])
         if current["action"] == "skip": continue
@@ -642,99 +911,53 @@ def record_next(state, begin=False):
                         "status": "unknown", "instruction": "Use record-view --name review for the complete legacy evidence; do not infer coverage."}
                 return {"operation": parent["operation"], "target": parent["target"], "action": "plan-children",
                         "kind": parent["kind"], "data": scoped,
-                        "builder": "record-build" if parent["kind"] in {"ticket-status", "ticket-resolution"} else None,
-                        "instruction": "For ticket-status/resolution: live fetch, record-capture, record-build. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
+                        "builder": "record-build" if parent["kind"] in BUILT else None,
+                        "instruction": "Run the builder it names. Other kinds declare the COMPLETE write set with record-children. record-view retrieves specific additional evidence; never dump/truncate the archive pool."}
             require(hashlib.sha256(Path(binding["path"]).read_bytes()).hexdigest() == binding["sha256"], "child write set changed")
+            held = len(refused)
             for child in read_json(binding["path"]):
                 operation = parent["operation"] + CHILD_SEPARATOR + child["name"]
                 pending = record_input(state, operation)
+                if pending["action"] == "refused":
+                    refused.append({k: pending[k] for k in ("operation", "target", "reason")})
+                    break
                 if pending["action"] != "skip":
-                    # Local commands are begun inside record-run, never here.
-                    local = "local_command" in pending["data"]
+                    # record-run begins these itself, never here.
+                    local = "local_command" in pending["data"] or is_ticket_call(operation, pending["data"])
                     return {**record_input(state, operation, begin=begin and not local),
                             "executor": "record-run" if local else "host"}
+            if len(refused) > held: continue
             return {"operation": parent["operation"], "action": "confirm-children",
                     "provider_id": "confirmed-child-set:" + binding["sha256"]}
         return record_input(state, parent["operation"], begin=begin)
+    if refused:
+        return {"action": "refused", "operations": refused,
+                "instruction": "Report each reason and that this change is not on the ticket. record-run --operation makes "
+                               "it once its cause is gone. If that never happens, the owner ends the run with dismiss-run."}
     return {"action": "complete", "instruction": "Run record-summary and validated completion."}
 
 
-def record_capture(state, transcript, session, page, call_id=None):
-    """Capture a live recording page without changing the frozen ticket requirements."""
-    from host_capture import notion_fetch, timestamp
-    from recording import page_data
-    rt = Runtime(state)
-    identity = read_json(state)
-    require(identity.get("host_session") == session and session, "foreign recording capture session")
-    response, observed = notion_fetch(transcript, session, call_id, page=page,
-                                      after=rt.clock.stamp()["wall"] - 300, before=rt.clock.stamp()["wall"])
-    decoded = page_data(response)
-    from recording import page_id
-    require(decoded["page"] == page_id(page), "recording fetch returned a foreign page")
-    # Each capture is immutable; a later fetch cannot silently change a planned write.
-    directory = Path(state).resolve().parent / "record" / "captures"
-    path = directory / (hashlib.sha256(observed["call_id"].encode()).hexdigest() + ".json")
-    payload = {"page": decoded, "response": response, "host": observed}
-    if path.exists(): require(read_json(path) == payload, "recording capture changed")
-    else: atomic_json(path, payload)
-    binding = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "session": session,
-               "fetched_at": timestamp(observed["result"]["timestamp"])}
-    with rt.transaction() as data:
-        require(data.get("host_session") == session, "recording session changed")
-        data.setdefault("record_captures", {})[str(path)] = binding
-    return {"snapshot": str(path), "page": decoded["page"], "fetched_at": binding["fetched_at"],
-            "instruction": "Pass snapshot to record-build; no manual envelope decoding."}
-
-
-def record_build(state, parent, config_file, snapshot, spec_file=None):
-    """Freeze exact common ticket writes using canonical facts and actual host capture."""
-    from recording import build_writes
+def record_build(state, parent):
+    """Freeze the ticket changes of a planned parent, made from the canonical facts."""
+    from recording import epic_writes, ticket_writes
     current = record_input(state, parent)
     require(current["action"] == "execute", "builder only plans new writes; reconcile existing attempts")
-    path = Path(snapshot).resolve()
-    identity = read_json(state)
-    binding = identity.get("record_captures", {}).get(str(path))
-    require(binding and binding["session"] == identity.get("host_session")
-            and hashlib.sha256(path.read_bytes()).hexdigest() == binding["sha256"], "actual unchanged host recording capture required")
-    age = Runtime(state).clock.stamp()["wall"] - binding["fetched_at"]
-    require(0 <= age <= 300, "recording capture stale; fetch current content before planning")
-    plan = read_json(Path(state).resolve().parent / "record/plan.json")
-    operation = next((p for p in plan if p["operation"] == parent), None)
-    require(operation is not None, "builder requires a planned parent")
-    require(operation["kind"] in {"ticket-status", "ticket-resolution"},
-            "common builder handles ticket writes; other complete write sets use record-children")
-    inventory = record_view(state, "requirements")["data"] if operation["kind"] == "ticket-resolution" else None
-    review = record_view(state, "review")["data"] if operation["kind"] == "ticket-resolution" else None
-    writes = build_writes(operation["kind"], current["target"], current["data"], read_json(config_file),
-                          read_json(path)["page"], json_input(spec_file) if spec_file else {}, inventory, review)
-    source = Path(state).resolve().parent / "record" / (operation["kind"] + "-writes.json")
-    if source.exists(): require(read_json(source) == writes, "builder intent changed; reconcile existing plan")
-    else: atomic_json(source, writes)
-    planned = record_children(state, parent, source)
-    return {**planned, "writes": str(source), "instruction": "record-next --begin returns exact host_call; dispatch it unchanged, capture receipt and verify effect."}
-
-
-def record_page(state, snapshot, heading=None):
-    """Scoped read of a real page capture; never claim an absent heading is its content."""
-    from recording import section_headings
-    path = Path(snapshot).resolve()
-    identity = read_json(state)
-    binding = identity.get("record_captures", {}).get(str(path))
-    require(binding and binding["session"] == identity.get("host_session")
-            and hashlib.sha256(path.read_bytes()).hexdigest() == binding["sha256"], "actual unchanged host recording capture required")
-    page = read_json(path)["page"]
-    headings = section_headings(page["content"])
-    labels = [re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip() for h in headings]
-    result = {"page": page["page"], "fetched_at": binding["fetched_at"], "snapshot": str(path)}
-    if heading is None:
-        return {**result, "properties": page["properties"], "headings": labels,
-                "instruction": "Use --heading for a complete section. This index is not the whole page or a live ownership check."}
-    indices = [i for i, label in enumerate(labels) if label.casefold() == heading.casefold()]
-    require(len(indices) <= 1, "ambiguous duplicate heading")
-    if not indices: return {**result, "heading": heading, "present": False, "content": None}
-    i = indices[0]
-    return {**result, "heading": heading, "present": True,
-            "content": page["content"][headings[i].start():headings[i + 1].start() if i + 1 < len(headings) else len(page["content"])]}
+    directory = Path(state).resolve().parent / "record"
+    kind = next((p["kind"] for p in read_json(directory / "plan.json") if p["operation"] == parent), None)
+    require(kind in BUILT, "common builder handles ticket writes; other complete write sets use record-children")
+    source, inventory, review = "", None, None
+    if kind == "ticket-resolution":
+        inventory, review = (record_view(state, name)["data"] for name in ("requirements", "review"))
+        if review.get("recording"): source = Path(inventory["source"]).read_text(encoding="utf-8")
+    if kind == "epic-record":
+        writes, missing = epic_writes(current["data"], current["target"]), []
+        require(writes, "there is nothing to record on an epic")
+    else: writes, missing = ticket_writes(kind, read_json(state)["ticket"], current["target"], current["data"], source, inventory, review)
+    path = directory / (kind + "-writes.json")
+    if path.exists(): require(read_json(path) == writes, "builder intent changed; reconcile existing plan")
+    else: atomic_json(path, writes)
+    return {**record_children(state, parent, path), "writes": str(path), "criteria_without_a_box": missing,
+            "instruction": "record-next returns each change; record-run makes it."}
 
 
 def changed_lines(worktree, base, config=None):
@@ -790,9 +1013,135 @@ def render_pr_body(facts_file, output=None, config=None, state=None):
     return result
 
 
+TICKET_OPS = ("create", "comment", "tick", "move", "accept", "close_epic")
+
+
+def is_ticket_call(operation, data):
+    return CHILD_SEPARATOR in operation and "ticket_call" in (data or {})
+
+
+def marker_id(operation):
+    """The journal's id as the id in a comment's hidden marker; one that does not fit there becomes its hash."""
+    from ticket_model import IDENT
+    return operation if re.fullmatch(IDENT, operation) else hashlib.sha256(operation.encode("utf-8")).hexdigest()
+
+
+def ticket_call(state, operation, call):
+    """(op, args) for the store. Checked before it is frozen: a wrong call could never be made nor changed."""
+    import inspect
+    from ticket_model import KEY
+    from ticket_store import KINDS, MOVES, TYPES, VERDICTS, Store
+    require(isinstance(call, dict) and set(call) == {"op", "args"} and isinstance(call["args"], dict),
+            "ticket_call needs op and an args object")
+    op, args = call["op"], dict(call["args"])
+    require(op in TICKET_OPS, "there is no ticket_call op %s: use %s" % (json.dumps(op), ", ".join(TICKET_OPS)))
+    ours = {"create": {"once": marker_id(operation), "leave_gone": True}, "comment": {"ident": marker_id(operation)},
+            "move": {"leave_closed": True}, "tick": {"leave_changed": True}}.get(op, {})
+    for named, value in ours.items():
+        require(named not in args, op + ": the journal gives " + named)
+        args[named] = value
+    try:
+        inspect.signature(getattr(Store, op)).bind(None, **args)
+    except TypeError as error:
+        raise Invalid("ticket_call %s: %s" % (op, error))
+    for name, value in args.items():
+        if name in {"to_decide", "leave_closed", "leave_changed", "leave_gone"}: fits = isinstance(value, bool)
+        elif name == "waits_for": fits = isinstance(value, list) and all(isinstance(key, str) for key in value)
+        elif name == "verdicts": fits = isinstance(value, dict) and all(v in VERDICTS for v in value.values())
+        else: fits = isinstance(value, str) and value in {"kind": KINDS, "to": MOVES, "type": TYPES + ("epic",)}.get(name, (value,))
+        require(fits, "ticket_call %s: %s does not fit" % (op, name))
+    if op == "accept" or op == "move" and args["to"] == "ready":        # `ready` accepts too
+        key = args["key"].strip().upper()
+        require(re.fullmatch(KEY, key) and key != read_json(state)["ticket"].upper(),
+                "a run never accepts the ticket it works on, and names another one by its key")
+        require(args.get("seen", "").strip(), op + " needs `seen`, the text_sha of the text to accept")
+    return op, args
+
+
+def with_made(state, operation, text):
+    """`{{follow-up-1}}` as a link to the ticket that the change of that name, of the same parent, made."""
+    from ticket_model import KEY
+    latest = {e["operation"]: e for e in read_json(state)["record_journal"]}
+    def link(found):
+        made = latest.get(operation.split(CHILD_SEPARATOR)[0] + CHILD_SEPARATOR + found.group(1))
+        if made is None: return found.group()
+        require(made["outcome"] == "confirmed", "make %s first: this text names its ticket" % found.group(1))
+        return "[%s](%s)" % (re.search(KEY, made["provider_id"]).group(), made["provider_id"].split()[-1])
+    return re.sub(r"\{\{(follow-up-[0-9]+)\}\}", link, text)
+
+
+def change_ticket(state, operation, target, sha, op, args):
+    """One journaled ticket change. The store finds what is already done, so running it again is safe and
+    is what settles a lost reply."""
+    from github import Unavailable
+    from ticket_store import Refused, Store
+    state = Path(state).resolve()
+    runtime = Runtime(state)
+    def entries(data): return [e for e in data["record_journal"] if e["operation"] == operation]
+    def refused(reason): return {"operation": operation, "passed": False, "reason": reason,
+                                 "instruction": "Report it. Run it again only after its cause is gone."}
+    known = len(entries(read_json(state)))
+    # One at a time: two that create the same ticket at once could both miss the other's.
+    with state_lock(state.with_suffix(".tickets.lock"), 60):
+        data = read_json(state)
+        before = entries(data)[-1]
+        if before["outcome"] == "confirmed":
+            return {"operation": operation, "action": "skip", "receipt": before["provider_id"]}
+        if before["outcome"] == "failed" and len(entries(data)) > known:    # refused while this one waited
+            return refused(before["provider_id"])
+        began = before["outcome"] in {"planned", "failed"}
+        if began: runtime.record_op(operation, target, "attempted", data_sha256=sha)
+        store = None
+        try:
+            store = Store((data.get("ticket_source") or {}).get("project") or state.parent)
+            receipt = made_change(store, op, args)
+        except Refused as error:
+            runtime.record_op(operation, target, "failed", str(error), sha)
+            return refused(str(error))
+        except Unavailable as error:
+            if getattr(store, "made", False):
+                runtime.record_op(operation, target, "unknown-outcome", str(error), sha)
+            elif began:
+                runtime.record_op(operation, target, before["outcome"], before["provider_id"], sha, unsent=True)
+            raise
+        runtime.record_op(operation, target, "confirmed", receipt, sha)
+        return {"operation": operation, "passed": True, "receipt": receipt}
+
+
+def made_change(store, op, args):
+    """The receipt: what the ticket is now, and its address."""
+    done, same = getattr(store, op)(**args), "No change: "
+    return ("" if store.made or done.message.startswith(same) else same) + done.message + " " + done.tickets[0]["url"]
+
+
+def ticket_pr(state, url):
+    """The run's one `pr` comment names its pull request. A new address is a new journal operation, because
+    a confirmed one is final, but it changes the same comment."""
+    require(re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+", url), "--url takes the pull request's address on GitHub")
+    runtime = Runtime(state)
+    with runtime.transaction() as data: pass
+    comment, sha = data["ticket"] + ":" + data["run"] + ":pr", hashlib.sha256(url.encode("utf-8")).hexdigest()
+    latest = {e["operation"]: e for e in data["record_journal"] if e["operation"].startswith(comment + ":")}
+    former = list(latest)
+    if former and latest[former[-1]]["data_sha256"] == sha: operation = former.pop()
+    else:
+        operation = comment + ":" + str(len(former) + 1)
+        runtime.record_op(operation, data["ticket"], "planned", data_sha256=sha)
+    result = change_ticket(state, operation, data["ticket"], sha, "comment", {
+        "key": data["ticket"], "kind": "pr", "ident": marker_id(comment), "text": "Pull request: " + url})
+    for old in former if result.get("passed", True) else ():
+        if latest[old]["outcome"] != "confirmed":
+            runtime.record_op(old, data["ticket"], "confirmed", "replaced by " + url, latest[old]["data_sha256"])
+    return result
+
+
 def record_run(state, operation):
-    """Run an explicitly planned local hook after durable begin. No shell interpolation."""
+    """Make a planned ticket change, or run a local hook, after durable begin. No shell interpolation."""
     current = record_input(state, operation)
+    if current["action"] != "skip" and is_ticket_call(operation, current["data"]):
+        op, args = ticket_call(state, operation, current["data"]["ticket_call"])
+        if op == "comment": args["text"] = with_made(state, operation, args["text"])
+        return change_ticket(state, operation, current["target"], current["data_sha256"], op, args)
     if current["action"] != "execute": return current
     plan = read_json(Path(state).resolve().parent / "record/plan.json")
     kinds = {p["operation"]: p["kind"] for p in plan}
@@ -840,14 +1189,13 @@ def record_observed(state, operation, receipt):
     return entry
 
 
-def record_receipt(state, operation, transcript, session, call_id=None, readback_call_id=None, readback_verdict=None):
+def record_receipt(state, operation, transcript, session, call_id=None):
     """Bind a host-mediated attempt to its real tool exchange, not a guessed ID.
 
     A successful tool transport is not proof that a provider write had its intended
     effect. The host still checks the response/readback before record-outcome.
     """
     from host_capture import exchange, timestamp, latest_call, calls_since
-    from recording import equivalent_write, write_effect_present, page_data
     current = record_input(state, operation)
     require(current["action"] == "reconcile", "begin the operation before host dispatch")
     identity = read_json(state)
@@ -856,8 +1204,7 @@ def record_receipt(state, operation, transcript, session, call_id=None, readback
     require(isinstance(expected, dict) and set(expected) == {"name", "input"}, "planned host_call missing")
     attempts = [e for e in read_json(state)["record_journal"] if e["operation"] == operation and e["outcome"] == "attempted"]
     # Two identical writes after one begin may both have taken effect; never keep only one.
-    candidates = calls_since(transcript, session, expected["name"], None, attempts[-1]["wall"],
-        predicate=lambda item: equivalent_write(expected, {"name": item.get("name"), "input": item.get("input")})) if attempts else []
+    candidates = calls_since(transcript, session, expected["name"], expected["input"], attempts[-1]["wall"]) if attempts else []
     # An explicit call ID is not trusted to rule out an observed post-begin write.
     if attempts and (len(candidates) != 1 or (call_id and call_id not in candidates)):
         # A delivered error response stays retryable; an undelivered result is still
@@ -876,53 +1223,17 @@ def record_receipt(state, operation, transcript, session, call_id=None, readback
                     "call_ids": possible, "reason": "ambiguous or different host calls after begin; no replay"})
     require(len(candidates) <= 1,
             "multiple matching host calls after begin; reconcile, never select one")
-    call_id = call_id or (candidates[0] if readback_call_id and candidates else
-                         latest_call(transcript, session, expected["name"], arguments=expected["input"]))
+    call_id = call_id or latest_call(transcript, session, expected["name"], expected["input"])
     observed = exchange(transcript, session, call_id)
     call = observed["call"]["item"]
     actual = {"name": call.get("name"), "input": call.get("input")}
-    if not equivalent_write(expected, actual) and attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"]:
+    if actual != expected and attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"]:
         # A differing successful host exchange is possible side-effect evidence,
         # never permission to relabel failed and retry the frozen create.
         with Runtime(state).transaction() as data:
             data.setdefault("record_discrepancies", {}).setdefault(operation, {
                 "call_id": call_id, "reason": "actual host arguments differ; reconcile without replay"})
-    if readback_call_id:
-        from host_capture import notion_fetch
-        require(equivalent_write(expected, actual), "host arguments materially differ; no automatic reconciliation")
-        require(attempts and timestamp(observed["call"]["timestamp"]) >= attempts[-1]["wall"], "provider call predates durable begin")
-        now = Runtime(state).clock.stamp()["wall"]
-        require(timestamp(observed["result"]["timestamp"]) <= now, "future host receipt")
-        response, readback = notion_fetch(transcript, session, readback_call_id,
-            after=max(timestamp(observed["result"]["timestamp"]), now - 300), before=now)
-        from recording import page_id
-        page = page_data(response)
-        require(page["page"] == page_id(expected["input"]["page_id"]), "readback belongs to another target")
-        observed["reconciliation"] = {"version": 1, "readback": readback, "response": response,
-                                      "expected": expected, "actual": actual}
-        if not write_effect_present(expected["input"], page):
-            # Notion rewrites presentation (links/callouts/indentation). Do not strip
-            # arbitrary whitespace/code to manufacture equality. The existing host
-            # adapter must judge the complete effect against these immutable objects.
-            binding = {"intent_sha256": current["data_sha256"],
-                       "readback_sha256": hashlib.sha256(json.dumps(response, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
-                       "call_sha256": observed["call"]["sha256"]}
-            if readback_verdict is None:
-                path = child_payload_path(Path(state).resolve().parent / "record", operation + ":reconciliation-evidence")
-                atomic_json(path, observed)
-                return {"operation": operation, "action": "judge-effect", "evidence": str(path), **binding,
-                        "instruction": "Adapter must compare ALL intended effects to this fresh readback, including uniqueness for append and preservation of unrelated content. Supply JSON with these three hashes, verdict=matched and nonempty evidence explaining the comparison via --readback-verdict, or leave unknown. Never undo/replay or claim unmatched/partial effects succeeded."}
-            verdict = read_json(readback_verdict)
-            require(all(verdict.get(k) == v for k, v in binding.items()) and verdict.get("verdict") == "matched"
-                    and isinstance(verdict.get("evidence"), str) and verdict["evidence"].strip(),
-                    "adapter verdict must bind this exact intent/call/readback and explain the complete matched effect")
-            observed["reconciliation"]["adapter_verdict"] = verdict
-    else:
-        # A create call has no page to read back before it ran, and an `allow_async` the host adds as false
-        # is its own default: equivalent_write accepts that alone for create-pages, every other call stays exact.
-        require(actual == expected or (expected.get("name") == "mcp__notion__notion-create-pages"
-                                       and equivalent_write(expected, actual)),
-                "host tool/arguments differ from frozen operation; use record-reconcile with fresh readback, never undo/replay")
+    require(actual == expected, "host tool/arguments differ from the frozen operation; report it, never undo or repeat it")
     rt = Runtime(state)
     with rt.transaction() as data:
         require(data.get("host_session") == session, "foreign host session")
@@ -955,6 +1266,7 @@ def record_child(state, parent, name, target, payload_file):
     path = child_payload_path(directory, operation)
     data = json_input(payload_file)
     require(isinstance(data, dict), "child payload must be a self-contained object, not a live file reference")
+    if "ticket_call" in data: ticket_call(state, operation, data["ticket_call"])
     version = read_json(next(p["payload"] for p in plan if p["operation"] == parent))["record_payload_version"]
     save_record_payload(path, kinds[parent], data, version)
     check = Runtime(state).record_check(operation, target, path)
@@ -989,8 +1301,10 @@ def record_children(state, parent, manifest_file):
     supported(read_json(state))
     for write in writes:
         body = write["data"]
-        require(("host_call" in body) != ("local_command" in body), "declare exactly one host_call or local_command per write")
-        if "host_call" in body:
+        require(len({"host_call", "local_command", "ticket_call"} & set(body)) == 1,
+                "declare exactly one ticket_call, host_call or local_command per write")
+        if "ticket_call" in body: ticket_call(state, parent + CHILD_SEPARATOR + write["name"], body["ticket_call"])
+        elif "host_call" in body:
             call = body["host_call"]
             require(isinstance(call, dict) and set(call) == {"name", "input"}
                     and isinstance(call["name"], str) and call["name"].strip() and isinstance(call["input"], dict),
@@ -1066,6 +1380,10 @@ def record_input(state, operation, begin=False, field=None):
     action = ("skip" if latest["outcome"] == "confirmed" else "reconcile"
               if latest["outcome"] in {"attempted", "unknown-outcome"} else "execute")
     if action != "skip" and operation in data.get("record_discrepancies", {}): action = "reconcile"
+    if action != "skip" and is_ticket_call(operation, payload["data"]):
+        require(not begin, "record-run begins and makes a ticket change")
+        # Unknown is no obstacle: the store finds what is done. A refusal is never tried again by itself.
+        action = "refused" if latest["outcome"] == "failed" else "execute"
     if begin and action == "execute":
         if operation in parents and parents[operation].get("requires_children"):
             manifest = child_payload_path(directory, operation + ":manifest")
@@ -1076,12 +1394,14 @@ def record_input(state, operation, begin=False, field=None):
         # concurrent begin cannot dispatch the same provider mutation twice.
         rt.record_op(operation, latest["target"], "attempted", data_sha256=payload_hash)
     return {"operation": operation, "action": action, "target": latest["target"],
-            "data_sha256": payload_hash, "data": content if action != "skip" or field is not None else None}
+            "data_sha256": payload_hash, "data": content if action != "skip" or field is not None else None,
+            **({"reason": latest["provider_id"]} if action == "refused" else {})}
 
 
 def record_outcome(state, operation, outcome, provider_id=None):
     require(outcome in {"confirmed", "failed", "unknown-outcome"}, "invalid recording outcome")
     current = record_input(state, operation)
+    require(not is_ticket_call(operation, current["data"]), "record-run records the outcome of a ticket change")
     require(outcome != "confirmed" or (isinstance(provider_id, str) and provider_id.strip()),
             "confirmation requires an actual response/readback receipt")
     directory = Path(state).resolve().parent / "record"
@@ -1090,7 +1410,7 @@ def record_outcome(state, operation, outcome, provider_id=None):
     identity = read_json(state)
     if outcome == "confirmed" and current["action"] != "skip":
         require(operation not in identity.get("record_discrepancies", {}),
-                "known host discrepancy needs explicit non-replay recovery, not an ordinary confirmation")
+                "known host discrepancy: report it, it cannot be confirmed")
     if outcome == "confirmed" and current["action"] != "skip" and not parent:
         if "host_call" in current["data"]:
             receipt = identity.get("host_operation_receipts", {}).get(operation)
@@ -1121,14 +1441,27 @@ BEST_EFFORT_RECORD = frozenset({"knowledge-delta", "epic-brief"})
 
 def record_summary(state):
     path = Path(state).resolve()
+    with Runtime(path).transaction() as data:
+        result = recorded(path, data)
+    atomic_json(path.parent / "record-result.json", result)
+    return result
+
+
+def all_recorded(state):
+    """Whether nothing of a run's recording is left, best-effort operations included. It only reads."""
+    path = Path(state).resolve()
+    try:
+        return not recorded(path, read_json(path))["unresolved"]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):      # Invalid is a ValueError: nothing planned, or not all of it
+        return False
+
+
+def recorded(path, data):
+    from ticket_store import NOT_TICKED
     plan = read_json(path.parent / "record/plan.json")
     require(isinstance(plan, list) and plan, "record operation plan missing")
-    with Runtime(path).transaction() as data:
-        latest = {entry["operation"]: entry for entry in data["record_journal"]}
-        child_sets = data.get("record_child_sets", {})
-        accepted_discrepancies = [{"operation": k, "evidence": v["evidence"], "sha256": v["sha256"],
-                                   "request": v["id"], "provider_id": v["provider_id"]}
-                                  for k, v in data.get("record_discrepancies", {}).items() if v.get("authority")]
+    latest = {entry["operation"]: entry for entry in data["record_journal"]}
+    child_sets = data.get("record_child_sets", {})
     outcomes = {}
     for operation in plan:
         receipt = latest.get(operation["operation"], {})
@@ -1141,11 +1474,14 @@ def record_summary(state):
               "CLEANUP": outcomes["cleanup"], "CLEANUP-STEPS": outcomes["cleanup"],
               "HOOKS": outcomes["post-merge-hooks"], "EPIC-DOC-RECORD": outcomes["epic-brief"],
               "EPIC-DOC-NEXT": outcomes["epic-brief"], "ISSUES": "see unresolved operations"}
+    left = [e["provider_id"] for k, e in latest.items() if CHILD_SEPARATOR in k and e["outcome"] == "confirmed"
+            and NOT_TICKED in str(e.get("provider_id"))]
+    fields["TICKET-RECORD"] += "".join("; " + receipt for receipt in left)
     # `references/record.md`: "Only fully reconciled REQUIRED record operations permit
     # `OUTCOME: resolved`; best-effort knowledge/brief failures remain explicit in their
     # outcome fields, never hidden by that label." Counting every operation uniformly made
     # a persistent optional-hook failure exit 1 forever, blocking the ticket and the
-    # next-task loop over work the contract calls best-effort. Visible, not blocking --
+    # epic's loop over work the contract calls best-effort. Visible, not blocking --
     # both halves matter, so they stay in `unresolved` and in ISSUES and only lose their
     # vote on `passed`. Only explicitly named parents and their well-formed children
     # inherit policy; unknown identities remain REQUIRED.
@@ -1163,15 +1499,10 @@ def record_summary(state):
             unresolved.append(operation["operation"])
     blocking = [k for k in unresolved if record_kind(k, kinds) not in BEST_EFFORT_RECORD]
     fields["ISSUES"] = ", ".join(unresolved) if unresolved else "none"
-    if accepted_discrepancies:
-        fields["ISSUES"] = (", ".join(unresolved) + "; " if unresolved else "") + "accepted text discrepancies: " + ", ".join(d["operation"] for d in accepted_discrepancies)
-    result = {"record": fields, "passed": not blocking, "unresolved": unresolved,
-              "accepted_discrepancies": accepted_discrepancies,
-              "blocking_unresolved": blocking,
-              "best_effort_unresolved": [k for k in unresolved if k not in blocking],
-              "report": "RECORD:\n" + "\n".join(k + ": " + v for k, v in fields.items())}
-    atomic_json(path.parent / "record-result.json", result)
-    return result
+    return {"record": fields, "passed": not blocking, "unresolved": unresolved,
+            "blocking_unresolved": blocking,
+            "best_effort_unresolved": [k for k in unresolved if k not in blocking],
+            "report": "RECORD:\n" + "\n".join(k + ": " + v for k, v in fields.items())}
 
 
 def fact_route(state, worker, own_epic, interactive, output):
@@ -1263,6 +1594,17 @@ def lane_store(state, lane):
     return lane
 
 
+def bound_title(state):
+    """The ticket's title as this run read it, so that nobody has to put it on a command line."""
+    source = (read_json(state).get("ticket_source") or {}).get("source") if Path(state).is_file() else None
+    return Path(source).read_text(encoding="utf-8").partition("\n")[0][2:] if source and Path(source).is_file() else ""
+
+
+def ticket_type(project, ticket):
+    from ticket_store import Store
+    return Store(project).show(ticket)["ticket"]["type"]
+
+
 def lane(project, ticket_type, paths=(), override=None, state=None):
     import lanes
     result = lanes.classify(lanes.load_config(project), ticket_type, paths, override)
@@ -1287,30 +1629,44 @@ def dismiss_run(project, ticket, pr, reason):
 
     It neither completes the run nor claims that its results were recorded: `complete` alone does
     that. The PR's merge is read here, live. The worktree goes only when it holds nothing the merged
-    PR did not have; `remove_worktree` refuses uncommitted work."""
+    PR did not have; `remove_worktree` refuses uncommitted work. `pr` 0: the run has no merged PR of its own.
+    Then the rule of `align.clearable` is asked here, and the worktree stays."""
+    import align
     import card                                  # card imports this module lazily, never at load
     root = primary(project)
     require(re.fullmatch(r"[A-Za-z0-9_-]+-[0-9]+", ticket), "invalid ticket key")
     marker_path = local_dir(root) / "runs" / (ticket + ".json")
     require(marker_path.is_file(), "no run of " + ticket)
-    found = gh_values(root, ["pr", "view", str(pr), "--json", "state,headRefOid,headRefName"], time.monotonic() + 30)[0]
-    require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
+    found = {}
+    if pr:
+        found = gh_values(root, ["pr", "view", str(pr), "--json", "state,headRefOid,headRefName"], time.monotonic() + 30)[0]
+        require(found.get("state") == "MERGED", "PR #%s is not merged" % pr)
+    elif read_json(marker_path).get("state") != "dismissed":
+        own = align.clearable(root, ticket)["pr"]
+        require(not own, "PR #%s of this run is merged: name it" % own)
     with state_lock(marker_path.with_suffix(".claim.lock"), 5):
         marker = read_json(marker_path)
-        require(marker.get("state") in {"running", "stopped"}, "the run is already " + str(marker.get("state")))
+        # Again for a dismissed run: the claim may still be on GitHub.
+        require(marker.get("state") in {"running", "stopped", "dismissed"}, "the run is already " + str(marker.get("state")))
         require(not card.is_live(marker, datetime.now(timezone.utc)), "the run is live in another session")
-        require(marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
-        marker.update(state="dismissed", cause=reason, dismissed_at=now())
-        atomic_json(marker_path, marker)
+        require(not pr or marker.get("branch") == found.get("headRefName"), "PR #%s is not the pull request of this run" % pr)
+        worktree = marker.get("worktree")
+        there = isinstance(worktree, str) and bool(worktree) and Path(worktree).is_dir()
+        head = exists(worktree, "HEAD") and git(worktree, "rev-parse", "HEAD") if there else None
+        merged = bool(pr) and (not there or head == found.get("headRefOid"))      # commits beside the merge are not merged
+        if marker["state"] != "dismissed" or merged and marker.get("merged") is False:
+            marker.update(state="dismissed", cause=reason, dismissed_at=now(), merged=merged)
+            atomic_json(marker_path, marker)
     result = {"marker": str(marker_path), "state": "dismissed", "worktree_removed": False, "worktree_kept": ""}
-    worktree = marker.get("worktree")
-    if worktree and Path(worktree).is_dir():
+    if there:
         try:
-            require(git(worktree, "rev-parse", "HEAD") == found.get("headRefOid"), "it holds commits the merged PR does not")
+            require(pr, "the run has no merged PR")
+            require(merged, "it holds commits the merged PR does not")
             remove_worktree(root, worktree)
             result["worktree_removed"] = True
         except (Invalid, OSError, subprocess.SubprocessError) as error:
-            result["worktree_kept"] = str(error)
+            result["worktree_kept"] = "%s: %s (branch %s)" % (error, worktree, marker.get("branch"))
+    result["claim"] = release_claim(root, ticket)
     return result
 
 
@@ -1347,7 +1703,8 @@ def complete(state, marker_path, session):
         # If this second atomic write fails, Stop still sees running. Retrying complete
         # repairs only the marker, never repeats provider work. Never the inverse order.
         atomic_json(marker_path, marker)
-    return {"passed": True, "phase": "complete", "state": "complete", "record": summary}
+    return {"passed": True, "phase": "complete", "state": "complete", "record": summary,
+            "claim": release_claim(marker_path.parents[3], marker["run"])}
 
 
 # ---------------------------------------------------------------- script waits (spec §5.5, waiting)
@@ -1358,6 +1715,10 @@ AWAIT_MARGIN_SECONDS = 30   # every read and retry of a call ends by `--seconds`
 AWAIT_READ_ATTEMPTS = 3     # a failed gh read is retried, never counted as "no change" or green
 AWAIT_RETRY_SECONDS = 5
 TRIGGERS = {"@codex review"}  # the request itself is not a response to it
+# Codex says in one comment that it has started, and edits its answer into the same comment.
+# Its security review can run on after the code review is done, so only the code review counts.
+CODEX_STATE = re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->")
+CODE_REVIEW_RUNS = re.compile(r"\*\*Code Review\*\*\s*\|[^|\w]*Running\b")
 CI_GREEN = {"success", "skipped", "neutral"}
 SEEN_KINDS = ("reviews", "issue_comments", "review_comments")
 
@@ -1449,12 +1810,27 @@ def seen_path(project, pr):
     return local_dir(primary(project)) / ("review-seen-" + str(int(pr)) + ".json")
 
 
+def started(body):
+    """Whether this is Codex's comment while its code review still runs."""
+    state = CODEX_STATE.search(body)
+    try:
+        return json.loads(state.group(1))["code_review"]["status"] == "running"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return bool(CODE_REVIEW_RUNS.search(body))       # without the hidden state: its row in the table
+
+
+def edit_of(item):
+    """What changes when a review or a comment is edited: its time, or its text where GitHub gives no time."""
+    return item.get("updated_at") or hashlib.sha256(str(item.get("body") or "").encode("utf-8")).hexdigest()
+
+
 def review_seen(project, pr, output=None):
-    """The ids of every review and comment on the PR now: `await-review`'s snapshot."""
+    """Every review and comment on the PR now, with its last edit: `await-review`'s snapshot."""
     output = output or seen_path(project, pr)
     items = review_items(project, pr, time.monotonic() + AWAIT_MAX_SECONDS)
     seen = {kind: sorted({i.get("id") for i in items[kind] if i.get("id") is not None}, key=str) for kind in SEEN_KINDS}
-    atomic_json(Path(output), seen)
+    edits = {kind: {str(i["id"]): edit_of(i) for i in items[kind] if i.get("id") is not None} for kind in SEEN_KINDS}
+    atomic_json(Path(output), dict(seen, edits=edits))
     return {"seen": str(output), **{kind: len(ids) for kind, ids in seen.items()}}
 
 
@@ -1463,7 +1839,8 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
     at most `seconds`; one result either way.
 
     New means: an id missing from `seen_file` (the `review-seen` snapshot taken before the
-    trigger), and, with `since`, created at or after it (inclusive: one-second stamps). The
+    trigger) or edited since, and, with `since`, made or edited at or after it (inclusive: one-second
+    stamps). Codex's comment that it has started is no answer yet: alone it gives `running`. The
     snapshot is what re-arms the wait: an earlier unrelated comment is in it, so it never wakes
     the caller again. The trigger comment itself never counts.
     """
@@ -1471,7 +1848,7 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
         seen_file = seen_path(project, pr)
     require(since or seen_file, "await-review needs the review-seen snapshot (run review-seen --pr " + str(pr) +
             " before the trigger) or --since")
-    seen = {kind: set() for kind in SEEN_KINDS}
+    seen, edits = {kind: set() for kind in SEEN_KINDS}, {}
     if seen_file:
         try:
             data = read_json(Path(seen_file))
@@ -1480,6 +1857,7 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
         require(isinstance(data, dict) and all(isinstance(data.get(k, []), list) for k in SEEN_KINDS),
                 "--seen-file " + str(seen_file) + " is not a review-seen snapshot")
         seen = {kind: set(data.get(kind, [])) for kind in SEEN_KINDS}
+        edits = data.get("edits") if isinstance(data.get("edits"), dict) else {}     # {}: a snapshot of an older version
     if since:
         try:
             since = utc_time(since)
@@ -1496,11 +1874,19 @@ def await_review(project, pr, since=None, seconds=AWAIT_MAX_SECONDS, seen_file=N
 
     def read(budget_end):
         items = review_items(project, pr, budget_end)
-        fresh = lambda kind, stamp: [i for i in items[kind] if i.get("id") not in seen[kind] and after(i.get(stamp))]
+
+        def fresh(kind, stamp):
+            told = edits.get(kind) or {}
+            edited = lambda i: str(i.get("id")) in told and told[str(i["id"])] != edit_of(i)
+            return [i for i in items[kind] if (i.get("id") not in seen[kind] or edited(i)) and after(i.get("updated_at") or i.get(stamp))]
         reviews = fresh("reviews", "submitted_at")
         issue = [c for c in fresh("issue_comments", "created_at") if str(c.get("body") or "").strip() not in TRIGGERS]
+        running = [c for c in issue if started(str(c.get("body") or ""))]
+        issue = [c for c in issue if c not in running]
         inline = fresh("review_comments", "created_at")
-        return {"changed": bool(reviews or issue or inline), "reviews": len(reviews), "comments": len(issue) + len(inline)}
+        changed = bool(reviews or issue or inline)
+        return dict({"changed": changed, "reviews": len(reviews), "comments": len(issue) + len(inline)},
+                    **({"running": True} if running and not changed else {}))
     return await_poll(seconds, read, lambda value, _: value["changed"])
 
 
@@ -1747,15 +2133,25 @@ def main():
     p = commands.add_parser("preflight"); p.add_argument("--project", default=".")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--non-interactive", action="store_true")
     p.add_argument("--flow", help="retired in 2.0.0: any value is refused before a marker is written")
-    p = commands.add_parser("legacy-runs", help="unfinished runs only notion-dev 1.x can resume")
+    p = commands.add_parser("route", help="where /notion-dev:work goes on with a ticket, an epic or a pull request")
+    p.add_argument("--project", default="."); p.add_argument("--target", default="", help="default: the current branch's ticket")
+    p.add_argument("--phase", choices=("all", "build", "review", "record"), default="all")
+    p.add_argument("--all", action="store_true"); p.add_argument("--parallel", action="store_true")
+    p.add_argument("--unattended", action="store_true", help="nobody is there to ask: skip what the owner would have to decide")
+    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
+    p = commands.add_parser("legacy-runs", help="unfinished runs only an older notion-dev can resume")
     p.add_argument("--project", required=True)
     p = commands.add_parser("marker"); p.add_argument("--path", required=True); p.add_argument("--phase", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--status", default="running"); p.add_argument("--cause")
     p = commands.add_parser("claim"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
-    p.add_argument("--ticket", required=True); p.add_argument("--title", required=True); p.add_argument("--state", required=True); p.add_argument("--resume", action="store_true")
+    p.add_argument("--ticket", required=True); p.add_argument("--state", required=True); p.add_argument("--resume", action="store_true")
+    p.add_argument("--title", help="default: the title the run read with the ticket")
+    p.add_argument("--take-over", action="store_true", help="also when another machine has the ticket: go on from its last pushed commit")
     p = commands.add_parser("resume-pr"); p.add_argument("--project", required=True); p.add_argument("--preflight", required=True)
     p.add_argument("--ticket", required=True); p.add_argument("--state", required=True)
-    p.add_argument("--worktree", required=True); p.add_argument("--branch", required=True); p.add_argument("--merged", action="store_true")
+    p.add_argument("--worktree", required=True); p.add_argument("--branch", required=True)
+    p.add_argument("--merged", action="store_true", help="record a pull request that GitHub says is merged")
+    p.add_argument("--take-over", action="store_true", help="also when another machine has the ticket")
     p = commands.add_parser("verify"); p.add_argument("--project", required=True); p.add_argument("--state", required=True)
     p.add_argument("--worktree", required=True); p.add_argument("--depends", action="append", default=[])
     p.add_argument("--output", action="append", default=[], help="STEP=PATH generated evidence to archive")
@@ -1778,31 +2174,25 @@ def main():
     p.add_argument("--epic-root", help="warn when this commit pushes a document out of the epic root's retrieve")
     p = commands.add_parser("guide"); p.add_argument("--stage", required=True,
         choices=("intake", "dispatch", "review", "merge", "record"))
-    p = commands.add_parser("dismiss-run", help="take a stopped run whose PR is merged off the unfinished list")
+    p = commands.add_parser("dismiss-run", help="take a stopped run with nothing left to finish off the unfinished list")
     p.add_argument("--project", required=True); p.add_argument("--ticket", required=True)
-    p.add_argument("--pr", required=True, type=int); p.add_argument("--reason", required=True)
+    p.add_argument("--pr", required=True, type=int, help="0: it has none of its own")
+    p.add_argument("--reason", required=True)
     p = commands.add_parser("remove-worktree"); p.add_argument("--project", required=True); p.add_argument("--worktree", required=True)
     p = commands.add_parser("resume-view"); p.add_argument("--state", required=True); p.add_argument("--worktree")
     p = commands.add_parser("review-inputs"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True)
-    p.add_argument("--pr", required=True); p.add_argument("--source", action="append", default=[])
+    p.add_argument("--pr", required=True)
     p = commands.add_parser("review-check"); p.add_argument("--state", required=True); p.add_argument("--worktree", required=True); p.add_argument("--worker", required=True)
     p = commands.add_parser("pr-body"); p.add_argument("--facts", required=True); p.add_argument("--output"); p.add_argument("--state"); p.add_argument("--config")
-    p = commands.add_parser("followup-body"); p.add_argument("--packet", required=True)
-    p.add_argument("--output", help="write UTF-8 JSON directly instead of returning full body")
-    p.add_argument("--recipe", help="single approved create recipe; fills only title/content and emits record-children input")
-    p.add_argument("--config", help="primary config: the destination is computed from convergence routing, not chosen")
     p = commands.add_parser("failure-modes", help="the project's failure-mode classes for a design review")
     p.add_argument("--config", required=True); p.add_argument("--project", required=True)
     p = commands.add_parser("changed-lines", help="changed lines against a base, excluding declared generated paths")
     p.add_argument("--worktree", required=True); p.add_argument("--base", required=True); p.add_argument("--config")
     p = commands.add_parser("fold-scan", help="open siblings whose own text declares they fold into this ticket")
     p.add_argument("--ticket", required=True); p.add_argument("--pages", required=True, help="JSON [{key, text}] of the fetched candidates")
-    p = commands.add_parser("record-capture"); p.add_argument("--state", required=True); p.add_argument("--page", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("record-build"); p.add_argument("--state", required=True); p.add_argument("--parent", required=True)
-    p.add_argument("--config", required=True); p.add_argument("--snapshot", required=True); p.add_argument("--spec")
-    p = commands.add_parser("record-page"); p.add_argument("--state", required=True); p.add_argument("--snapshot", required=True); p.add_argument("--heading")
+    p = commands.add_parser("ticket-pr", help="name the run's pull request on its ticket")
+    p.add_argument("--state", required=True); p.add_argument("--url", required=True)
     p = commands.add_parser("record-plan"); p.add_argument("--state", required=True); p.add_argument("--facts", required=True)
     p.add_argument("--review-worker")
     p = commands.add_parser("record-view"); p.add_argument("--state", required=True); p.add_argument("--name", required=True); p.add_argument("--field")
@@ -1812,19 +2202,6 @@ def main():
     p = commands.add_parser("record-receipt"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
     p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p = commands.add_parser("record-reconcile"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT")); p.add_argument("--call-id")
-    p.add_argument("--readback-call-id", required=True)
-    p.add_argument("--readback-verdict", help="adapter judgment bound to returned intent/call/readback hashes")
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p = commands.add_parser("record-discrepancy"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT"))
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
-    p.add_argument("--call-id", required=True); p.add_argument("--readback-call-id", required=True); p.add_argument("--explanation", required=True)
-    p.add_argument("--write-transcript"); p.add_argument("--write-session")
-    p = commands.add_parser("record-accept-discrepancy"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
-    p.add_argument("--transcript", default=os.environ.get("NOTION_DEV_TRANSCRIPT"))
-    p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", "")); p.add_argument("--message-id")
     p = commands.add_parser("record-child"); p.add_argument("--state", required=True); p.add_argument("--parent", required=True)
     p.add_argument("--name", required=True); p.add_argument("--target", required=True); p.add_argument("--payload", required=True)
     p = commands.add_parser("record-input"); p.add_argument("--state", required=True); p.add_argument("--operation", required=True)
@@ -1836,11 +2213,13 @@ def main():
     p = commands.add_parser("fact-route"); p.add_argument("--state", required=True); p.add_argument("--worker", required=True)
     p.add_argument("--own-epic", required=True); p.add_argument("--output", required=True); p.add_argument("--non-interactive", action="store_true")
     p = commands.add_parser("route-view"); p.add_argument("--route", required=True)
-    p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for run-epic")
+    p = commands.add_parser("result-write", help="persist the command's JSON result (schema 1) for the epic's coordinator")
     p.add_argument("--project", required=True); p.add_argument("--from", dest="source", required=True)
     p.add_argument("--session", default=os.environ.get("NOTION_DEV_SESSION_ID", ""))
     p = commands.add_parser("lane", help="classify a ticket into the product or internal lane")
-    p.add_argument("--project", required=True); p.add_argument("--type", required=True); p.add_argument("--path", action="append", default=[])
+    p.add_argument("--project", required=True); p.add_argument("--path", action="append", default=[])
+    kind = p.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--ticket", help="its type is read from GitHub"); kind.add_argument("--type")
     p.add_argument("--lane", choices=("product", "internal")); p.add_argument("--state", help="record the lane in this runtime")
     p = commands.add_parser("lane-recheck", help="re-check the recorded lane against the actual diff")
     p.add_argument("--project", required=True); p.add_argument("--base", required=True); p.add_argument("--head", required=True)
@@ -1870,22 +2249,20 @@ def main():
     if args.command == "preflight":
         require(args.flow is None, "--flow " + str(args.flow) + ": the build-flow override was " + RETIRED)
         result = preflight(args.project, args.session, args.non_interactive)
+    elif args.command == "route":
+        from route import route
+        result = route(args.project, args.target, args.phase, args.all, args.parallel, args.unattended, args.session)
     elif args.command == "legacy-runs": result = legacy_runs(args.project)
     elif args.command == "marker": result = marker_update(args.path, args.session, args.phase, args.status, args.cause)
-    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title, args.state, args.resume)
-    elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged)
+    elif args.command == "claim": result = claim(args.project, args.preflight, args.ticket, args.title or bound_title(args.state), args.state, args.resume, args.take_over)
+    elif args.command == "resume-pr": result = resume_pr(args.project, args.preflight, args.ticket, args.state, args.worktree, args.branch, args.merged, args.take_over)
     elif args.command == "verify": result = verify_config(args.state, args.project, args.worktree, args.depends, args.output)
     elif args.command == "dismiss-run": result = dismiss_run(args.project, args.ticket, args.pr, args.reason)
     elif args.command == "remove-worktree": result = remove_worktree(args.project, args.worktree)
     elif args.command == "resume-view": result = resume_view(args.state, args.worktree)
     elif args.command == "review-inputs":
         from review_inputs import prepare
-        sources = {}
-        for entry in args.source:
-            name, sep, path = entry.partition("=")
-            require(sep and name and path and name not in sources, "--source requires unique name=capture-path")
-            sources[name] = path
-        result = prepare(args.state, args.worktree, args.pr, sources, spec_config(args.worktree))
+        result = prepare(args.state, args.worktree, args.pr, spec_config(args.worktree))
     elif args.command == "review-check":
         from review_inputs import check
         result = check(args.state, args.worktree, args.worker)
@@ -1913,13 +2290,6 @@ def main():
         print(guide(args.stage))
         return 0
     elif args.command == "pr-body": result = render_pr_body(args.facts, args.output, args.config, args.state)
-    elif args.command == "followup-body":
-        from recording import followup_body
-        require(not args.recipe or args.output, "--recipe requires --output")
-        if args.output:
-            from execution import followup_file
-            result = followup_file(args.packet, args.output, args.recipe, args.config)
-        else: result = followup_body(json_input(args.packet), read_json(args.config).get("convergence", {}) if args.config else None)
     elif args.command == "failure-modes":
         from scope import failure_mode_classes
         classes, source = failure_mode_classes(read_json(args.config).get("convergence", {}), args.project)
@@ -1936,23 +2306,14 @@ def main():
                   "Before implementation obtain scoped user approval, consolidate full requirements into the target, "
                   "then capture/inventory/review it normally. Otherwise record why not or stop; unattended is not authority. "
                   "No automatic closure or complete-discovery claim; see references/scope.md."}
-    elif args.command == "record-capture": result = record_capture(args.state, args.transcript, args.session, args.page, args.call_id)
-    elif args.command == "record-build": result = record_build(args.state, args.parent, args.config, args.snapshot, args.spec)
-    elif args.command == "record-page": result = record_page(args.state, args.snapshot, args.heading)
+    elif args.command == "record-build": result = record_build(args.state, args.parent)
+    elif args.command == "ticket-pr": result = ticket_pr(args.state, args.url)
     elif args.command == "record-plan": result = record_plan(args.state, args.facts, args.review_worker)
     elif args.command == "record-view": result = record_view(args.state, args.name, args.field)
     elif args.command == "record-next": result = record_next(args.state, args.begin)
     elif args.command == "record-run": result = record_run(args.state, args.operation)
     elif args.command == "record-observed": result = record_observed(args.state, args.operation, args.receipt)
     elif args.command == "record-receipt": result = record_receipt(args.state, args.operation, args.transcript, args.session, args.call_id)
-    elif args.command == "record-reconcile": result = record_receipt(args.state, args.operation, args.transcript, args.session, args.call_id, args.readback_call_id, args.readback_verdict)
-    elif args.command == "record-discrepancy":
-        from record_recovery import request
-        result = request(args.state, args.operation, args.transcript, args.session, args.call_id, args.readback_call_id, args.explanation,
-                         args.write_transcript, args.write_session)
-    elif args.command == "record-accept-discrepancy":
-        from record_recovery import approve
-        result = approve(args.state, args.operation, args.transcript, args.session, args.message_id)
     elif args.command == "record-child": result = record_child(args.state, args.parent, args.name, args.target, args.payload)
     elif args.command == "record-children": result = record_children(args.state, args.parent, args.writes)
     elif args.command == "record-outcome": result = record_outcome(args.state, args.operation, args.outcome, args.provider_id)
@@ -1966,7 +2327,7 @@ def main():
     elif args.command == "catch-up":
         import catchup
         result = catchup.catch_up(args.project, args.base)
-    elif args.command == "lane": result = lane(args.project, args.type, args.path, args.lane, args.state)
+    elif args.command == "lane": result = lane(args.project, args.type or ticket_type(args.project, args.ticket), args.path, args.lane, args.state)
     elif args.command == "lane-recheck": result = lane_recheck(args.project, args.base, args.head, args.lane, args.state)
     elif args.command == "handoff-check": result = handoff_check(args.state, args.worktree, args.base)
     elif args.command == "route-view": result = route_view(args.route)

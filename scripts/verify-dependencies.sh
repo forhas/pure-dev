@@ -28,7 +28,7 @@ for path in "$ND/references/dependencies.md" "$ND/scripts/dependencies.py"; do
 done
 
 echo "== no command requires or installs a build-flow plugin =="
-for C in init new-info ticket next-task finalize create-task knowledge run-epic; do
+for C in setup new-info work new knowledge; do
   F="$ND/commands/$C.md"
   assert_lacks "commands/$C.md does not require \`superpowers:receiving-code-review\`" \
     "$F" 'superpowers:receiving-code-review'
@@ -39,15 +39,14 @@ for C in init new-info ticket next-task finalize create-task knowledge run-epic;
   assert_lacks "commands/$C.md does not require dependencies.featureDev to be true" \
     "$F" '`dependencies.featureDev` must be `true`'
 done
-assert_has "init writes no \`dependencies\` block" \
-  "$ND/commands/init.md" 'so write no `dependencies` block'
+assert_lacks "setup writes no \`dependencies\` block" "$ND/scripts/setup_project.py" 'dependencies'
 
 echo "== the schema agrees that the block is optional =="
 # assert_lacks is grep -F: a FIXED string. Regex-escaping the brackets here put
 # literal backslashes in the pattern, so the check passed against a schema that
 # did require the block -- the silent-pass trap, not a failure.
 assert_lacks "the schema does not require the dependencies block" \
-  "$ND/schema/notion-dev.config.schema.json" '"required": ["project", "ticketSystem", "git", "verify", "dependencies"]'
+  "$ND/schema/notion-dev.config.schema.json" '"required": ["project", "tickets", "git", "verify", "dependencies"]'
 assert_has "the schema calls the block optional and ignored" \
   "$ND/schema/notion-dev.config.schema.json" 'Optional and ignored since 2.0.0'
 

@@ -1,20 +1,18 @@
 # Lanes — process weight follows what a change touches
 
 Two lanes. `product` is the full process. `internal` (tooling, CI, docs, ops) is the light
-one. Both are Notion tickets: an internal ticket is typed `internal`
-(`ticketSystem.typeMap.internal`, default label `Internal`) and is filed to `convergence.metaDestination`, never under a product
-epic. `/notion-dev:create-task --type internal` does that filing.
+one. Both are tickets: an internal ticket has the type `internal` and is rarely in a product epic.
 
 `python3` below stands for the `knowledge.python` key, as everywhere.
 
 ## Classify at intake
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --type "<ticket type>" [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" lane --project "$REPO_ROOT" --ticket <key> [--path <expected path>]... [--lane <override>] --state "$RUNTIME_STATE"
 ```
 
-Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is the
-resolved `ticketSystem.typeMap.internal` label and no path matches `lanes.highRiskPaths` (forward-slash
+Prints `{"lane", "reason"}`. The lane is `internal` only when the ticket's type is
+`internal` and no path matches `lanes.highRiskPaths` (forward-slash
 globs in the config; matching rules below). Anything else is `product`.
 `--lane` can only move toward safety: `--lane product` is honoured, `--lane internal`
 never overrides a high-risk path and never turns a non-internal ticket internal. `--state`
@@ -23,9 +21,8 @@ records the lane in the runtime, where a fresh phase session reads it (`resume-v
 
 ## Recording
 
-An `internal` ticket writes no epic-page entry unless it has approved follow-ups to file, which
-go through `epic-update` as on any lane. When it has an epic, that
-epic's brief is still updated by the normal `epic-doc record` step (record.md step 7).
+An `internal` ticket that has an epic is recorded there as on any lane, by `epic-update` and `epic-doc
+record` (record.md steps 3 and 7): it can be the last one the epic waits for.
 
 ## Matching rules (fail closed)
 
@@ -37,7 +34,7 @@ risky directory still lists its old path.
 
 ## Re-check before the PR opens
 
-Run it at the end of the build, before the PR is opened (ticket.md section 3), so an upgrade
+Run it at the end of the build, before the PR is opened (run-ticket.md section 3), so an upgrade
 can still change review depth. The paths known at intake are guesses; the diff is the fact.
 
 ```bash

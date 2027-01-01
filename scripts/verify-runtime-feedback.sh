@@ -33,7 +33,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 # Assertions come from the shared library, like every other harness here.
 . ./scripts/lib/assert.sh
-. ./scripts/lib/instruction-view.sh
 
 plugin_of() {
   case "$1" in
@@ -260,78 +259,21 @@ for G in plugins/*/skills/review-and-merge/references/copilot-pending.md .claude
 done
 
 # ---------------------------------------------------------------------------
-# ticket-system — Notion escapes the brackets it hands back
+# A Codex summary comment is not a response until it reads Completed
 # ---------------------------------------------------------------------------
-# The escape tolerance was stated only for the title prefix. The two other
-# read-back sites carry the same brackets: an unescaped Resolution Log parse
-# finds zero entries on a populated log, so epic-update's idempotency check can
-# never fire and a recovery invocation appends a duplicate entry.
-TS=$(instruction_view ticket-system)
-TSREAD=$(instruction_view ticket-reads)
-TSCREATE=plugins/notion-dev/skills/ticket-system/references/create-ops.md
-if [ -f "$TS" ]; then
-  L=$(total_lines "$TS")
-  LREAD=$(total_lines "$TSREAD")
-  LCREATE=$(total_lines "$TSCREATE")
-  echo "== ticket-system — escaped brackets bind every read-back =="
-
-  assert_present "ticket-system: the escaping binds every read-back, not just the title" \
-    "$TSCREATE" 1 "$LCREATE" 'bracket form this plugin writes, not just the title'
-
-  assert_present "ticket-system: this is the canonical statement the other sites cite" \
-    "$TSCREATE" 1 "$LCREATE" 'This is the$'
-
-  assert_present "ticket-system: an unescaped Resolution Log parse defeats \`already-recorded\`" \
-    "$TSCREATE" 1 "$LCREATE" '`already-recorded`$'
-
-  assert_present "ticket-system: the consequence is a duplicated log entry, not lost work" \
-    "$TSCREATE" 1 "$LCREATE" 'entry\*\*\. Per-follow-up `PROVENANCE` dedup still prevents duplicate'
-
-  # The canonical rule stays in create-ops.md; the Tasks-update site moved with refreshEpicTasks.
-  TSREFRESH=plugins/notion-dev/skills/ticket-system/references/refresh-tasks.md
-  assert_present "ticket-system: an unescaped write fails with No matches found (the canonical rule)" \
-    "$TSCREATE" 1 "$LCREATE" '`validation_error: No matches found`'
-  assert_present "ticket-system: an unescaped write fails with No matches found (the Tasks-update site)" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" '`validation_error: No matches found`'
-
-  assert_present "ticket-system: the Resolution Log parse tolerates the escaped bracket form" \
-    "$TSREAD" 1 "$LREAD" '`## Resolution Log`.*\*\*Tolerate the backslash-escaped bracket form\*\*'
-
-  assert_present "ticket-system: the Tasks line update matches the escaped bracket form too" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" '\*\*When updating an existing line rather than'
-
-  # ---------------------------------------------------------------------------
-  # ticket-system — a 404 on the configured database is a workspace binding
-  # ---------------------------------------------------------------------------
-  # A run hard-stopped with the configured ids perfectly correct: the session was
-  # authenticated to a different workspace. The dangerous half is the obvious
-  # recovery — a workspace-scoped search by key — because ticket-key prefixes are
-  # not globally unique, and the reachable workspace held a different project's
-  # tickets under the same prefix.
-  echo "== ticket-system — a 404 is a workspace binding, not a wrong id =="
-
-  assert_present "ticket-system: a 404 on the configured database is ambiguous among three causes" \
-    "$TSREAD" 1 "$LREAD" 'is ambiguous — report$'
-
-  assert_present "ticket-system: \`notion-fetch \"self\"\` names the bound workspace without proving a mismatch" \
-    "$TSREAD" 1 "$LREAD" '\*\*`notion-fetch "self"` names the workspace the session is bound to; it does not prove the'
-
-  assert_present "ticket-system: only a read resolving the database elsewhere confirms a mismatch" \
-    "$TSREAD" 1 "$LREAD" 'resolves the database elsewhere confirms a workspace mismatch'
-
-  assert_present "ticket-system: the lookup is never widened to recover from it" \
-    "$TSREAD" 1 "$LREAD" '\*\*Never widen the lookup to recover from it\.\*\*'
-
-  assert_present "ticket-system: ticket-key prefixes are not globally unique" \
-    "$TSREAD" 1 "$LREAD" 'ticket-key prefixes are$'
-fi
-
-EU=plugins/notion-dev/skills/epic-update/references/with-followups.md
-if [ -f "$EU" ]; then
-  L=$(total_lines "$EU")
-  assert_present "epic-update: step 1a's parse is the reason the escape tolerance matters" \
-    "$EU" 1 "$L" 'it tolerates the backslash-escaped bracket'
-fi
+# Codex posts its summary comment within seconds of the trigger, from the same bot
+# login as the review itself, with the status cell reading `Running`. A loop that
+# watches only for a new comment from that author fires on the placeholder and
+# merges before the review exists. Observed live on two scratch pull requests.
+RAM=.claude/skills/review-and-merge/SKILL.md; L=$(total_lines "$RAM")
+assert_present "$RAM: the reviewer profile has a row for the not-yet-a-response comment" \
+  "$RAM" 1 "$L" '^[|] [*][*]a comment that is not yet the response[*][*] [|]'
+assert_present "$RAM: it names the summary marker Codex posts within seconds" \
+  "$RAM" 1 "$L" 'Codex posts a .<!-- codex-pull-request-review-summary -->. comment'
+assert_present "$RAM: a summary comment counts only once its status reads Completed" \
+  "$RAM" 1 "$L" 'is a response only once its Status cell reads .*Completed'
+assert_present "$RAM: the placeholder is running, not silent — do not re-trigger" \
+  "$RAM" 1 "$L" 'it is running, not silent, so do not re-trigger'
 
 # ---------------------------------------------------------------------------
 # A dispatch that never returns is a third failure shape
@@ -395,100 +337,16 @@ for S in .claude/skills/review-and-merge/SKILL.md; do
 done
 
 # ---------------------------------------------------------------------------
-# A silently ignored filter is not a multi-hit
-# ---------------------------------------------------------------------------
-# Measured in a client on three separate runs: a rows-mode `number_equals` filter
-# on the id column returned five unrelated rows of the SAME database with
-# `has_more: true` and no error, while SQL mode with a bound parameter returned
-# the one intended row each time. The project-scoping guardrail cannot catch it —
-# those rows carry the same pinned scopeProperties, being the same project's
-# tickets — so verifying the resolved id is the only thing standing in the way.
-TS=$(instruction_view ticket-system)
-TSREAD=$(instruction_view ticket-reads)
-TSCREATE=plugins/notion-dev/skills/ticket-system/references/create-ops.md
-if [ -f "$TS" ]; then
-  L=$(total_lines "$TS")
-  LREAD=$(total_lines "$TSREAD")
-  LCREATE=$(total_lines "$TSCREATE")
-  echo "== notion-dev ticket-system — id lookup =="
-
-  assert_present "ticket-system: the resolved page's idProperty is verified on every path, not only the fallback" \
-    "$TSREAD" 1 "$LREAD" 'on every path, not only the fallback'
-
-  assert_present "ticket-system: a structured filter can be silently ignored rather than rejected" \
-    "$TSREAD" 1 "$LREAD" 'can be \*\*silently ignored\*\*'
-
-  assert_present "ticket-system: an ignored filter is indistinguishable from a genuine multi-hit" \
-    "$TSREAD" 1 "$LREAD" 'indistinguishable at the call site from a genuine multi-hit'
-
-  assert_present "ticket-system: the project-scoping guardrail does not catch it" \
-    "$TSREAD" 1 "$LREAD" 'step 2 does not catch it'
-
-  assert_present "ticket-system: more than one row, or has_more, is never resolved by taking the first row" \
-    "$TSREAD" 1 "$LREAD" 'is never resolved by taking the first row'
-
-  # ---------------------------------------------------------------------------
-  # refreshEpicTasks never creates the section it refreshes
-  # ---------------------------------------------------------------------------
-  # `upsertSection` creates an absent section, which is right for an epic this
-  # plugin wrote and wrong for one it was pointed at. Measured in a client: a
-  # curated, hand-authored task list would have gained a second ~50-item
-  # auto-generated list beside it, disagreeing from the first status change with
-  # nothing on the page saying which governs. `refreshAcceptanceCriteria` already
-  # declines for exactly this reason; the asymmetry was the defect.
-  echo "== notion-dev ticket-system — refreshEpicTasks =="
-  # The operation has its own reference since 2.0 (record loads it without the creation manual).
-  TSREFRESH=plugins/notion-dev/skills/ticket-system/references/refresh-tasks.md
-
-  assert_present "ticket-system: refreshEpicTasks returns without writing when there is no or a duplicate ## Tasks section" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'If the epic page has no `## Tasks` section, or two, warn once and return without writing[.]'
-
-  assert_present "ticket-system: upsertSection creating an absent section is the mechanism being guarded" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'which \*creates\* a section that is absent'
-
-  assert_present "ticket-system: refreshAcceptanceCriteria is cited as the sibling that already declines" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'already declines for the same reason'
-
-  assert_present "ticket-system: creating the section belongs to create-task, never to a refresh" \
-    "$TSREFRESH" 1 "$(total_lines "$TSREFRESH")" 'never to a refresh'
-
-  assert_present "ticket-system: the operations table records the no-op too" \
-    "$TS" 1 "$L" '\*\*No-op when the epic has no `## Tasks` section\*\*'
-
-  # ---------------------------------------------------------------------------
-  # An absent MCP tool family is a session failure, not a configuration one
-  # ---------------------------------------------------------------------------
-  # fetchTicket is the first Notion action of every command, so the whole
-  # family's absence surfaces here — and the obvious reading (bad config, bad
-  # credentials, wrong database) sends the user to re-run init, which fixes
-  # nothing. Measured in a client: the hand-run proxy completed OAuth discovery
-  # and connected, which localised the fault to the session's own MCP client.
-  echo "== notion-dev ticket-system — absent MCP tool family =="
-
-  assert_present "ticket-system: no registered mcp__notion__ tool is a session-level connection failure" \
-    "$TSREAD" 1 "$LREAD" 'that is a session-level connection failure'
-
-  assert_present "ticket-system: the user is not sent to /notion-dev:init for it" \
-    "$TSREAD" 1 "$LREAD" 'do not send the user to `/notion-dev:init`'
-
-  assert_present "ticket-system: one command discriminates — run the server's own launch command by hand" \
-    "$TSREAD" 1 "$LREAD" '\*\*One command discriminates:\*\*'
-
-  assert_present "ticket-system: a successful hand-run proxy confines the fault to this session's MCP client" \
-    "$TSREAD" 1 "$LREAD" "confined to this session's MCP client connect"
-fi
-
-# ---------------------------------------------------------------------------
 # A reviewer the repo cannot reach times out on every run
 # ---------------------------------------------------------------------------
 # Measured in a client: the reviewer was switched to Codex, the Codex app had no
 # access to that repository, and every trigger since went unanswered. Each run
 # paid the full 15-minute round bound before the designed local fallback, and
 # nothing in the timeout report pointed at the repo-side cause, so the next run
-# paid it again. The fix is the report naming the prerequisite, and init saying
+# paid it again. The fix is the report naming the prerequisite, and setup saying
 # what Codex needs the way it already says what Copilot needs.
 RR=plugins/notion-dev/references/reviewer-recovery.md
-INIT=plugins/notion-dev/commands/init.md
+INIT=plugins/notion-dev/commands/setup.md
 if [ -f "$RR" ] && [ -f "$INIT" ]; then
   echo "== notion-dev reviewer recovery — a timeout names the repo-side prerequisite =="
   LRR=$(total_lines "$RR")
@@ -508,7 +366,7 @@ if [ -f "$RR" ] && [ -f "$INIT" ]; then
     "reason=timeout bound" 'At the bound, report reason=timeout' \
     "prerequisite rule" "timeout report names the reviewer's repo-side prerequisite"
 
-  assert_present "init: the Codex choice states the Codex GitHub app must reach this repo" \
+  assert_present "setup: the Codex choice states the Codex GitHub app must reach this repo" \
     "$INIT" 1 "$LINIT" 'the Codex GitHub app must be installed with access to this repo'
 fi
 
@@ -541,6 +399,39 @@ if [ -f "$IL" ]; then
 
   assert_present "issue-log: the discriminator is subject to the same redaction rules as the signature" \
     "$IL" 1 "$L" 'subject to every redaction'
+
+  # A name that is cited but not in the registry groups nothing, and a class nobody lists cannot be looked up.
+  echo "== notion-dev issue-log — the registry and what cites it =="
+  SIG=plugins/notion-dev/skills/issue-log/references/signatures.md
+  work=$(mktemp -d "${TMPDIR:-/tmp}/verify-runtime-feedback.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  L1=$(find_line "$IL" 1 "$L" '^[|] Class [|] Use [|]$')
+  L2=$(find_line "$IL" $((${L1:-0} + 1)) "$L" '^$')
+  sed -n "$((${L1:-1} + 2)),${L2:-1}p" "$IL" | sed 's/^|\([^|]*\)|.*/\1/' | grep -oE '[a-z]+(-[a-z]+)*' >"$work/classes"
+  classes=$(tr '\n' '|' <"$work/classes"); classes=${classes%|}
+  sed -n 's/^| `\([^`]*\)` |.*/\1/p' "$SIG" >"$work/rows"
+  if [ -s "$work/classes" ] && [ -s "$work/rows" ]; then ok "the classes and the registry were read"
+  else bad "the classes and the registry were read"; classes=${classes:--}; fi
+  sort "$work/rows" | uniq -d >"$work/twice"
+  assert_absent "no signature has two rows" "$work/twice" 1 "$(total_lines "$work/twice")" '.'
+  grep -vE "^($classes):[A-Za-z0-9_][A-Za-z0-9_-]*\$" "$work/rows" >"$work/odd"
+  assert_absent "every registered signature has a class from the list" "$work/odd" 1 "$(total_lines "$work/odd")" '.'
+  # The classes of the old ticket store: a name of theirs that an instruction still cites has no row.
+  sed -n 's/^[*][*]Names from before 5[.]0[.]0[*][*]\([^)]*\)).*/\1/p' "$SIG" | grep -oE '`[a-z-]+:' | tr -d '`:' >"$work/retired"
+  if [ -s "$work/retired" ]; then ok "the retired classes were read"; else bad "the retired classes were read"; fi
+  cited="$classes|$(tr '\n' '|' <"$work/retired")"; cited=${cited%|}
+  # Cited: in backticks in an instruction, in quotes in a script. The skill itself shows examples.
+  {
+    grep -rhoE "\`($cited):[a-z][A-Za-z0-9-]*\`" plugins/notion-dev/commands plugins/notion-dev/references \
+      plugins/notion-dev/agents plugins/notion-dev/skills --include='*.md' --exclude-dir=issue-log
+    grep -hoE "\"($cited):[a-z][A-Za-z0-9-]*\"" plugins/notion-dev/scripts/*.py
+  } | tr -d '`"' | sort -u >"$work/cited"
+  if [ -s "$work/cited" ]; then ok "cited signatures were found"; else bad "cited signatures were found"; fi
+  grep -vxFf "$work/rows" "$work/cited" >"$work/unknown"
+  assert_absent "every cited signature has a row" "$work/unknown" 1 "$(total_lines "$work/unknown")" '.'
+  grep -vxFf "$work/cited" "$work/rows" >"$work/idle"
+  assert_absent "every row is cited by an instruction or a script" "$work/idle" 1 "$(total_lines "$work/idle")" '.'
+  for file in odd unknown idle; do sed 's/^/        /' "$work/$file"; done
 fi
 
 # ---------------------------------------------------------------------------

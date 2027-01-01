@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Standing invariant: the notion-dev README's "Which command when" table names every shipped command
-# exactly once, and nothing that is not one, so it cannot drift from `commands/`.
+# exactly once, and nothing that is not one, so it cannot drift from `commands/`. The four commands to
+# remember stand on the first screen.
 #
 # Spec: docs/superpowers/specs/2026-12-13-notion-dev-comeback-guide-design.md §6
 set -uo pipefail
@@ -28,6 +29,15 @@ for name in $names; do
     '^\| `/notion-dev:'"$name"'[ `]'
 done
 assert_absent "the README table has no \`claude --agent\` row" "$README" "$R0" "$R1" '^\| `claude --agent '
+
+echo "== the first screen has the four commands to remember =="
+D0=$(find_line "$README" 1 40 '^## Every day$')
+D1=$(find_line "$README" $((${D0:-0} + 1)) 40 '^$')
+D1=$(find_line "$README" $((${D1:-0} + 1)) 40 '^$')
+[ -n "$D0" ] && [ -n "$D1" ] || { bad "README has \`## Every day\` with its table in the first 40 lines"; D0=1; D1=1; }
+for name in new work new-info setup; do
+  assert_present "the daily table has \`/notion-dev:$name\`" "$README" "$D0" "$D1" '[|] `/notion-dev:'"$name"'[ `]'
+done
 
 echo "== the table names no command that does not exist =="
 rows=$(RE='^\| `/notion-dev:[a-z-]+' awk -v s="$R0" -v e="$R1" \

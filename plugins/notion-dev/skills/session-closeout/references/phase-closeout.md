@@ -1,6 +1,6 @@
 # Phase closeout — the zero-tails rules a phase session applies
 
-The rules of `notion-dev:session-closeout`, for a ticket, finalize or review-and-merge session.
+The rules of `notion-dev:session-closeout`, for a run-ticket, finish-run or review-and-merge session.
 The skill's SKILL.md holds the reason for each rule and is the copy a user-invoked closeout
 runs; a rule changed there changes here too.
 
@@ -61,9 +61,9 @@ this run created or pushed to; `--state` only with a runtime. Judge `stashes` an
 4. *(workspace)* `open_prs` — only PRs whose head is an `--owned` branch, never a bare open-PR
    list. An owned open PR is a tail unless leaving it open for human review was the stated
    deliverable: then it is `resolved`, and the report says so.
-5. *(completion, then workspace)* **Filed items** — the issues this run created and every
-   review-report `FILED` item; query the set this run recorded, never the repository's open
-   issues (`gh issue view "$n" --json number,state,url` per recorded number; none is normal).
+5. *(completion, then workspace)* **Filed items** — the tickets this run created and every
+   review-report `FILED` item; query the set this run recorded, never all open
+   tickets (`tickets show <key>` for each; none is normal).
    Completion: every `FILED` item is carried forward, with its criterion number, into the list
    the filing step consumes. Workspace: each has `tracked:` with its URL once filing ran
    (`epic-update` files follow-ups in the record phase), or the durable record its flow uses
@@ -107,7 +107,7 @@ this be finished in this session?", never "is it worth another?".
 
 ## 4. Report
 
-End the final report with this block; every key every run, `0` never absence:
+End the final report with this block (not if all `0`); every key, `0` never absence:
 
 ```
 CLOSEOUT:

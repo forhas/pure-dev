@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import test_boundaries as support
 import test_lifecycle as lifecycle
-from test_lean_workflow import runtime, workflow, ROOT
+from test_lean_workflow import claim_run, runtime, workflow, ROOT
 import review_inputs
 
 SHOW = """import sys
@@ -29,8 +29,6 @@ CITES_HMAC_AND_HTTP = r"\b(HMAC|HTTP)\b"    # the synthetic ticket mentions both
 class SpecSourceTests(unittest.TestCase):
     setUp = support.BoundaryTests.setUp
     config = support.BoundaryTests.config
-    fetch = support.BoundaryTests.fetch
-    capture = support.BoundaryTests.capture
     log = support.BoundaryTests.log
     run_git = support.BoundaryTests.run_git
     prepare = support.BoundaryTests.prepare
@@ -41,7 +39,7 @@ class SpecSourceTests(unittest.TestCase):
 
     def opt_in(self, **changes):
         """Commit a spec folder, its resolver and a config that declares it, then return the PR."""
-        self.capture()
+        self.config()
         (self.repo / "spec").mkdir(exist_ok=True)
         (self.repo / "tools").mkdir(exist_ok=True)
         (self.repo / "spec/HMAC.md").write_text("HMAC: every request is signed.\n", encoding="utf-8")
@@ -62,7 +60,7 @@ class SpecSourceTests(unittest.TestCase):
     def prepared(self, observed, specs):
         with patch.object(review_inputs, "github", return_value=observed), \
                 patch.object(review_inputs, "Runtime", return_value=self.rt):
-            return review_inputs.prepare(self.state, self.repo, "example/project#7", None, specs)
+            return review_inputs.prepare(self.state, self.repo, "example/project#7", specs)
 
     def packet(self, result):
         files = review_inputs.validate(self.state, self.repo, result["inputs"])
@@ -243,7 +241,7 @@ class SpecSourceTests(unittest.TestCase):
         return workflow.preflight(self.repo, "host", True)
 
     def claim(self, pending, resume=False):
-        return workflow.claim(self.repo, pending["marker"], "TEST-1", "A feature", self.state, resume)
+        return claim_run(self, self.repo, pending["marker"], "TEST-1", "A feature", self.state, resume)
 
     def test_claim_records_each_cited_id_and_the_revision(self):
         claimed = self.claim(self.claimable())
@@ -270,6 +268,7 @@ class SpecSourceTests(unittest.TestCase):
         self.assertEqual(runtime.git(self.repo, "branch", "--list", "ticket/*"), "")
         self.assertEqual(len(runtime.git(self.repo, "worktree", "list", "--porcelain").split("\n\n")), 1)
         self.assertNotIn("spec_citations", runtime.read_json(self.state))
+        self.assertNotIn("refs/notion-dev/claims/TEST-1", self.board.world.load()["refs"])
         (self.repo / "spec/HTTP.md").write_text("HTTP: back.\n", encoding="utf-8")
         self.run_git("add", "spec"); self.run_git("commit", "-qm", "fix"); self.run_git("push", "-q", "origin", "main")
         self.assertFalse(self.claim(pending)["resumed"])    # the same preflight retries cleanly
@@ -306,7 +305,7 @@ class SpecSourceTests(unittest.TestCase):
         self.assertNotIn("spec_citations", runtime.read_json(self.state))
 
     def test_claim_without_the_key_records_nothing_and_loads_nothing(self):
-        self.config(); self.capture()
+        self.config()
         self.run_git("add", "."); self.run_git("commit", "-qm", "config"); self.run_git("branch", "-M", "main")
         remote = self.root / "plain-origin.git"
         subprocess.run(["git", "clone", "--bare", str(self.repo), str(remote)], check=True, capture_output=True)
@@ -321,7 +320,7 @@ class SpecSourceTests(unittest.TestCase):
 
     def shape(self, name, specs=False):
         """Commit one fixture config as the project's, then return the PR the review inputs observe."""
-        self.capture()
+        self.config()
         value = json.loads((ROOT / "scripts/fixtures/configs" / (name + ".json")).read_text(encoding="utf-8"))
         if specs:
             value["specSources"] = [{"name": "tree", "path": "spec", "citation": CITES_HMAC_AND_HTTP,
@@ -344,7 +343,7 @@ class SpecSourceTests(unittest.TestCase):
             with self.subTest(shape=name):
                 self.assertLessEqual(set(schema["required"]), set(value))
                 self.assertLessEqual(set(value), set(schema["properties"]))
-                self.assertLessEqual(set(value["ticketSystem"]), set(schema["properties"]["ticketSystem"]["properties"]))
+                self.assertEqual(set(value["tickets"]), set(schema["properties"]["tickets"]["required"]))
                 self.assertNotIn("specSources", value)
 
     def test_every_client_shape_without_the_key_is_unchanged(self):

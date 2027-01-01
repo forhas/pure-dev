@@ -7,9 +7,9 @@
 # used to reach the epic briefs only by hand. Now one command judges every
 # brief against the fact, applies the change through epic-doc's new `note`
 # operation (propose, gate, apply), commits it to the epic branch under the
-# same preconditions `record --bootstrap` uses, appends a dated entry to the
-# Notion epic's `## Notes`, and comments on the tickets a cleared thread freed.
-# It never edits a ticket body and never runs the post-merge hooks.
+# same preconditions `record --bootstrap` uses, and writes a note on the epic and
+# on the tickets a cleared thread freed. It edits a ticket's text only when a person
+# chose that at the gate, and never runs the post-merge hooks.
 #
 # All of that is prose, and prose reverts by accident. Like verify-epic-doc.sh
 # this asserts a standing invariant: no baseline, no version floor beyond the
@@ -30,7 +30,6 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 ND=plugins/notion-dev
 NI=$ND/commands/new-info.md
 ED=$(instruction_view epic-doc)
-TSSTY=$ND/skills/ticket-system/references/styling.md
 SIG=$ND/skills/issue-log/references/signatures.md
 README=$ND/README.md
 MANIFEST=$ND/.claude-plugin/plugin.json
@@ -64,8 +63,8 @@ if [ -f "$NI" ]; then
       "$NI" 'superpowers:receiving-code-review'
     assert_present "apply: fast-forwards the epic branch after the lock, not in preconditions (\`primary_sync.py\` \`take\`)" \
       "$NI" "$P0" "$PR" 'primary_sync\.py" take --project "\$REPO_ROOT" --session <run id> --section apply'
-    assert_present "preconditions: a non-epic id stops the run (\`is not an epic container\`)" \
-      "$NI" 1 "$S0" 'is not an epic container'
+    assert_present "preconditions: a non-epic id stops the run (\`is not an epic\`)" \
+      "$NI" 1 "$S0" 'is not an epic`'
     assert_present "new-info: a ticket run routes only through \`references/fact-routing.md\`" \
       "$NI" 1 "$S0" 'routes a candidate fact only through `references/fact-routing\.md`'
     assert_present "new-info: \`--route <file>\` must be the only argument" \
@@ -87,7 +86,7 @@ if [ -f "$NI" ]; then
     assert_present "several facts: each fact has its own \`<short fact>\`; under \`--pr\` the \`<noteBranch>\` slug and PR title take the first fact's" \
       "$NI" 1 "$S0" 'Derive `<short fact>`.*Each fact has its own; under `--pr` the run.s single `<noteBranch>` slug and PR title take the first fact.s'
     assert_present "several facts: the epic guard checks every fact's \`EPICS\` before anything is touched" \
-      "$NI" 1 "$S0" "^\\*\\*Epic guard\\.\\*\\* Every id in every fact's \`EPICS\`"
+      "$NI" 1 "$S0" "^\\*\\*Epic guard\\.\\*\\* Every key in every fact's \`EPICS\`"
     assert_present "several facts: \"First epic\" in \`### Apply\` is the run's first Apply, across facts" \
       "$NI" 1 "$S0" '"First epic" in `### Apply` means the run.s first Apply'
     assert_present "several facts: a stop that ends the epic loop ends the remaining facts too (\`skipped — <the same reason>\`)" \
@@ -99,8 +98,8 @@ if [ -f "$NI" ]; then
       "$NI" "$S0" "$P0" 'ls-tree -r --name-only origin/<epicBranch> -- <knowledge\.dir>/epic/'
     assert_present "scope: briefs are filtered by \`<KEY>-<n>-*.md\`" \
       "$NI" "$S0" "$P0" 'filtered to `<KEY>-<n>-\*\.md`'
-    assert_present "scope: brief-less open epics come from \`findEpics()\`" \
-      "$NI" "$S0" "$P0" 'findEpics\(\)'
+    assert_present "scope: brief-less open epics come from \`tickets list --stage open\`" \
+      "$NI" "$S0" "$P0" '^2[.] .*`tickets list --stage open`'
     assert_present "scope: a closed epic is skipped as \`epic closed\`" \
       "$NI" "$P0" "$PR" 'reason `epic closed`'
     # per epic
@@ -120,20 +119,20 @@ if [ -f "$NI" ]; then
       "$NI" "$P0" "$PR" 'operation `record --bootstrap <epic-id>`, passing'
     assert_present "gate: \`Apply\` / \`Skip\` / \`Revise\`" \
       "$NI" "$P0" "$PR" '\*\*Apply\*\* \(default\), \*\*Skip\*\*, \*\*Revise\*\*'
-    assert_present "gate: AC impact offers \`Comment\` / \`Nothing\`, never an edit" \
-      "$NI" "$P0" "$PR" '\*\*Comment\*\* \(default\) / \*\*Nothing\*\*'
-    assert_present "apply: a byte-identical brief skips the Notion note and the comments" \
-      "$NI" "$P0" "$PR" 'a re-run must not append a second Notion note'
+    assert_present "gate: AC impact offers \`Edit\` / \`Remark\` / \`Nothing\`" \
+      "$NI" "$P0" "$PR" '\*\*Edit\*\* .*\*\*Remark\*\* \(default\) / \*\*Nothing\*\*'
+    assert_present "apply: a byte-identical brief skips the notes" \
+      "$NI" "$P0" "$PR" 'a re-run must not write a second note'
     assert_count "apply: a rejected push stops the loop (\`earlier push rejected\`) (cited twice on purpose: a rejected note-apply push, and a rejected capture push obeying the same rule)" \
       "$NI" "$P0" "$PR" 'skipped — earlier push rejected' 2
-    assert_present "notion: appends to the epic's \`Notes\` via \`appendToSection\`" \
-      "$NI" "$P0" "$PR" 'appendToSection\(EPIC_ID, "Notes", <entry>\)'
-    assert_present "notion: the Resolution Log is never written here" \
-      "$NI" "$P0" "$PR" '`## Resolution Log` is never written here'
-    assert_present "tickets: comments via \`postComment\`" \
-      "$NI" "$P0" "$PR" 'postComment\(<id>, <text>\)'
-    assert_has   "tickets: the plugin never edits a ticket body" "$NI" 'never edits a ticket body'
-    assert_lacks "new-info never calls \`upsertSection\`"        "$NI" 'upsertSection'
+    assert_present "epic: the note is written with \`tickets note <epic>\`" \
+      "$NI" "$P0" "$PR" '^`tickets note <epic> --text-file -`'
+    assert_present "tickets: remarks are written with \`tickets note <key>\`" \
+      "$NI" "$P0" "$PR" '`tickets note <key> --text-file -`'
+    assert_present "tickets: a text is changed with \`tickets edit <key>\` and its \`--seen\` id" \
+      "$NI" "$P0" "$PR" '`tickets edit <key> --body-file - --seen <text[.]seen>`'
+    assert_present "gate: without a person, a remark and never an edit" \
+      "$NI" "$P0" "$PR" '^`affected`, non-interactive: .*a remark on every .*never edit one here'
     # --pr
     assert_present "pull-request path: cuts \`<noteBranch>\` from \`origin/<epicBranch>\`" \
       "$NI" "$PR" "$RP" 'checkout -b <noteBranch> origin/<epicBranch>'
@@ -147,8 +146,8 @@ if [ -f "$NI" ]; then
       "$NI" "$PR" "$RP" 'gh pr create --base <epicBranch> --body-file -'
     assert_present "pull-request path: drives the pull request through \`notion-dev:review-and-merge\`" \
       "$NI" "$PR" "$RP" '`notion-dev:review-and-merge <pr>'
-    assert_present "pull-request path: \`**Several facts on one epic.**\` gets one Notion entry and one comment per ticket" \
-      "$NI" "$PR" "$RP" '\*\*Several facts on one epic\.\*\*.*gets \*\*one\*\* Notion entry, not one per fact.*one comment'
+    assert_present "pull-request path: \`**Several facts on one epic.**\` gets one note, and one per ticket" \
+      "$NI" "$PR" "$RP" '\*\*Several facts on one epic\.\*\*.*gets \*\*one\*\* note, not one per fact.*one note'
     assert_present "pull-request path: the PR body lists every fact, each with the epics it changed and their \`REASON\`" \
       "$NI" "$PR" "$RP" 'the body listing every fact and, under each, every epic it changed with its `REASON`'
     assert_present "pull-request path: with several facts the PR title carries \`(+<n> more)\`" \
@@ -162,7 +161,7 @@ if [ -f "$NI" ]; then
         "$NI" "$RT" "$RP" 'workflow\.py" route-view --route <file>`.*A non-zero exit stops the run before anything is touched'
       assert_present "--route: \`gate: false\` takes the non-interactive branch, \`gate: true\` (human or \`unverifiable\`) the interactive one with its \`Source: <source>, <verdict> — <citation>\`" \
         "$NI" "$RT" "$RP" 'An entry with `gate: false`.*non-interactive branch.*An entry with `gate: true` — a human-sourced fact or one the check found `unverifiable`.*`Source: <source>, <verdict> — <citation>`'
-      assert_present "--route: the Notion entry carries a \`**Source:**\` line" "$NI" "$RT" "$RP" 'The `### Notion epic` entry gains a line after `\*\*Fact:\*\*`: `\*\*Source:\*\* routed from the <ticket> run'
+      assert_present "--route: the note carries a \`**Source:**\` line" "$NI" "$RT" "$RP" 'The `### Epic note` text gains a line after `\*\*Fact:\*\*`: `\*\*Source:\*\* routed from the <ticket> run'
       assert_present "--route: no \`notion-dev:session-closeout\` of its own" "$NI" "$RT" "$RP" 'do not invoke `notion-dev:session-closeout`'
       assert_present "gate: under \`--route\`, step 2 decides each fact's branch" "$NI" "$P0" "$PR" '^Under `--route`, `## \\`--route\\`` step 2 decides'
     else
@@ -200,8 +199,8 @@ if [ -f "$ED" ]; then
     assert_present "note: propose \`Writes nothing\`" "$ED" "$N0" "$L" '^\*\*Writes nothing\.\*\*'
     assert_present "note: the four relevance tests start with \`Clears a thread\`" \
       "$ED" "$N0" "$L" '^1\. \*\*Clears a thread\.\*\*'
-    assert_present "note: test 4 is \`Changes what is runnable\`" \
-      "$ED" "$N0" "$L" '^4\. \*\*Changes what is runnable\.\*\*'
+    assert_present "note: test 4 is \`Changes what can be started\`" \
+      "$ED" "$N0" "$L" '^4\. \*\*Changes what can be started\.\*\*'
     assert_present "note: proposal block states \`NOTE: affected | unaffected\`" \
       "$ED" "$N0" "$L" '^NOTE: affected \| unaffected'
     assert_present "note: proposal block carries \`REPLACED:\`" "$ED" "$N0" "$L" '^REPLACED: '
@@ -231,10 +230,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "== ticket-system, issue-log =="
+echo "== issue-log =="
 # ---------------------------------------------------------------------------
-assert_has "ticket-system palette has the \`Notes\` row written by \`/notion-dev:new-info\`" \
-  "$TSSTY" '| `Notes` | `/notion-dev:new-info` |'
 assert_has "signature registry has the \`partial:new-info\` row" "$SIG" '| `partial:new-info` |'
 
 # ---------------------------------------------------------------------------
@@ -245,7 +242,7 @@ CF=$(find_line "$REC" 1 "$LR" '^\*\*Cross-epic facts\.\*\*'); CE=""
 [ -n "$CF" ] && CE=$(find_line "$REC" "$CF" "$LR" '^Release the lock\.')
 if [ -n "$CF" ] && [ -n "$CE" ]; then
   assert_present "record.md: never invoke \`/notion-dev:new-info\` through the Skill tool" "$REC" "$CF" "$CE" '^never invoke `/notion-dev:new-info` through the Skill tool\.'
-  assert_present "record.md: the record routine never writes another epic's brief or Notion page" "$REC" "$CF" "$CE" '^write another epic.s brief or Notion page here, and$'
+  assert_present "record.md: the record routine never writes another epic's brief or ticket" "$REC" "$CF" "$CE" '^write another epic.s brief or ticket here, and$'
   assert_present "record.md: a \`NEW-INFO:\` block, \`NEW-INFO: none\` when empty" "$REC" "$CF" "$CE" 'one `NEW-INFO:` block, `NEW-INFO: none` when empty'
   assert_order "record.md: each hand-off carries fact, evidence, epics and a \`run:\` line for \`/notion-dev:new-info\`" "$REC" "$CF" "$CE" \
     fact '^- fact: ' evidence '^  evidence: ' epics '^  epics: ' route '^  route: routed — <outcome> \| handed off — <reason>$' run '^  run: /notion-dev:new-info "<fact>"'

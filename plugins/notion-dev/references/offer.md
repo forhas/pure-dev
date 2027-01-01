@@ -39,7 +39,7 @@ as the fact; a segment without one fails with usage. `--source you`: the owner s
 session. Any other value is a pointer to the evidence: file:line, commit, PR, URL or command.
 
 Preconditions are new-info's `## Preconditions` and epic guard, minus the clean-tree rule:
-`--offer` only reads, so it runs on any branch over any dirt. It writes no brief, no Notion page,
+`--offer` only reads, so it runs on any branch over any dirt. It writes no brief, no note,
 no ticket and no bundle, and takes no lock. Generate
 `<check id>` = `check-$(date -u +%Y%m%dT%H%M%SZ)-<4 hex>` (the hex as new-info's `<run id>` draws
 it), then `OFFER_DIR="$REPO_ROOT/.claude/notion-dev/runtime/<check id>"` and
@@ -124,12 +124,12 @@ Under `--offer` new-info's `## Report` and result write do not apply: the card i
       card's entry (an empty `blob` was judged as `BOOTSTRAP: true`), the epic is stale, except
       on a touched epic, where this run's own bootstrap or apply explains the mismatch.
    3. new-info's `### Apply` with the card's `diff` as the accepted proposal and `### Gate`
-      counted answered: Apply, and Comment on every `AC-IMPACT` ticket. Only an external change
+      counted answered: Apply, and a remark on every `AC-IMPACT` ticket. Only an external change
       is stale here. After this run's own `record --bootstrap`, and on a touched epic, apply the
       re-derived diff when it makes the change the card's `change` line names, else the epic is
       stale; any other re-derived `DIFF` that differs from the card's is stale. A stale epic found
       inside Apply releases the `apply` section as Apply's end does first. Then
-      `### Notion epic` and `### Tickets` as new-info runs them.
+      `### Epic note` and `### Tickets` as new-info runs them.
 
    **A stale epic** stops the loop:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/offer.py" apply-end --card <card> --outcome stale`, then

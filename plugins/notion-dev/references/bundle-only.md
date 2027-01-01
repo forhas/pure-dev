@@ -56,7 +56,7 @@ unpushed commit's `blocked:` line, as `## Report` says for a `capture` push.
 
 ## Landing and report
 
-No Notion entry and no ticket comment: no epic changed. Under `--pr` the pull request body lists
+No note on an epic or a ticket: no epic changed. Under `--pr` the pull request body lists
 the fact as `bundle only`.
 
 The fact's report adds one line:

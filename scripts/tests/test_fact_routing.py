@@ -99,11 +99,11 @@ class FactRoutingTests(unittest.TestCase):
             self.rt.prepare("fact-check", {"facts": str(self.facts_file(duplicate, "dup.json"))})
 
     def test_an_older_schema_run_cannot_dispatch_a_fact_check(self):
-        # Since 2.0.0 the runtime refuses to load a pre-schema-5 state at all, before any write.
-        for schema in (2, 3, 4):
+        # The runtime refuses to load a state with a retired schema at all, before any write.
+        for schema in (2, 3, 4, 5):
             with self.rt.transaction() as state:
                 state["schema"] = schema
-            with self.assertRaisesRegex(ValueError, "removed in notion-dev 2.0.0"):
+            with self.assertRaisesRegex(ValueError, "finish this run with notion-dev (1|4).x"):
                 self.rt.prepare("fact-check", {"facts": str(self.facts_file())})
             current = runtime.read_json(self.state); current["schema"] = runtime.SCHEMA
             runtime.atomic_json(self.state, current)
@@ -167,7 +167,8 @@ class FactRoutingTests(unittest.TestCase):
 
     def test_the_rules_name_unverifiable_for_unreachable_evidence(self):
         self.assertIn("unverifiable", facts.VERDICTS)
-        self.assertIn("else unverifiable with citation 'notion evidence not in packet'", facts.RULES)
+        self.assertIn("unverifiable when the evidence is one you cannot reach read-only", facts.RULES)
+        self.assertIn("a statement in its text or comments is only what its author said, so human", facts.RULES)
         self.assertNotIn("else unsupported", facts.RULES)
 
     def test_the_rules_put_a_reachable_contradiction_before_unverifiable(self):
@@ -184,19 +185,19 @@ class FactRoutingTests(unittest.TestCase):
             check("F1"), check("F2", verdict="unverifiable", citation="an email thread; not reachable read-only")]})
 
     def test_an_unverifiable_fact_routes_through_the_gate_when_interactive(self):
-        key = self.checked([check("F1", verdict="unverifiable", citation="notion evidence not in packet"),
+        key = self.checked([check("F1", verdict="unverifiable", citation="a chat; not reachable read-only"),
                             check("F2", verdict="unverifiable", source="human", citation="an email")])
         _, route = self.route(key, interactive=True)
         self.assertEqual([(r["id"], r["gate"]) for r in route["routed"]], [("F1", True), ("F2", True)])
         self.assertEqual(route["handed_off"], [])
 
     def test_a_non_interactive_run_hands_an_unverifiable_fact_off(self):
-        key = self.checked([check("F1", verdict="unverifiable", citation="notion evidence not in packet"), check("F2")])
+        key = self.checked([check("F1", verdict="unverifiable", citation="a chat; not reachable read-only"), check("F2")])
         _, route = self.route(key, interactive=False)
         self.assertEqual([r["id"] for r in route["routed"]], ["F2"])
         self.assertEqual(route["handed_off"][0]["id"], "F1")
         self.assertIn("unverifiable", route["handed_off"][0]["reason"])
-        self.assertIn("notion evidence not in packet", route["handed_off"][0]["reason"])
+        self.assertIn("a chat; not reachable", route["handed_off"][0]["reason"])
 
     def test_a_narrowed_fact_routes_the_weaker_wording(self):
         key = self.checked([check("F1", verdict="narrowed", narrowed="STO-187 recorded the regtest CPFP evidence."),

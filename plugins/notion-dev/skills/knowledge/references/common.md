@@ -28,12 +28,12 @@ resolution, and is always stated in the caller's final report.
 **Branch.** The bundle lives on the branch pull requests merge into — `git.prTargetBranch`,
 falling back to `git.baseBranch` — called `<epicBranch>` below, the one name `epic-doc` gives it.
 Every read, every commit and every push here uses that one branch. `<baseRefName>`, in the hook
-lines `capture` quotes from `/notion-dev:ticket`, is the same branch: `epic-doc record` fails the
+lines `capture` quotes from `/notion-dev:work`, is the same branch: `epic-doc record` fails the
 run when a PR merged anywhere else.
 
 **Read once.** Each fact enters a run exactly once. The bundle arrives as `KNOWLEDGE_CONTEXT`
 from one `retrieve` before any worktree exists, and nothing downstream reads it again: no second
-search, no catalog read, no recursive grep over the tree, and never the Notion epic page for what
+search, no catalog read, no recursive grep over the tree, and never the epic's issue for what
 the brief already holds. The table under `retrieve` is that rule in full, and it is the reason a
 caller that already holds `KNOWLEDGE_CONTEXT` passes it in instead of triggering a second fetch.
 
@@ -43,7 +43,7 @@ caller that already holds `KNOWLEDGE_CONTEXT` passes it in instead of triggering
 older than 2.39, which includes Ubuntu 22.04 under WSL), and `brew install iwe` /
 `npm i -g @iwe-org/iwe` where the prebuilt binary runs. The signature is
 `missing-dependency:iwe`. Nothing here depends on the LSP (`iwes`) or the MCP server (`iwec`).
-`python3` in every `knowledge.py` line below stands for `knowledge.python` from `$REPO_ROOT/.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded).
+`python3` in every `knowledge.py` line below stands for `knowledge.python` from `$REPO_ROOT/.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:setup` recorded).
 `<knowledge.python>` on `PATH` (default `python3`; `python` or `py -3` on Windows) runs
 `${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py` — standard library only, no `pip` step.
 
@@ -70,6 +70,6 @@ failing to write the log never fails the run:
   a commit is unpushed.
 - `missing-dependency:iwe` — `iwe` absent or below 0.19, at the three places that probe for it:
   `/notion-dev:knowledge`'s preconditions, `/notion-dev:new-info`'s preconditions, and
-  `/notion-dev:init`'s preflight. `/notion-dev:ticket` and `/notion-dev:next-task` do not probe —
+  `/notion-dev:setup`'s preflight. `/notion-dev:work` does not probe —
   they reach the bundle only through `retrieve`, which degrades with `partial:knowledge-retrieve`
   and lets the run continue, so a probe there would abort a run that has no need to stop.

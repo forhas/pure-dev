@@ -1,30 +1,16 @@
-"""Pure rendering/building of authorized writes. No network, credentials or execution.
-
-The adapter still establishes live scope/schema/authority. Exact old_str edits let
-the provider reject changed anchors; this is not a transactional page revision API.
+"""What a run writes: the pull request's text, follow-ups and the changes to its ticket. No network,
+no execution; the journal runs the changes (`workflow.py record-run`).
 """
-import re
 import math
+import re
 
-from host_capture import page_response
-from runtime import notion_source, require
+import ticket_model
+from runtime import require
 
-
-def page_id(value):
-    # Match whole dashed or 32-hex tokens; stripping hyphens first would join a
-    # hex-ending title slug to the UUID and shift it.
-    text = str(value).lower()
-    dashed = re.findall(r"(?<![0-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f])", text)
-    ids = {d.replace("-", "") for d in dashed} | set(re.findall(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", text))
-    require(len(ids) == 1, "expected one exact Notion page UUID or URL")
-    return ids.pop()
-
-
-def page_data(response):
-    response = page_response(response)
-    identity, _, props = notion_source(response, [])
-    body = re.findall(r"<content>\n?(.*?)</content>\s*</page>", response["text"].replace("\r\n", "\n"), re.S)[0]
-    return {"page": identity, "url": response["url"], "properties": props, "content": body}
+COMMENT_LIMIT = 60000   # GitHub takes 65,536 characters
+VERDICTS = {"met": "Met", "not-met": "Not met", "unverified": "Not verified"}
+DECISIONS = {"absorb": "handled in this change", "file": "a ticket of its own", "drop": "not pursued", "blocked": "blocked"}
+BOX = re.compile(r"\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?")
 
 
 def measured_fact(value):
@@ -83,271 +69,172 @@ def pr_body(facts, units=()):
     return "\n\n".join(parts) + "\n"
 
 
-def followup_body(packet, convergence=None):
-    """Render already-approved requirements; missing answers require clarification.
+FOLLOWUP_TEXTS = ("title", "type", "goal", "scope", "evidence")
+FOLLOWUP_LISTS = ("acceptance", "premises_to_verify", "hypothesis", "edge_cases", "open_questions", "surface", "labels", "waits_for")
 
-    This builder does not prove approval, dedup, project schema or provider effects.
-    The existing epic adapter/journal owns those boundaries.
-    """
-    require(isinstance(packet, dict), "follow-up packet must be an object")
-    for name in ("title", "goal", "scope", "evidence", "provenance", "source"):
-        require(isinstance(packet.get(name), str) and packet[name].strip(), "follow-up missing " + name)
-    require(packet.get("decision") == "file", "only approved filed findings use the builder")
-    for name in ("acceptance", "edge_cases", "dependencies", "open_questions", "premises_to_verify", "hypothesis"):
-        require(isinstance(packet.get(name), list) and all(isinstance(v, str) and v.strip() for v in packet[name]), "follow-up missing explicit " + name)
-    from scope import destination_problems, route_followup
+
+def followup_body(packet, convergence, origin, takes=lambda epic: True):
+    """The ticket of a filed finding: what `create` takes, and `blocks_goal`. `origin`: the run's ticket, its
+    epic or None, and its pull request. `takes`: whether an epic takes one more ticket. Nobody is asked: what a
+    run may not decide waits for the owner."""
+    from scope import is_meta, route_followup
+    from ticket_store import TYPES
+    def filled(value): return isinstance(value, str) and bool(value.strip())
+    require(isinstance(packet, dict), "a follow-up is an object")
+    unknown = set(packet) - {*FOLLOWUP_TEXTS, *FOLLOWUP_LISTS, "blocks_goal", "verified_facts", "requirements", "lands_with"}
+    require(not unknown, "a follow-up has no " + ", ".join(sorted(unknown)))
+    for name in FOLLOWUP_TEXTS:
+        require(filled(packet.get(name)), "follow-up missing " + name)
+    require(not re.match(r"\s*\[" + ticket_model.KEY, packet["title"]), "a follow-up's title has no key: it gets one of its own")
+    require(packet["type"] in TYPES, "a follow-up's type is one of " + ", ".join(TYPES))
+    lists = {name: packet.get(name, []) for name in FOLLOWUP_LISTS}
+    for name, value in lists.items():
+        require(isinstance(value, list) and all(map(filled, value)), name + " is a list of texts")
     goal = packet.get("blocks_goal")
-    require(isinstance(goal, dict) and goal.get("value") in {"yes", "no"}
-            and isinstance(goal.get("reason"), str) and goal["reason"].strip(),
+    require(isinstance(goal, dict) and goal.get("value") in {"yes", "no"} and filled(goal.get("reason")),
             "follow-up needs blocks_goal {value: yes|no, reason}")
-    for name in ("labels", "surface"):
-        require(isinstance(packet.get(name, []), list) and all(isinstance(v, str) and v.strip() for v in packet.get(name, [])),
-                name + " must be a list of nonempty strings")
-    if any(label.casefold() == "meta" for label in packet.get("labels", [])):
-        destination = packet.get("destination")
-        require(destination != "epic", "meta work cannot return to its source epic")
-        if isinstance(destination, str) and destination.startswith("epic:"):
-            require(packet.get("source_epic") and destination != "epic:" + packet["source_epic"],
-                    "meta work needs a known, different destination from its source epic")
-    routed = False
-    if convergence is not None:
-        # With the project's config the destination is computed, not chosen: a routing
-        # rule (e.g. a severity that gates a launch) or meta-work cannot be overridden.
-        expected, why = route_followup(goal["value"], packet.get("labels", []), convergence)
-        require(packet.get("destination") == expected,
-                "destination must be %r (%s), not %r" % (expected, why, packet.get("destination")))
-        routed = not why.startswith(("blocks the epic goal", "does not block"))
-    problems = destination_problems(goal["value"], packet.get("destination"), packet.get("source_epic"), routed)
-    require(not problems, "; ".join(problems))
     # A claim the filer did not verify cannot become a requirement: every requirement
     # cites a verified fact, and unverified directions stay a labelled hypothesis.
-    facts = packet.get("verified_facts")
+    facts, requirements = packet.get("verified_facts"), packet.get("requirements")
     require(isinstance(facts, list) and facts and all(
-        isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k].strip() for k in ("fact", "citation"))
-        for f in facts), "follow-up needs verified_facts [{fact, citation}] (file:line, command output or primary source)")
-    requirements = packet.get("requirements")
+        isinstance(f, dict) and filled(f.get("fact")) and filled(f.get("citation")) for f in facts),
+        "follow-up needs verified_facts [{fact, citation}] (file:line, command output or primary source)")
     require(isinstance(requirements, list) and requirements and all(
-        isinstance(r, dict) and isinstance(r.get("text"), str) and r["text"].strip()
-        and isinstance(r.get("facts"), list) and r["facts"]
+        isinstance(r, dict) and filled(r.get("text")) and isinstance(r.get("facts"), list) and r["facts"]
         and all(isinstance(i, int) and not isinstance(i, bool) and 1 <= i <= len(facts) for i in r["facts"])
         for r in requirements),
         "every requirement cites verified_facts by number; move an unverified claim to premises_to_verify or hypothesis")
-    require(packet["acceptance"] and not packet["open_questions"], "clarify incomplete follow-up; do not invent acceptance or answers")
-    body = "## Requirements\n\n" + packet["goal"] + "\n\nScope: " + packet["scope"] + "\n\n"
-    body += "\n".join("- " + r["text"] + " (verified: " + ", ".join("fact %d" % i for i in r["facts"]) + ")"
-                       for r in requirements)
-    body += "\n\n## Acceptance Criteria\n\n" + "\n".join("- [ ] " + v for v in packet["acceptance"])
-    body += "\n\n## Verified facts\n\n" + "\n".join(
-        "%d. %s — %s" % (i, f["fact"], f["citation"]) for i, f in enumerate(facts, 1))
-    body += "\n\n## Premises to verify\n\n" + ("\n".join("- " + v for v in packet["premises_to_verify"]) or "None.")
-    body += "\n\n## Hypothesis — verify before implementing\n\n" + ("\n".join("- " + v for v in packet["hypothesis"]) or "None.")
-    body += "\n\n## Context\n\n" + packet["evidence"] + "\n\n" + packet["provenance"]
-    body += "\n\nBlocks epic goal: " + goal["value"] + " — " + goal["reason"]
-    if packet.get("surface"):
-        body += "\n\n## Surface\n\n" + "\n".join("- " + v for v in packet["surface"])
-    if packet.get("lands_with"):
-        require(re.fullmatch(r"[A-Z][A-Z0-9]{1,9}-\d+", str(packet["lands_with"])), "lands_with must be a ticket key")
-        body += "\n\nLands with: [" + packet["lands_with"] + "] — fold into that ticket's change when it starts."
-    for name, heading in (("edge_cases", "Edge cases"), ("dependencies", "Blocked by")):
-        body += "\n\n## " + heading + "\n\n" + ("\n".join("- " + v for v in packet[name]) or "None (explicit in accepted finding).")
-    body += "\n\n## Open Questions\n\nNone.\n\n## Source\n\n" + packet["source"] + "\n"
-    return {"title": packet["title"], "body": body, "provenance": packet["provenance"],
-            "blocks_goal": goal["value"], "destination": packet["destination"]}
+    require(lists["acceptance"], "follow-up needs acceptance: what can be observed when it is done")
+    lands = packet.get("lands_with")
+    for key in lists["waits_for"] + ([] if lands is None else [lands]):
+        require(re.fullmatch(ticket_model.KEY, str(key)), "waits_for and lands_with take ticket keys")
+
+    destination, _, accepted = route_followup(goal["value"], lists["labels"], convergence)
+    epic = origin["epic"] if destination == "epic" else destination[5:] if destination.startswith("epic:") else ""
+    meta = is_meta(lists["labels"])
+    if meta and epic == origin["epic"]: epic = ""       # tooling never joins the product epic it was found in
+    joins = bool(accepted and epic and takes(epic))
+    proposed = "" if joins else epic or not meta and origin["epic"]
+    require(not (epic or proposed) or (epic or proposed) not in lists["waits_for"], "a ticket cannot wait for its own epic")
+
+    def say(text): return quiet(line(text))
+    def items(name): return "\n".join("- " + say(v) for v in lists[name])
+    context = [say(packet["evidence"]), "Found while working on [%s]: %s" % (origin["ticket"], origin["pr_url"]),
+               "Blocks the goal of %s: %s. %s" % (origin["epic"], goal["value"], say(goal["reason"])) if origin["epic"] else "",
+               "Proposed epic: " + proposed if proposed else "",
+               "Lands with: [%s]. Fold it into that ticket's change when that starts." % lands if lands else ""]
+    sections = (
+        ("Requirements", "\n\n".join([say(packet["goal"]), "Scope: " + say(packet["scope"]), "\n".join(
+            "- %s (%s)" % (say(r["text"]), ", ".join("fact %d" % i for i in r["facts"])) for r in requirements)])),
+        ("Acceptance criteria", "\n".join("- [ ] " + say(v) for v in lists["acceptance"])),
+        ("Verified facts", "\n".join("%d. %s — %s" % (i, say(f["fact"]), say(f["citation"])) for i, f in enumerate(facts, 1))),
+        ("Premises to verify", items("premises_to_verify")), ("Hypothesis — verify before implementing", items("hypothesis")),
+        ("Edge cases", items("edge_cases")),
+        # In backticks a path is read as one, also with an @ in it.
+        ("Surface", "\n".join("- " + ("`%s`" % v if not re.search(r"[\s`]", v) else say(v)) for v in lists["surface"])),
+        ("Context", "\n\n".join(filter(None, context))), ("Open questions", items("open_questions")))
+    return {"title": line(packet["title"]), "type": packet["type"], "epic": epic if joins else "", "to_decide": not joins,
+            "waits_for": lists["waits_for"], "blocks_goal": goal["value"] == "yes",
+            "body": "\n\n".join("## %s\n\n%s" % (name, text) for name, text in sections if text) + "\n"}
 
 
-def section_edits(body, sections):
-    """Preserve existing human content/heading attributes, append only owned facts.
-
-    One update_content batch for existing sections and one append for missing ones.
-    Unknown block structures must use the existing adapter, not a guessed replacement.
-    """
-    require(isinstance(sections, dict) and sections, "sections must be a nonempty heading/content object")
-    headings = section_headings(body)
-    updates, additions = [], []
-    for name, content in sections.items():
-        require(isinstance(name, str) and name.strip() and not any(c in name for c in "\r\n{}"), "invalid heading")
-        require(isinstance(content, str) and content.strip(), "section content must be nonempty")
-        require(not re.search(r"^#{1,2} ", content, re.M), "section content cannot introduce peer headings")
-        matches = [(i, h) for i, h in enumerate(headings)
-                   if re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip().casefold() == name.casefold()]
-        require(len(matches) <= 1, "ambiguous duplicate heading; reconcile with adapter")
-        if matches:
-            i, h = matches[0]
-            old = body[h.start():headings[i + 1].start() if i + 1 < len(headings) else len(body)]
-            require(body.count(old) == 1, "section anchor is not unique")
-            require(content.strip() not in old, "section content already present; reconcile instead of appending again")
-            updates.append({"old_str": old, "new_str": old.rstrip() + "\n\n" + content.rstrip() + "\n\n"})
-        else:
-            color = {"Implementation": "blue", "Merged": "green", "Resolution Log": "purple", "Tasks": "blue"}.get(name)
-            # A `{color}` suffix written through insert_content is stored as literal text; the block tag applies.
-            heading = '<h2 color="' + color + '">' + name + "</h2>" if color else "## " + name
-            additions.append(("---\n\n" if name in {"Implementation", "Merged"} else "") + heading + "\n\n" + content.rstrip())
-    calls = []
-    if updates: calls.append({"command": "update_content", "content_updates": updates})
-    if additions: calls.append({"command": "insert_content", "position": {"type": "end"}, "content": "\n\n" + "\n\n".join(additions)})
-    return calls
+def line(text):
+    """One list line. An open HTML comment would hide the rest of the comment on GitHub."""
+    return " ".join(text.split()).replace("<!--", "&lt;!--")
 
 
-def section_headings(body):
-    """A heading quoted in a fenced example is not a page section."""
-    # An inline `<code>x</code>` span on one line hides no heading; only an unclosed or multi-line block does.
-    require(not re.search(r"<code\b", re.sub(r"<code\b[^>\n]*>[^\n]*?</code>", "", body, flags=re.I), re.I),
-            "HTML code blocks require adapter parsing")
-    headings, fence = [], None
-    for line in re.finditer(r"^.*(?:\n|$)", body, re.M):
-        marker = re.match(r"[ \t]*(`{3,}|~{3,})", line[0])
-        if marker:
-            token = marker[1]
-            if fence is None: fence = token
-            elif token[0] == fence[0] and len(token) >= len(fence) and not line[0][marker.end():].strip(): fence = None
-            continue
-        if fence is None:
-            h = re.compile(r"(?:## |<h2\b[^>]*>)([^\n]+?)(?:</h2>)?(?=\n|$)\n?").match(body, line.start())
-            if h: headings.append(h)
-    require(fence is None, "unclosed code fence; reconcile content before writing")
-    return headings
+# Code spans and addresses stay as they are: GitHub mentions nobody in them. An address ends at a closing bracket
+# that it did not open.
+SIGNS = re.compile(r"\\[\\`]|https?://(?:[^\s<>()\[\]]|\([^\s<>()]*\)|\[[^\s<>\[\]]*\])+|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"
+                   r"((?<![A-Za-z0-9])@(?=[A-Za-z0-9])|#(?=[0-9])|(?<![A-Za-z0-9])[Gg][Hh]-(?=[0-9]))", re.S)
 
 
-def ticket_sections(facts, inventory, review):
-    """Derive resolution facts once from the accepted result, never an author recap."""
-    require(isinstance(review, dict) and isinstance(review.get("recording"), dict),
-            "canonical recording unavailable; use explicit unknown-coverage recovery through the adapter")
-    recording = review["recording"]
-    verdicts = {v["id"]: v for v in review["requirements"]}
-    coverage = []
-    for item in inventory["items"]:
-        v = verdicts[item["id"]]
-        # The requirement text already lives on this page. Keep the evidence and
-        # disposition, not a second copy of the authoritative requirement paragraph.
-        coverage.append("- " + item["id"] + " — " + v["verdict"] + "\n  Evidence: " + v["citation"])
-    details = ["**PR:** " + facts["pr_url"], "**Completeness**\n\n" + "\n".join(coverage)]
-    for name in ("claims", "caveats", "triage"):
-        audit = review[name]
-        if audit["status"] != "checked" or audit["findings"]:
-            details.append("**" + name.title() + " — " + audit["status"] + "**\n\n" + audit["evidence"] + "\n" +
-                "\n".join("- " + f["finding"] + " — " + f["disposition"] + ": " + f["rationale"] for f in audit["findings"]))
-    if review["blocking_findings"]:
-        details.append("**Unresolved mandatory findings**\n\n" + "\n".join("- " + f for f in review["blocking_findings"]))
-    for field, title in (("technical_delta", "Implementation"), ("claim_corrections", "Accepted corrections"), ("release_obligations", "Release obligations")):
-        entries = recording[field]
-        if entries:
-            values = [e["fact"] + "\n  Evidence: " + e["evidence"] if isinstance(e, dict) else e for e in entries]
-            details.append("**" + title + "**\n\n" + "\n".join("- " + v for v in values))
-    # Compact generated merge facts, not a second narration of the implementation.
-    def cell(value):
-        return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    rows = [("PR", facts["pr_url"]), ("Merge commit", facts["merge_sha"]),
-            ("Merge strategy", facts["strategy"]), ("Base branch", facts["base"]), ("Merged at", facts["merged_at"])]
-    merged = '<callout icon="✅" color="green_bg">Merged; release obligations remain as recorded above.</callout>\n\n'
-    merged += '<table header-row="true">\n<tr><td>Field</td><td>Value</td></tr>\n'
-    merged += "\n".join("<tr><td>" + name + "</td><td>" + cell(value) + "</td></tr>" for name, value in rows) + "\n</table>"
-    return {"Implementation": '<callout icon="🔨" color="blue_bg">Merged implementation record.</callout>\n\n' + "\n\n".join(details), "Merged": merged}
+def quiet(row):
+    """`@name` and `#12` as plain text, by an invisible character after the sign: a review mentions nobody
+    and links no other issue by its number. The full address of an issue still links to it."""
+    return SIGNS.sub(lambda found: found.group() + ("\u200b" if found.group(2) else ""), row)
 
 
-WRITE_TOOLS = {"mcp__notion__notion-update-page", "mcp__notion__notion-create-pages"}
+def resolution_comment(facts, inventory, review):
+    """The one comment, for people, on what this run delivered: from the accepted review, never an author's recap.
+    `review` without a `recording` is a merge whose review did not survive."""
+    parts = ["Merged into `%s` with %s (%s), %s." % (facts["base"], facts["pr_url"], facts["strategy"], facts["merged_at"])]
+    def add(title, rows):
+        if rows: parts.append("**" + title + "**\n\n" + "\n".join("- " + quiet(row) for row in rows))
+    def proven(entry):
+        return line(entry["fact"]) + "\n  Evidence: " + line(entry["evidence"]) if isinstance(entry, dict) else line(entry)
+    recording = review.get("recording")
+    if recording:
+        verdicts = {v["id"]: v for v in review["requirements"]}
+        add("Requirements", ["%s: %s\n  Evidence: %s" % (
+            VERDICTS[verdicts[i["id"]]["verdict"]], line(BOX.sub("", i["text"], count=1)), line(verdicts[i["id"]]["citation"]))
+            for i in inventory["items"]])
+        add("What was done", [proven(entry) for entry in recording["technical_delta"]])
+        for name, title in (("claims", "Claims"), ("caveats", "Caveats"), ("triage", "Findings and decisions")):
+            audit = review[name]
+            if audit["status"] != "checked" or audit["findings"]:
+                add(title, [("" if audit["status"] == "checked" else "Not verified. ") + line(audit["evidence"])] + [
+                    "%s: %s. %s" % (line(f["finding"]), DECISIONS[f["disposition"]], line(f["rationale"])) for f in audit["findings"]])
+        add("Open points", [line(finding) for finding in review["blocking_findings"]])
+    else:
+        parts.append("**Requirements**\n\nNo independent review of this change is on record, so it is not known which "
+                     "requirements it meets.")
+    add("Corrected statements", [proven(entry) for entry in facts.get("accepted_claim_corrections", [])])
+    add("Before the release", [proven(entry) for entry in facts.get("release_obligations", [])])
+    text = "\n\n".join(parts)
+    if len(text) > COMMENT_LIMIT:
+        text = text[:text.rindex("\n", 0, COMMENT_LIMIT)] + ("\n\nThe rest was too long for a comment. All of it is in "
+                "the run's files on the machine that did the work.")
+    return text
 
 
-def equivalent_write(expected, actual):
-    """Version-1 equivalence, only three observed Notion serialization differences: an absent versus
-    false `allow_async` on an update-page or create-pages call, and one final newline on insert_content.
-
-    Never normalize anchors, property values, page IDs, internal whitespace or code.
-    This predicate alone is NOT permission to confirm a write: readback is required.
-    """
-    if expected == actual: return True
-    if expected.get("name") not in WRITE_TOOLS or actual.get("name") != expected["name"]:
-        return False
-    if not isinstance(expected.get("input"), dict) or not isinstance(actual.get("input"), dict): return False
-    left, right = dict(expected["input"]), dict(actual["input"])
-    for args in (left, right):
-        if args.get("allow_async") is False: args.pop("allow_async")
-    if left == right: return True
-    if left.get("command") != "insert_content" or right.get("command") != "insert_content": return False
-    a, b = left.pop("content", None), right.pop("content", None)
-    return (left == right and isinstance(a, str) and isinstance(b, str)
-            and (a == b + "\n" or b == a + "\n"))
-
-
-def same_property(live, wanted):
-    """notion-fetch returns a title property markdown-escaped (`\_`, `\[`); the written value is plain."""
-    return live == wanted or (isinstance(live, str) and
-                              re.sub(r"\\([\\`*_{}\[\]()<>#+.!|~$^-])", r"\1", live) == wanted)
-
-
-def write_effect_present(arguments, page):
-    """Conservative readback: unsupported provider reformatting remains unknown."""
-    if page["page"] != page_id(arguments["page_id"]): return False
-    command = arguments.get("command")
-    if command == "update_properties":
-        values = arguments.get("properties", {})
-        return bool(values) and all(same_property(page["properties"].get(k), v) for k, v in values.items())
-    body = page["content"]
-    if command == "insert_content":
-        content = arguments.get("content", "")
-        if content.endswith("\n"): content = content[:-1]
-        return bool(content.strip()) and body.count(content) == 1
-    if command == "update_content":
-        edits = arguments.get("content_updates", [])
-        return bool(edits) and all(isinstance(e.get("new_str"), str) and e["new_str"].strip()
-            and body.count(e["new_str"]) == 1 and (e["old_str"] == e["new_str"] or e["old_str"] not in body)
-            for e in edits)
-    return False
-
-
-def acceptance_edits(body, inventory, review):
-    """Tick exact existing criterion text, never reconstruct/rewrite the definition of done."""
-    headings = section_headings(body)
-    matches = [(i, h) for i, h in enumerate(headings)
-               if re.sub(r"\s*\{[^{}]*\}\s*$", "", h[1]).strip().casefold() == "acceptance criteria"]
-    require(len(matches) <= 1, "ambiguous Acceptance Criteria section")
-    if not matches: return []
-    i, h = matches[0]
-    section = body[h.end():headings[i + 1].start() if i + 1 < len(headings) else len(body)]
-    verdicts = {v["id"]: v["verdict"] for v in review["requirements"]}
-    edits = []
+def criterion_verdicts(source, inventory, review):
+    """(criterion text -> verdict, texts without a tick box of their own in the ticket's text)."""
+    verdicts, found, missing = {v["id"]: v["verdict"] for v in review["requirements"]}, {}, []
     for item in inventory["items"]:
         if item["kind"] != "acceptance": continue
-        pattern = r"(?m)^- \[([ xX])\] " + re.escape(item["text"]) + r"$"
-        lines = list(re.finditer(pattern, section))
-        require(len(lines) == 1, "criterion not an exact unique checkbox; use adapter without paraphrasing")
-        old = lines[0][0]
-        require(body.count(old) == 1, "criterion anchor is not unique on page")
-        if verdicts[item["id"]] == "unverified": continue  # unknown never overwrites a human tick
-        new = "- [" + ("x" if verdicts[item["id"]] == "met" else " ") + "] " + item["text"]
-        if old != new: edits.append({"old_str": old, "new_str": new})
-    return edits
+        text, verdict = BOX.sub("", item["text"].strip().split("\n")[0], count=1).strip(), verdicts[item["id"]]
+        try:
+            ticket_model.tick(source, {text: "unverified"})
+        except ValueError:
+            missing.append(text)
+            continue
+        found[text] = verdict if found.get(text, verdict) == verdict else "unverified"
+    return found, missing
 
 
-def build_writes(kind, target, data, config, page, spec, inventory=None, review=None):
-    """Return exact host_call objects for the existing journal's child protocol."""
-    require(isinstance(spec, dict), "builder spec must be an object")
-    require(page["page"] == page_id(target), "recording snapshot belongs to another target")
-    for prop, expected in config.get("ticketSystem", {}).get("scopeProperties", {}).items():
-        require(prop not in page["properties"] or page["properties"][prop] == expected, "recording page violates project scope")
-    calls = []
+def epic_log(data):
+    """The epic's one comment on this resolution. `knowledge.py epic-goal` counts the follow-ups by their keys, and
+    `{{follow-up-1}}` becomes the ticket that the change of that name made."""
+    rows = ["### [%s] resolved — %s" % (data["ticket"], data["merged_at"]), "",
+            "**Done** — " + " ".join(filter(None, [quiet(line(data["title"])), data["pr_url"]]))]
+    rows += ["- " + quiet(line(fact)) for fact in data["done"]]
+    for heading, goal in (("Follow-ups filed", True), ("Follow-ups filed outside the goal", False)):
+        filed = ["{{follow-up-%d}} %s%s" % (i, quiet(re.sub(r"[\[\]]", "", f["title"])), " (waits for a decision)" if f["to_decide"] else "")
+                 for i, f in enumerate(data["followups"], 1) if (f["blocks_goal"] and f["epic"] == data["epic"]) == goal]
+        if filed: rows += ["", "**%s** — %s" % (heading, ", ".join(filed))]
+    return "\n".join(rows)
+
+
+def epic_writes(data, target):
+    """The follow-ups of a run, then the entry on its epic."""
+    calls = [("follow-up-%d" % i, "create", {k: v for k, v in f.items() if k != "blocks_goal"})
+             for i, f in enumerate(data["followups"], 1)]
+    if data["epic"]: calls.append(("epic-log", "comment", {"key": data["epic"], "kind": "epic-log", "text": epic_log(data)}))
+    return children(calls, target)
+
+
+def children(calls, target):
+    return [{"name": name, "target": target, "data": {"ticket_call": {"op": op, "args": args}}} for name, op, args in calls]
+
+
+def ticket_writes(kind, key, target, facts, source="", inventory=None, review=None):
+    """(the ticket changes of a planned parent as journal children, criteria that have no box to tick)."""
     if kind == "ticket-status":
-        require(not spec, "ticket-status derives its configured mapping, not a caller override")
-        cfg = config.get("ticketSystem", {})
-        prop = cfg.get("statusProperty", "Status")
-        require(prop in page["properties"], "configured status property missing; revalidate live schema")
-        status = cfg.get("statusMap", {}).get("implemented", "Implemented")
-        require(isinstance(status, str) and status.strip(), "invalid implemented status mapping")
-        live = page["properties"][prop]
-        protected = [cfg.get("statusMap", {}).get(k, default) for k, default in (("done", "Done"), ("cancelled", "Cancelled"))]
-        require(not isinstance(live, str) or live.casefold() == status.casefold()
-                or all(not isinstance(v, str) or live.casefold() != v.casefold() for v in protected),
-                "live ticket is done/cancelled; reconcile authority, never regress its status")
-        calls = [{"command": "update_properties", "properties": {prop: status}}]
-    elif kind == "ticket-resolution":
-        require(not spec, "ticket-resolution derives accepted facts, not a caller narrative")
-        calls = section_edits(page["content"], ticket_sections(data, inventory, review))
-        edits = acceptance_edits(page["content"], inventory, review)
-        if edits:
-            update = next((c for c in calls if c["command"] == "update_content"), None)
-            if update: update["content_updates"] = edits + update["content_updates"]
-            else: calls.insert(0, {"command": "update_content", "content_updates": edits})
+        calls, missing = [("merged", "move", {"to": "merged"})], []
     else:
-        raise ValueError("no provider builder for " + kind + "; retain its existing executor")
-    return [{"name": "write-" + str(i + 1), "target": page["url"],
-             "data": {"host_call": {"name": "mcp__notion__notion-update-page", "input": {"page_id": page["page"], **call}}}}
-            for i, call in enumerate(calls)]
+        # The comment first: a refused tick holds up what comes after it.
+        calls = [("resolution", "comment", {"kind": "resolution", "text": resolution_comment(facts, inventory, review)})]
+        verdicts, missing = criterion_verdicts(source, inventory, review) if review.get("recording") else ({}, [])
+        if verdicts: calls.append(("criteria", "tick", {"verdicts": verdicts}))
+    return children([(name, op, {"key": key, **args}) for name, op, args in calls], target), missing

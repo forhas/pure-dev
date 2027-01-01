@@ -6,9 +6,9 @@ prints one JSON object: {"phase", "entry", "files", "sizes", "bytes", "via", "co
 "other_phase", "unresolved"} and exits 1 when bytes exceeds --max or a --require file is not
 in the chain (so a budget cannot be met by a gate that silently drops the phase's routine).
 
-The chain starts at the phase's entry (commands/finalize.md for review and record; for build the
-larger of commands/ticket.md alone and commands/next-task.md followed by commands/ticket.md, the
-build that next-task selects; commands/status.md for status) and follows, transitively:
+The chain starts at the phase's entry (commands/work.md and the reference its action names: finish-run.md
+for review and record; for build the larger of run-ticket.md alone and after pick-ticket.md;
+commands/status.md for status) and follows, transitively:
 
 - every backticked `*.md` path (with or without `${CLAUDE_PLUGIN_ROOT}/`) in a sentence with a
   reading verb — read(s), load(s), follow(s), consult(s), per — except in a sentence that reads
@@ -46,8 +46,9 @@ import re
 import subprocess
 import sys
 
-ENTRIES = {"build": [["commands/ticket.md"], ["commands/next-task.md", "commands/ticket.md"]],
-           "review": [["commands/finalize.md"]], "record": [["commands/finalize.md"]],
+WORK, RUN, FINISH = "commands/work.md", "references/run-ticket.md", "references/finish-run.md"
+ENTRIES = {"build": [[WORK, RUN], [WORK, "references/pick-ticket.md", RUN]],
+           "review": [[WORK, FINISH]], "record": [[WORK, FINISH]],
            "status": [["commands/status.md"]]}
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 HEADING = re.compile(r"^(#{1,6})\s")
@@ -57,7 +58,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 # by ) ] " ' .
 SENTENCE_END = re.compile(r"(?:(?<=[^\d\s][.!?])(?<!e\.g\.)(?<!i\.e\.)|(?<=[.!?][)\]\"']))\s+(?=[A-Z`*(\[])")
 CONDITIONAL = re.compile(r"\b(?:when|if|only|unless|otherwise)\b", re.I)
-# A sentence that records an issue-log signature (`missing-property:prProperty`) is a failure
+# A sentence that records an issue-log signature (`partial:epic-update`) is a failure
 # branch: the signature names the condition it is recorded on.
 SIGNATURE = re.compile(r"`(?!notion-dev:)[a-z]+(?:-[a-z]+)*:[A-Za-z0-9<>_-]+`")
 # Not a reading instruction: "never/not read", "read by", "read-only", and a past-tense report

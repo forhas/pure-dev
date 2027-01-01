@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Windows CLI support — notion-dev works from a Windows-native Claude Code session (Git Bash)
-# exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:init` writes and
+# exactly as it does from WSL: the `knowledge.python` config key `/notion-dev:setup` writes and
 # every command reads, LF-forced knowledge.py output, a repo-wide .gitattributes, a
 # windows-latest CI job for the script harness, and README prerequisites.
 #
@@ -16,21 +16,22 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 . ./scripts/lib/assert.sh
 . ./scripts/lib/instruction-view.sh
 
-ND=plugins/notion-dev; SCHEMA=$ND/schema/notion-dev.config.schema.json; INIT=$ND/commands/init.md; README=$ND/README.md; KPY=$ND/scripts/knowledge.py; WF=.github/workflows/verify.yml
+ND=plugins/notion-dev; SCHEMA=$ND/schema/notion-dev.config.schema.json; SETUP=$ND/commands/setup.md; README=$ND/README.md; KPY=$ND/scripts/knowledge.py; WF=.github/workflows/verify.yml
 assert_has "schema: knowledge.python key with default python3" "$SCHEMA" '"python": { "type": "string", "default": "python3"'
-L=$(total_lines "$INIT")
-assert_present "init: probes python3, python, py -3 in order and records PYTHON_CMD" "$INIT" 1 "$L" 'python3 --version.*python --version.*py -3 --version.*PYTHON_CMD'
-assert_present "init: detects Git Bash via uname -s (MINGW/MSYS) and names the Windows install routes" "$INIT" 1 "$L" 'uname -s.*MINGW.*MSYS.*Git for Windows.*Git Bash.*npm i -g @iwe-org/iwe.*winget install Python'
-assert_present "init: writes python: <PYTHON_CMD> into the knowledge block" "$INIT" 1 "$L" 'python: <PYTHON_CMD>'
-# The omit rules are the mechanism, not the write: a placeholder written when the probe
-# found nothing fails the schema's minLength and outlives the missing interpreter.
-assert_present "init: writes \`python: <PYTHON_CMD>\` only when the probe recorded one, omitting it when no interpreter was found" \
-  "$INIT" 1 "$L" 'python: <PYTHON_CMD>.*only when step 1.s probe actually recorded .PYTHON_CMD.*omitted when no interpreter was found'
-assert_present "init: omits it again when the recorded value equals the default \`python3\`" \
-  "$INIT" 1 "$L" 'omitted again when the recorded value equals that default .python3.'
-for f in commands/ticket.md commands/next-task.md commands/new-info.md commands/finalize.md commands/create-task.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md skills/epic-doc/references/refresh.md; do
+L=$(total_lines "$SETUP"); SP=$ND/scripts/setup_project.py; LS=$(total_lines "$SP")
+assert_present "setup: probes python3, python, py -3 in order" "$SETUP" 1 "$L" 'python3 --version.*python --version.*py -3 --version'
+assert_present "setup: says that Windows runs in \`Git Bash\`" "$SETUP" 1 "$L" 'On Windows every command runs in Git Bash, from Git for Windows'
+assert_present "setup: names the route to it there, \`winget install Python\`" "$SETUP" 1 "$L" 'winget install Python'
+assert_present "setup: names the route to iwe that works on Windows, \`npm i -g @iwe-org/iwe\`" "$SETUP" 1 "$L" 'npm i -g @iwe-org/iwe` .also on Windows'
+assert_present "setup_project.py: looks for \`python3\`, \`python\` and \`py -3\` in that order" "$SP" 1 "$LS" 'for name in [(]"python3", "python", "py -3"[)]:'
+# Only an interpreter that ran is written, and only when it is not the default: an unusable name
+# would outlive the missing interpreter.
+assert_present "setup_project.py: writes \`python\` only when one was found and it is not \`python3\`" "$SP" 1 "$LS" \
+  'if python and python != .*"python", "python3"'
+assert_present "setup_project.py: a \`--python\` that does not run is refused" "$SP" 1 "$LS" 'if given[.]get[(]"python"[)] and not runs[(]python[)]:'
+for f in commands/work.md commands/new-info.md commands/knowledge.md references/bundle-only.md skills/knowledge/references/common.md; do
   n=$(total_lines "$ND/$f")
-  case "$f" in commands/ticket.md|commands/next-task.md|commands/finalize.md)
+  case "$f" in commands/work.md)
     assert_has "$f: interpreter comes from configuration" "$ND/$f" 'knowledge.python'
     continue ;;
   esac
@@ -48,15 +49,8 @@ assert_present "knowledge.py: the iwe capture decodes the child's output as \`en
 assert_has "knowledge.py: a vanished lock directory has its own handler, never the retry" "$KPY" 'except FileNotFoundError:'
 assert_has "knowledge.py: only a \`PermissionError\` retries the release rename" "$KPY" 'except PermissionError:'
 assert_present "knowledge.py: the retry re-reads the owner before renaming again" "$KPY" "$KI0" "$KPYL" '_read_owner\(d\).get\("run"\) != a.run'
-# A line-based diff of the brief is a Windows defect, not a nicety. Git for Windows checks
-# the brief out CRLF while knowledge.py forces LF on stdout, so `diff` reports 100% changed
-# whatever the repair — measured as `1,137c1,137` in a client run, ~5k tokens to report a
-# two-line drift. The file is hard-wrapped, so each assertion matches inside one line.
-ED=$(instruction_view epic-doc); EDL=$(total_lines "$ED")
-assert_present "epic-doc: the brief's change list is the stderr listing, never a diff of the rendered brief" \
-  "$ED" 1 "$EDL" 'Never diff the rendered brief against the old one to see what changed'
-assert_present "epic-doc: a CRLF checkout against LF stdout is why a line diff reports every line" \
-  "$ED" 1 "$EDL" 'CRLF \(`core\.autocrlf=true`\) while `knowledge\.py` forces LF on its stdout'
+ED=$(instruction_view epic-doc)
+assert_present "knowledge.py: taking the plan out of a brief writes bytes (\`wb\`), so its line ends stay on Windows" "$KPY" "$(find_line "$KPY" 1 "$KPYL" '^def cmd_brief_plan_out')" "$(find_line "$KPY" 1 "$KPYL" '^def cmd_epic_goal')" 'open\(a[.]brief, "wb"\)'
 
 assert_has "gitattributes: LF everywhere" .gitattributes '* text=auto eol=lf'
 assert_has "workflow: a windows-latest job runs the harnesses under bash" "$WF" 'runs-on: windows-latest'
@@ -101,7 +95,7 @@ rm -f "$GUARDCODE"
 
 # Runtime/telemetry use the same interpreter contract; behavioral fixtures are
 # discovered by the existing Windows job through verify-runtime.sh.
-for helper in runtime telemetry workflow issue_log primary_sync pr_gate closeout notion_config; do
+for helper in runtime telemetry workflow issue_log primary_sync pr_gate closeout setup_project import_notion; do
   assert_has "$helper forces UTF-8 and LF output" "$ND/scripts/$helper.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
 done
 assert_has "runtime protocol uses the configured interpreter" "$ND/references/runtime.md" 'Use configured `knowledge.python` for `python3`'
@@ -158,8 +152,8 @@ assert_has  "the shared fixture root is resolved, so no derived path is a short 
   scripts/tests/test_runtime.py 'Path(self.temp.name).resolve()'
 assert_has  "the citation regression compares resolved paths on both platforms" \
   scripts/tests/test_runtime_evidence.py 'str(Path(second).resolve())'
-assert_has "the host hook and capture CLI round-trip native paths and UTF-8" \
-  scripts/tests/test_boundaries.py 'def test_session_hook_and_capture_cli_preserve_native_paths_and_utf8(self):'
+assert_has "the host hook and ticket CLI round-trip native paths and UTF-8" \
+  scripts/tests/test_boundaries.py 'def test_session_hook_and_ticket_cli_preserve_native_paths_and_utf8(self):'
 assert_has "both platform suites execute the host boundary regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_boundaries.py'"
 assert_has "review preparation exercises configured steps and native paths" \
@@ -168,8 +162,8 @@ assert_has "both platform suites execute the convergence regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_convergence.py'"
 assert_has "both platform suites execute the execution regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_execution.py'"
-assert_has "file payloads are exercised under the Windows code page" \
-  scripts/tests/test_execution.py "'PYTHONIOENCODING': 'cp1252'"
+assert_has "a follow-up keeps its letters under the Windows code page" \
+  scripts/tests/test_scoped_execution.py "'PYTHONIOENCODING': 'cp1252'"
 # git pathspecs are forward-slash on both platforms; a native Windows separator matches nothing
 # and reports zero brief commits instead of failing.
 assert_has "epic-goal hands git a forward-slash brief path" \
@@ -179,14 +173,18 @@ assert_has "both platform suites execute the epic-convergence regressions" \
 # Git for Windows writes worktree links as `C:/...`, WSL git as `/mnt/c/...`; neither follows
 # the other's, so a run resumes only from the platform that claimed it.
 assert_has "a run resumes only on the platform whose path form its worktree has" \
-  plugins/notion-dev/scripts/workflow.py 'require(windows_path(path) == here,'
+  plugins/notion-dev/scripts/workflow.py 'require(not other_system(path), "run "'
+assert_has "a run of the other platform is named, not called lost" \
+  plugins/notion-dev/scripts/route.py 'if other_system(where):'
+assert_has "a damaged record is no path of the other platform: its raw value is asked, not its text" \
+  plugins/notion-dev/scripts/route.py 'where = marker.get("runtime_state") or marker.get("worktree")'
 assert_has "worktree paths compare case-insensitively on Windows" \
   plugins/notion-dev/scripts/workflow.py 'os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))'
 assert_has "the lean suite defines the cross-platform resume regression" \
   scripts/tests/test_lean_workflow.py 'def test_a_run_claimed_on_the_other_platform_is_not_resumed_here'
 assert_has "both platform suites execute the lean workflow regressions" \
   scripts/verify-lean-workflow.sh "-p 'test_lean_workflow.py'"
-# run-epic's coordinator drives `claude --bg` sessions from Git Bash too: it decodes the CLI as
+# The epic coordinator drives `claude --bg` sessions from Git Bash too: it decodes the CLI as
 # UTF-8, asks Windows for a stopped session's exit code (os.kill(pid, 0) TERMINATES there), and
 # its fixtures resolve the 8.3 short temp name like every other suite.
 assert_has "both platform suites execute the coordinator regressions" \
@@ -198,7 +196,7 @@ assert_has "coordinator.py reads a Windows process's liveness from its exit code
 assert_has "coordinator.py never runs a claude.cmd/.bat shim through cmd.exe: it runs the shim's target" \
   plugins/notion-dev/scripts/coordinator.py '        return shim_target(found)'
 assert_has "the live probe resolves claude through coordinator.py, never the bare name Windows Python cannot find" \
-  scripts/analysis/probe-background-sessions.sh '    return coordinator.claude_command()      # exactly what run-epic will run'
+  scripts/analysis/probe-background-sessions.sh '    return coordinator.claude_command()      # exactly what work --all will run'
 assert_has "the coordinator's stop-guard test runs Git Bash through \`bash_exe\`, never System32's WSL stub" \
   scripts/tests/test_coordinator.py '    from runtime import bash_exe'
 assert_has "the fake claude CLI writes UTF-8 like the real one, whatever the console code page" \
@@ -223,10 +221,10 @@ assert_has "the merge-turn fixtures resolve the temp root, so no path is a short
   scripts/tests/test_merge_turn.py 'self.dir = Path(self.temp.name).resolve()'
 
 LI=$ND/references/lean-intake.md
-assert_present "lean-intake: the claim command runs under \`MSYS_NO_PATHCONV=1\` so a title starting with / is never rewritten to a path" "$LI" 1 "$(total_lines "$LI")" \
-  '^MSYS_NO_PATHCONV=1 python3 .*workflow[.]py" claim --project'
-assert_present "init: writes \`knowledge.python\` from the probe whenever it is not python3" "$INIT" 1 "$L" \
-  '^Write `knowledge[.]python` as `PYTHON_CMD`'
+assert_present "lean-intake: the \`claim\` command carries no title, so none is rewritten to a path or run by the shell" "$LI" 1 "$(total_lines "$LI")" \
+  '^python3 .*workflow[.]py" claim --project "[$]REPO_ROOT" --preflight "[$]RUN_MARKER" --ticket <key> --state "[$]RUNTIME_STATE"$'
+assert_present "setup: a \`knowledge.python\` that does not run here is replaced with \`--python\`" "$SETUP" 1 "$L" \
+  'knowledge[.]python` of the settings does not run here → give the one that does with `--python`'
 
 assert_has "card.py: stdout and stderr are UTF-8 with LF, whatever the console code page" \
   "$ND/scripts/card.py" 'stream.reconfigure(encoding="utf-8", newline="\n")'
@@ -241,10 +239,20 @@ assert_has "card.py: on Windows a source's bash is Git for Windows', located fro
   "$ND/scripts/card.py" 'ok, out, _ = git(["--exec-path"], root, timeout=GIT_FAST)'
 assert_has "card.py: a timed-out source's whole process tree is killed on Windows too" \
   "$ND/scripts/card.py" '["taskkill", "/T", "/F", "/PID", str(process.pid)]'
-assert_has "the ticket-list hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
-  "$ND/hooks/tickets-hook.sh" "sys.version_info[0] == 3"
-assert_has "the ticket-list hook wrapper tries python3, python and py in turn" \
-  "$ND/hooks/tickets-hook.sh" 'for candidate in python3 python py; do'
+assert_has "the tickets command probes python3 by running it, so a Windows Store stub is skipped" \
+  "$ND/bin/tickets" "sys.version_info >= (3, 8)"
+assert_has "the tickets command tries python3, python and py in turn" \
+  "$ND/bin/tickets" 'for candidate in python3 python py; do'
+assert_has "the tickets command sets \`MSYS_NO_PATHCONV\`, so a title starting with / is never rewritten to a path" \
+  "$ND/bin/tickets" 'export MSYS_NO_PATHCONV=1'
+SHELLTESTS=$(mktemp)
+# What Git Bash does to arguments, line ends and stdin shows only in a real call.
+if (cd scripts/tests && PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=cp1252 ${KNOWLEDGE_PY:-python3} -m unittest test_tickets_shell) >"$SHELLTESTS" 2>&1; then
+  ok "the tickets command: a Hebrew title, one that starts with /, paths with spaces, and rpc with CRLF on stdin"
+else
+  cat "$SHELLTESTS"; bad "the tickets command: a Hebrew title, one that starts with /, paths with spaces, and rpc with CRLF on stdin"
+fi
+rm -f "$SHELLTESTS"
 assert_has "the new-info hook wrapper probes python3 by running it, so a Windows Store stub is skipped" \
   "$ND/hooks/new-info-hook.sh" "sys.version_info[0] == 3"
 assert_has "the new-info hook wrapper tries python3, python and py in turn" \

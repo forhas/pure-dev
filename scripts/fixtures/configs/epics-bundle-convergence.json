@@ -3,11 +3,10 @@
     "key": "TEST",
     "name": "Example"
   },
-  "ticketSystem": {
-    "databaseId": "fixture-db",
-    "epicProperty": "Epic",
-    "parentTaskProperty": "Parent task",
-    "epicMarkerProperty": "Is Epic"
+  "tickets": {
+    "repo": "example/project",
+    "owner": "example",
+    "delivers": false
   },
   "git": {
     "baseBranch": "main"

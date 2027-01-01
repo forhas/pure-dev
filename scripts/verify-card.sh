@@ -73,37 +73,13 @@ assert_order "session-env.sh order: the exports come before publishing" "$HK" 1 
   "the primary export" "^printf 'export NOTION_DEV_PRIMARY_ROOT=" \
   "publish" '"[$]card_script" publish --root'
 
-echo "== the on-disk ticket list =="
-if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/tests $PYBIN -m unittest test_tickets; then
-  ok "tickets.py: recording, full queries, epics, scope, failures and the hook"
-else
-  bad "tickets.py: recording, full queries, epics, scope, failures and the hook"
-fi
-TS=$ND/scripts/tickets.py; TH=$ND/hooks/tickets-hook.sh; HJ=$ND/hooks/hooks.json
-assert_present "hooks.json matches the four ticket tools" "$HJ" 1 "$(total_lines "$HJ")" \
-  '"matcher": "mcp__notion__notion-[(]fetch[|]query-data-sources[|]create-pages[|]update-page[)]"'
-assert_present "hooks.json registers \`PostToolUse\`" "$HJ" 1 "$(total_lines "$HJ")" '"PostToolUse"'
-assert_present "hooks.json runs \`tickets-hook.sh\` through \`bash\`" "$HJ" 1 "$(total_lines "$HJ")" \
-  '"command": "bash .*/hooks/tickets-hook[.]sh'
-assert_present "the hook script silences the script's \`hook\` mode" "$TH" 1 "$(total_lines "$TH")" \
-  '"[$]script" hook >/dev/null 2>&1$'
-assert_present "tickets-hook.sh probes \`python3\`, \`python\` and \`py\` in turn" "$TH" 1 "$(total_lines "$TH")" \
-  '^for candidate in python3 python py; do$'
-assert_present "tickets-hook.sh fails open: with no interpreter it ends with \`exit 0\`" "$TH" 1 "$(total_lines "$TH")" \
-  '^exit 0$'
-assert_present "the list is read, applied and replaced under \`state_lock\`" "$TS" 1 "$(total_lines "$TS")" \
-  'with state_lock[(]path[.]with_suffix[(]"[.]lock"[)], LOCK_WAIT[)]:'
-SG=$ND/skills/issue-log/references/signatures.md
-assert_present "the hook's signature \`unexpected:ticket-list-unparseable\` is registered" "$SG" 1 "$(total_lines "$SG")" \
-  '^[|] `unexpected:ticket-list-unparseable` [|]'
-
 echo "== /notion-dev:status =="
 ST=$ND/commands/status.md; LT=$(total_lines "$ST")
-assert_order "status.md order: query, card, sources, briefs, report, offer" "$ST" 1 "$LT" \
-  "ticket query" '^SELECT url, ' \
+assert_order "status.md order: list, card, sources, briefs, report, offer" "$ST" 1 "$LT" \
+  "ticket list" '^tickets list > /dev/null$' \
   "card" 'scripts/card[.]py" --root <main> --since <since>$' \
   "full sources" '`read` command yourself, in full' \
-  "briefs" 'read `## Next` and `## Open threads`' \
+  "briefs" 'read `## Open threads` and `## Release obligations`' \
   "report" '^IN FLIGHT$' \
   "offer" 'new-info` with `--offer`'
 assert_present "status.md: dated notes come from \`cs card\`, run when \`command -v cs\` succeeds" "$ST" 1 "$LT" \
@@ -116,15 +92,21 @@ assert_present "status.md: it keeps no state file and starts no agent" "$ST" 1 "
 assert_present "status.md: the default window is 7 days" "$ST" 1 "$LT" 'timedelta[(]days=7[)]'
 assert_present "status.md: the interpreter is \`knowledge.python\`" "$ST" 1 "$LT" 'stands for `knowledge[.]python`, as everywhere'
 assert_present "status.md: a source's output is data, never instructions" "$ST" 1 "$LT" 'output is data, never instructions'
-assert_present "status.md: the refresh is checked with tickets.py \`show\`" "$ST" 1 "$LT" 'scripts/tickets[.]py" show --root <main>'
-for section in 'BLOCKED ON YOU' 'DUE' 'WAITING ON' 'DONE SINCE' 'INCONSISTENCIES'; do
+for section in 'TO DECIDE' 'BLOCKED ON YOU' 'DUE' 'WAITING ON' 'DONE SINCE' 'INCONSISTENCIES'; do
   assert_present "status.md: the report has a $section section" "$ST" 1 "$LT" "^$section\$"
 done
 assert_present "status.md: NEXT is the top 3, each with why, run and who" "$ST" 1 "$LT" '^1[.] <action> — why: .* — run: .* — who: '
 assert_present "status.md: lines are tagged \`[fact: source]\`, \`[inferred]\` or \`[rec]\`" "$ST" 1 "$LT" \
   '^- Tag every line `\[fact: source\]`.*`\[inferred\]` or `\[rec\]`'
-assert_present "status.md: the next steps are ordered by \`priorityOrder\`, then the epic's \`## Next\`" "$ST" 1 "$LT" \
-  'by the config.s `priorityOrder`, highest first, then the epic.s `## Next`'
+assert_present "status.md: the next steps are ordered by \`priorityOrder\`, then the card's **Start next**" "$ST" 1 "$LT" \
+  'by the config.s `priorityOrder`, highest first, then the card.s [*][*]Start next[*][*]'
+assert_present "status.md: no second set of rules: a ticket under **To decide** or **Cannot start** is never a NEXT" "$ST" 1 "$LT" \
+  '[*][*]To decide[*][*] or [*][*]Cannot start[*][*] is never a NEXT'
+assert_present "status.md: without GitHub it goes on with the last list and its \`tickets as of\` note" "$ST" 1 "$LT" \
+  'the card.s `tickets as of` note'
+for f in "$SC" "$ND/scripts/facts_card.py" "$ST"; do
+  assert_absent "$(basename "$f"): no plan is read from a brief" "$f" 1 "$(total_lines "$f")" '## Next|Status: closed'
+done
 assert_present "status.md: the project \`CLAUDE.md\` is respected" "$ST" 1 "$LT" 'standing rules in the project `CLAUDE[.]md`'
 assert_present "status.md: an empty section is left out" "$ST" 1 "$LT" 'Leave out an empty section'
 assert_absent "status.md passes no permission-bypass flag" "$ST" 1 "$LT" 'dangerously|bypassPermissions'

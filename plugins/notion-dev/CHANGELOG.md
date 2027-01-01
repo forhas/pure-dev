@@ -3,6 +3,45 @@
 History moved out of the live instructions: a phase session loads what it runs, not how the
 plugin got there. Newest first.
 
+## 5.0.0
+
+Tickets are issues in the project's GitHub repository. Notion is gone.
+
+**What breaks, and what to do**
+
+- **A project whose tickets are in Notion stops working** until they are moved: `/notion-dev:setup --from-notion` (README, Moving from
+  Notion). A project that stays on Notion needs 4.x, and one machine has one version for all projects (README, Staying on Notion).
+- **Finish open runs before the update.** A ticket that is only stopped cannot go on with 5.0.0: after the move, clear it under **Fixes** in
+  `cs`; its branch stays. Then `/notion-dev:work <epic> --all` goes on with an epic run that was stopped.
+- **Commands have new names.** `create-task` is now `/notion-dev:new`; `ticket`, `next-task`, `finalize` and `run-epic` are
+  `/notion-dev:work`; `init` is `/notion-dev:setup`. The old ones are deleted.
+- **Everybody who can read the repository can read its tickets.** Setup says who that is, and asks first when the repository is public.
+- **The settings changed.** `tickets` replaces `ticketSystem` and `inputSources`; the move writes it. The Notion MCP server is no longer used.
+- The `cs` window needs cs 3.0.0.
+
+**New**
+
+- **`/notion-dev:work <key>` finds out by itself** whether to start, go on, review or record. Before it starts a ticket that is blocked, on hold or not
+  accepted it asks once. Unattended, it passes such tickets over and says why.
+- **`/notion-dev:new`** looks for duplicates, drafts a ticket or an epic, and makes it after one yes. A stopped epic can be finished later.
+- **Stages worked out from the issue**: To decide, Needs detail, Can start, Blocked, On hold, In progress, Merged not delivered, Delivered, Done, Dropped.
+- **You accept tickets.** A ticket that somebody else wrote, or whose text changed since you agreed, waits under To decide.
+- **Delivery.** In a project that delivers, a merged ticket waits until `tickets deliver` names its release.
+- **The `tickets` command** lists and changes tickets from every session, for you and for a project's own skills, and `tickets rpc` takes JSON.
+- **The epic's issue holds the plan**: goal, "Done when" and the order. The brief keeps the knowledge only.
+- **One session per ticket, on all machines.** The claim is on GitHub. A second machine says where the ticket runs and can take it over.
+- **Commits that were not pushed are named before the work**, not after the merge: setup offers to push its settings, and an unattended run
+  stops before it claims. Setup also checks that git itself reaches GitHub, and proposes the check that the README or `tests/` shows.
+- **`work <epic> --all`**: its sessions may write their run files in the main checkout, so a ticket gets past its build. They stay there
+  and do not enter the ticket's worktree, because Claude Code asks about that even in mode `auto`. A session that ended with a
+  question is no longer taken for a permission prompt; a session that stays blocked ends the run with the line to attach
+  to it; and the last message is short. The merge gate does not stop over the footer that Claude Code puts below a pull request, nor
+  over citations of the reviewer that nobody resolved: that is now a step before the merge.
+- The wait for Codex ends with its answer, also when it comes as an edit, and no longer with its "Running" comment.
+- Follow-ups that the goal does not need wait under To decide instead of growing the epic.
+
+**Removed:** the commands above, the skills for Notion, the interview before a ticket, and the hook that copied Notion's answers.
+
 ## 4.2.1
 
 - A review in the `cs` window gets up to 150,000 characters of mail and chat (was 60,000), still newest first

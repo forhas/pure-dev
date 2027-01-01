@@ -10,6 +10,8 @@ from pathlib import Path
 from cs_tool import issues, opener, projects, topics
 
 PROVIDER = Path(".claude", "notion-dev", "card-provider.json")
+RUNS = PROVIDER.with_name("runs")
+CAUSE_LENGTH = 300
 TIMEOUT = 20
 DUE_DAYS = 7
 # A prompt becomes an argument of claude, and on Windows may pass through cmd.exe (claude.cmd): only these
@@ -81,13 +83,13 @@ def command(root, key):
     return argv, None
 
 
-def execute(root, argv, timeout):
-    """(parsed JSON, kind of problem, problem). The problem may quote the command's last error line; the kind
-    never does."""
+def execute(root, argv, timeout, given=subprocess.DEVNULL):
+    """(parsed JSON, kind of problem, problem). `given` is the command's stdin. The problem may quote the
+    command's last error line; the kind never does."""
     # Files, not pipes: a grandchild that holds a pipe open must not outlast the timeout.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            code = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=str(root),
+            code = subprocess.run(argv, stdin=given, stdout=out, stderr=err, cwd=str(root),
                                   env=opener.clean_env(), timeout=timeout,
                                   creationflags=opener.NO_WINDOW).returncode
         except subprocess.TimeoutExpired:
@@ -103,6 +105,50 @@ def execute(root, argv, timeout):
             return json.loads(out.read().decode("utf-8")), None, None
         except ValueError:
             return None, "invalid-json", "invalid JSON"
+
+
+def request(root, body, timeout):
+    """(reply, problem) of the provider's `tickets` command, which gets `body` as JSON on stdin: text by others
+    never reaches a command line. (None, None): this project has no such command."""
+    argv, problem = command(root, "tickets") if has_provider(root) else (None, None)
+    if not argv:
+        return None, problem
+    with tempfile.TemporaryFile() as given:
+        given.write(json.dumps(body).encode("ascii"))
+        given.seek(0)
+        reply, kind, problem = execute(root, argv, timeout, given)
+    if problem:         # it may quote ticket text: the log gets the kind only
+        issues.record("tickets:" + kind, "failed", "tickets command of the provider", "a reply", kind,
+                      "the ticket list or a change of it is not known")
+    return reply, problem
+
+
+def runs(root) -> dict:
+    """Ticket, or "coordinator-" and an epic -> {"state", "seen", "cause"}: the marks notion-dev keeps of its runs, when
+    each last gave a sign of life, and why it stopped. Its facts know more, but they come together with the mail."""
+    found = {}
+    for path in (Path(root) / RUNS).glob("*.json"):
+        try:
+            mark = json.loads(path.read_text(encoding="utf-8-sig"))
+            found[path.stem] = {"state": str(mark["state"]), "seen": str(mark["heartbeat"]),
+                                "cause": _cause(root, mark) if mark["state"] == "stopped" else ""}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass        # being written, or not a mark
+    return found
+
+
+def _cause(root, mark) -> str:
+    """Why a run stopped, as one line of plain text, or "". That of an epic's run stands in the state its mark names."""
+    cause = mark.get("cause")
+    if not cause and isinstance(mark.get("state_path"), str):
+        try:
+            path = Path(mark["state_path"]).resolve()
+            path.relative_to((Path(root) / RUNS.parent).resolve())       # a mark names no other file of this computer
+            cause = json.loads(path.read_text(encoding="utf-8-sig"))["cause"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    text = " ".join("".join(c if c.isprintable() else " " for c in cause).split()) if isinstance(cause, str) else ""
+    return text if len(text) <= CAUSE_LENGTH else text[:CAUSE_LENGTH - 1] + "\u2026"
 
 
 def _renderable(result) -> bool:

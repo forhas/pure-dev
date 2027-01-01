@@ -8,25 +8,25 @@ Read-only. It writes nothing and runs before any worktree exists.
 
 | fact | read from | never from |
 |---|---|---|
-| requirements | the ticket body, `fetchTicket` | bundle, brief |
-| children statuses | `listEpicChildren` | bundle, brief (neither stores status) |
-| epic identity (key, title, url) | `fetchTicket(<epic-id>)`, properties only | the Notion epic page body |
-| why / where we stand / threads / decisions / next | the brief, as the root of the retrieve | Notion epic page |
+| requirements | the run's `ticket.md` | bundle, brief |
+| children statuses | `tickets.py list --epic <epic> --json` | bundle, brief (neither stores status) |
+| epic identity (key, title, url) | `tickets.py show <epic> --json` | the brief |
+| goal, order of work, next ticket | `knowledge.py epic-goal`, `tickets next` | brief |
+| why / where we stand / threads / decisions | the brief, as the root of the retrieve | the epic's issue |
 | ruled-out approaches, gotchas, constraints | the retrieve result | a recursive grep, `index.md`, a second query |
-| the merge's content | `git show <merge-sha>`, `gh pr view` | Notion |
+| the merge's content | `git show <merge-sha>`, `gh pr view` | the ticket |
 
 ### Steps
 
 1. Reuse verified epic identity/metadata supplied from this same selection boundary; otherwise
-   `fetchTicket(<epic-id>)` via `notion-dev:ticket-system`. Apply the epic predicate
-   (`metadata.parentTaskProperty` empty **and** `metadata.epicMarkerProperty` true — the one
-   `findEpics()` and `/notion-dev:ticket`'s epic guard apply). Not an epic → return `null`.
-2. Reuse schedule's fetched bundle revision/root location when no intervening write or ref
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tickets.py" show <epic-id> --json`. Its `is_epic` is false →
+   return `null`.
+2. Reuse the caller's fetched bundle revision/root location when no intervening write or ref
    change occurred. Otherwise `git fetch origin`, then locate the root on `origin/<epicBranch>` with
    `git ls-tree -r --name-only origin/<epicBranch> -- <knowledge.dir>/epic/` filtered to
    `<KEY>-<n>-*.md`. Missing → bootstrap **in memory** exactly as `epic-doc` "Bootstrap"
    describes, its seed search now also covering `<knowledge.dir>/epic/`; return the brief alone
-   with `BOOTSTRAP: true` and `SEED: <path>` or `SEED: notion`, and skip step 3. A failing
+   with `BOOTSTRAP: true` and `SEED: <path>` or `SEED: issue`, and skip step 3. A failing
    fetch or an `ls-tree` error — no network, no such branch — is not "missing": it takes step 5's
    degrade path, since a bundle that cannot be reached must not be reported as absent.
 3. One call, which exports the bundle at `origin/<epicBranch>` to a temporary directory itself
@@ -53,11 +53,10 @@ Read-only. It writes nothing and runs before any worktree exists.
    | `unavailable` | 2 | git, the ref, the export or iwe failed (`cause` says which): step 5 |
 
 4. Return `KNOWLEDGE_CONTEXT` — the retrieve output verbatim — plus the fields `epic-doc parse`
-   returns (load `skills/epic-doc/references/parse.md`, not its writer or full drift audit): `EPIC_CONTEXT`,
-   `NEXT`, `BLOCKED`, `STATUS`, `CHILDREN` (one call through ticket-system `listEpicChildren(<epic-id>)`, since no
-   concept stores a live status; reuse a list read at this same selection boundary), `BOOTSTRAP`,
-   `DRIFT` and `SEED`. Do not fetch every sibling body to audit scheduling during retrieval.
-   Selection uses schedule/parse only.
+   returns (load `skills/epic-doc/references/parse.md`, not a writer): `EPIC_CONTEXT`,
+   `CHILDREN` (one `tickets.py list --epic <epic-id> --json`, since no
+   concept stores a live status; reuse a list read at this same selection boundary), `BOOTSTRAP`
+   and `SEED`. Do not fetch sibling bodies during retrieval.
 5. Status `empty` or `unavailable` (`iwe` missing, the ref unreachable, the call failing) → read the root alone with
    `git show origin/<epicBranch>:<root path>` as `EPIC_CONTEXT`, return
    `KNOWLEDGE_CONTEXT: unavailable`, and record `partial:knowledge-retrieve` per
@@ -80,9 +79,7 @@ references: [decision/offline-deploy, gotcha/cache-ttl]
 ````
 
 `EPIC_CONTEXT` is that **first fenced document with its frontmatter stripped** — the brief as
-`epic-doc` writes it, nothing more. `NEXT`, `BLOCKED` and `STATUS` are parsed out of it exactly
-as `epic-doc read` step 3 parses them, which is all `epic-doc read` now is: a name for this parse
-over a retrieve result. Callers treat the whole block as **background, not requirements**, exactly
+`epic-doc` writes it, nothing more. `epic-doc read` is a name for this parse over a retrieve result. Callers treat the whole block as **background, not requirements**, exactly
 as `EPIC_CONTEXT` is treated today; the ticket body remains the source of truth for what to build.
 
 **Budget.** `retrieveBudget` bounds the bundle's share of a run's context. The root is ≤ 120 lines

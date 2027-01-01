@@ -7,14 +7,14 @@ disable-model-invocation: true
 # /notion-dev:knowledge
 
 The three knowledge-bundle operations a person invokes. Reading the bundle is not one of them:
-`/notion-dev:ticket` does that through `retrieve`, once per run. Writing normally happens through
+`/notion-dev:work` does that through `retrieve`, once per run. Writing normally happens through
 the post-merge hook — `capture` here is the same operation run by hand when the hook was skipped
 or failed. All three live in the `notion-dev:knowledge` skill, which this command drives.
 
 Args: `capture <ticket-id> <merge-sha> | migrate [--apply] | curate`
 
 Flag parsing: the first argument selects the operation; anything else → fail with usage.
-`capture` takes exactly two positional arguments, the ticket id (every form `/notion-dev:ticket`
+`capture` takes exactly two positional arguments, the ticket id (every form `/notion-dev:work`
 accepts) and the merge commit SHA; `--apply` is accepted on `migrate` only, and on nothing else.
 
 **Standing rule — runtime issues.** Anything unexpected at runtime is recorded via
@@ -26,15 +26,15 @@ failure to write the log never fails the run.
 - Record `REPO_ROOT` **first**: the first path listed by `git worktree list` — the primary
   checkout, never a worktree.
 - `.claude/notion-dev.config.json` exists in `$REPO_ROOT`; load it. Missing → abort and tell the
-  user to run `/notion-dev:init`. Read the `knowledge` block; on `migrate` the block may be
+  user to run `/notion-dev:setup`. Read the `knowledge` block; on `migrate` the block may be
   absent, since writing it is what step 6 of that operation does.
 - `iwe --version` succeeds and reports ≥ 0.19. Missing or older → abort, naming both install
   routes: `cargo install iwe --root ~/.local` (works wherever Rust does; required on hosts whose
   GLIBC is older than 2.39, which includes Ubuntu 22.04 under WSL), or `brew install iwe` /
   `npm i -g @iwe-org/iwe` where the prebuilt binary runs. Record `missing-dependency:iwe`.
-- `<knowledge.python> --version` succeeds (the interpreter `/notion-dev:init` recorded; `python3` by default) — the shipped script is Python 3.8+, standard library only.
-- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/migrate.py" check --root "$REPO_ROOT"` fails → stop with its line.
-- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:init` recorded), and in every `primary_sync.py` line.
+- `<knowledge.python> --version` succeeds (the interpreter `/notion-dev:setup` recorded; `python3` by default) — the shipped script is Python 3.8+, standard library only.
+- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup_project.py" check --root "$REPO_ROOT"` fails → stop with its line.
+- `python3` in every `knowledge.py` line below stands for `knowledge.python` from `.claude/notion-dev.config.json` (default `python3`; `python` or `py -3` on Windows, as `/notion-dev:setup` recorded), and in every `primary_sync.py` line.
 - `<epicBranch>` = `git.prTargetBranch`, falling back to `git.baseBranch` — the branch the bundle
   lives on. The tree is clean: `/notion-dev:new-info`'s precondition block's clean-tree rule
   applied verbatim — exactly two exempt dirt kinds, the offending paths reported from
@@ -63,7 +63,7 @@ exit 1 → stop with its `cause` as `CAUSE:` (a held lock or a diverged base; it
 
 Invoke the skill `notion-dev:knowledge`, operation `capture(<ticket-id>, <merge-sha>)`, passing
 `REPO_ROOT`, `<epicBranch>`, and `LOCK_HELD`. There is no session to draw on here, so the
-operation reads its inputs from `fetchTicket(<ticket-id>)` and `gh pr view <n> --json
+operation reads its inputs from `tickets.py show <ticket-id>` and `gh pr view <n> --json
 body,comments` instead — the ticket body and the pull request with its review comments.
 Everything else, including the four collision outcomes and the `check`-gated commit, is
 unchanged.

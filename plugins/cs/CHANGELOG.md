@@ -2,6 +2,23 @@
 
 Newest first.
 
+## 3.0.0
+
+**What breaks:** the **Plan** is gone; the Board takes its place, and it needs notion-dev 5.0.0, whose tickets are GitHub issues. In a project
+that stays on notion-dev 4 the window works without it. A quiet line on the Overview says so. A ticket's status is no longer proposed as a fix there.
+
+- **The Board.** Every ticket by what it needs: start next, in progress, to decide, merged but not delivered, blocked, needs detail, done. Above it
+  each epic with its progress. Accept, drop, start, close an epic or mark a release as delivered right there. All but
+  starting and delivering can be undone.
+- **Other work.** What you do without an open ticket stands on the Board too, with its state and next step, until it is finished.
+- **The Board keeps up by itself**: while the window is visible it reads the tickets about once a minute, without mail and without tokens.
+- **The page of a ticket**: read and change its text, type, epic, order and what it waits for. A newer text on GitHub is never overwritten, and yours is not lost.
+- **New ticket** (`T`) writes one down without Claude. It waits under To decide.
+- **Fixes of tickets and epics are made at once**, without a session, and can be undone for a day. Only stopped runs and facts for the knowledge still open one.
+- **Without a connection** the last list stays, with its age, and the buttons that would change a ticket say why they are off.
+- **No review starts by itself while the tickets, epics, runs or pull requests could not be read.** You can still start one.
+- **A review also sends the first 1,000 characters of each open, accepted ticket to Claude** (README, Data and privacy).
+
 ## 2.2.0
 
 - **Notes per matter.** **Add note** on a matter's page puts the note there, and reviews leave it there.

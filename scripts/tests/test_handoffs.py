@@ -18,6 +18,7 @@ from unittest.mock import patch
 import test_lean_workflow as lean
 from test_lean_workflow import runtime, workflow, ROOT
 from test_runtime import after_begin
+import ticket_store
 
 
 class HandoffTests(unittest.TestCase):
@@ -28,9 +29,9 @@ class HandoffTests(unittest.TestCase):
     resolve = lean.LeanTests.resolve
     config = lean.LeanTests.config
     facts = lean.LeanTests.facts
-    fetch = lean.LeanTests.fetch
     log = lean.LeanTests.log
     fresh = lean.LeanTests.fresh
+    refresh = lean.support.RuntimeTests.refresh
     complete = lean.LeanTests.complete
     plan = lean.LeanTests.plan
 
@@ -137,78 +138,35 @@ class HandoffTests(unittest.TestCase):
         worker["correction_dependencies"] = [{"path": str(self.code), "sha256": "old"}]
         self.assertFalse(runtime.Runtime.correction_reviewed(runtime.read_json(self.state), worker, worker["result"]))
 
-    def bind(self):
-        """The authored ticket body setUp bound at intake from an actual host fetch."""
-        return (self.root / "ticket.md").read_text(encoding="utf-8")
-
-    def refresh(self, key, capture, page="a" * 32):
-        """The final full refresh: a new host fetch of `capture`, after the challenge began."""
-        pending = self.rt.refresh_ticket(key)
-        self.clock.seconds += 2
-        call = "tool-" + pending["request"]
-        transcript = self.log(runtime.read_json(capture), call, args={"id": page})
-        return self.rt.capture_ticket(transcript, "fixture-session", call, worker=key, request=pending["request"])
-
-    def test_full_ticket_refresh_is_required_and_status_only_changes_are_ignored(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
+    def test_ticket_refresh_is_required_and_what_is_no_requirement_is_ignored(self):
+        key = self.reviewed(); self.resolve(key)
         self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        receipt = self.refresh(key, self.fetch("new.json", body, "In Progress"))
-        self.assertTrue(receipt["passed"])
+        body = self.board.issue()["body"]
+        self.board.change(labels=["in progress", "type: bug"], body=body + "\n")
+        self.board.comment("Looks good to me.", user="lee")
+        self.assertTrue(self.refresh(key)["passed"])
         self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
-        self.clock.seconds += 301
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+        self.clock.seconds += 300
+        self.assertTrue(self.rt.merge_gate(key, self.repo)["passed"])
+        self.clock.seconds += 1
+        self.assertIn("look at the ticket again after the final review (refresh)", self.rt.merge_gate(key, self.repo)["reasons"])
 
-    def test_new_prerequisite_outside_acceptance_blocks_merge(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        receipt = self.refresh(key, self.fetch("changed.json", "## Prerequisite\nObtain customer approval.\n" + body))
-        self.assertFalse(receipt["passed"])
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-
-    def test_body_sections_never_hide_new_constraints(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        self.assertFalse(self.refresh(key, self.fetch("changed.json", body + "\n## Implementation\nMust also support offline mode.\n"))["passed"])
-
-    def test_status_projection_failed_read_wrong_page_and_old_capture_are_rejected(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        for value in ({"rows": [{"Status": "In Progress"}]}, {"isError": True, "content": "failed"}):
-            capture = self.root / "invalid.json"; runtime.atomic_json(capture, value)
-            with self.assertRaises((runtime.Invalid, ValueError)): self.refresh(key, capture)
-            self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
-        with self.assertRaisesRegex(runtime.Invalid, "foreign ticket page"):
-            self.refresh(key, self.fetch("foreign.json", body, page="b" * 32), page="b" * 32)
-        pending = self.rt.refresh_ticket(key)
-        intake = runtime.read_json(self.state)["ticket_source"]["response"]
-        with self.assertRaisesRegex(runtime.Invalid, "must follow this refresh challenge"):
-            self.rt.refresh_ticket(key, intake, pending["request"], "intake")
-        fresh = self.fetch("fresh.json", body)
-        with self.assertRaisesRegex(runtime.Invalid, "stale or foreign"):
-            self.rt.refresh_ticket(key, fresh, "foreign-request", "new-call")
-        self.clock.seconds += 301
-        with self.assertRaisesRegex(runtime.Invalid, "expired"):
-            self.rt.refresh_ticket(key, fresh, pending["request"], "new-call")
-
-    def test_complete_looking_failed_or_truncated_response_is_never_authoritative(self):
-        raw = runtime.read_json(self.fetch())
-        for marker in ("isError", "truncated", "has_more"):
-            for invalid in ({**raw, marker: True}, {marker: True, "content": [{"type": "text", "text": json.dumps(raw)}]}):
-                with self.assertRaisesRegex(runtime.Invalid, "incomplete fetch"):
-                    runtime.notion_source(invalid, ["Status"])
-        for malformed in ([None], {"metadata": None}, {"metadata": "page"}):
-            with self.assertRaises(runtime.Invalid): runtime.notion_source(malformed, [])
-
-    def test_receipt_replay_and_snapshot_tampering_are_rejected(self):
-        body = self.bind(); key = self.reviewed(); self.resolve(key)
-        capture = self.fetch("new.json", body); receipt = self.refresh(key, capture)["receipt"]
-        pending = self.rt.refresh_ticket(key)
-        with self.assertRaisesRegex(runtime.Invalid, "new actual provider"):
-            self.rt.refresh_ticket(key, capture, pending["request"], receipt["call_id"])
-        receipt = self.refresh(key, self.fetch("third.json", body))["receipt"]
-        Path(receipt["response"]).write_text("tampered", encoding="utf-8")
-        self.assertFalse(self.rt.merge_gate(key, self.repo)["passed"])
+    def test_new_text_anywhere_in_the_ticket_blocks_merge(self):
+        key = self.reviewed(); self.resolve(key)
+        body, title = self.board.issue()["body"], self.board.issue()["title"]
+        for change in ({"body": "## Prerequisite\nObtain customer approval.\n" + body}, {"title": title + ", offline"},
+                       {"body": body + "\n## Implementation\nMust also support offline mode.\n"}):
+            with self.subTest(change=change):
+                self.board.change(**{"body": body, "title": title, **change})
+                self.board.accept()     # also accepted text is not the text that was reviewed
+                refreshed = self.refresh(key)
+                self.assertFalse(refreshed["passed"])
+                self.assertIn("changed since this run read it", refreshed["reasons"][0])
+                self.assertIn(refreshed["reasons"][0], self.rt.merge_gate(key, self.repo)["reasons"])
 
     def v3_plan(self, canonical=False):
         facts = self.facts(); data = runtime.read_json(facts)
-        data.update(epic="b" * 32, epic_url="https://example.invalid/epic", brief_path="knowledge/epic/TEST-10.md",
+        data.update(epic="TEST-10", epic_url="https://example.invalid/epic", brief_path="knowledge/epic/TEST-10.md",
                     knowledge_dir="knowledge", project_root=str(self.repo))
         if canonical:
             key = self.prepare(); value = self.result()
@@ -362,13 +320,39 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resume explicitly"):
             self.prepare("probe")
 
+    def test_completion_gives_back_the_claim_of_a_ticket_that_is_closed(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        runtime.atomic_json(self.root / ".claude/notion-dev.config.json", runtime.read_json(self.board.config))
+        marker = self.completion_fixture()
+        with self.board.online():
+            ticket_store.Store(self.root).claim("TEST-1", "invocation-1")
+            self.board.change(state="closed", reason="completed")
+            workflow.complete(self.state, marker, "host")
+        self.assertEqual([r for r in self.board.world.load()["refs"] if "claims" in r], [])
+        self.assertEqual((self.board.issue()["state"], self.board.issue()["labels"]), ("closed", []))
+
+    def test_completion_gives_the_claim_back_and_never_waits_for_github(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)       # the marker's checkout
+        runtime.atomic_json(self.root / ".claude/notion-dev.config.json", runtime.read_json(self.board.config))
+        marker, claims = self.completion_fixture(), lambda: [r for r in self.board.world.load()["refs"] if "claims" in r]
+        with self.board.online():
+            ticket_store.Store(self.root).claim("TEST-1", "invocation-1")
+            self.board.world.fail_next = 99
+            done = workflow.complete(self.state, marker, "host")
+            self.assertTrue(done["passed"]); self.assertIn("may still be on GitHub", done["claim"])
+            self.assertEqual((runtime.read_json(marker)["state"], len(claims())), ("complete", 1))
+            self.board.world.fail_next = 0
+            for _ in range(2):
+                self.assertNotIn("still", workflow.complete(self.state, marker, "host")["claim"])
+                self.assertEqual(claims(), [])
+
     def test_init_always_creates_schema_five_and_never_downgrades_a_resume(self):
-        # 2.0.0 removed `init --legacy`: every new invocation is schema 5; re-init resumes it.
+        # 2.0.0 removed `init --legacy`: every new invocation has the current schema; re-init resumes it.
         lean_path = self.root / "new-lean/state.json"
         lean_runtime = runtime.Runtime(lean_path)
         lean_runtime.init("lean-flow", "TEST-1")
         self.assertTrue(lean_runtime.init("lean-flow", "TEST-1")["resumed"])
-        self.assertEqual(runtime.read_json(lean_path)["schema"], 5)
+        self.assertEqual(runtime.read_json(lean_path)["schema"], 6)
         with self.assertRaises(TypeError):
             lean_runtime.init("lean-flow", "TEST-1", legacy=True)
 
@@ -393,7 +377,7 @@ class HandoffTests(unittest.TestCase):
     def test_operation_routers_resolve_and_bound_the_intake_read_set(self):
         plugin = ROOT / "plugins/notion-dev"
         size = 0
-        for name in ("knowledge", "epic-doc", "ticket-system"):
+        for name in ("knowledge", "epic-doc"):
             base = plugin / "skills" / name
             text = (base / "SKILL.md").read_text(encoding="utf-8")
             size += len(text.encode("utf-8"))
@@ -405,23 +389,17 @@ class HandoffTests(unittest.TestCase):
         self.assertLess(size, 11000)
         mandatory = ["skills/knowledge/SKILL.md", "skills/knowledge/references/common.md",
                      "skills/knowledge/references/retrieve.md", "skills/epic-doc/SKILL.md",
-                     "skills/epic-doc/references/schedule.md", "skills/epic-doc/references/parse.md",
-                     "skills/ticket-system/SKILL.md", "skills/ticket-system/references/config.md",
-                     "skills/ticket-system/references/query.md", "skills/ticket-system/references/fetch-ticket.md",
-                     "skills/ticket-system/references/list-children.md"]
+                     "skills/epic-doc/references/parse.md",
+                     "commands/work.md", "references/run-ticket.md"]
         self.assertLess(sum((plugin / p).stat().st_size for p in mandatory), 70000)
-        next_task = (plugin / "commands/next-task.md").read_text(encoding="utf-8")
-        self.assertIn("schedule(<epic-id>)", next_task)
-        self.assertNotIn("retrieve(<epic-id>)", next_task)
+        work = (plugin / "commands/work.md").read_text(encoding="utf-8")
+        self.assertIn('/scripts/workflow.py" route --project', work)
+        self.assertNotIn("retrieve(<epic-id>)", (plugin / "references/pick-ticket.md").read_text(encoding="utf-8"))
         retrieve = (plugin / "skills/knowledge/references/retrieve.md").read_text(encoding="utf-8")
         self.assertIn('skills/epic-doc/references/parse.md', retrieve)
         self.assertIn('knowledge.py" retrieve --project', retrieve)
         self.assertNotIn('## `capture', retrieve)
         self.assertNotIn('## `migrate', retrieve)
-        schedule = (plugin / "skills/epic-doc/references/schedule.md").read_text(encoding="utf-8")
-        self.assertIn("full candidate ticket", schedule)
-        self.assertIn("live resolved statuses", schedule)
-        self.assertIn("dependency may be outside", schedule)
 
     @unittest.skipUnless(shutil.which("iwe"), "iwe integration is exercised in both full CI jobs")
     def test_targeted_retrieval_retains_sibling_history_and_release_constraints(self):
@@ -462,7 +440,7 @@ class HandoffTests(unittest.TestCase):
 
         # Check each mutation trips the corresponding independent behavioral assertion.
         cases = [
-            ("test_full_ticket_refresh_is_required_and_status_only_changes_are_ignored",
+            ("test_ticket_refresh_is_required_and_what_is_no_requirement_is_ignored",
              runtime.Runtime, "ticket_freshness", lambda *a: []),
             ("test_delta_requires_evidence_handoff_and_retains_named_inputs",
              runtime.Runtime, "delta_baseline", skip_handoff),
@@ -488,15 +466,13 @@ class HandoffTests(unittest.TestCase):
 
     def test_instruction_guards_reject_their_own_removal(self):
         guards = {
-            "skills/epic-doc/references/schedule.md": ["full candidate ticket", "live resolved statuses", "dependency may be outside", "Fetch candidates progressively"],
-            "skills/epic-doc/references/record.md": ["dependencies_known: false", "external_statuses"],
+            "commands/work.md": ["workflow.py\" route --project", "never ask for a set phrase", "--unattended"],
+            "references/pick-ticket.md": ["Never take a skipped ticket", "never accept one"],
             "skills/knowledge/references/capture.md": ["recording.technical_delta", "All touched concepts still receive a validity check"],
-            "commands/create-task.md": ["--reviewed-followup", "Every implementation-", "only the missing questions"],
+            "commands/new.md": ["tickets list --all", "`AskUserQuestion` round", "tickets make --plan", "tickets make --finish"],
             "skills/knowledge/references/retrieve.md": ['knowledge.py" retrieve --project', 'skills/epic-doc/references/parse.md'],
-            "skills/ticket-system/references/fetch-ticket.md": ["actual host tool-call ID", "complete original notion-fetch"],
-            "skills/review-and-merge/SKILL.md": ["refresh-ticket", "--call-id", "Resolve baseline citations BEFORE"],
-            "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "references/record-recovery.md", "Begin before invoking Skill"],
-            "references/record-recovery.md": ["record-reconcile", "--readback-verdict", "record-discrepancy", "record-observed"],
+            "skills/review-and-merge/SKILL.md": ["refresh --worker <accepted-review-id>", "ticket --config <primary-config>", "Resolve baseline citations BEFORE"],
+            "references/record.md": ["record-children", "record-outcome", "workflow.py complete", "Never pipe provider input through head/tail", "record-observed", "record-run", "Begin before invoking Skill"],
         }
         candidate = self.root / "instructions.md"
         command = 'fails=0; ok() { :; }; bad() { fails=$((fails + 1)); }; . "$1"; assert_has invariant "$2" "$3"; test "$fails" -eq 0'

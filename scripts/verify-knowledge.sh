@@ -32,12 +32,11 @@ ND=plugins/notion-dev
 KS=$(instruction_view knowledge)
 KC=$ND/commands/knowledge.md
 ED=$(instruction_view epic-doc)
-TK=$ND/commands/ticket.md
-NT=$ND/commands/next-task.md
+TK=$ND/references/run-ticket.md
+NT=$ND/references/pick-ticket.md
 NI=$ND/commands/new-info.md
-IN=$ND/commands/init.md
-FZ=$ND/commands/finalize.md
-TS=$(instruction_view ticket-system)
+IN=$ND/commands/setup.md
+FZ=$ND/references/finish-run.md
 SG=$ND/skills/issue-log/references/signatures.md
 SCHEMA=$ND/schema/notion-dev.config.schema.json
 README=$ND/README.md
@@ -155,8 +154,8 @@ if [ -f "$KS" ]; then
       "$KS" "$C0" "$U0" '^KNOWLEDGE: captured \| empty \| failed \| unavailable'
     assert_present "capture: output block's \`COMMIT: <sha> | none\` line" \
       "$KS" "$C0" "$U0" '^COMMIT: <sha> \| none'
-    assert_present "capture: inputs come from the session, \`never from Notion\`" \
-      "$KS" "$C0" "$U0" 'never from Notion'
+    assert_present "capture: inputs come from the session, \`never from a new reading\`" \
+      "$KS" "$C0" "$U0" 'never from a new reading'
 
     # -------------------------------------------------------------------
     echo "== knowledge skill: curate and migrate =="
@@ -196,16 +195,16 @@ echo "== knowledge skill: iwe surface =="
 # Global Constraints: iwe is invoked from exactly two files — knowledge/SKILL.md
 # and scripts/knowledge.py (Task 1, already landed, out of scope here). No
 # other plugin file may contain an iwe subcommand.
-for spec in "$ED:epic-doc/SKILL.md" "$TK:ticket.md" "$NT:next-task.md" "$NI:new-info.md" \
-            "$IN:init.md" "$FZ:finalize.md" "$TS:ticket-system/SKILL.md" "$KC:knowledge.md"; do
+for spec in "$ED:epic-doc/SKILL.md" "$TK:run-ticket.md" "$NT:pick-ticket.md" "$NI:new-info.md" \
+            "$IN:setup.md" "$FZ:finish-run.md" "$KC:knowledge.md"; do
   f=${spec%%:*}
   name=${spec#*:}
   for lit in "iwe find" "iwe retrieve" "iwe schema" "iwe stats" "iwe rename"; do
     assert_lacks "iwe surface: $name never invokes \`$lit\`" "$f" "$lit"
   done
 done
-assert_has "iwe surface: init.md probes \`iwe --version\` only" "$IN" 'iwe --version'
-assert_lacks "iwe surface: init.md never invokes \`iwe retrieve\`" "$IN" 'iwe retrieve'
+assert_has "iwe surface: setup_project.py asks iwe for its version" "$ND/scripts/setup_project.py" 'tool("iwe")'
+assert_lacks "iwe surface: setup.md never invokes \`iwe retrieve\`" "$IN" 'iwe retrieve'
 assert_lacks "iwe surface: the knowledge skill never claims \`iwe rename\` — migrate rewrites links in Python" \
   "$KS" 'iwe rename'
 
@@ -233,8 +232,8 @@ if [ -f "$KC" ]; then
       "$KC" "$KH" "$KE" '^## `capture <ticket-id> <merge-sha>`$'
     assert_present "knowledge.md: capture invokes the \`notion-dev:knowledge\` skill, operation \`capture(<ticket-id>, <merge-sha>)\`" \
       "$KC" "$KH" "$KE" 'the skill `notion-dev:knowledge`, operation `capture\(<ticket-id>, <merge-sha>\)`'
-    assert_present "knowledge.md: the hand re-run reads its inputs from \`fetchTicket\` and \`gh pr view\`, there being no session to draw on" \
-      "$KC" "$KH" "$KE" 'fetchTicket\(<ticket-id>\).*gh pr view'
+    assert_present "knowledge.md: the hand re-run reads its inputs from \`tickets.py show\` and \`gh pr view\`, there being no session to draw on" \
+      "$KC" "$KH" "$KE" '`tickets[.]py show <ticket-id>`.*gh pr view'
   else
     bad "knowledge.md: could not locate the \`capture\` heading"
   fi
@@ -282,8 +281,8 @@ if [ -f "$ED" ]; then
   # The brief is `status: stable`, so check rule 6 requires an index.md bullet for it.
   assert_present "epic-doc: the brief's \`index.md\` bullet is written by every operation that writes the brief" \
     "$ED" 1 "$L" 'no bullet in `index\.md` resolves to'
-  assert_count "epic-doc: \`<knowledge.dir>/index.md\` is written and committed by every operation that writes the brief (cited on 8 lines: twice in the catalog rule, once in the dirty-path guard, once in record's step 4 (its no-op test and pathspec share that line), once in the bootstrap's, three times in note-apply — its no-op test, add and commit — tune this count in the same commit that changes the section, per CLAUDE.md)" \
-    "$ED" 1 "$L" '<knowledge\.dir>/index\.md' 8
+  assert_count "epic-doc: \`<knowledge.dir>/index.md\` is written and committed by every operation that writes the brief (cited on 7 lines: twice in the catalog rule, once in the dirty-path guard, once in record's step 4 (its no-op test and pathspec share that line), once in the bootstrap's, twice in note-apply — its add and its no-op test — tune this count in the same commit that changes the section, per CLAUDE.md)" \
+    "$ED" 1 "$L" '<knowledge\.dir>/index\.md' 7
   assert_has "epic-doc: bullets \`write the link form whenever a concept for the fact exists\`" \
     "$ED" 'write the link form whenever a concept for the fact exists'
   assert_count "epic-doc: the brief lives under \`<knowledge.dir>/epic/\` (cited 3 times: the path line, the seed-search exclusion, and the bootstrap description — tune this count in the same commit that writes the section, per CLAUDE.md)" \
@@ -320,42 +319,18 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "== call sites: init.md =="
+echo "== call sites: setup =="
 # ---------------------------------------------------------------------------
-if [ -f "$IN" ]; then
-  L=$(total_lines "$IN")
-  PF=$(find_line "$IN" 1 "$L" '^### 1\. Preflight$')
-  PF_END=$(find_line "$IN" $((PF + 1)) "$L" '^### ')
-  [ -n "$PF_END" ] || PF_END=$L
-  assert_present "init.md preflight, region-scoped to step 1, probes \`iwe --version\`" \
-    "$IN" "$PF" "$PF_END" 'Probe `iwe --version`'
-  assert_present "init.md preflight, same region, probes the interpreter in order starting with \`python3 --version\`" \
-    "$IN" "$PF" "$PF_END" 'python3 --version.*python --version.*py -3 --version'
-  assert_has "init.md: writes \`postMergeHooks: [\"notion-dev:knowledge\"]\`" \
-    "$IN" 'postMergeHooks: ["notion-dev:knowledge"]'
-  assert_lacks "init.md: no leftover \`epicDocs\` reference" "$IN" 'epicDocs'
-  assert_has "init.md: scaffolds \`index.md\`" "$IN" 'index.md'
-  assert_has "init.md: scaffolds \`log.md\`" "$IN" 'log.md'
-  assert_has "init.md: scaffolds \`.iwe/\`" "$IN" '.iwe/'
-  # A scaffold of bare headings fails the shipped okf-index/okf-log schemas, so the very
-  # first post-merge capture on a new project returns KNOWLEDGE: failed.
-  assert_has "init.md: the scaffolded catalog carries one seed bullet pointing at \`log.md\`, not just a heading" \
-    "$IN" '- [Update log](log.md) — this'
-  assert_has "init.md: the scaffolded log carries one dated \`- bundle created\` entry" \
-    "$IN" '- bundle created'
-  assert_has "init.md: type directories are NOT created — git cannot track an empty directory" \
-    "$IN" 'Type directories are not created'
-  assert_lacks "init.md: no leftover \"create the canonical type directories\" promise" \
-    "$IN" 'create the canonical type directories'
-else
-  bad "missing: $IN"
-fi
-
-# ---------------------------------------------------------------------------
-echo "== call sites: ticket-system SKILL.md =="
-# ---------------------------------------------------------------------------
-assert_has "ticket-system: getEpicContext is marked superseded by \`notion-dev:knowledge\` \`retrieve\`" \
-  "$TS" 'superseded by `notion-dev:knowledge` `retrieve`'
+# What it writes is tested in test_setup_project.py, which verify-setup.sh runs.
+SP=$ND/scripts/setup_project.py
+assert_present "setup_project.py: the hook is \`notion-dev:knowledge\`" "$SP" 1 "$(total_lines "$SP")" '^HOOK = "notion-dev:knowledge"$'
+assert_present "setup_project.py: a missing hook is appended, never the list replaced" "$SP" 1 "$(total_lines "$SP")" '^            hooks[.]append[(]HOOK[)]$'
+# A scaffold of bare headings fails the shipped okf-index/okf-log schemas, so the very
+# first post-merge capture on a new project returns KNOWLEDGE: failed.
+assert_present "setup_project.py: the new catalog carries one seed bullet pointing at \`log.md\`, not just a heading" \
+  "$SP" 1 "$(total_lines "$SP")" '- \[Update log\]\(log[.]md\) — this bundle'
+assert_present "setup_project.py: the new log carries one dated \`- bundle created\` entry" \
+  "$SP" 1 "$(total_lines "$SP")" '"# Update log.n.n## %s.n- bundle created.n" % date[.]today'
 
 # ---------------------------------------------------------------------------
 echo "== signatures, README, version =="

@@ -1,15 +1,27 @@
 # Windows seconds per harness (CI medians, 2026-12-13). Balance only: a harness missing
-# here still runs, weighted 30.
+# here still runs, weighted 30. Estimates until CI has run them: the two verify-ticket-*, the two
+# verify-import-*, verify-tickets, verify-setup, verify-windows, verify-no-notion, verify-card, verify-cs, verify-align
+# and verify-offer.
 verify-lean-workflow.sh 137
+verify-import-run.sh 130
+verify-card.sh 100
+verify-import-notion.sh 95
 verify-review-repair.sh 95
+verify-ticket-repeat.sh 90
+verify-cs.sh 90
 verify-prose-scripts.sh 85
 verify-lifecycle.sh 77
 verify-runtime.sh 72
 verify-knowledge-py.sh 67
+verify-tickets.sh 60
 verify-coordinator.sh 53
+verify-ticket-store.sh 50
+verify-align.sh 45
 verify-evidence.sh 44
 verify-stop-guard.sh 42
+verify-windows.sh 40
 verify-parallel.sh 35
+verify-offer.sh 35
 verify-spec-sources.sh 23
 verify-catchup.sh 18
 verify-session-convergence.sh 18
@@ -19,7 +31,7 @@ verify-decomposition.sh 12
 verify-new-info.sh 12
 verify-phases.sh 12
 verify-knowledge.sh 11
-verify-windows.sh 9
+verify-setup.sh 9
 verify-agent-dispatch.sh 8
 verify-context-split.sh 8
 verify-feedback-harvest.sh 8
@@ -35,9 +47,9 @@ verify-lanes.sh 3
 verify-load-budget.sh 3
 verify-release-metrics.sh 3
 verify-continuous-execution.sh 2
-verify-epic-status.sh 2
 verify-mirror.sh 2
+verify-no-notion.sh 5
 verify-retirement.sh 2
 verify-dependencies.sh 1
 verify-python-floor.sh 1
-verify-ticket-system.sh 1
+verify-new.sh 1

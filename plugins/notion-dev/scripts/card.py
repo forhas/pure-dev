@@ -23,6 +23,9 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import ticket_model as model
+
+
 def git(args, cwd, timeout=60):
     """(ok, stdout, stderr); never prompts, UTF-8 whatever the platform's code page."""
     try:
@@ -32,6 +35,31 @@ def git(args, cwd, timeout=60):
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, "", str(error)
     return done.returncode == 0, done.stdout.strip(), done.stderr.strip()
+
+
+def debugged(error):
+    """What a sentence for the owner adds about `error`: nothing, or its class and words for a developer."""
+    return " (%s: %s)" % (type(error).__name__, clean(str(error), 160)) if os.environ.get("NOTION_DEV_DEBUG") else ""
+
+
+def why_no_git(code, err, seconds):
+    """What keeps git from GitHub and what to do about it, from what a git command gave; "" when it worked."""
+    if code == 0:
+        return ""
+    if code is None:
+        return "git got no answer from GitHub within %d seconds. Check the connection, then try again." % seconds
+    if re.search(r"could not read (Username|Password)|Authentication failed|terminal prompts disabled", err):
+        return "git cannot sign in to GitHub. Run `gh auth setup-git`, then try again."
+    if re.search(r"Permission denied \(publickey|Host key verification failed", err):
+        return "git cannot sign in to GitHub with its SSH key. `ssh -T git@github.com` shows why."
+    said = [row.strip() for row in err.splitlines() if row.strip()]
+    return "git cannot reach GitHub (%s)." % (clean(re.sub(r"^(fatal|error): ", "", said[0]), 160) if said else "exit %d" % code)
+
+
+def git_problem(root, seconds=15):
+    """Why git itself cannot read `origin`, or "": `gh` can be signed in where git is not. It never prompts."""
+    code, _, err = run_capped(["git", "ls-remote", "origin", "HEAD"], root, seconds)
+    return why_no_git(code, err, seconds)
 
 
 def main_root(cwd, timeout=60):
@@ -48,12 +76,13 @@ def config(root):
     return value if isinstance(value, dict) else {}
 
 
-LIVE_MINUTES = 120        # the stop guard's and /notion-dev:ticket's heartbeat window
+LIVE_MINUTES = 120        # the stop guard's and /notion-dev:work's heartbeat window
 TICKET_MARKER = re.compile(r"[A-Za-z0-9_-]+-[0-9]+")
 TICKET_BRANCH = r"refs/heads/ticket/({key}-[0-9]+)(?:-|$)"     # `workflow.claim`'s branch shape
 ANY_KEY = r"[A-Za-z0-9_-]+?"
 GIT_FAST = 5              # a local git read that takes longer is skipped
 MARKER_ERRORS = (TypeError, AttributeError, ValueError, KeyError)
+NOT_MERGED = "not merged: it may hold work"      # the worktree of a run that was cleared without a merge
 KIND_ORDER = ("epic-run", "ticket-run", "worktree", "leftover-worktree")
 
 
@@ -90,18 +119,8 @@ def slashed(path):
     return str(path).replace("\\", "/")
 
 
-def latest_pr(local, ticket):
-    """The PR of the newest result file for a ticket, or None."""
-    found = []
-    for path in (local / "results").glob("*.json") if (local / "results").is_dir() else []:
-        body = read_object(path)
-        if body and body.get("ticket") == ticket and isinstance(body.get("pr"), int):
-            found.append((path.stat().st_mtime, body["pr"]))
-    return max(found)[1] if found else None
-
-
 def epic_runs(local, markers, now):
-    """Unfinished run-epic coordinators: (items, tickets they launched)."""
+    """Unfinished coordinators of whole epics: (items, tickets they launched)."""
     items, launched = [], set()
     for name, marker in markers.items():
         if not name.startswith("coordinator-"):
@@ -126,7 +145,7 @@ def epic_run(epic, marker, now):
                       if isinstance(l, dict) and l.get("ticket")})
     item = {"kind": "epic-run", "epic": epic, "label": epic + " epic run", "state": marker.get("state"),
             "age_days": days(marker, now), "tickets": tickets,
-            "resume": "/notion-dev:run-epic " + epic, "note": None}
+            "resume": "/notion-dev:work " + epic + " --all", "note": None}
     if is_live(marker, now):
         session = str(marker.get("claude_session") or "?")[:8]
         item.update(resume=None, note="running in session " + session
@@ -134,21 +153,31 @@ def epic_run(epic, marker, now):
     return item, tickets
 
 
-def ticket_item(ticket, marker, local, now):
+def goes_on(root, ticket, marker):
+    """Whether the epic run that launched this ticket can go on with it, so that its own line says enough. Not one that
+    was cleared, and not one that no version here can go on with: clearing is its only way out."""
+    from align import lost                   # lazy: it imports this module
+    return marker.get("state") != "dismissed" and not (marker.get("state") in ("running", "stopped") and lost(root, ticket))
+
+
+def ticket_item(ticket, marker, now):
     item = {"kind": "ticket-run", "ticket": ticket, "state": marker.get("state"), "phase": marker.get("phase"),
             "age_days": days(marker, now), "label": ticket + " " + str(marker.get("state")), "note": None}
-    pr = None if is_live(marker, now) else latest_pr(local, ticket)
     if is_live(marker, now):
         item.update(resume=None, note="running in another session")
-    elif pr is not None:                # a PR is open, whatever phase the marker stopped at
-        item["resume"] = "/notion-dev:finalize " + str(pr)
-    elif marker.get("phase") in ("review", "record"):
-        item.update(resume="/notion-dev:finalize",
-                    note="PR for branch " + str(marker.get("branch")) + ": look it up with gh pr list --state all --head "
-                         + str(marker.get("branch")))
     else:
-        item["resume"] = "/notion-dev:ticket " + ticket
+        item["resume"] = "/notion-dev:work " + ticket
     return item
+
+
+def holds_work(root, tree):
+    """Whether this worktree has something the base does not have, or git cannot say."""
+    settings = dictionary(config(root).get("git"))
+    base = settings.get("prTargetBranch") or settings.get("baseBranch") or "main"
+    ok, changed, _ = git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"], tree, timeout=GIT_FAST)
+    return not ok or bool(changed.strip()) or not any(
+        git(["merge-base", "--is-ancestor", "HEAD", ref], tree, timeout=GIT_FAST)[0]
+        for ref in ("refs/remotes/origin/%s" % base, "refs/heads/%s" % base))
 
 
 def worktree_items(root, markers):
@@ -162,7 +191,7 @@ def worktree_items(root, markers):
     for block in out.split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         path, branch = fields.get("worktree"), branch_re.match(fields.get("branch", ""))
-        if not path or not branch:
+        if not path or not branch or not os.path.isdir(path):
             continue
         if os.path.dirname(os.path.normcase(os.path.realpath(path))) != container:
             continue
@@ -171,11 +200,15 @@ def worktree_items(root, markers):
         if marker and marker.get("state") in ("running", "stopped"):
             continue                    # its ticket-run item already reports it
         item = {"ticket": ticket, "path": slashed(path), "branch": fields["branch"][len("refs/heads/"):]}
-        if marker and marker.get("state") in ("complete", "dismissed"):
+        cleared = bool(marker) and marker.get("state") == "dismissed" and marker.get("merged") is False
+        if cleared and holds_work(root, path):
+            item.update(kind="worktree", label=ticket + " worktree", resume=None,
+                        note=NOT_MERGED + ". Remove the worktree, or run `dismiss-run --pr N` once its work is merged")
+        elif marker and marker.get("state") in ("complete", "dismissed"):
             item.update(kind="leftover-worktree", label=ticket + " leftover worktree", resume=None,
-                        note="merged; worktree left behind")
+                        note=("it holds no work" if cleared else "merged") + "; worktree left behind")
         else:
-            item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:ticket " + ticket, note=None)
+            item.update(kind="worktree", label=ticket + " worktree", resume="/notion-dev:work " + ticket, note=None)
         items.append(item)
     return items
 
@@ -183,8 +216,8 @@ def worktree_items(root, markers):
 def inflight(root, now=None):
     """What is in flight in this checkout, each item with the command that resumes it.
 
-    Offline and read-only: run markers under `.claude/notion-dev/runs/`, run-epic state, and
-    `git worktree list`. No `gh`, no Notion, no network, nothing created."""
+    Offline and read-only: run markers under `.claude/notion-dev/runs/`, the state of epic runs, and
+    `git worktree list`. No `gh`, no network, nothing created."""
     root = Path(root)
     now = now or datetime.now(timezone.utc)
     local = root / ".claude" / "notion-dev"
@@ -195,11 +228,12 @@ def inflight(root, now=None):
         if body is not None and not path.stem.startswith("preflight-"):
             markers[path.stem] = body
     items, launched = epic_runs(local, markers, now)
+    launched = {ticket for ticket in launched if goes_on(root, ticket, markers.get(ticket, {}))}
     for ticket, marker in markers.items():
         if (TICKET_MARKER.fullmatch(ticket) and not ticket.startswith("coordinator-")
                 and marker.get("state") in ("running", "stopped") and ticket not in launched):
             try:
-                items.append(ticket_item(ticket, marker, local, now))
+                items.append(ticket_item(ticket, marker, now))
             except MARKER_ERRORS:
                 continue
     items += [i for i in worktree_items(root, markers) if i["ticket"] not in launched]
@@ -214,12 +248,12 @@ SOURCE_SECONDS = 15
 STALE_DAYS = 7
 SOURCE_LINES = 3
 MAX_LINES = 30
+GROUP_LINES = 10              # of each group of tickets
 TEXT_LIMIT = 240
 REASON_LIMIT = 400            # a failure reason can carry the command that fixes it
 TAGS = ("fact", "stale", "warn")
 ACTIONS = [{"label": "Talk it through", "prompt": "/notion-dev:status"}]
-RESOLVED_DEFAULTS = {"done": "Done", "cancelled": "Cancelled", "implemented": "Implemented"}
-KEY_IN_TEXT = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
+RESOLVED = ("merged", "delivered", "done", "dropped")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 # `next_phase` composes these causes; a coordinator ended on one is waiting for the owner.
 WAIT_CAUSES = ("approval needed: ", "owner question: ")
@@ -335,52 +369,6 @@ def brief_rows(path):
     return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
 
 
-def closed_brief(rows):
-    header = next((r for r in rows if r.startswith("Epic: ") and "Status: " in r), "")
-    return "Status: closed" in header
-
-
-def open_epic(path):
-    """Whether a brief covers its epic's children; an unreadable one does (`epics` warns about it)."""
-    try:
-        return not closed_brief(brief_rows(path))
-    except (OSError, ValueError):
-        return True
-
-
-def brief_lines(root, path):
-    """The card lines of one epic brief; [] when the epic is closed; ValueError when unreadable."""
-    rows = brief_rows(path)
-    if closed_brief(rows):
-        return []
-    start = next((i for i, r in enumerate(rows) if r.rstrip() == "## Next"), None)
-    if start is None:
-        raise ValueError("no `## Next` heading")
-    logical = []
-    for row in rows[start + 1:]:
-        if row.startswith("## "):
-            break
-        if row[:1] in (" ", "\t") and logical and row.strip():
-            logical[-1] += " " + row.strip()
-        elif row.strip():
-            logical.append(row.strip())
-    if not logical:
-        raise ValueError("`## Next` is empty")
-    first = next((r for r in logical if r.startswith("1. ")), None)
-    claimed = [r for r in logical if r.startswith(("In progress: ", "Blocked: "))]
-    if first:
-        shown = ["next: " + first[3:].replace("**", "")] + claimed
-    else:                                   # `epic complete`, the goal-met form, or all claimed
-        shown = ([] if logical[0] in claimed else [logical[0]]) + claimed
-    key = epic_key(path)
-    title = next((r[2:].strip() for r in rows if r.startswith("# ")), key)
-    title = title.replace("[%s]" % key, "").strip()
-    rel = path.relative_to(root).as_posix()
-    ok, date, _ = git(["log", "-1", "--format=%cs", "--", rel], root, timeout=GIT_FAST)
-    head = "%s %s (brief %s)" % (key, title, date if ok and date else "not committed")
-    return [line(head, ref=rel)] + [line("  " + r) for r in shown]
-
-
 def epic_key(path):
     """The epic a brief belongs to: the key its filename starts with."""
     return "-".join(path.stem.split("-")[:2])
@@ -391,31 +379,27 @@ def brief_paths(root):
     return sorted((Path(root) / directory / "epic").glob("*.md"))
 
 
-def epics(root):
-    root = Path(root)
-    lines = []
-    for path in brief_paths(root):
-        try:
-            lines += brief_lines(root, path)
-        except (OSError, ValueError) as error:
-            lines.append(line("%s: cannot read the brief: %s" % (path.name, error), "warn"))
-    return section("Epics", lines)
-
-
-def resolved_statuses(root):
-    status_map = dictionary(dictionary(config(root).get("ticketSystem")).get("statusMap"))
-    return {status_map.get(key) or default for key, default in RESOLVED_DEFAULTS.items()}
-
-
-def ticket_list(root):
-    """(synced, {key: ticket}) from the on-disk list, or None when there is none."""
+def saved_board(root):
+    """The Board the `tickets` command saved last, or None when there is none of this repository yet."""
     path = Path(root) / ".claude" / "notion-dev" / "tickets.json"
     if not path.is_file():
         return None
     body = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("tickets"), dict):
-        raise ValueError("tickets.json is not a version 1 ticket list")
-    return body.get("synced"), {k: v for k, v in body["tickets"].items() if isinstance(v, dict)}
+    if isinstance(body, dict) and body.get("version") == 1:      # filled from Notion
+        return None
+    if not isinstance(body, dict) or body.get("version") != 2 or not isinstance(body.get("tickets"), list):
+        raise ValueError("tickets.json is not a version 2 ticket list")
+    return body if body.get("repo") == dictionary(config(root).get("tickets")).get("repo") else None
+
+
+def as_of(synced, now):
+    """When a list was read, and how long ago that is."""
+    when, age = parse_iso(synced), age_minutes(synced, now)
+    if when is None:
+        return "an unknown time"
+    count, unit = ((age, "minute") if age < 120 else (age / 60, "hour") if age < 48 * 60 else (age / 1440, "day"))
+    count = max(1, int(count))
+    return "%s UTC, %d %s%s ago" % (when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M"), count, unit, "" if count == 1 else "s")
 
 
 def natural(key):
@@ -423,36 +407,105 @@ def natural(key):
     return head, int(number) if number.isdigit() else 0, key
 
 
-def ticket_text(key, ticket):
-    return "[%s] %s" % (key, ticket.get("title") or "")
+def name_of(row):
+    """An issue without a ticket number goes by its issue number, which the `tickets` command takes too."""
+    return row["key"] or "#%s" % row["number"]
 
 
-def tickets(root, shown=()):
-    """Unresolved tickets no epic brief covers, by status: not a child of an epic whose brief is not closed,
-    and not a key an epic line shows (the epic's own ticket, or a child the list has not tagged). An
-    epic container (`isEpic`) is not a ticket here. A child of an epic without a brief, or with a closed one, stays listed: nothing else would show it."""
-    listed = ticket_list(root)
-    if listed is None:
-        return None
-    synced, found = listed
-    when = parse_iso(synced)
-    stale = when is None or datetime.now(timezone.utc) - when > timedelta(days=STALE_DAYS)
-    done = resolved_statuses(root)
-    briefed = {epic_key(path) for path in brief_paths(root) if open_epic(path)}
-    rows = sorted(((str(t.get("status") or "?"), natural(k), k, t) for k, t in found.items()
-                   if not t.get("isEpic") and str(t.get("epic")) not in briefed and k not in shown and t.get("status") not in done), key=lambda row: row[:2])
-    lines = [line(status + " \u00b7 " + ticket_text(key, t), "stale" if stale else "fact", t.get("url"))
-             for status, _, key, t in rows]
-    note = "tickets as of " + (str(synced)[:10] if when else "unknown") + (" (stale)" if stale else "")
-    return section("Tickets", capped(lines), note)
+def once(rows):
+    """One row per name, the open one first: two issues can have the same number, and each says so."""
+    found = {}
+    for row in sorted(rows, key=lambda r: not r["open"]):
+        found.setdefault(name_of(row), row)
+    return sorted(found.values(), key=lambda r: natural(name_of(r)))
 
 
-def done_since(root, since):
-    """First-parent commits on origin's base branch after `since`, then tickets resolved after it."""
-    root = Path(root)
-    after = parse_iso(since)
+def work_of(row):
+    """Where a ticket in progress is worked on."""
+    claim = row["claim"]
+    where = "no machine holds it" if not claim else "on this machine" if claim["mine"] else \
+        "on %s since %s" % (claim["machine"], claim["at"])
+    return where + (", pull request #" + row["prs"][-1].rsplit("/", 1)[1] if row["prs"] else "")
+
+
+def why_not(row, board):
+    """The Board's reason why this open ticket cannot be taken now, "" if it can or simply goes on here. Work that
+    is going on never hides another reason, and a wait also says how far the other ticket is: the next step can be
+    somebody else's merge."""
+    running, claim = row["stage"] == "in-progress", row["claim"]
+    fine = running and row["accepted"] == "yes" and not row["problem"]
+    why = "" if fine else model._why_not(dict(row, claim=None))
+    if row["under_way"] and not (fine and claim and claim["mine"]):
+        why = "; ".join(filter(None, [why, "in progress%s %s" % ("" if claim else ", but", work_of(row))]))
+    waits = {blocker["key"] for blocker in row["waits_for"] if blocker["open"]} if row["stage"] == "blocked" else ()
+    return "; ".join(([why] if why else []) + ["%s is in progress %s" % (other["key"], work_of(other)) for other in board["tickets"]
+                              if other["key"] in waits and other["under_way"] and other["claim"]])
+
+
+def unreadable(epic):
+    """What is wrong with an epic's "Done when" list, or "": what is not read must not look done."""
+    errors = epic.get("goal_errors") or []      # a list saved by an older version has none
+    lines = [error.split("item: ", 1)[1] for error in errors if "item: " in error]
+    return "Done when has lines that cannot be read: " + "; ".join(lines) if lines else "Done when has no items" if errors else ""
+
+
+def plan_of(epic, board):
+    """What the Board says about an open epic, as lines."""
+    left = ["external: " + item["text"] if item["kind"] == "external" else item["key"]
+            for item in epic["done_when"] if not item["met"]]
+    starts = [entry for entry in board["start_next"] if entry["key"] in epic["order"]]
+    return (["Goal: " + epic["goal"]] if epic["goal"] else []) + [
+        "%d of %d tickets are done." % (epic["done"], epic["total"])] + (
+        [unreadable(epic)] if unreadable(epic) else []) + (
+        ["Done when, still open: " + ", ".join(left)] if left else []) + (
+        ["Can start, in this order: " + ", ".join(entry["key"] for entry in starts)] if starts else [])
+
+
+def ticket_sections(root, now):
+    """The Board as the last `tickets` call saved it. Every open ticket is in exactly one group, and its place
+    and its reason are the Board's own."""
+    from setup_project import check          # it imports this module
+    stop = check(root)
+    if stop:
+        return [section("Tickets", [line(stop, "warn")])]
+    board = saved_board(root)
+    if board is None:
+        return []
+    synced = parse_iso(board.get("synced"))
+    stale = synced is None or now - synced > timedelta(days=STALE_DAYS)
+    rows, reasons = [r for r in once(board["tickets"]) if r["open"]], {e["key"]: e["reason"] for e in board["start_next"]}
+
+    def text(row, more, warn=False):
+        return line("[%s] %s%s" % (name_of(row), row["title"], " \u2014 " + " ".join(more.split()) if more else ""),
+                    "warn" if warn or row["problem"] else "stale" if stale else "fact", row["url"])
+
+    tickets = [r for r in rows if not r["is_epic"]]
+    places = {key: place for place, key in enumerate(reasons)}
+    # One that is under way without the label stays with its reason where it has one.
+    going = [r for r in tickets if r["stage"] == "in-progress" or r["under_way"] and r["stage"] == "can-start" and not r["problem"]]
+    asked = [r for r in tickets if r["stage"] == "to-decide"]
+    ready = sorted((r for r in tickets if r["key"] in reasons), key=lambda r: places[r["key"]])
+    held = [r for r in tickets if r not in going + asked + ready]
+    plans = {e["key"]: e for e in board["epics"]}
+    epics = [text(r, "; ".join(filter(None, ["%d of %d done" % (plans[r["key"]]["done"], plans[r["key"]]["total"]),
+                                             unreadable(plans[r["key"]]), plans[r["key"]]["goal"], r["problem"]])),
+                  bool(unreadable(plans[r["key"]]))) for r in rows if r["is_epic"]]
+    found = [section(title, capped(lines, GROUP_LINES)) for title, lines in (
+        ("Look at", [line(nudge["text"], "warn", nudge["key"]) for nudge in board["nudges"]]),
+        ("Epics", epics),
+        ("In progress", [text(r, why_not(r, board) or work_of(r), r["accepted"] != "yes") for r in going]),
+        ("To decide", [text(r, why_not(r, board)) for r in asked]),
+        ("Start next", [text(r, reasons[r["key"]]) for r in ready]),
+        ("Cannot start", [text(r, why_not(r, board)) for r in held])) if lines]
+    if found:
+        found[0]["note"] = "tickets as of " + as_of(board.get("synced"), now) + (" (stale)" if stale else "")
+    return found
+
+
+def commits_since(root, since):
+    """(first-parent commits on origin's base branch after `since`, why the fetch failed or "")."""
     base = dictionary(config(root).get("git")).get("baseBranch") or "main"
-    fetched = run_capped(["git", "fetch", "-q", "origin"], root, FETCH_SECONDS)[0] == 0
+    code, _, err = run_capped(["git", "fetch", "-q", "origin"], root, FETCH_SECONDS)
     refs = ["refs/remotes/origin/" + base, "refs/heads/" + base]
     ref = next((r for r in refs if git(["rev-parse", "--verify", "-q", r], root)[0]), None)
     lines = []
@@ -468,19 +521,28 @@ def done_since(root, since):
             tags = [r[len("tag: "):] for r in refs_on.split(", ") if r.startswith("tag: ")]
             tagged = " (tag %s)" % ", ".join(tags) if tags else ""
             lines.append(line("%s %s%s" % (date, subject, tagged), ref=commit))
-    lines = capped(lines)
+    return capped(lines), why_no_git(code, err, FETCH_SECONDS)
+
+
+def closed_since(board, since):
+    """The tickets closed after `since`."""
+    after, lines = parse_iso(since), []
+    for row in once(board["tickets"]) if board else ():
+        closed = parse_iso(row["closed"])
+        if row["key"] and row["stage"] in RESOLVED and after and closed and closed > after:
+            lines.append(line("[%s] %s \u2014 %s" % (row["key"], row["title"], row["stage"]), ref=row["url"]))
+    return lines
+
+
+def done_since(root, since):
+    lines, trouble = commits_since(root, since)
     try:
-        listed = ticket_list(root)
+        lines += closed_since(saved_board(root), since)
     except (OSError, ValueError):
-        listed = None                       # the Tickets section reports the broken list
-    done = resolved_statuses(root)
-    for key, ticket in sorted((listed or (None, {}))[1].items(), key=lambda item: natural(item[0])):
-        changed = parse_iso(ticket.get("statusChanged"))
-        if after and changed and changed > after and ticket.get("status") in done:
-            lines.append(line("%s \u2014 %s" % (ticket_text(key, ticket), ticket["status"]), ref=ticket.get("url")))
-    if not fetched and not lines:
+        pass                                # the ticket sections report the broken list
+    if trouble and not lines:
         lines.append(line("nothing new on local refs", "stale"))
-    return section("Done since", lines, None if fetched else "local refs")
+    return section("Done since", lines, "local refs" if trouble else None)
 
 
 def git_bash(exec_path):
@@ -584,12 +646,12 @@ def run_sources(root, since):
 
 
 def guarded(title, build, *args):
-    """A section, or one `warn` line: a broken input never costs the rest of the card."""
+    """What `build` gives, or a section with one `warn` line: a broken input never costs the rest of the card."""
     try:
         return build(*args)
     except Exception as error:
         log_failure(args[0], "card:section-failed", "card " + title, title + " section: " + type(error).__name__)
-        return section(title, [line("%s unavailable: %s: %s" % (title, type(error).__name__, error), "warn")])
+        return section(title, [line("%s could not be read%s" % (title, debugged(error)), "warn")])
 
 
 def card(root, since, now=None):
@@ -601,11 +663,9 @@ def card(root, since, now=None):
                for t, b in (("Done since", done_since), ("Sources", run_sources))]
     for thread in threads:
         thread.start()
-    planned = guarded("Epics", epics, root)
-    shown = {key for row in (planned or {}).get("lines", [])
-             for key in KEY_IN_TEXT.findall(row["text"] + " " + row.get("ref", ""))}
-    sections = [guarded("In flight", in_flight, root, now), guarded("Waiting", waiting, root, now), planned,
-                guarded("Tickets", tickets, root, shown)]
+    board = guarded("Tickets", ticket_sections, root, now)
+    sections = [guarded("In flight", in_flight, root, now), guarded("Waiting", waiting, root, now)]
+    sections += board if isinstance(board, list) else [board]
     for thread in threads:
         thread.join()
     sections += [slow.get("Done since"), slow.get("Sources")]
@@ -664,9 +724,10 @@ def validate(body):
 
 
 def publish(root):
-    """Write `.claude/notion-dev/card-provider.json`, which tells `cs` how to run this script.
+    """Write `.claude/notion-dev/card-provider.json`, which tells `cs` how to run this script, the facts
+    and, in a project with its tickets on GitHub, the `tickets` command.
 
-    Only in a configured repository, and only when the argv differs from the file's: a plugin
+    Only in a configured repository, and only when a command differs from the file's: a plugin
     update moves this script, a config change moves the interpreter."""
     root = Path(root)
     settings = read_object(root / ".claude" / "notion-dev.config.json")
@@ -678,16 +739,18 @@ def publish(root):
     # An existing file is one executable (a Windows path may hold spaces); else words, `py -3`.
     words = [python] if os.path.isfile(python) else python.split()
     argv = [slashed(word) for word in words + [os.path.abspath(__file__)]]
-    facts = argv[:-1] + [slashed(Path(os.path.abspath(__file__)).with_name("facts_card.py"))]
+    beside = lambda name: argv[:-1] + [slashed(Path(os.path.abspath(__file__)).with_name(name))]
+    body = {"version": 1, "argv": argv, "facts": beside("facts_card.py")}
+    if dictionary(settings.get("tickets")):
+        body["tickets"] = beside("tickets.py") + ["rpc"]
     pointer = root / ".claude" / "notion-dev" / "card-provider.json"
     current = read_object(pointer) or {}
-    if current.get("version") == 1 and current.get("argv") == argv and current.get("facts") == facts:
+    if {name: value for name, value in current.items() if name != "written"} == body:
         return
     from runtime import atomic_json          # lazy: the card itself needs neither
     from workflow import local_dir
     local_dir(root)                          # creates the self-ignoring directory
-    atomic_json(pointer, {"version": 1, "argv": argv, "facts": facts,
-                          "written": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    atomic_json(pointer, dict(body, written=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
 
 
 def main(argv=None):

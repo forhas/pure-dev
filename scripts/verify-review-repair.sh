@@ -13,8 +13,8 @@ else
   bad "lossless findings, mandatory/advisory gates and authorized bounded recovery"
 fi
 if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_scoped_execution.py'; then
-  ok "scoped delta inputs, publication and deterministic ticket recording"
+  ok "scoped delta inputs, publication and ticket changes through the journal"
 else
-  bad "scoped delta inputs, publication and deterministic ticket recording"
+  bad "scoped delta inputs, publication and ticket changes through the journal"
 fi
 exit $(( fails > 0 ))

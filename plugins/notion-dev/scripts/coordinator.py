@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""The mechanics behind /notion-dev:run-epic: background ticket sessions, judged between tickets.
+"""The mechanics behind /notion-dev:work <epic> --all: background ticket sessions, judged between tickets.
 
 The command owns every judgment; this helper owns everything mechanical. It drives the
 `claude` CLI's background sessions (`claude --bg`, never `claude -p`, never a permission
-bypass; the one setting it passes is `launch_settings`: the launched-session marker, and isolation off for record,
-new-info and follow-up sessions), keeps the
+bypass; the settings it passes are `launch_settings`), keeps the
 coordinator's state file and its per-epic exclusivity marker, waits on a session, locates its
 outcome, reads its JSON result and relays a user-given approval.
 
@@ -46,7 +45,7 @@ APPEAR_WAIT = 15    # printed id -> listed with its sessionId
 STALE_MINUTES = 120  # = hooks/stop-guard.sh STALE_MINUTES: an older marker is abandoned
 REMEDIATION_BOUND = 2
 VERDICTS = {"accepted", "remediate", "escalate", "declined"}
-KINDS = {"next-task", "followup", "new-info", "phase"}
+KINDS = {"next-task", "followup", "new-info", "phase"}     # next-task: only in states from before 5.0.0
 PHASES = ("build", "review", "record")
 ESCALATION_BOUND = 2    # build-session questions per ticket; then the owner decides
 
@@ -60,7 +59,7 @@ def claude_command():
     if fake:
         return [sys.executable, fake]
     found = shutil.which("claude")
-    require(found, "claude is not on PATH; run-epic launches each ticket with `claude --bg` "
+    require(found, "claude is not on PATH; `--all` launches each ticket with `claude --bg` "
             "(Claude Code 2.1.317 or later)")
     if found.lower().endswith((".cmd", ".bat")):
         return shim_target(found)
@@ -113,7 +112,7 @@ def agents():
     except ValueError:
         value = None
     require(isinstance(value, list), "`claude agents --json --all` did not print a JSON list "
-            "(exit " + str(done.returncode) + "); run-epic needs Claude Code 2.1.317 or later")
+            "(exit " + str(done.returncode) + "); `/notion-dev:work --all` needs Claude Code 2.1.317 or later")
     return [e for e in value if isinstance(e, dict)]
 
 
@@ -175,22 +174,20 @@ def model_args(model=None, effort=None):
     return (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 
 
-def launch_settings(kind, phase):
+def launch_settings():
     """`--settings` for every session the plugin launches or resumes.
 
     `env.NOTION_DEV_LAUNCHED` marks the session as plugin-launched, so the new-info
-    guard refuses a card nobody could answer there (`probe-background-sessions.sh env`). A --bg session may not
-    edit the primary checkout, so the sessions that record there, a record phase, a new-info
-    session and a follow-up (a whole ticket run), also get that guard off
-    (`probe-background-sessions.sh iso`)."""
-    settings = {"env": {"NOTION_DEV_LAUNCHED": "1"}}
-    if phase == "record" or kind in ("new-info", "followup"):
-        settings["worktree"] = {"bgIsolation": "none"}
-    return ["--settings", json.dumps(settings)]
+    guard refuses a card nobody could answer there (`probe-background-sessions.sh env`). Claude Code lets
+    no --bg session write in the primary checkout, where every run keeps its files (a build's `context.md`)
+    and recording commits, so that guard is off (`probe-background-sessions.sh iso`). The ticket's code still
+    belongs in its worktree, by instruction; what a session left in the primary stops the next one's
+    `workflow.preflight`, which names the files, and fails `workspace`."""
+    return ["--settings", json.dumps({"env": {"NOTION_DEV_LAUNCHED": "1"}, "worktree": {"bgIsolation": "none"}})]
 
 
-def launch(cwd, prompt, model=None, effort=None, phase=None, kind=None):
-    done = claude("--bg", *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+def launch(cwd, prompt, model=None, effort=None):
+    done = claude("--bg", *launch_settings(), *model_args(model, effort), prompt, cwd=cwd)
     short = printed_id(done.stdout + "\n" + done.stderr)
     require(short, "`claude --bg` printed no session id (exit " + str(done.returncode) + "): " +
             ANSI.sub("", (done.stderr or done.stdout).strip())[-300:])
@@ -229,7 +226,7 @@ def remove(short_id):
         time.sleep(0.5)
 
 
-def resume(cwd, session, prompt, model=None, effort=None, phase=None, kind=None):
+def resume(cwd, session, prompt, model=None, effort=None):
     """Continue a session under its own id: stop -> exit -> rm -> `--bg --resume` (facts 10, 13).
 
     Any other id is a forked copy holding the whole run's context: it is stopped and removed
@@ -241,7 +238,7 @@ def resume(cwd, session, prompt, model=None, effort=None, phase=None, kind=None)
     if short_entry(short):
         stop(short)
         remove(short)
-    done = claude("--bg", "--resume", session, *launch_settings(kind, phase), *model_args(model, effort), prompt, cwd=cwd)
+    done = claude("--bg", "--resume", session, *launch_settings(), *model_args(model, effort), prompt, cwd=cwd)
     got = printed_id(done.stdout + "\n" + done.stderr)
     require(got, "`claude --bg --resume` printed no session id (exit " + str(done.returncode) + ")")
     if got != short:
@@ -338,6 +335,22 @@ def pending_facts(state):
             if f.get("verdict") == "accepted" and not f.get("launched")]
 
 
+def settle_cleared(state):
+    """A ticket run that the owner cleared is over: its session is not waited on and holds no place."""
+    from card import read_object
+    for launch in state["launches"]:
+        if launch.get("verdict") is not None:
+            continue
+        if launch.get("ticket"):
+            marker = read_object(paths(state["root"], state["epic"])[0].parent / (launch["ticket"] + ".json"))
+        else:                                # `wait` had not named its ticket yet
+            marker = run_marker(state["root"], launch["session"])
+        since = launch.get("since") or launch["launched"]       # a session resumed after the clear runs again
+        if marker and marker.get("state") == "dismissed" and epoch(marker.get("dismissed_at")) > epoch(since):
+            launch["verdict"] = "declined"
+            launch["notes"].append({"verdict": "declined", "note": "the owner cleared its run", "at": stamp()})
+
+
 def start(project, epic, session, non_interactive):
     """Begin or resume this epic's coordinator run; one live coordinator per epic per machine.
 
@@ -381,6 +394,9 @@ def start(project, epic, session, non_interactive):
             state = read_json(state_path)
             if adopted:
                 state.setdefault("adopted", []).append({"from": adopted, "by": session, "at": stamp()})
+            settle_cleared(state)
+            for launch in state["launches"]:       # nobody told this coordinator of a block: `wait` says it again
+                launch.pop("blocked_reported", None)
             state.update(status="running", cause=None, non_interactive=non_interactive, session=session)
         else:
             invocation = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + os.urandom(4).hex()
@@ -448,7 +464,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
 
     A `phase` launch is one phase of one ticket (spec §5.5) and names its role, which picks
     the session's model and effort (roles.py, over the project's `models.<role>`). Only the
-    build may start without a ticket key: next-task selects it, and `wait` records the key
+    build may start without a ticket key: `/notion-dev:work <epic>` selects it, and `wait` records the key
     from the run marker.
     """
     require(kind in KINDS, "launch kind must be one of " + ", ".join(sorted(KINDS)))
@@ -471,7 +487,7 @@ def record_launch(state_path, kind, prompt, ticket, parent, fact=None, phase=Non
         require(parent, "a follow-up launch names the session it came from")
         spend(state, bound_key(state, find_launch(state, parent)))
     now = stamp()                       # before the spawn, as the resume paths do: a fast session
-    launched = launch(state["root"], prompt, model, effort, phase, kind)   # may save its result before launch() returns
+    launched = launch(state["root"], prompt, model, effort)   # may save its result before launch() returns
     record = {"id": launched["id"], "session": launched["session"], "kind": kind, "prompt": prompt,
               "ticket": ticket, "parent": parent, "launched": now, "since": now, "verdict": None, "notes": [],
               "relays": [], "remediations": [], "retired": False}
@@ -515,7 +531,7 @@ def remediate(state_path, session, prompt, relay=False):
     require(tier is not None, "no higher tier: escalate to the owner (" + session + " already runs " +
             str(target.get("model")) + "/" + str(target.get("effort")) + "); --relay keeps it for a non-failure")
     model, effort = tier
-    resume(state["root"], session, prompt, model, effort, target.get("phase"), target.get("kind"))
+    resume(state["root"], session, prompt, model, effort)
 
     def change(current):
         launch = find_launch(current, session)
@@ -635,13 +651,17 @@ def run_marker(root, session):
 def agent_state(found, launched):
     """One word for the entry: busy | idle | blocked | failed | stopped | exited | missing | starting.
 
-    `status` is the settle signal; `state` alone never is (fact 12).
+    `status` is the settle signal; `state` alone never is (fact 12). Measured: a permission prompt or dialog is
+    `waiting` and `blocked`, with `waitingFor`; a session that has ended its turn with a question to the user is
+    `idle` and `blocked`.
     """
     if found is None:
         return "missing"
-    if found.get("state") in {"blocked", "failed", "stopped"}:
+    if found.get("state") in {"failed", "stopped"}:
         return found["state"]
-    if found.get("status") == "waiting":     # a permission prompt or dialog (measured: waitingFor says which)
+    if found.get("status") == "waiting":
+        return "blocked"
+    if found.get("state") == "blocked" and found.get("status") != "idle":
         return "blocked"
     if found.get("status") in {"busy", "idle"}:
         return found["status"]
@@ -679,7 +699,9 @@ def wait(state_path, sessions, seconds=540, interval=15):
     answer is one short line, `{"outcome": "working", "session": id}` (`"sessions"` for several),
     and the coordinator calls again. Given several sessions (`--parallel`) it returns the first
     to settle, named by `session`; a session reported `blocked` is not reported again until its
-    block changes, its state changes or it is resumed, so it never starves the others. One bounded slice per call, so the coordinator stays in the
+    block changes, its state changes or it is resumed, so it never starves the others. When nothing but
+    reported blocks is left at the end of a slice, the first is told once more with `again`: waiting on would
+    have no end. A session with its result is `done` whatever the list says of it. One bounded slice per call, so the coordinator stays in the
     foreground and never ends its turn while a ticket works (anti-goal). A settled session counts
     as `done` only with a result file written since its latest launch or resume, and a run
     marker that is not still `running` (§A4, Review Focus 4). The startup grace also counts from
@@ -693,12 +715,20 @@ def wait(state_path, sessions, seconds=540, interval=15):
     since = {session: launch.get("since") or launch["launched"] for session, launch in launches.items()}
     deadline = time.monotonic() + seconds
     session, unblocked, signature = None, set(), {}
+
+    def ended(name):
+        """(whether its result is of this launch, whether its run is over too)."""
+        saved, marker = result_path(state["root"], name), run_marker(state["root"], name)
+        fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[name]) - 1
+        return fresh, fresh and (marker is None or marker.get("state") != "running")
     while True:
         heartbeat(state, caller)
-        listed = agents()
+        listed, stuck = agents(), []
         for name in sessions:
             found = next((e for e in listed if e.get("sessionId") == name), None)
             word = agent_state(found, since[name])
+            if word == "blocked" and ended(name)[1]:
+                word = "idle"
             if word != "blocked" and launches[name].get("blocked_reported"):
                 unblocked.add(name)
             if word in {"busy", "starting"}:
@@ -706,6 +736,7 @@ def wait(state_path, sessions, seconds=540, interval=15):
             if word == "blocked":
                 signature[name] = blocked_signature(found)
                 if reported_block(launches[name], since[name]) == signature[name] and name not in unblocked:
+                    stuck.append(name)
                     continue                    # already reported, unchanged: never ahead of the others again
             session = name
             break
@@ -713,6 +744,9 @@ def wait(state_path, sessions, seconds=540, interval=15):
         if session or left <= 0:
             break
         time.sleep(min(interval, left))
+    again = session is None and len(stuck) == len(sessions)
+    if again:
+        session, word = stuck[0], "blocked"
     if session and word == "blocked" or unblocked:
         def note(current):
             for name in unblocked:
@@ -726,8 +760,7 @@ def wait(state_path, sessions, seconds=540, interval=15):
     launch = launches[session]
     saved = result_path(state["root"], session)
     marker = run_marker(state["root"], session)
-    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[session]) - 1
-    finished = fresh and (marker is None or marker.get("state") != "running")
+    fresh, finished = ended(session)
     if word == "blocked":
         outcome = "blocked"
     elif finished:
@@ -750,7 +783,8 @@ def wait(state_path, sessions, seconds=540, interval=15):
         update(state_path, change, caller)
     return {"session": session, "settled": True, "agent_state": word, "outcome": outcome,
             "result": str(saved) if fresh else None, "run_marker": marker,
-            "recording": recording(marker)}
+            "recording": recording(marker),
+            **({"again": again, "attach": "claude attach " + launch["id"]} if outcome == "blocked" else {})}
 
 
 def blocked_signature(found):
@@ -765,18 +799,75 @@ def reported_block(launch, since):
     return reported.get("signature") if reported.get("since") == since else None
 
 
-def compatible(project, source):
-    """`--parallel`: `parallel.batches` over the gathered tickets, with the project's hotFiles and
-    maxConcurrent. `source` is a JSON file, or `-` for stdin."""
+def epic_goal(root, config, found):
+    """`knowledge.py epic-goal` of an epic just read, with its brief as it is on origin."""
+    import card
+    import knowledge
+    import ticket_model
+    branches, rules, bundle = (card.dictionary(config.get(name)) for name in ("git", "convergence", "knowledge"))
+    branch, folder = branches.get("prTargetBranch") or branches.get("baseBranch"), (bundle.get("dir") or "knowledge") + "/epic/"
+    require(branch, "the settings name no `git.baseBranch`: run /notion-dev:setup")
+
+    def git(*args):
+        ok, out, error = card.git(list(args), root)
+        require(ok, "the epic's brief on origin/%s could not be read: %s" % (branch, error))
+        return out
+    git("fetch", "origin", branch)
+    ref, prefix = "origin/" + branch, folder + found["epic"]["key"] + "-"
+    brief = next((name for name in git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref, "--", folder).splitlines()
+                  if name.startswith(prefix) and name.endswith(".md")), None)
+    given = {"window": rules.get("rateWindow"), "threshold": rules.get("rateThreshold"), "budget": rules.get("briefBudget"),
+             "retrieve_budget": bundle.get("retrieveBudget"), "retrieve_share": rules.get("briefRetrieveShare")}
+    return knowledge.epic_goal(git("show", ref + ":" + brief) if brief else "", ticket_model.goal_lines(found["body"]), found, found["log"],
+                               **{name: value for name, value in given.items() if value is not None})
+
+
+def compatible(project, epic):
+    """`--parallel`: the epic's tickets that may be started, as `parallel.batches` with the project's
+    hotFiles and maxConcurrent, why the others may not,
+    and why none may when the epic itself is in the way. A ticket that was begun here goes first; one that needs
+    the owner is in `needs_owner`, and then there are no batches. Nothing runs beside a ticket that a live session
+    or another machine works on, unless both name their files and share none. An epic whose goal is met, or that
+    has to be planned again first, begins nothing new: `goal` holds the recommendation of `epic-goal`."""
+    import ticket_model
+    from route import begun_in
+    from ticket_store import Refused, Store
     from workflow import primary
-    raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
-    try:
-        tickets = json.loads(raw.lstrip("\ufeff"))
-    except ValueError:
-        raise Invalid("compatible reads a JSON list of {key, blocked_by, surface}")
-    settings = parallel.settings(lanes.load_config(primary(project)))
-    return {"batches": parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
-            "max_concurrent": settings["max_concurrent"]}
+    root, epic = primary(project), epic.strip().upper()
+    config = lanes.load_config(root)
+    settings, store = parallel.settings(config), Store(project)
+    found = store.epic(epic)
+    board, closed = store.board, ticket_model.closed_to_work(store.board, epic)
+    goal = {} if closed else epic_goal(root, config, found)
+    ended = {"close": "the goal of %s is met: `tickets close-epic %s --open-tickets keep|drop` closes it" % (epic, epic),
+             "rescope": "%s has to be planned again before its next ticket (references/scope.md, Selection)" % epic}.get(goal.get("recommendation"), "")
+    files = {row["key"]: {"surface": ticket_model.surface(store.by_number[row["number"]]["body"])}
+             for row in ticket_model.in_order(board, epic)}        # read now: `begun_in` reads single tickets again
+    begun, passed, elsewhere, asked = [], {}, [], []
+    for row, answer in [] if closed else begun_in(store, epic, "build", True):
+        if answer["work"] == "elsewhere":
+            elsewhere.append(row)
+            passed[row["key"]] = answer["why"]
+        elif answer["action"] in ("skip", "refuse"):
+            asked.append({"key": row["key"], "why": answer["why"], "on_yes": answer.get("on_yes", [])})
+        else:
+            begun.append(row["key"])
+    for row in ticket_model.together(board, epic, begun, passed)[0]:
+        beside = next((other["key"] for other in elsewhere
+                       if not parallel.compatible(files[row["key"]], files[other["key"]], settings["hot_files"])), "")
+        if beside:
+            passed[row["key"]] = "%s is being worked on, and the two may touch the same files (see their `## Surface`)" % beside
+    asking = {row["key"] for row in asked}
+    found, skipped = ticket_model.together(board, epic, [key for key in begun if key not in passed], passed)
+    if ended:       # what was begun is still finished
+        found = [row for row in found if row["key"] in begun]
+    tickets = [{"key": row["key"], "waits_for": [] if row["key"] in begun else [b["key"] for b in row["waits_for"] if b["open"]],
+                **files[row["key"]]} for row in found]
+    return {"batches": [] if asked else parallel.batches(tickets, settings["hot_files"], settings["max_concurrent"]),
+            "max_concurrent": settings["max_concurrent"], "skipped": [row for row in skipped if row["key"] not in asking],
+            "needs_owner": asked, "reason": closed or ended,
+            "goal": {"recommendation": goal["recommendation"], "rehome": [row["key"] for row in goal["rehome"]],
+                     "notes": goal["errors"] + goal["rescope_pending"] + goal["release"]["warnings"]} if goal else None}
 
 
 def workspace(project, ticket):
@@ -810,7 +901,7 @@ def workspace(project, ticket):
 
 # ---------------------------------------------------------------- phase chain
 
-PHASE_PROMPT = "/notion-dev:finalize {pr} --non-interactive --phase {phase}"
+PHASE_PROMPT = "/notion-dev:work {key} --non-interactive --phase {phase}"
 BUILD_QUESTION = ("A review of this ticket's PR disputes a choice this build made. Answer only this, as the "
                   "Escalation section of notion-dev's references/review-phase.md says: {questions}")
 REVIEW_ANSWER = ("The build session answers your question, as the Escalation section of notion-dev's "
@@ -862,10 +953,13 @@ def next_phase(state, result, config=None):
         return reply("resume", reason="outcome " + str(outcome) + ": continue this phase, never the next")
     if pr is None:
         return reply("resume", reason="phase-done without a PR number")
-    record = lambda: reply("launch", "record", PHASE_PROMPT.format(pr=pr, phase="record"), "record")
+    if not result.get("ticket"):
+        return reply("resume", reason="phase-done without a ticket key")
+    then = lambda phase, role: reply("launch", phase, PHASE_PROMPT.format(key=result["ticket"], phase=phase), role)
+    record = lambda: then("record", "record")
     if phase == "build":
         if lane != "internal" and split_review(config):
-            return reply("launch", "review", PHASE_PROMPT.format(pr=pr, phase="review"), "review-product")
+            return then("review", "review-product")
         if merged:
             return record()
         return reply("resume", reason="this build reviews and merges in its own session (lane " + str(lane) +
@@ -912,7 +1006,8 @@ def phase_after(state_path, session):
         if view.get("ticket") and not found.get("ticket"):
             found["ticket"] = view["ticket"]
     update(state_path, change)
-    return dict(next_phase(state, view), session=session, ticket=view.get("ticket") or launch.get("ticket"),
+    view = dict(view, ticket=view.get("ticket") or launch.get("ticket"))
+    return dict(next_phase(state, view), session=session, ticket=view["ticket"],
                 pr=view.get("pr"), session_tier=base["session_tier"], remediation_tier=base["remediation_tier"])
 
 
@@ -1072,8 +1167,7 @@ def relay(state_path, session, phrase, transcript, coordinator_session, asked_at
             "composed approval")
     sent = phrase if question is None else answer["text"]
     since = stamp()
-    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"), launch.get("phase"),
-           launch.get("kind"))
+    resume(state["root"], session, sent, launch.get("model"), launch.get("effort"))
 
     def change(current):
         find_launch(current, session)["since"] = since
@@ -1112,8 +1206,7 @@ def main():
     p.add_argument("--seconds", type=int, default=540); p.add_argument("--interval", type=int, default=15)
     p = commands.add_parser("result-view"); p.add_argument("--project", default="."); p.add_argument("--session", required=True)
     p = commands.add_parser("compatible", help="--parallel: the tickets that may run together, in batches")
-    p.add_argument("--project", default="."); p.add_argument("--from", dest="source", required=True,
-                                                             help="a JSON file, or - for stdin: [{key, blocked_by, surface}]")
+    p.add_argument("--project", default="."); p.add_argument("--epic", required=True)
     p = commands.add_parser("workspace"); p.add_argument("--project", default="."); p.add_argument("--ticket", required=True)
     p = commands.add_parser("remediate"); p.add_argument("--state", required=True); p.add_argument("--session", required=True)
     p.add_argument("--relay", action="store_true", help="not a failure: keep the session's model tier")
@@ -1148,7 +1241,7 @@ def main():
         emit(result)
         return 1 if result["outcome"] == "working" else 0
     if args.command == "compatible":
-        return emit(compatible(args.project, args.source))
+        return emit(compatible(args.project, args.epic))
     if args.command == "result-view":
         return emit(result_view(args.project, args.session))
     if args.command == "workspace":

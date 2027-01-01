@@ -46,8 +46,8 @@ correction to text or wording this same epic introduced earlier — rework is ab
 re-ticketed. Rework prompted by a new product or spec decision is not (d): it is a new
 requirement, filed or scheduled on its own, never forced into an unrelated open PR. Every `file` judgment states `absorb_class: "none"` after checking these, plus
 `blocks_goal: yes|no` with a one-line `blocks_goal_reason`: `yes` only when the work is needed
-for an item of the epic's `Done when:` list. The filer proposes it; interactive runs confirm it
-with the user; a non-interactive run with no `Done when:` item to cite records `no`.
+for an item of the epic's `Done when:` list. Nobody is asked:
+with no `Done when:` item to cite it is `no`, and the ticket waits for the owner's decision.
 `runtime.py judge-findings` refuses a `file` that breaks these rules (pass `--config` for the
 configured threshold), so the rule is not a wording choice. Measure criterion 3 with
 `workflow.py changed-lines`, which excludes the project's `generatedPaths`. Optional `labels`

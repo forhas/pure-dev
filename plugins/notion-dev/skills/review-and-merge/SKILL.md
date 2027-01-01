@@ -54,7 +54,7 @@ and current reviewed HEAD counts. Capture trigger time/response IDs and reviewed
 
 Wait in the script, never by polling (Bash timeout 600000 ms; exit 1: nothing new, run again):
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" await-review --pr <pr>` (reads that snapshot).
-On `changed`, read all pages of review summaries, inline comments and issue comments. For
+`running`: Codex has started; wait on, within the recovery file's 15 minutes. On `changed`, read all pages of review summaries, inline comments and issue comments. For
 Copilot use the REST requested_reviewers endpoint, not `gh pr view reviewRequests`, to tell
 slow from absent. A trigger error has an unknown outcome: reread its effects before retrying;
 never blind-retry a mutating API call.
@@ -82,14 +82,12 @@ sweep before the final evidence boundary, including independent review of any re
 ## 3. One combined independent internal review
 
 Record runtime stage `internal-review` and update the owned marker.
-This replaces separate whole-branch-code and completeness agents. It is also
-the local fallback when the external seat is unavailable; do not run another overlapping local
-agent first. Its obligations include code quality, not only AC checking.
+This is also the local fallback when the external seat is unavailable; do not run another
+overlapping local agent first. Its obligations include code quality, not only AC checking.
 
-Before the first internal review, refresh the full ticket after this run's start/Implementation
-writes with `capture-ticket --page <notion-page-uuid> --config <primary-config>`. Reconcile
-the inventory; this puts
-our bookkeeping changes before the evidence freeze, not into a post-review delta.
+Before the first internal review, read the ticket again with
+`runtime.py --state "$RUNTIME_STATE" ticket --config <primary-config>` and reconcile the inventory.
+`passed: false` is the owner's decision: stop with its `reasons`.
 Never discard new human requirements while reconciling. Then freeze the authoritative ticket, inventory, committed diff against the actual PR base, live PR
 body and verification receipt/log references outside the worktree. Run readiness. Prepare
 role `completeness` through `workflow.py review-prepare`, using the exact command/archived-output
@@ -102,9 +100,8 @@ The review guide owns its code_review, full-source/inventory, test isolation, ed
 claims/caveats/triage charges. Cover every requirement, including prerequisites outside AC;
 preserve release-only obligations. A failed check is an honest nonpassing result, not malformed output.
 
-Freeze author-written ticket narrative until recording. Continue live status/ownership
-checks and property updates, but keep review-history/Implementation corrections in the canonical
-local decision record until the post-merge write. Never ignore human changes in those sections.
+Do not change the ticket's text until recording; keep review history and corrections in the canonical
+local decision record until the post-merge write. Never ignore human changes to the ticket.
 
 The reviewer may run targeted tests when a concrete doubt warrants them, but starts from existing
 applicable logs. Source references are retrieval entry points, not files to read in full.
@@ -126,7 +123,7 @@ Broader uncertainty requires full review within two-full/two-delta budgets. Exha
 `references/review-accounting.md` permits one explicitly authorized correction review, never a reset.
 
 Before delta complete review-accounting's correction-batch over code/docs/current PR body;
-pass `--corrections` to preparation. Keep Notion narrative in accepted recording facts.
+pass `--corrections` to preparation. Keep the ticket narrative in accepted recording facts.
 
 Resolve baseline citations BEFORE delta. Follow the review guide's compact publication:
 start with input diffs/source hunks/prior judgments, retrieve affected sections, check indirect
@@ -148,6 +145,9 @@ completion pass, plus caller `--pre-merge-check` and configured `git.preMergeChe
 suite. Any check that changes source/claims invalidates relevant evidence and returns
 through review.
 
+Then, also after a first full review, run `runtime.py --state "$RUNTIME_STATE" resolve-citations
+--worker <accepted-review-id> --citations <citations.json>` (`references/runtime.md`): `merge-gate` refuses without it.
+
 Read `references/merge-turn.md`, then merge inside the turn (Bash timeout 600000 ms):
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" merge-turn take --ticket <key>
@@ -156,19 +156,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.py" verify --project "$REPO_ROOT
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_gate.py" check --project "$WORKTREE" --pr <pr> --head <reviewed-head> --base <base> --state "$RUNTIME_STATE"
 ```
 In the turn:
-1. Re-fetch the authoritative ticket and refresh its source file through step 3's guarded
-   full-fetch receipt. Changed requirement-bearing content invalidates inventory/review even
-   when the criterion count is unchanged; never edit the ticket to pass the gate.
+1. Changed requirements invalidate inventory/review even when the criterion count is unchanged; step 3
+   looks at the ticket. Never edit it to pass the gate.
 2. `pr_gate.py` (`--state`: the run's frozen body) runs alone, never with the merge;
    `passed: false` blocks. `reasons`: base movement gets the reference's rechecks; pending
    checks wait per the reference, then rerun. Triage new review bodies/PR comments, late
    external ones too; every absorbed finding has a real fix.
-3. `runtime.py --state "$RUNTIME_STATE" refresh-ticket --worker <accepted-review-id>`, then a
-   NEW full notion-fetch of its exact page, then `capture-ticket --worker <accepted-review-id>
-   --request <token>` from this session's transcript (`--call-id <id>` when the host exposes it).
-   Status queries and old local copies do not qualify. Failed/changed/stale receipts block.
-   Re-inventory/review changed requirements; if only the 5-minute receipt expired, fetch again
-   without repeating unchanged review. For typed packets run `workflow.py review-check` per
+3. `runtime.py --state "$RUNTIME_STATE" refresh --worker <accepted-review-id>` looks at the ticket on GitHub
+   again. `passed: false` blocks: do what its `instruction` says. Re-inventory/review changed
+   requirements; if only its 5 minutes ran out, run it again without repeating unchanged review. For
+   typed packets run `workflow.py review-check` per
    boundaries first; changed PR facts need review. Then `runtime.py --state "$RUNTIME_STATE" merge-gate --worker <accepted-review-id> --worktree "$WORKTREE"`
    must pass.
 4. Respect explicit user merge approval conditions. Confirm (not `held`: stop), merge, release:
@@ -182,9 +179,9 @@ In the turn:
 Confirm MERGED and actual merge SHA/base. Delete only the remote PR branch where authorized;
 local worktree/branch cleanup belongs to the shared record routine. Do not delete unmerged work.
 Persist the structured review, evidence paths and human report under the invocation and
-`$REPO_ROOT/.claude/notion-dev/review-report-<key>.md`; ensure THIS write succeeded, not merely
-that an older file exists. Return PR/merge facts and triage lists to the caller. No post-merge
-re-review loop.
+`$REPO_ROOT/.claude/notion-dev/review-report-<key>.md`; ensure THIS write succeeded, not
+that an older file exists, else log `unexpected:review-report-not-persisted`. Return PR/merge facts
+and triage lists to the caller. No post-merge re-review loop.
 
 ## Safety
 

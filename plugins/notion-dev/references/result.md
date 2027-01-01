@@ -6,7 +6,7 @@ Every run that a coordinator may read ends by writing one JSON result with
 validates, writes atomically to the primary checkout's `.claude/notion-dev/results/<session>.json`
 (session from `NOTION_DEV_SESSION_ID`, or `--session`), and refuses an invalid object with the
 problem list: fix the object and write again. Never hand-write the file, and never save a
-markdown report: `/notion-dev:run-epic` reads this file with `coordinator.py result-view` and nothing else.
+markdown report: `/notion-dev:work <epic> --all` reads this file with `coordinator.py result-view` and nothing else.
 
 Schema 1: every key below is required and no other key is allowed.
 
@@ -14,7 +14,7 @@ Schema 1: every key below is required and no other key is allowed.
 |---|---|
 | `schema` | `1` |
 | `session` | the host session id (`NOTION_DEV_SESSION_ID`) |
-| `command` | `ticket`, `finalize`, `next-task`, `new-info` or `run-epic` |
+| `command` | `work` or `new-info` |
 | `phase` | `build`, `review`, `record`, `all` or `none` |
 | `lane` | `product`, `internal`, `exploration`, `runbook` or `null` |
 | `ticket` | the ticket key, or `null` |
@@ -45,6 +45,4 @@ Every `tracked:` item of the closeout is a `followups` entry (`key` is its ticke
 it has none), so `followups` is never shorter than `closeout.tracked`.
 
 `new-info` writes `resolved` when every epic of every fact was updated or skipped with a reason and no bundle-only save failed,
-else `stopped`. `next-task` copies every field of the ticket run's result except `command`
-(`pr`, `merge_sha`, `followups`, `questions`, `approvals_needed` included) and writes
-`none-selected` or `epic-complete` when it picked nothing.
+else `stopped`. A `work` run that picked nothing writes `none-selected` or `epic-complete` with `phase: none`.

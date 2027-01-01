@@ -21,6 +21,15 @@ def facts(**changes):
     return out
 
 
+def finished(epic):
+    """The facts, with everything in this epic done."""
+    out = facts()
+    next(e for e in out["epics"] if e["key"] == epic)["next"] = ["Goal: It works.", "1 of 1 tickets are done."]
+    for t in out["tickets"]:
+        t["resolved"] = t["resolved"] or t["epic"] == epic
+    return out
+
+
 def matter(ident="m1", members=("a", "b", "c", "n"), **extra):
     return dict({"id": ident, "title": "Plan", "key": "SHOP-40", "state": "It waits.", "move": "you", "person": "",
                  "next": {"text": "", "kind": "none", "target": ""}, "members": ["rec:" + m for m in members],
@@ -29,7 +38,7 @@ def matter(ident="m1", members=("a", "b", "c", "n"), **extra):
 
 def reply(*matters, verdicts=None, fixes=(), **extra):
     return dict({"overview": "Fine.", "matters": list(matters) or [matter()], "verdicts": verdicts or {},
-                 "fixes": list(fixes), "parked": {}}, **extra)
+                 "fixes": list(fixes)}, **extra)
 
 
 def verdict(kind, target="", evidence=("src:0:s1",)):
@@ -83,7 +92,7 @@ class CheckTest(unittest.TestCase):
 
     def test_a_draft_alone_proves_nothing_done(self):
         done = lambda *ids: self.check(reply(verdicts={"rec:b": verdict("close", evidence=ids)},
-                                             fixes=[fix("set_ticket_status", evidence=ids, key="SHOP-20", status="done")]))
+                                             fixes=[fix("set_ticket_status", evidence=ids, key="SHOP-20", status="merged")]))
         out = done("src:0:d1")
         self.assertEqual((out["verdicts"]["b"]["verdict"], out["fixes"], out["dropped"]), ("keep", [], 2))
         merge = self.check(reply(verdicts={"rec:a": verdict("merge", "b", evidence=("src:0:d1",))}))
@@ -128,19 +137,51 @@ class CheckTest(unittest.TestCase):
 
     def test_fix_must_be_possible(self):
         resolved = next(t["key"] for t in BASIC["tickets"] if t["resolved"])
-        good = [fix("set_ticket_status", key="SHOP-20", status="implemented"), fix("clear_run", key="SHOP-31"),
+        good = [fix("set_ticket_status", key="SHOP-20", status="merged"), fix("clear_run", key="SHOP-31"),
                 fix("close_epic", key="SHOP-12"), fix("add_fact", fact="It ran.", source="src:0:s1")]
-        self.assertEqual(len(self.check(reply(fixes=good))["fixes"]), 4)
+        self.assertEqual(len(self.check(reply(fixes=good), finished("SHOP-12"))["fixes"]), 4)
         closed = facts()
         closed["epics"][0]["open"] = False
-        bad = [fix("set_ticket_status", key="SHOP-999", status="done"), fix("set_ticket_status", key=resolved, status="done"),
-               fix("set_ticket_status", key="SHOP-20", status="Backlog"), fix("close_epic", key="SHOP-999"),
+        bad = [fix("set_ticket_status", key="SHOP-999", status="merged"), fix("set_ticket_status", key=resolved, status="merged"),
+               fix("set_ticket_status", key="SHOP-20", status="implemented"), fix("close_epic", key="SHOP-999"),
                fix("close_epic", key=closed["epics"][0]["key"]), fix("clear_run", key="SHOP-51"),
                fix("add_fact", fact="", source="src:0:s1"), fix("add_fact", fact="It was sent.", source="src:0:d1"),
                fix("clear_run", evidence=(), key="SHOP-31"), fix("clear_run", key="SHOP-31", extra="x"),
-               fix("set_ticket_status", key=["SHOP-20"], status="done")]
+               fix("set_ticket_status", key=["SHOP-20"], status="merged")]
         out = self.check(reply(fixes=bad), closed)
         self.assertEqual((out["fixes"], out["dropped"]), ([], len(bad)))
+
+    def test_only_a_finished_epic_is_proposed_to_close(self):
+        kept = lambda found: len(self.check(reply(fixes=[fix("close_epic", key="SHOP-40")]), found)["fixes"])
+        self.assertEqual((kept(finished("SHOP-40")), kept(facts())), (1, 0))        # its tickets are open
+        for line in ("Done when, still open: external: Dana signs", "Done when has lines that cannot be read: - soon", "Done when has no items"):
+            found = finished("SHOP-40")
+            next(e for e in found["epics"] if e["key"] == "SHOP-40")["next"].append(line)
+            self.assertEqual(kept(found), 0, line)
+
+    def test_the_goal_state_decides_when_the_facts_have_it(self):
+        def close(state, *lines, open_ticket=False):
+            found = finished("SHOP-40")
+            epic = next(e for e in found["epics"] if e["key"] == "SHOP-40")
+            epic.update(goal_state=state, next=epic["next"] + list(lines))
+            next(t for t in found["tickets"] if t["epic"] == "SHOP-40")["resolved"] = not open_ticket
+            return [f["reason"] for f in self.check(reply(fixes=[fix("close_epic", key="SHOP-40")]), found)["fixes"]]
+        self.assertEqual([len(close(s)) for s in ("met", "undefined", "open", "invalid")], [1, 1, 0, 0])
+        self.assertEqual((close("met", open_ticket=True), close("undefined", open_ticket=True)), ([], []))
+        [reason] = close("met", "Done when, still open: external: Dana signs, external: the shop is live")
+        self.assertTrue(reason.endswith("Still open outside: Dana signs, the shop is live."), reason)
+
+    def test_a_ticket_without_a_number_can_only_be_dropped(self):
+        found = facts()
+        found["tickets"].append(dict(found["tickets"][1], id="ticket:#31", key="#31"))
+        kept = lambda status: len(self.check(reply(fixes=[fix("set_ticket_status", key="#31", status=status)]), found)["fixes"])
+        self.assertEqual((kept("dropped"), kept("merged")), (1, 0))
+
+    def test_a_provider_that_changes_no_tickets_itself_gets_no_ticket_status(self):
+        found = facts()
+        del found["apply"]["direct"]
+        out = self.check(reply(fixes=[fix("set_ticket_status", key="SHOP-20", status="merged"), fix("clear_run", key="SHOP-31")]), found)
+        self.assertEqual([f["kind"] for f in out["fixes"]], ["clear_run"])
 
     def test_a_merged_pr_with_an_open_ticket_is_finished_not_cleared(self):
         found = facts()
@@ -151,7 +192,7 @@ class CheckTest(unittest.TestCase):
                          ([], "finish_run", "run:SHOP-31"))
 
     def test_a_ticket_with_an_unfinished_run_is_finished_not_set(self):
-        out = self.check(reply(fixes=[fix("set_ticket_status", key="SHOP-51", status="done")]))
+        out = self.check(reply(fixes=[fix("set_ticket_status", key="SHOP-51", status="merged")]))
         self.assertEqual((out["fixes"], out["matters"][0]["next"]["target"]), ([], "run:SHOP-51"))
 
     def test_a_fix_finds_its_new_matter(self):
@@ -163,15 +204,15 @@ class CheckTest(unittest.TestCase):
     def test_kind_not_offered_by_provider_dropped(self):
         found = facts()
         found["apply"]["kinds"] = ["clear_run"]
-        out = self.check(reply(fixes=[fix("set_ticket_status", key="SHOP-20", status="done"), fix("clear_run", key="SHOP-31")]), found)
+        out = self.check(reply(fixes=[fix("set_ticket_status", key="SHOP-20", status="merged"), fix("clear_run", key="SHOP-31")]), found)
         self.assertEqual([f["kind"] for f in out["fixes"]], ["clear_run"])
         found["apply"] = {}
         self.assertEqual(self.check(reply(fixes=[fix("clear_run", key="SHOP-31")]), found)["fixes"], [])
 
     def test_a_fix_has_a_stable_id_and_is_listed_once(self):
-        one = fix("set_ticket_status", key="SHOP-20", status="done")
+        one = fix("set_ticket_status", key="SHOP-20", status="merged")
         out = self.check(reply(fixes=[one, dict(one, reason="Other words.", matter="ghost")]))
-        self.assertEqual([f["id"] for f in out["fixes"]], [judge.fix_id("set_ticket_status", {"status": "done", "key": "SHOP-20"})])
+        self.assertEqual([f["id"] for f in out["fixes"]], [judge.fix_id("set_ticket_status", {"status": "merged", "key": "SHOP-20"})])
         self.assertRegex(out["fixes"][0]["id"], r"^[0-9a-f]{12}$")
 
     def test_pinned_matter_is_restored(self):
@@ -197,10 +238,9 @@ class CheckTest(unittest.TestCase):
             out = self.check(reply(matter(), matter("m2", (), evidence=[cited])))
             self.assertEqual(len(out["matters"]), 2 if kept else 1, cited)
 
-    def test_parked_and_keys_must_exist(self):
-        out = self.check(reply(matter(key="NOPE-1", move="nonsense"), parked={"SHOP-20": "until March", "NOPE-1": "x"}))
-        self.assertEqual((out["parked"], out["matters"][0]["key"], out["matters"][0]["move"]),
-                         ({"SHOP-20": "until March"}, "", "you"))
+    def test_keys_must_exist(self):
+        [m] = self.check(reply(matter(key="NOPE-1", move="nonsense")))["matters"]
+        self.assertEqual((m["key"], m["move"]), ("", "you"))
 
 
 class AskTest(unittest.TestCase):

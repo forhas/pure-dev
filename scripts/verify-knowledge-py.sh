@@ -14,7 +14,7 @@ bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
 PY=plugins/notion-dev/scripts/knowledge.py
 # The interpreter to run knowledge.py (and this harness's own inline scripts) with.
-# python3, python, or "py -3" — the same value /notion-dev:init records as knowledge.python.
+# python3, python, or "py -3" — the same value /notion-dev:setup records as knowledge.python.
 # Unquoted everywhere it is invoked below: "py -3" is two words and must word-split.
 PYBIN=${KNOWLEDGE_PY:-python3}
 ROOT=plugins/notion-dev
@@ -298,126 +298,15 @@ diff -r -x .git "$FX/migrate-fail" "$MF" && echo "ok: reverted apply left no byt
   || { echo "FAIL: reverted apply left stray files or directories behind"; fails=$((fails+1)); }
 rm -rf "$MF"
 
-echo "== next: renders ## Next, the header and the stop bullet deterministically =="
-NX=$FX/next
-TODAY=2026-09-15
-nx() { # name, expected-exit, brief, state, [reason args...]
-  local name=$1 want=$2 brief=$3 state=$4; shift 4
-  $PYBIN "$PY" next --brief "$brief" --state "$state" --today "$TODAY" "$@" \
-    > "$OUT/next-$name.md" 2> "$OUT/next-$name.err"; local got=$?
-  if [ "$got" -ne "$want" ]; then
-    echo "FAIL: next-$name exited $got, wanted $want"; cat "$OUT/next-$name.err"; fails=$((fails+1))
-  else echo "ok: next-$name exit $got"; fi
-}
-nx basic    0 "$NX/brief.md"          "$NX/state-basic.json"
-assert_identical "next: a true brief re-renders byte-identical" "$OUT/next-basic.md" "$NX/brief.md"
-assert_has "next: a true brief reports DRIFT: 0" "$OUT/next-basic.err" 'DRIFT: 0'
-nx start    1 "$NX/brief.md"          "$NX/state-start.json"    --reason start STO-71
-assert_identical "next: start moves the key to In progress with today's since and keeps the other since" \
-  "$OUT/next-start.md" "$NX/expected-start.md"
-nx stop     1 "$NX/brief.md"          "$NX/state-stop.json"     --reason stop STO-72
-assert_identical "next: stop adds the thread bullet and moves the key to Blocked" \
-  "$OUT/next-stop.md" "$NX/expected-stop.md"
-nx restart  1 "$NX/expected-stop.md"  "$NX/state-basic.json"    --reason start STO-72
-assert_identical "next: start removes the stop bullet and restores In progress" \
-  "$OUT/next-restart.md" "$NX/expected-restart.md"
-nx create   1 "$NX/brief.md"          "$NX/state-create.json"   --reason create STO-74
-assert_identical "next: create appends the new child as ready" "$OUT/next-create.md" "$NX/expected-create.md"
-assert_has "next: create reports the missing key as drift" "$OUT/next-create.err" 'drift: STO-74 missing from ## Next'
-nx drift    1 "$NX/brief-drift.md"    "$NX/state-basic.json"
-assert_identical "next: drift repairs a resolved item, a missing child and the In progress line" \
-  "$OUT/next-drift.md" "$NX/expected-drift.md"
-assert_has "next: drift names the resolved item"   "$OUT/next-drift.err" 'drift: STO-70 listed, live status resolved'
-assert_has "next: drift names the missing child"   "$OUT/next-drift.err" 'drift: STO-73 missing from ## Next'
-assert_has "next: drift names the missing In progress line" "$OUT/next-drift.err" 'drift: In progress line missing'
-assert_has "next: drift counts four findings"      "$OUT/next-drift.err" 'DRIFT: 4'
-# A child the brief lists as blocked whose thread hold has since been cleared becomes
-# runnable. The region changes either way, but `read` consumes only stderr, so without a
-# finding here the caller is never told to repair and keeps excluding a runnable child.
-nx unblocked 1 "$NX/brief.md"         "$NX/state-unblocked.json"
-assert_has "next: a child whose thread hold was cleared is reported as drift" \
-  "$OUT/next-unblocked.err" 'drift: STO-22 listed as blocked, no longer held by a thread'
-assert_has "next: clearing a thread hold counts one finding" "$OUT/next-unblocked.err" 'DRIFT: 1'
-
-nx complete 1 "$NX/brief.md"          "$NX/state-complete.json"
-assert_identical "next: a resolved epic renders epic complete and Status: closed" \
-  "$OUT/next-complete.md" "$NX/expected-complete.md"
-nx rerender 0 "$OUT/next-start.md"    "$NX/state-start.json"
-assert_identical "next: re-rendering its own output is byte-identical" "$OUT/next-rerender.md" "$OUT/next-start.md"
-nx client   1 "$NX/brief.md"          "$NX/state-client-shaped.json"
-# partition invariant: every unresolved key appears in exactly one of the three lists
-if $PYBIN - "$NX/state-client-shaped.json" "$OUT/next-client.md" <<'PYEOF'
-import json, re, sys
-state = json.load(open(sys.argv[1])); text = open(sys.argv[2], encoding="utf-8").read()
-region = text.split("\n## Next\n", 1)[1].split("\n## ", 1)[0].splitlines()
-num = [m.group(1) for ln in region for m in [re.match(r"^\d+\. (?:\*\*)?\[([A-Z0-9-]+)\]", ln)] if m]
-ip = re.findall(r"\[([A-Z0-9-]+)\] [^,]*? — since \d{4}-\d{2}-\d{2}", next((l for l in region if l.startswith("In progress: ")), ""))
-bl = re.findall(r"[A-Z][A-Z0-9]+-\d+", next((l for l in region if l.startswith("Blocked: ")), ""))
-want = sorted(c["key"] for c in state["children"] if c["status_class"] != "resolved")
-got = sorted(num + ip + bl)
-sys.exit(0 if got == want else print("partition:", got, "wanted", want))
-PYEOF
-then ok "next: client-shaped partitions every unresolved child exactly once"; else bad "next: client-shaped partition is wrong"; fi
-nx title 1 "$NX/brief-title.md" "$NX/state-basic.json"
-assert_has "next: a stale title is drift"   "$OUT/next-title.err" 'drift: STO-73 title differs from live'
-assert_has "next: a stale title is one finding" "$OUT/next-title.err" 'DRIFT: 1'
-nx order-drift 1 "$NX/brief-order.md" "$NX/state-basic.json"
-assert_has "next: a swapped numbered order is drift" "$OUT/next-order-drift.err" 'drift: numbered order differs from derived'
-assert_has "next: a swapped order is one finding" "$OUT/next-order-drift.err" 'DRIFT: 1'
-nx ip-title 1 "$NX/brief-ip-title.md" "$NX/state-basic.json"
-assert_has "next: a stale In progress title is drift" "$OUT/next-ip-title.err" 'drift: STO-72 title differs from live'
-assert_has "next: a stale In progress title is one finding" "$OUT/next-ip-title.err" 'DRIFT: 1'
-assert_has "next: the since date survives a title repair" "$OUT/next-ip-title.md" 'In progress: [STO-72] Backfill v2 — since 2026-09-14'
-printf 'no next heading\n' > "$OUT/next-bad.md"
-nx malformed 2 "$OUT/next-bad.md" "$NX/state-basic.json"
-nx stop-bad 2 "$NX/brief.md" "$NX/state-stop-bad.json" --reason stop STO-72
-nx unknown-key 2 "$NX/brief.md" "$NX/state-basic.json" --reason start STO-999
-nx wrapped 1 "$NX/brief-wrapped.md" "$NX/state-basic.json"
-assert_has "next: a wrapped item keeps its preserved reason" "$OUT/next-wrapped.md" \
-  '1. **[STO-71] Cache metrics** — unblocked; STO-70 landed.'
-assert_has "next: joining a wrapped item is not drift" "$OUT/next-wrapped.err" 'DRIFT: 0'
-
-# A header Status that disagrees with the live epic is repaired, not merely reported: with
-# `## Next` already true nothing else changes, so the rewrite has to be driven by the header
-# mismatch itself, and the exit status has to say the brief differs.
-sed 's/ Status: open / Status: closed /' "$NX/brief.md" > "$OUT/brief-header-only.md"
-nx header-only 1 "$OUT/brief-header-only.md" "$NX/state-basic.json"
-assert_has "next: a header-only mismatch is reported as drift" "$OUT/next-header-only.err" \
-  'drift: header Status closed, live open'
-assert_has "next: a header-only mismatch rewrites the stale header" "$OUT/next-header-only.md" \
-  'Status: open · Updated: 2026-09-15 after refresh'
-
-# A title containing the renderer's own ` — ` delimiter must round-trip. The combined regex
-# ended the title at the first one, so the line grew on every derivation while reporting
-# DRIFT: 0 — invisible to read-only drift detection, and committed by every later writer.
-# Item 1 specifically: it is the only item whose reason is carried over from the previous
-# brief, so it is the one that compounds. A later item re-renders its reason from live state.
-sed 's/^1\. \*\*\[STO-71\] Cache metrics\*\*/1. **[STO-71] Cache — metrics**/' \
-  "$NX/brief.md" > "$OUT/brief-emdash.md"
-nx emdash 0 "$OUT/brief-emdash.md" "$NX/state-emdash.json"
-assert_identical "next: a title containing the reason delimiter re-renders byte-identical" \
-  "$OUT/next-emdash.md" "$OUT/brief-emdash.md"
-assert_has "next: a title containing the reason delimiter is not drift" "$OUT/next-emdash.err" 'DRIFT: 0'
-
-nx comma 0 "$NX/brief-comma.md" "$NX/state-comma.json"
-assert_has "next: a comma in an in-progress title keeps its since date" "$OUT/next-comma.md" \
-  'In progress: [STO-72] Backfill, v2 — since 2026-09-14'
-assert_has "next: a comma in a title is not drift" "$OUT/next-comma.err" 'DRIFT: 0'
-
-sed '/^## Open threads$/,/^## Decisions & constraints$/{/^## Decisions & constraints$/!d}' \
-  "$NX/brief.md" > "$OUT/brief-nothreads.md"
-nx start-nothreads 1 "$OUT/brief-nothreads.md" "$NX/state-start.json" --reason start STO-71
-
-printf '%s' "$(cat "$NX/brief.md")" > "$OUT/no-nl.md"
-nx no-nl 0 "$OUT/no-nl.md" "$NX/state-basic.json"
-assert_identical "next: a brief without a trailing newline stays byte-identical" \
-  "$OUT/next-no-nl.md" "$OUT/no-nl.md"
-
-nx order 1 "$NX/brief.md" "$NX/state-order.json"
-assert_has "next: ordering puts phase 1 before phase 2 (item 1)" "$OUT/next-order.md" '1. **[STO-80]'
-assert_has "next: a phase/step tie puts the lower id first (item 2)" "$OUT/next-order.md" '2. [STO-79]'
-assert_has "next: the higher id follows its tie partner" "$OUT/next-order.md" '3. [STO-81] '
-assert_has "next: ordering keeps phase 2 step 2 after step 1 (item 4)" "$OUT/next-order.md" '4. [STO-71]'
+echo "== the plan is on GitHub: epic-goal and brief-plan-out =="
+if PYTHONDONTWRITEBYTECODE=1 $PYBIN -m unittest discover -s scripts/tests -p 'test_epic_goal.py' >"$OUT/epic-goal-unittest.txt" 2>&1; then
+  ok "epic-goal and brief-plan-out: scripts/tests/test_epic_goal.py passes"
+else
+  bad "epic-goal and brief-plan-out: scripts/tests/test_epic_goal.py fails"; sed 's/^/    /' "$OUT/epic-goal-unittest.txt"
+fi
+$PYBIN "$PY" --help > "$OUT/help.txt" 2>&1
+assert_present "knowledge.py offers \`epic-goal\`, \`brief-plan-out\`" "$OUT/help.txt" 1 "$(total_lines "$OUT/help.txt")" '^  \{.*epic-goal,brief-plan-out'
+assert_absent "knowledge.py no longer offers \`next\` or \`retrieval-plan\`" "$OUT/help.txt" 1 "$(total_lines "$OUT/help.txt")" '[{,](next|retrieval-plan)[,}]'
 
 echo "== lock: mkdir lock on the primary checkout =="
 LK=$(mktemp -d)
@@ -459,7 +348,7 @@ lk release-71 0 release --run STO-71
 # The stale threshold itself, pinned from both sides. The year-2000 owner above is broken by
 # any threshold at all, so it says nothing about which one ships — and the value is
 # load-bearing in three places that all assume 60 minutes: the `record` section's `--wait 3600`
-# bound, `ticket.md`'s "bounded by the hour" note, and the two rationale comments in
+# bound, the "bounded by the hour" note of the ticket run, and the two rationale comments in
 # `scripts/verify-primary-lock.sh`. A `record` waiter passes `--wait 3600`, so a threshold below
 # that lets a waiter break a lock a live `record` section still holds — the exact regression
 # PR #47 raised the constant to prevent, and which reverting it would otherwise ship silently.
@@ -510,6 +399,7 @@ if $PYBIN - "$PY" "$RL" <<'PYRACE'
 import importlib.util, os, shutil, sys, types
 sys.dont_write_bytecode = True   # do not leave __pycache__/ beside the shipped script
 py, root = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.dirname(os.path.abspath(py)))   # its sibling modules, as when it runs
 spec = importlib.util.spec_from_file_location("kp", py)
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 d = os.path.join(root, "primary")
@@ -543,7 +433,7 @@ rm -rf "$LK"
 # A run launched from a linked worktree must take the PRIMARY checkout's lock. Resolving the
 # default from `git rev-parse --show-toplevel` gives the worktree, and two writers holding two
 # different lock directories while committing to one checkout is no mutual exclusion at all.
-# `/notion-dev:ticket`'s stop path is exactly this caller: it prefixes its git calls with
+# `/notion-dev:work`'s stop path is exactly this caller: it prefixes its git calls with
 # `-C $REPO_ROOT` because its own cwd is the worktree, and it passes no `--root`.
 WT=$(mktemp -d)
 WG="git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false"
@@ -567,7 +457,11 @@ CV=$(mktemp -d)
 G="git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false"
 $G init -q --bare "$CV/origin.git"
 $G clone -q "$CV/origin.git" "$CV/a" 2>/dev/null
-mkdir -p "$CV/a/knowledge/epic"; cp "$NX/brief.md" "$CV/a/knowledge/epic/STO-60-wallet-indexing.md"
+mkdir -p "$CV/a/knowledge/epic"
+printf '# [STO-60] Wallet Indexing\n\n## Open threads\n- **Waiting on logs** — blocks STO-22.\n\n## Decisions & constraints\n- One index per wallet.\n' \
+  > "$CV/a/knowledge/epic/STO-60-wallet-indexing.md"
+# One writer adds a thread, the other a decision: the bullet goes under its heading.
+note() { awk -v head="$2" -v line="$3" '{ print } $0 == head { print line }' "$1" > "$1.new" && mv "$1.new" "$1"; }
 # A tracked setup file: the preconditions permit it to be dirty, so the converge reset must
 # not discard it. It lives outside the operation's pathspec by construction.
 mkdir -p "$CV/a/.claude"; printf '{"git":{"baseBranch":"main"}}\n' > "$CV/a/.claude/notion-dev.config.json"
@@ -584,20 +478,18 @@ printf '{"git":{"baseBranch":"main"},"local":"edit"}\n' > "$CV/b/.claude/notion-
 # and an UNTRACKED exempt file: init's commit step is optional, so this is a supported state,
 # and `git stash push -- <path>` errors outright on a path git does not know.
 printf '{"mcpServers":{}}\n' > "$CV/b/.mcp.json"
-# A: create STO-74 and push
-$PYBIN "$PY" next --brief "$CV/a/$B" --state "$NX/state-converge-a.json" --today 2026-09-14 --reason create STO-74 > "$CV/a/out.md" 2>/dev/null
-cp "$CV/a/out.md" "$CV/a/$B"
-( cd "$CV/a" && $G commit -q --only -m "docs(epic): STO-60 create STO-74" -- "$B" && $G push -q origin main ) 2>/dev/null \
+# A: a new thread, pushed
+note "$CV/a/$B" '## Open threads' '- **Waiting on the audit** — blocks STO-74.'
+( cd "$CV/a" && $G commit -q --only -m "docs(epic): note STO-60 — the audit" -- "$B" && $G push -q origin main ) 2>/dev/null \
   && ok "write path: A's commit and push land" || bad "write path: A's commit or push failed"
 # an unrelated upstream commit, outside the brief's pathspec, that B has not seen
 printf 'upstream v2\n' > "$CV/a/unrelated.txt"
 ( cd "$CV/a" && $G commit -q --only -m "chore: unrelated" -- unrelated.txt && $G push -q origin main ) 2>/dev/null \
   && ok "write path: an unrelated upstream commit lands" || bad "write path: unrelated upstream commit failed"
 
-# B, stale clone: start STO-71, push rejected
-$PYBIN "$PY" next --brief "$CV/b/$B" --state "$NX/state-converge-b.json" --today 2026-09-15 --reason start STO-71 > "$CV/b/out.md" 2>/dev/null
-cp "$CV/b/out.md" "$CV/b/$B"
-( cd "$CV/b" && $G commit -q --only -m "docs(epic): STO-60 start STO-71" -- "$B" ) 2>/dev/null
+# B, stale clone: records STO-71, push rejected
+note "$CV/b/$B" '## Decisions & constraints' '- The cache lives one hour.'
+( cd "$CV/b" && $G commit -q --only -m "docs(epic): STO-60 after STO-71" -- "$B" ) 2>/dev/null
 if ( cd "$CV/b" && $G push -q origin main ) 2>/dev/null; then bad "write path: B's stale push should be rejected"; else ok "write path: B's stale push is rejected"; fi
 # the recipe: exactly one local commit ahead, fetch, soft reset, restore the pathspec,
 # re-derive, commit, push — never `--hard`, which would take the permitted dirt with it
@@ -619,14 +511,12 @@ assert_has "write path: a staged exempt edit comes back staged, not merely resto
 # untracked file guards is the stash itself — `git stash push -- <path>` errors on a path git
 # does not know, aborting the recipe — and dropping the flag here fails the four assertions
 # below instead, which is the real consequence.
-$PYBIN "$PY" next --brief "$CV/b/$B" --state "$NX/state-converge-b.json" --today 2026-09-15 --reason start STO-71 > "$CV/b/out2.md" 2>/dev/null
-cp "$CV/b/out2.md" "$CV/b/$B"
-( cd "$CV/b" && $G commit -q --only -m "docs(epic): STO-60 start STO-71" -- "$B" && $G push -q origin main ) 2>/dev/null \
+note "$CV/b/$B" '## Decisions & constraints' '- The cache lives one hour.'
+( cd "$CV/b" && $G commit -q --only -m "docs(epic): STO-60 after STO-71" -- "$B" && $G push -q origin main ) 2>/dev/null \
   && ok "write path: the re-derived commit pushes (ATTEMPTS: 2)" || bad "write path: second push failed"
 $G clone -q "$CV/origin.git" "$CV/c" 2>/dev/null
-assert_has "write path: origin carries B's start"          "$CV/c/$B" 'In progress: [STO-71] Cache metrics — since 2026-09-15, [STO-72] Backfill v2 — since 2026-09-14'
-assert_has "write path: origin still carries A's created child" "$CV/c/$B" '2. [STO-74] Dashboards — ready'
-assert_has "write path: the header names B's start"        "$CV/c/$B" 'after start [STO-71]'
+assert_has "write path: origin carries B's decision"      "$CV/c/$B" '- The cache lives one hour.'
+assert_has "write path: origin still carries A's thread"  "$CV/c/$B" '- **Waiting on the audit** — blocks STO-74.'
 ( cd "$CV/c" && $G log --format=%s ) > "$OUT/cv-log.txt"
 assert_lacks "write path: no merge commit was manufactured" "$OUT/cv-log.txt" 'Merge'
 rm -rf "$CV"

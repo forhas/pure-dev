@@ -1,7 +1,7 @@
 {
   "name": "cs",
-  "description": "A window that sorts your Claude Code sessions into matters: what is your move, what waits for whom, which session to continue in and which can close.",
-  "version": "2.2.0",
+  "description": "A window for your work with Claude Code: a Board with each project's tickets, and your sessions sorted into matters, with whose move it is and which session to continue in or close.",
+  "version": "3.0.0",
   "author": {
     "name": "Forhas",
     "email": "forhas@gmail.com"

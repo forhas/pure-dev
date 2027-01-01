@@ -16,7 +16,12 @@ SECTIONS = {  # section -> (text fields, true/false fields) that cs reads
     "prs": (("id", "title", "state", "branch", "url"), ("draft",)),
     "items": (("id", "source", "state", "time", "people", "subject", "text", "link"), ()),
 }
-VOLATILE = ("age_days", "live", "running")
+PREFIX = {"tickets": "ticket:", "epics": "epic:", "runs": "run:", "prs": "pr:", "items": "src:"}      # of the ids
+NAMES = {"prs": "pull requests", "items": "messages", "done": "finished work"}
+BRIEF = ("brief_date", "threads")       # of an epic: what comes from its brief, not from GitHub
+STOPS = ("tickets", "epics", "runs", "prs")     # no review starts by itself while one of these could not be read
+RESET = ("runs", "prs")     # while unread, their rows say less than they did, not only fewer things
+VOLATILE = ("age_days", "live", "running", "text_sha")
 UPDATE = "This project's notion-dev is too old to report tickets, mail and runs here. Update it, then start a session there."
 
 
@@ -48,7 +53,7 @@ def collect(project, records, states, since) -> dict:
 def _provided(project, since):
     """(Facts v1, what went wrong or "")"""
     empty = {"version": 1, "project": projects.name(project), "generated": "", "tickets_synced": "", "done": [],
-             "warnings": [], "prompts": {}, "apply": {}, **{name: [] for name in SECTIONS}}
+             "warnings": [], "unread": [], "prompts": {}, "apply": {}, **{name: [] for name in SECTIONS}}
     if not card.has_provider(project):
         return empty, ""
     argv, problem = card.command(project, "facts")
@@ -64,7 +69,7 @@ def _provided(project, since):
     # The problem may quote the command's output, which quotes the owner's work: the log gets the kind only.
     issues.record("facts:" + kind, "failed", "facts command of the provider", "the project's facts", kind,
                   "the review knows only cs's own records")
-    return empty, "Tickets, mail and runs could not be read: %s" % problem
+    return {**empty, "unread": [*SECTIONS]}, "Tickets, mail and runs could not be read: %s" % problem
 
 
 def _valid(result) -> bool:
@@ -77,6 +82,7 @@ def _valid(result) -> bool:
                 for name, (text, flags) in SECTIONS.items())
             and all(texts(e.get("next")) and texts(e.get("threads")) for e in result["epics"])
             and all(texts(result.get(k)) for k in ("done", "warnings"))
+            and texts(result.get("unread", []))
             and all(isinstance(result.get(k, {}), dict) for k in ("prompts", "apply"))
             and all(isinstance(result.get(k, ""), str) for k in ("project", "generated", "tickets_synced")))
 
@@ -85,14 +91,62 @@ def _print(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def row_prints(facts) -> dict:
-    """Id -> what of the row a review could judge differently when it changes."""
-    return {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE})[:12]
-            for name in (*SECTIONS, "sessions", "notes") for row in facts[name]}
+def names(sections) -> str:
+    return ", ".join(NAMES.get(name, name) for name in sections)
 
 
-def fingerprint(facts) -> str:
-    return _print(row_prints(facts))
+def missed(sections, warnings) -> str:
+    """The line of the window. The reasons stand in `warnings`, which it shows as well. An older notion-dev gives none
+    for the finished work: then `git fetch` failed."""
+    hint = " Run \"git fetch\" in the project's folder to see why." if sections == ["done"] and not warnings else ""
+    return "The last review did not see everything. This could not be read: %s.%s" % (names(sections), hint)
+
+
+def _bare(epic) -> bool:
+    return not any(epic[k] for k in BRIEF)
+
+
+def filled(found, last):
+    """What the window shows: where something could not be read now, what the last facts said about it."""
+    unread = found.get("unread") or []
+    if not (last and unread):
+        return found
+    out = {**found, **{k: found[k] or last[k] for k in ("prompts", "apply")}}       # the offer outlives the connection
+    for name in unread:
+        if name in SECTIONS:
+            now, then = ({r["id"]: r for r in f[name]} for f in (found, last))
+            if name == "epics":     # what GitHub says is new, the brief is missing
+                now = {i: {**r, **{k: then[i][k] for k in BRIEF}} if _bare(r) and i in then else r for i, r in now.items()}
+            out[name] = list(({**now, **then} if name in RESET else {**then, **now}).values())
+    return out
+
+
+def row_prints(facts, old=None) -> dict:
+    """Id -> what of the row a review could judge differently when it changes. A ticket's text is there only as
+    its `text_sha`, after a colon: how much of the text is told depends on the other tickets and the connection.
+
+    What could not be read now is taken from `old`: texts, the rows that are missing in a section of `unread`, all
+    rows of RESET, and epics without their brief. A later look finds what changed meanwhile, and an outage is no change."""
+    old, unread = old or {}, facts.get("unread") or []
+    new = {row["id"]: _print({k: v for k, v in row.items() if k not in VOLATILE and not (name == "tickets" and k == "text")})[:12]
+           + (":" + str(row["text_sha"])[:12] if row.get("text_sha") else "")
+           for name in (*SECTIONS, "sessions", "notes") if not (name in unread and name in RESET)
+           for row in facts[name]}
+    new = {i: p if ":" in p else p + "".join(old.get(i, "").partition(":")[1:]) for i, p in new.items()}
+    gone = tuple(PREFIX[name] for name in unread if name in PREFIX)
+    bare = {e["id"] for e in facts["epics"] if _bare(e)} if "epics" in unread else ()
+    return {**new, **{i: p for i, p in old.items() if i.startswith(gone) and (i not in new or i in bare)}}
+
+
+def _same(old, new) -> bool:
+    """A print without the text's part says nothing about the text."""
+    (row, _, text), (other, _, now) = (p.partition(":") for p in (old, new))
+    return row == other and (text == now or not text or not now)
+
+
+def changes(old, new) -> int:
+    """How many rows differ between two results of `row_prints`."""
+    return sum(i not in old or i not in new or not _same(old[i], new[i]) for i in old.keys() | new.keys())
 
 
 def evidence(facts, quote=False) -> dict:
@@ -125,11 +179,11 @@ def evidence(facts, quote=False) -> dict:
 
 
 def for_prompt(facts):
-    """(the facts as JSON text, what was left out: {"records": ids, "sources": those without any message, "notes"}).
+    """(the facts as JSON text, what was left out: {"records": ids, "sources": those without any message, "unread": sections, "notes"}).
     Resolved tickets go first, then the oldest sessions down to 50, then the oldest messages, then more sessions."""
     def lean(row):
         return {k: v[:FIELD_CHARS] if isinstance(v, str) and k != "text" else v for k, v in row.items()
-                if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind")}
+                if v not in ("", [], None) and k not in ("url", "link", "rec", "updated", "kind", "text_sha")}
 
     def size(row):
         return len(json.dumps(row, ensure_ascii=False)) + 2
@@ -171,7 +225,10 @@ def for_prompt(facts):
     notes += ["%d of %d messages or threads from %s%s" % (n, all_of[name], name, " (read back to %s)" % back_to[name] if back_to.get(name) else "")
               for name, n in sources.items()]
     notes = ["The project is too large for one review: %s were left out." % ", ".join(notes)] if notes else []
+    unread = facts.get("unread") or []
+    if unread:
+        notes.insert(0, "The review did not see everything. This could not be read: %s." % names(unread))
     body["warnings"] = body["warnings"] + notes
     return json.dumps(body, ensure_ascii=False), {
         "records": [row["id"][len("rec:"):] for row in left["sessions"]],
-        "sources": [name for name, n in sources.items() if n == all_of[name]], "notes": notes}
+        "sources": [name for name, n in sources.items() if n == all_of[name]], "unread": unread, "notes": notes}

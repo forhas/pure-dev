@@ -9,7 +9,7 @@ entry format, dedup on the exact `## <signature>` heading (the LAST of duplicate
 and on a repeat only `Last seen` and `Occurrences` change. Entries stay byte-compatible with the
 logs clients already hold, because feedback-harvest reads them.
 
-Evidence that matches a forbidden pattern (emails, URLs, absolute paths, UUIDs, Notion/Slack ids)
+Evidence that matches a forbidden pattern (emails, URLs, absolute paths, UUIDs, other record ids)
 is refused with exit 2 naming the pattern; nothing is written.
 """
 import argparse
@@ -39,9 +39,7 @@ leaves nothing behind to record its own death. A short file is not evidence of
 a healthy run.
 """
 KINDS = ("failed", "degraded", "unexpected")
-CONTEXT_KEYS = ("idProperty", "epicProperty", "phaseProperty", "stepProperty", "epicMarkerProperty",
-                "parentTaskProperty", "assigneeProperty", "prProperty", "creationDateProperty",
-                "statusProperty", "typeProperty", "flow", "reviewer", "db")
+CONTEXT_KEYS = ("op", "exit", "stage", "phase", "lane", "reviewer", "delivers")
 SIGNATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*:[A-Za-z0-9_][A-Za-z0-9_-]*")
 # A section ends at the next SIGNATURE heading (colon, no spaces), the boundary feedback-harvest uses.
 BOUNDARY = re.compile(r"## [^\s:]+:\S+\s*")
@@ -64,7 +62,7 @@ FORBIDDEN = (
     ("absolute-path", re.compile(r"(?:^|[\s(\[`'\"=:])~?(?:/[^\s/`'\")\]]+){2,}")),
     ("windows-path", re.compile(r"\b[A-Za-z]:[\\/]|\\\\[^\\\s]+\\")),
     ("uuid", re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b")),
-    ("notion-id", re.compile(r"\b[0-9A-Fa-f]{32}\b")),
+    ("record-id", re.compile(r"\b[0-9A-Fa-f]{32}\b")),
     ("slack-id", re.compile(r"\b(?=[A-Z0-9]*[0-9])[UWCGDB][A-Z0-9]{8,10}\b")),
 )
 

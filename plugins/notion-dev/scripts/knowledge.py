@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """knowledge.py — the mechanical checks notion-dev's knowledge skill needs and iwe lacks.
 
-Subcommands: check | touched | migrate | next | retrieval-plan | epic-goal | lock | retrieve.
+Subcommands: check | touched | migrate | epic-goal | brief-plan-out | lock | retrieve.
 Exit 0 clean, 1 findings, 2 cannot run.
 Never parses YAML: frontmatter comes from `iwe find -f json`; shape from `iwe schema validate`.
 Exit 2 is never downgraded: a check that cannot run says so and fails. An iwe call that
@@ -26,6 +26,9 @@ import fnmatch
 import io
 import tarfile
 import tempfile
+
+import ticket_model
+from ticket_model import logical as _logical, region as _section
 
 CANONICAL_TYPES = ["epic", "ticket", "decision", "gotcha", "component", "spec", "domain", "release"]
 IWE_FILES = ["config.toml", "schemas/okf.yaml", "schemas/okf-index.yaml", "schemas/okf-log.yaml"]
@@ -1191,507 +1194,57 @@ def cmd_migrate(a):
 
 
 # ---------------------------------------------------------------------------
-# next — render `## Next`, the header line and the stop bullet (spec §5)
+# brief-plan-out — the plan leaves the brief: GitHub holds it
 # ---------------------------------------------------------------------------
 
-KEY_RE = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
-# One pattern per rendered form, because a single one cannot split title from reason without
-# guessing. The old combined regex ended the title at the *first* ` — `, so a child titled
-# `Cache — metrics` re-parsed as title `Cache` with the rest — closing `**` included — as its
-# reason, and `_item1_reason` then fed that back into the next render: the line grew on every
-# pass, at `DRIFT: 0`, so read-only drift detection never asked for a repair.
-# Bold (item 1) is delimited by its closing `**`, which a title cannot contain. Plain items
-# take the LAST ` — ` as the delimiter: their reason is generated (`ready`, `after <keys>`) and
-# never contains one, while a title may.
-NEXT_ITEM_BOLD_RE = re.compile(
-    r"^(\d+)\. \*\*\[([A-Z][A-Z0-9]{1,9}-\d+)\] (.*)\*\*(?: — (.*))?$")
-NEXT_ITEM_PLAIN_RE = re.compile(
-    r"^(\d+)\. \[([A-Z][A-Z0-9]{1,9}-\d+)\] (.*) — (.*)$")
-NEXT_ITEM_BARE_RE = re.compile(
-    r"^(\d+)\. \[([A-Z][A-Z0-9]{1,9}-\d+)\] (.*)$")
+PLAN_LINE_RE = re.compile(r"Epic: .* · Status: ")
 
 
-def _parse_next_item(s):
-    """One numbered `## Next` line -> its item dict, or None."""
-    m = NEXT_ITEM_BOLD_RE.match(s)
-    if m:
-        return {"key": m.group(2), "title": m.group(3), "reason": m.group(4) or "", "bold": True}
-    for rx in (NEXT_ITEM_PLAIN_RE, NEXT_ITEM_BARE_RE):
-        m = rx.match(s)
-        if m:
-            return {"key": m.group(2), "title": m.group(3),
-                    "reason": m.group(4) if rx is NEXT_ITEM_PLAIN_RE else "", "bold": False}
-    return None
-IN_PROGRESS_RE = re.compile(r"^In progress: (.*)$")
-IN_PROGRESS_ITEM_RE = re.compile(r"\[([A-Z][A-Z0-9]{1,9}-\d+)\] (.*?) — since (\d{4}-\d{2}-\d{2})")
-BLOCKED_RE = re.compile(r"^Blocked: (.*)$")
-CLAIM_DRIFT_RE = re.compile(r"^drift: (?:In progress line missing|[A-Z][A-Z0-9]{1,9}-\d+ listed as "
-                            r"(?:next|blocked), live status in_progress|[A-Z][A-Z0-9]{1,9}-\d+ listed as "
-                            r"in progress, live status open)$")
-GOAL_MET_LINE = "goal met — propose closing the epic; re-home the open children"
-# One child per line: a title may itself contain `, [KEY]`, so no inline separator is safe.
-REHOME_RE = re.compile(r"^Re-home:$")
-REHOME_ITEM_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (.*)$")
-HEADER_RE = re.compile(r"^(Epic: .*? · Status: )(open|closed)( · Updated: )(\d{4}-\d{2}-\d{2}) after (.*)$")
-STOP_BULLET_RE = re.compile(r"^- \*\*\[([A-Z][A-Z0-9]{1,9}-\d+)\] stopped at ")
-STATUS_CLASSES = ("resolved", "in_progress", "open")
+def brief_plan_out(text):
+    """({"goal", "done_when"}, the brief without its goal, its `## Next` and its status line).
 
-
-def _section(lines, heading):
-    """(start, end) of the region headed by `heading`, end exclusive; (None, None) if absent."""
-    start = None
-    for i, ln in enumerate(lines):
-        if ln.rstrip() == heading:
-            start = i
-            break
-    if start is None:
-        return None, None
-    end = len(lines)
-    for j in range(start + 1, len(lines)):
-        if lines[j].startswith("## "):
-            end = j
-            break
-    return start, end
-
-
-def _parse_next(body):
-    """Join hard-wrapped continuation lines into logical lines, then parse each.
-
-    A non-blank line that starts with whitespace and follows a logical line is a
-    continuation of it, not a new entry — dropping it silently both loses item 1's
-    reason and manufactures spurious `missing from ## Next` drift for whatever the
-    continuation actually named.
-    """
-    logical = []
-    for ln in body:
-        if ln.strip() == "":
-            continue
-        if ln[:1] in (" ", "\t") and logical:
-            logical[-1] = logical[-1] + " " + ln.strip()
-        else:
-            logical.append(ln.strip())
-
-    items, in_progress, blocked, complete, unparsed, ip_titles = [], {}, [], False, [], {}
-    rehome = False
-    for s in logical:
-        if rehome:
-            rm = REHOME_ITEM_RE.match(s)
-            if rm:
-                items.append({"key": rm.group(1), "title": rm.group(2), "reason": "", "bold": False})
-                continue
-            rehome = False
-        if s == "epic complete":
-            complete = True
-            continue
-        if s == GOAL_MET_LINE:
-            complete = "goal"
-            continue
-        if REHOME_RE.match(s):
-            rehome = True
-            continue
-        it = _parse_next_item(s)
-        if it:
-            items.append(it)
-            continue
-        m = IN_PROGRESS_RE.match(s)
-        if m:
-            for pm in IN_PROGRESS_ITEM_RE.finditer(m.group(1)):
-                in_progress[pm.group(1)] = pm.group(3)
-                ip_titles[pm.group(1)] = pm.group(2)
-            continue
-        m = BLOCKED_RE.match(s)
-        if m:
-            blocked = KEY_RE.findall(m.group(1))
-            continue
-        unparsed.append(s)
-    return items, in_progress, blocked, complete, unparsed, ip_titles
-
-
-def _order_key(c):
-    return (c.get("phase") is None, c.get("phase") or 0,
-            c.get("step") is None, c.get("step") or 0, c["id"])
-
-
-def _validate_state(state):
-    try:
-        epic = state["epic"]
-        children = state["children"]
-        assert epic["status_class"] in STATUS_CLASSES
-        for c in children:
-            assert isinstance(c["key"], str) and KEY_RE.fullmatch(c["key"])
-            assert isinstance(c["id"], int) and isinstance(c["title"], str)
-            assert c["status_class"] in STATUS_CLASSES
-            assert isinstance(c.get("blocked_by", []), list)
-            assert all(isinstance(k, str) and KEY_RE.fullmatch(k) for k in c.get("blocked_by", []))
-            assert isinstance(c.get("dependencies_known", True), bool)
-            for p in ("phase", "step"):
-                assert c.get(p) is None or isinstance(c[p], int)
-        assert isinstance(state.get("thread_blocked", []), list)
-        external = state.get("external_statuses", {})
-        assert isinstance(external, dict)
-        assert all(isinstance(k, str) and KEY_RE.fullmatch(k) and v in STATUS_CLASSES
-                   for k, v in external.items())
-        stop = state.get("stop")
-        if stop is not None:
-            assert isinstance(stop, dict)
-            assert isinstance(stop.get("key"), str) and KEY_RE.fullmatch(stop["key"])
-            assert isinstance(stop.get("phase"), str)
-            assert isinstance(stop.get("cause"), str)
-            assert isinstance(stop.get("worktree"), str)
-    except (KeyError, AssertionError, TypeError):
-        die("next: malformed state JSON — expected {epic:{key,status_class}, "
-            "children:[{key,id:int,title,status_class,blocked_by:[],phase:int|null,step:int|null}], "
-            "thread_blocked:[], stop?:{key,phase,cause,worktree}}")
-
-
-def retrieval_plan(state, purpose="lifecycle"):
-    """Plan reads, never perform them. A fresh status boundary is caller-owned.
-
-    Dependency content is reusable only at this boundary or against an equal
-    trustworthy provider revision. Status/ownership always comes from live children.
-    Lifecycle writes do not need sibling bodies at all.
-    """
-    _validate_state(state)
-    if purpose not in {"lifecycle", "select"}:
-        raise ValueError("purpose must be lifecycle or select")
-    result = json.loads(json.dumps(state))
-    keys = [c["key"] for c in result["children"]]
-    if len(keys) != len(set(keys)):
-        raise ValueError("duplicate child keys")
-    for field in ("candidate_order", "stopped_keys", "unavailable_keys", "thread_blocked"):
-        value = state.get(field, [])
-        if not isinstance(value, list) or not all(isinstance(k, str) and KEY_RE.fullmatch(k) for k in value):
-            raise ValueError(field + " must be a list of ticket keys")
-    for child in result["children"]:
-        revision = child.get("content_revision")
-        known = child.get("dependencies_known") is True and (
-            (bool(result.get("boundary")) and child.get("checked_boundary") == result["boundary"]) or
-            (bool(revision) and revision == child.get("dependency_revision")))
-        child["dependencies_known"] = bool(known)
-        if not known: child["blocked_by"] = []
-    response = {"state": result, "fetch": [], "candidate": None,
-                "claim_requires_live_check": True}
-    if purpose == "lifecycle" or state["epic"]["status_class"] == "resolved": return response
-    if state.get("goal_met") is True:
-        # epic-goal reported the Done when list satisfied: select nothing; offer close/re-home.
-        response["goal_met"] = True
-        return response
-    stopped = set(state.get("stopped_keys", []))
-    _, _, candidates, _, resolved = derive_next(result, stopped)
-    # Prefer the brief's established order, but never let it establish eligibility.
-    order = {k: i for i, k in enumerate(state.get("candidate_order", []))}
-    candidates.sort(key=lambda c: (order.get(c["key"], len(order)), _order_key(c)))
-    by_key = {c["key"]: c for c in result["children"]}
-    for child in candidates:
-        if child["key"] in state.get("unavailable_keys", []): continue
-        if not child["dependencies_known"]:
-            response["fetch"] = [{"key": child["key"], "kind": "ticket", "reason": "unknown dependencies and requirements"}]
-            break
-        dependencies = child.get("blocked_by", [])
-        if set(dependencies) & set(state.get("unavailable_keys", [])): continue
-        if any((k in by_key or k in result.get("external_statuses", {})) and not resolved(k) for k in dependencies):
-            continue
-        missing = sorted(set(k for k in dependencies if k not in by_key and k not in result.get("external_statuses", {})))
-        if missing:
-            response["fetch"] = [{"key": k, "kind": "status", "reason": "external dependency"} for k in missing]
-            break
-        response["candidate"] = child["key"]
-        break
-    return response
-
-
-def cmd_retrieval_plan(a):
-    try:
-        with open(a.state, encoding="utf-8") as stream:
-            result = retrieval_plan(json.load(stream), a.purpose)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, ValueError) as error:
-        die("retrieval-plan: " + str(error))
-
-
-def derive_next(state, stopped_keys):
-    """Partition the unresolved children: (in_progress, blocked, numbered, first)."""
-    by_key = {c["key"]: c for c in state["children"]}
-
-    def resolved(k):
-        c = by_key.get(k)
-        return (c["status_class"] == "resolved" if c else
-                state.get("external_statuses", {}).get(k) == "resolved")
-
-    thread_blocked = set(state.get("thread_blocked", []))
-    inprog, blocked, numbered = [], [], []
-    for c in sorted((c for c in state["children"] if c["status_class"] != "resolved"), key=_order_key):
-        if c["key"] in stopped_keys:
-            blocked.append(c)
-        elif c["status_class"] == "in_progress":
-            inprog.append(c)
-        elif c["key"] in thread_blocked:
-            blocked.append(c)
-        else:
-            numbered.append(c)
-    first = next((c for c in numbered if c.get("dependencies_known", True)
-                  and all(resolved(k) for k in c.get("blocked_by", []))), None)
-    if first is not None:
-        numbered.remove(first)
-        numbered.insert(0, first)
-    return inprog, blocked, numbered, first, resolved
-
-
-def _item1_reason(first, prev_items, resolved):
-    prev1 = prev_items[0] if prev_items else None
-    if prev1 and prev1["key"] == first["key"] and prev1["reason"]:
-        return prev1["reason"]
-    for it in prev_items:
-        if it["key"] == first["key"] and it["reason"].startswith("after "):
-            landed = [k for k in KEY_RE.findall(it["reason"]) if resolved(k)]
-            if landed:
-                return "unblocked; " + ", ".join(landed) + " landed"
-    return "first in phase order"
-
-
-def render_next(state, inprog, blocked, numbered, first, resolved, prev_items, prev_in_progress, today):
-    if state["epic"]["status_class"] == "resolved":
-        return ["## Next", "epic complete"]
-    out = ["## Next"]
-    for i, c in enumerate(numbered, 1):
-        if c is first:
-            out.append("%d. **[%s] %s** — %s" % (i, c["key"], c["title"],
-                                                 _item1_reason(first, prev_items, resolved)))
-        else:
-            waits = [k for k in c.get("blocked_by", []) if not resolved(k)]
-            out.append("%d. [%s] %s — %s" % (i, c["key"], c["title"],
-                        "dependency check pending" if not c.get("dependencies_known", True) else
-                        (("after " + ", ".join(waits)) if waits else "ready")))
-    if inprog:
-        out.append("In progress: " + ", ".join(
-            "[%s] %s — since %s" % (c["key"], c["title"], prev_in_progress.get(c["key"], today))
-            for c in sorted(inprog, key=lambda c: c["id"])))
-    if blocked:
-        out.append("Blocked: " + ", ".join(c["key"] for c in sorted(blocked, key=lambda c: c["id"]))
-                   + " (see Open threads).")
-    return out
-
-
-def _render_with_recorded_claims(state, stopped, prev_items, prev_ip, today):
-    """`## Next` as rendered if every child's claim were still the one the brief records."""
-    recorded = json.loads(json.dumps(state))
-    for c in recorded["children"]:
-        if c["status_class"] != "resolved":
-            c["status_class"] = "in_progress" if c["key"] in prev_ip else "open"
-    inprog, blocked, numbered, first, resolved = derive_next(recorded, stopped)
-    return render_next(recorded, inprog, blocked, numbered, first, resolved, prev_items, prev_ip, today)
-
-
-def render_goal_met(rehome):
-    out = ["## Next", GOAL_MET_LINE]
-    if rehome:
-        out.append("Re-home:")
-        out.extend("- [%s] %s" % (c["key"], c["title"]) for c in rehome)
-    return out
-
-
-def drift_findings(state, prev_items, prev_in_progress, prev_blocked, header_status,
-                   inprog, blocked, numbered, prev_ip_titles):
-    f = []
-    live = {c["key"]: c["status_class"] for c in state["children"]}
-    prev_num = {it["key"] for it in prev_items}
-    prev_ip = set(prev_in_progress)
-    prev_bl = set(prev_blocked)
-    new_num = {c["key"] for c in numbered}
-    new_ip = {c["key"] for c in inprog}
-    new_bl = {c["key"] for c in blocked}
-    for k in sorted(prev_num | prev_ip | prev_bl):
-        if live.get(k, "resolved") == "resolved":
-            f.append("drift: %s listed, live status resolved" % k)
-    for k in sorted(new_num | new_ip | new_bl):
-        if k not in prev_num and k not in prev_ip and k not in prev_bl:
-            f.append("drift: %s missing from ## Next" % k)
-        elif k in new_ip and k not in prev_ip:
-            f.append("drift: %s listed as %s, live status in_progress"
-                     % (k, "next" if k in prev_num else "blocked"))
-        elif k in new_num and k in prev_ip:
-            f.append("drift: %s listed as in progress, live status open" % k)
-        elif k in new_num and k in prev_bl:
-            # The inverse of the branch below: the thread that held this child was
-            # cleared, so it is runnable again. Without this the region changes but
-            # `DRIFT: 0` is printed, and `read` — which consumes only stderr — never
-            # triggers the repair, so the caller keeps excluding a runnable child.
-            f.append("drift: %s listed as blocked, no longer held by a thread" % k)
-        elif k in new_bl and k not in prev_bl:
-            f.append("drift: %s listed as %s, held by a thread"
-                     % (k, "next" if k in prev_num else "in progress"))
-    live_title = {c["key"]: c["title"] for c in state["children"]}
-    prev_title = {it["key"]: it["title"] for it in prev_items}
-    prev_title.update(prev_ip_titles)
-    for k in sorted(k for k in prev_title if k in live_title and prev_title[k] != live_title[k]):
-        f.append("drift: %s title differs from live" % k)
-    prev_order = [it["key"] for it in prev_items if it["key"] in new_num]
-    new_order = [c["key"] for c in numbered if c["key"] in prev_num]
-    if prev_order != new_order:
-        f.append("drift: numbered order differs from derived")
-    live_status = "closed" if state["epic"]["status_class"] == "resolved" else "open"
-    if header_status != live_status:
-        f.append("drift: header Status %s, live %s" % (header_status, live_status))
-    if new_ip and not prev_ip:
-        f.append("drift: In progress line missing")
-    return f
-
-
-def stop_bullet(stop):
-    return ("- **[%s] stopped at %s** — %s; worktree at %s. Unblocked by: /notion-dev:ticket %s (resumes)."
-            % (stop["key"], stop["phase"], stop["cause"], stop["worktree"], stop["key"]))
-
-
-def _remove_stop_bullet(lines, ts, te, key):
-    i = ts + 1
-    while i < te:
-        m = STOP_BULLET_RE.match(lines[i])
-        if m and m.group(1) == key:
-            j = i + 1
-            while j < te and lines[j].startswith("  "):
-                j += 1
-            del lines[i:j]
-            return lines, te - (j - i)
-        i += 1
-    return lines, te
-
-
-def _append_bullet(lines, ts, te, bullet):
-    k = te
-    while k > ts + 1 and lines[k - 1].strip() == "":
-        k -= 1
-    lines.insert(k, bullet)
-    return lines, te + 1
-
-
-def cmd_next(a):
-    try:
-        with open(a.brief, encoding="utf-8", newline=None) as fh:
-            text = fh.read()
-    except OSError as e:
-        die("next: cannot read brief: %s" % e)
-    try:
-        with open(a.state, encoding="utf-8") as fh:
-            state = json.load(fh)
-    except (OSError, ValueError) as e:
-        die("next: cannot read state: %s" % e)
-    _validate_state(state)
-    if getattr(a, "progressive", False):
-        # Exit 1 means "write stdout over the brief"; malformed state must exit 2.
-        try: state = retrieval_plan(state)["state"]
-        except ValueError as e: die("next: malformed state: %s" % e)
-    today = a.today or datetime.date.today().isoformat()
-    reason_word, reason_key = (a.reason + [None])[:2] if a.reason else (None, None)
-    if reason_word not in (None, "start", "stop", "create", "resolve", "new-info"):
-        die("next: --reason must be start|stop|create|resolve|new-info [<key>]")
-    if reason_word in ("start", "stop", "create", "resolve") and not (reason_key and KEY_RE.fullmatch(reason_key)):
-        die("next: --reason %s needs a <KEY>-<n>" % reason_word)
-    if reason_word in ("start", "create", "resolve"):
-        child_keys = {c["key"] for c in state["children"]}
-        if reason_key not in child_keys:
-            die("next: --reason %s %s: not a child in state" % (reason_word, reason_key))
-
+    `done_when` is all that followed "Done when:", line by line, so that the epic's issue reads as the
+    brief did: a line that did not parse must not vanish and leave the goal met."""
     lines = text.split("\n")
-    trailing_newline = text.endswith("\n")
-    if trailing_newline:
-        lines = lines[:-1]
-    original = list(lines)
+    spans = [(name, start, end) for name, start, end in ticket_model._spans(lines) if lines[start].startswith("## ")]
+    head = spans[0][1] if spans else len(lines)
+    gone, goal, listed = {i for i in range(head) if PLAN_LINE_RE.match(lines[i])}, [], []
+    for name, start, end in spans:
+        if name not in ("Goal", "Next"):
+            continue
+        gone.update(range(start, end))
+        if name == "Goal":
+            body = [line.rstrip() for line in lines[start + 1:end]]
+            at = next((i for i, line in enumerate(body) if line.strip() == "Done when:"), len(body))
+            goal += body[:at]
+            listed += body[at + 1:]
+    kept = [line for i, line in enumerate(lines) if i not in gone]
+    if len(lines) - 1 in gone:          # the last section went: no blank lines before the end
+        while kept and not kept[-1].strip():
+            kept.pop()
+        kept.append("")
+    plan = {"goal": "\n".join(goal).strip("\n"), "done_when": "\n".join(listed).strip("\n").split("\n") if any(listed) else []}
+    return plan, "\n".join(kept)
 
-    header_idx = next((i for i, ln in enumerate(lines) if HEADER_RE.match(ln)), None)
-    if header_idx is None:
-        die("next: no header line (Epic: … · Status: … · Updated: …)")
-    ns, ne = _section(lines, "## Next")
-    if ns is None:
-        die("next: no `## Next` heading")
-    ts, te = _section(lines, "## Open threads")
-    removed_stop = False
-    if reason_word == "stop" and ts is None:
-        die("next: no `## Open threads` heading, needed for --reason stop")
 
-    if ts is not None:
-        if reason_word == "start":
-            before_start = len(lines)
-            lines, te = _remove_stop_bullet(lines, ts, te, reason_key)
-            removed_stop = len(lines) != before_start
-        elif reason_word == "stop":
-            stop = state.get("stop")
-            if not stop or stop.get("key") != reason_key:
-                die("next: --reason stop %s needs state.stop for that key" % reason_key)
-            lines, te = _remove_stop_bullet(lines, ts, te, reason_key)
-            lines, te = _append_bullet(lines, ts, te, stop_bullet(stop))
-        stopped = {STOP_BULLET_RE.match(ln).group(1) for ln in lines[ts + 1:te] if STOP_BULLET_RE.match(ln)}
-    else:
-        stopped = set()
-
-    header_idx = next(i for i, ln in enumerate(lines) if HEADER_RE.match(ln))
-    ns, ne = _section(lines, "## Next")
-    prev_region = lines[ns:ne]
-    while prev_region and prev_region[-1].strip() == "":
-        prev_region = prev_region[:-1]
-    prev_items, prev_ip, prev_bl, _prev_complete, prev_unparsed, prev_ip_titles = _parse_next(lines[ns + 1:ne])
-    inprog, blocked, numbered, first, resolved = derive_next(state, stopped)
-    # A met `Done when:` list decides closure, not the child count: nothing is recommended,
-    # and every open child outside the goal is listed for re-homing instead.
-    # A pending spec change vetoes the goal-met form exactly as it vetoes epic-goal's `close`:
-    # the children are re-checked against the changed spec before anything is re-homed.
-    goal_met = (goal_state(lines, state)["goal"] == "met" and state["epic"]["status_class"] != "resolved"
-                and not rescope_pending(lines))
-    if goal_met:
-        # Every open child outside the goal is re-homed, a claimed one included, so this list
-        # matches epic-goal's close-time batch exactly; ownership is re-checked live anyway.
-        numbered, blocked, inprog, first = sorted(blocked + numbered + inprog, key=_order_key), [], [], None
-        region = render_goal_met(numbered)
-    else:
-        region = render_next(state, inprog, blocked, numbered, first, resolved, prev_items, prev_ip, today)
-    tail = []
-    k = ne
-    while k > ns + 1 and lines[k - 1].strip() == "":
-        k -= 1
-        tail.append("")
-    lines[ns:ne] = region + tail
-
-    hm = HEADER_RE.match(lines[header_idx])
-    findings = drift_findings(state, prev_items, prev_ip, prev_bl, hm.group(2), inprog, blocked, numbered,
-                              prev_ip_titles)
-    if goal_met != (_prev_complete == "goal"):
-        findings.append("drift: goal %s, ## Next %s goal-met form" % (
-            ("met", "not in") if goal_met else ("open", "still in")))
-    findings += ["drift: unparsed line in ## Next: %s" % u[:60] for u in prev_unparsed]
-    live_status = "closed" if state["epic"]["status_class"] == "resolved" else "open"
-    # A header whose Status disagrees with the live epic is itself a change: without it a
-    # brief whose `## Next` is already true exits 0 and leaves the stale header in place,
-    # so the finding is reported on every run and repaired by none of them.
-    changed = lines != original or hm.group(2) != live_status
-    if changed:
-        what = {"start": "start [%s]", "stop": "stop [%s]", "create": "create [%s]",
-                "resolve": "[%s]"}.get(reason_word)
-        what = (what % reason_key) if what else ("new-info" if reason_word == "new-info" else "refresh")
-        lines[header_idx] = "%s%s%s%s after %s" % (hm.group(1), live_status, hm.group(3), today, what)
-
-    sys.stdout.write("\n".join(lines) + ("\n" if trailing_newline else ""))
-    for f in findings:
-        sys.stderr.write(f + "\n")
-    sys.stderr.write("DRIFT: %d\n" % len(findings))
-    # A claim (start, or a drift that is only in-progress bookkeeping) is re-checked live by
-    # every reader. Unless it also clears a stop bullet or repairs other drift, the next
-    # record rewrites `## Next` anyway, so committing it to base is bookkeeping no run needs.
-    # Proof, not classification: re-rendered with the claims the brief already records, the
-    # region must equal the one on disk. Anything else that changed (a dependency now ready, a
-    # reworded reason) makes it differ, and then the refresh commits.
-    claim_only = (reason_word in (None, "start") and not removed_stop and not goal_met and findings
-                  and all(CLAIM_DRIFT_RE.match(f) for f in findings)
-                  and _render_with_recorded_claims(state, stopped, prev_items, prev_ip, today) == prev_region)
-    if changed:
-        sys.stderr.write("COMMIT: %s\n" % ("deferred" if claim_only else "needed"))
-    sys.exit(1 if changed else 0)
+def cmd_brief_plan_out(a):
+    try:
+        with open(a.brief, "rb") as fh:
+            text = fh.read().decode("utf-8")
+        plan, left = brief_plan_out(text)
+        if a.write and left != text:
+            with open(a.brief, "wb") as fh:
+                fh.write(left.encode("utf-8"))
+    except (OSError, ValueError) as e:
+        die("brief-plan-out: %s: %s" % (a.brief, e))
+    print(json.dumps(plan, ensure_ascii=False))
 
 
 # ---------------------------------------------------------------------------
 # epic-goal — goal-based closure, follow-up rate and the release ledger
 # ---------------------------------------------------------------------------
 
-DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict recorded)(?: — .*)?$")
-DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
+KEY_RE = re.compile(r"[A-Z][A-Z0-9]{1,9}-\d+")
 RESOLUTION_RE = re.compile(r"^#{2,4} \[([A-Z][A-Z0-9]{1,9}-\d+)\] resolved\b")
 FILED_RE = re.compile(r"^\*\*Follow-ups filed\*\* — (.*)$")
 FILED_OUTSIDE_RE = re.compile(r"^\*\*Follow-ups filed outside the goal\*\* — (.*)$")
@@ -1706,79 +1259,6 @@ RETRIEVE_BUDGET = 8000
 BRIEF_RETRIEVE_SHARE = 0.5
 BYTES_PER_TOKEN = 4  # a conservative estimate for mixed prose; iwe's own count is authoritative
 RESCOPE_RE = re.compile(r"^- \*\*Re-scope pending\*\* — (.+)$")
-
-
-def _logical(lines):
-    out = []
-    for ln in lines:
-        if ln.strip() == "":
-            continue
-        if ln[:1] in (" ", "\t") and out:
-            out[-1] = out[-1] + " " + ln.strip()
-        else:
-            out.append(ln.rstrip())
-    return out
-
-
-def done_when(lines):
-    """The `Done when:` list under `## Goal`: (items, errors), or (None, []) if absent."""
-    gs, ge = _section(lines, "## Goal")
-    if gs is None:
-        return None, []
-    body = lines[gs + 1:ge]
-    start = next((i for i, ln in enumerate(body) if ln.strip() == "Done when:"), None)
-    if start is None:
-        return None, []
-    items, errors = [], []
-    for s in _logical(body[start + 1:]):
-        if not s.startswith("- "):
-            break
-        m = DONE_TICKET_RE.match(s)
-        if m:
-            items.append({"kind": "ticket", "key": m.group(1), "required": m.group(2)})
-            continue
-        m = DONE_EXTERNAL_RE.match(s)
-        if m:
-            items.append({"kind": "external", "condition": m.group(1), "state": m.group(2)})
-            continue
-        errors.append("unparsed Done when item: %s" % s[:60])
-    if not items and not errors:
-        errors.append("Done when: has no items")
-    return items, errors
-
-
-def goal_state(lines, state):
-    """met | open | undefined (no ticket item) | invalid. Unknown is never met.
-
-    Only ticket items gate: the epic's status is the plugin's implemented mapping, and a merge
-    is not a deployment, so an `external:` condition (a sign-off, a release, evidence from
-    outside) is reported in `external_open` and never holds the epic open. A list naming no
-    ticket is `undefined`, which keeps the every-child-resolved rule."""
-    items, errors = done_when(lines)
-    if items is None:
-        return {"goal": "undefined", "done_when": [], "errors": [], "external_open": []}
-    by_key = {c["key"]: c["status_class"] for c in state["children"]}
-    for item in items:
-        if item["kind"] == "ticket":
-            # A verdict ticket resolves when its verdict is recorded; a dropped build-or-drop
-            # is resolved through the configured resolved set. Both read live status. Only a
-            # live CHILD can satisfy an item: `external_statuses` describe dependencies outside
-            # the epic, and a condition outside it is written as `external:`, never as a key.
-            item["status"] = by_key.get(item["key"], "unknown")
-            item["satisfied"] = item["status"] == "resolved"
-        else:
-            item["satisfied"] = item["state"] == "met"
-    tickets = [i for i in items if i["kind"] == "ticket"]
-    goal = ("invalid" if errors else "undefined" if not tickets else
-            "met" if all(i["satisfied"] for i in tickets) else "open")
-    return {"goal": goal, "done_when": items, "errors": errors,
-            "external_open": [i["condition"] for i in items if i["kind"] == "external" and not i["satisfied"]]}
-
-
-def rehome_candidates(state, goal):
-    named = {i["key"] for i in goal["done_when"] if i["kind"] == "ticket"}
-    return sorted((c for c in state["children"] if c["status_class"] != "resolved" and c["key"] not in named),
-                  key=_order_key)
 
 
 def resolution_entries(text):
@@ -1876,16 +1356,18 @@ def rescope_pending(lines):
     return [m.group(1) for m in (RESCOPE_RE.match(s) for s in _logical(lines[ts + 1:te])) if m]
 
 
-def epic_goal(text, state, log_text=None, window=3, threshold=1.0, budget=BRIEF_BUDGET,
+def epic_goal(text, plan, state, log_text, window=3, threshold=1.0, budget=BRIEF_BUDGET,
               retrieve_budget=RETRIEVE_BUDGET, retrieve_share=BRIEF_RETRIEVE_SHARE):
+    """`plan` (the goal's lines), `state` (the epic and its tickets) and the log come from GitHub; `text` is the brief."""
     lines = normalise_text(text).split("\n")
-    goal = goal_state(lines, state)
+    goal = ticket_model.goal_state(plan, state)
+    named = {item["key"] for item in goal["done_when"] if item["kind"] == "ticket"}
     size = len(normalise_text(text).encode("utf-8"))
     tokens = -(-size // BYTES_PER_TOKEN)
     pending = rescope_pending(lines)
-    result = {**goal, "epic_status": state["epic"]["status_class"],
-              "rehome": [{"key": c["key"], "title": c["title"], "status_class": c["status_class"]}
-                         for c in rehome_candidates(state, goal)] if goal["goal"] == "met" and not pending else [],
+    result = {**goal, "errors": goal["errors"] + state.get("problems", []), "epic_status": state["epic"]["status_class"],
+              "rehome": [c for c in state["children"] if c["status_class"] in ("in_progress", "open") and c["key"] not in named]
+                        if goal["goal"] == "met" and not pending else [],
               "brief": {"lines": len(lines) - (1 if lines and lines[-1] == "" else 0), "budget": budget,
                         "bytes": size, "estimated_tokens": tokens,
                         "token_budget": int(retrieve_budget * retrieve_share)},
@@ -1893,38 +1375,35 @@ def epic_goal(text, state, log_text=None, window=3, threshold=1.0, budget=BRIEF_
               "rescope_pending": pending}
     result["brief"]["over_budget"] = (result["brief"]["lines"] > budget
                                       or tokens > result["brief"]["token_budget"])
-    if log_text is not None:
-        entries = resolution_entries(log_text)
-        result["followups"] = followup_rate(entries, window, threshold)
-        result["followups"]["children_after_goal"] = len(result["rehome"])
+    result["followups"] = followup_rate(resolution_entries(log_text), window, threshold)
+    result["followups"]["children_after_goal"] = len(result["rehome"])
     # A pending spec change comes first: it may change the goal itself, so closing (and
     # re-homing) before the children are re-checked against it would act on a stale goal.
     open_epic = state["epic"]["status_class"] != "resolved"
     result["recommendation"] = (
         "rescope" if result["rescope_pending"] and open_epic else
         "close" if goal["goal"] == "met" and open_epic else
-        "rescope" if result.get("followups", {}).get("rescope") else
+        "rescope" if result["followups"]["rescope"] else
         "repair-goal" if goal["goal"] == "invalid" else "continue")
     return result
 
 
 def cmd_epic_goal(a):
+    from ticket_store import Store
+    text = ""
     try:
-        with open(a.brief, encoding="utf-8", newline=None) as fh:
-            text = fh.read()
-        with open(a.state, encoding="utf-8") as fh:
-            state = json.load(fh)
-        log_text = None
-        if a.log:
-            with open(a.log, encoding="utf-8", newline=None) as fh:
-                log_text = fh.read()
-    except (OSError, ValueError) as e:
+        if a.repo and not a.brief:
+            die("epic-goal: --repo counts the commits of a brief: name it with --brief")
+        if a.brief:
+            with open(a.brief, encoding="utf-8", newline=None) as fh:
+                text = fh.read()
+        found = Store(a.project).epic(a.epic)
+    except (OSError, ValueError) as e:      # also what the store refuses, and GitHub away
         die("epic-goal: %s" % e)
-    _validate_state(state)
-    result = epic_goal(text, state, log_text, a.window, a.threshold, a.budget, a.retrieve_budget, a.retrieve_share)
+    result = epic_goal(text, ticket_model.goal_lines(found["body"]), found, found["log"], a.window, a.threshold, a.budget,
+                       a.retrieve_budget, a.retrieve_share)
     if a.repo:
-        commits = bookkeeping_commits(a.repo, a.ref, a.brief)
-        count = len(resolution_entries(log_text)) if log_text is not None else None
+        commits, count = bookkeeping_commits(a.repo, a.ref, a.brief), len(resolution_entries(found["log"]))
         result["bookkeeping"] = {"brief_commits": commits, "resolutions": count,
                                  "per_resolution": round(commits / count, 3) if count else None}
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -1943,7 +1422,7 @@ def _primary_toplevel(start):
     """The PRIMARY work tree's root, even when `start` is inside a linked worktree.
 
     `git rev-parse --show-toplevel` answers with whichever worktree the caller is in,
-    so a run launched from a ticket worktree — `/notion-dev:ticket`'s stop path is one,
+    so a run launched from a ticket worktree — `/notion-dev:work`'s stop path is one,
     and it prefixes its git calls with `-C $REPO_ROOT` precisely because its own cwd is
     not the primary — would resolve a lock directory of its own and take a *different*
     lock from the one a primary-launched writer takes, while both commit, reset and push
@@ -2236,15 +1715,9 @@ def cmd_retrieve(a):
 # ---------------------------------------------------------------------------
 
 def main():
-    # On Windows Python translates "\n" to "\r\n" on text streams; `next`'s stdout is written
-    # over the brief byte-for-byte, so a CRLF stdout would make `unchanged` undecidable. And a
-    # redirected/piped stdout on Windows defaults to the locale codepage (e.g. cp1252), not
-    # UTF-8, so any non-ASCII character `next` writes (an em dash, a middle dot) would be
-    # silently mis-encoded — corrupting the brief and failing the next `encoding="utf-8"` read.
-    # stdout stays `errors="strict"` (the reconfigure default): byte fidelity is the whole
-    # point there. stderr gets `errors="backslashreplace"` instead — a finding can quote a
-    # surrogate-escaped filename (one `os.walk` handed back un-decodable on this platform),
-    # and a diagnostic stream should degrade that to `\xXX` escapes, never raise over it.
+    # On Windows Python translates "\n" to "\r\n" and writes a redirected stdout in the locale's code page:
+    # callers read our output as UTF-8 with LF. stdout stays strict. stderr degrades instead of raising: a
+    # finding can quote a file name that did not decode.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(newline="\n", encoding="utf-8")
     if hasattr(sys.stderr, "reconfigure"):
@@ -2292,35 +1765,10 @@ def main():
                                 "(default: knowledge.warnBytes from --config, else 8192)")
     p_migrate.set_defaults(func=cmd_migrate)
 
-    p_next = sub.add_parser(
-        "next",
-        help="render the brief's ## Next region, header and stop bullet from live state (spec §5)",
-        description="render the brief's ## Next region, header and stop bullet from live state "
-                     "(spec §5). --state shape: "
-                     '{"epic": {"key": ..., "status_class": ...}, "children": [{"key": ..., '
-                     '"id": <int>, "title": ..., "status_class": ..., "blocked_by": [...], '
-                     '"phase": <int|null>, "step": <int|null>}], "thread_blocked": [...], '
-                     '"stop": {"key": ..., "phase": ..., "cause": ..., "worktree": ...}}. '
-                     "exit 0 = the brief was already true (unchanged); exit 1 = the rendered "
-                     "brief differs (write stdout over the brief); exit 2 = malformed brief or "
-                     "state JSON.")
-    p_next.add_argument("--brief", required=True, help="the brief to render against")
-    p_next.add_argument("--state", required=True, help="live-state JSON (spec §5 shape)")
-    p_next.add_argument("--reason", nargs="+", default=None,
-                        help="start|stop|create|resolve <KEY>-<n>, or new-info; omitted = refresh")
-    p_next.add_argument("--today", default=None, help="YYYY-MM-DD (default: today, UTC)")
-    p_next.add_argument("--progressive", action="store_true", help="discard unproven dependency cache; never imply unknown is ready")
-    p_next.set_defaults(func=cmd_next)
-
-    p_retrieval = sub.add_parser("retrieval-plan", help="minimal next selection reads, or zero sibling body reads for lifecycle writes")
-    p_retrieval.add_argument("--state", required=True)
-    p_retrieval.add_argument("--purpose", choices=("lifecycle", "select"), default="lifecycle")
-    p_retrieval.set_defaults(func=cmd_retrieval_plan)
-
-    p_goal = sub.add_parser("epic-goal", help="goal-based closure, follow-up rate, generation and release ledger of an epic brief")
-    p_goal.add_argument("--brief", required=True)
-    p_goal.add_argument("--state", required=True, help="live-state JSON (the `next` shape)")
-    p_goal.add_argument("--log", help="the epic page's Resolution Log (or whole body) as UTF-8 text")
+    p_goal = sub.add_parser("epic-goal", help="goal-based closure, follow-up rate, generation and release ledger of an epic")
+    p_goal.add_argument("--epic", required=True, help="the epic: its goal, tickets and log are read from GitHub")
+    p_goal.add_argument("--project", default=".")
+    p_goal.add_argument("--brief", help="its brief: sign-offs, a pending re-scope and the size come from here")
     p_goal.add_argument("--window", type=int, default=3, help="resolutions in the follow-up rate (convergence.rateWindow)")
     p_goal.add_argument("--threshold", type=float, default=1.0, help="rate above which to re-scope (convergence.rateThreshold)")
     p_goal.add_argument("--budget", type=int, default=BRIEF_BUDGET, help="brief line budget (convergence.briefBudget)")
@@ -2330,6 +1778,11 @@ def main():
     p_goal.add_argument("--repo", help="count brief commits in this repository (bookkeeping per resolution)")
     p_goal.add_argument("--ref", default="HEAD", help="branch that carries the brief (git.prTargetBranch or git.baseBranch)")
     p_goal.set_defaults(func=cmd_epic_goal)
+
+    p_plan = sub.add_parser("brief-plan-out", help="print a brief's goal and \"Done when\" list, which GitHub holds now")
+    p_plan.add_argument("--brief", required=True)
+    p_plan.add_argument("--write", action="store_true", help="also take them, `## Next` and the status line out of the brief")
+    p_plan.set_defaults(func=cmd_brief_plan_out)
 
     p_lock = sub.add_parser("lock", help="the primary-checkout lock (spec §4)")
     lock_sub = p_lock.add_subparsers(dest="op", required=True)

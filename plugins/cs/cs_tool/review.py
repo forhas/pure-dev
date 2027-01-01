@@ -11,16 +11,20 @@ from cs_tool import facts as facts_of
 from cs_tool import issues, judge, projects, store, summarize, topics
 
 AGAIN_SECONDS = 30 * 60
-APPLY_SECONDS = 24 * 3600
+APPLY_SECONDS = DONE_SECONDS = 24 * 3600
 DUE_DAYS = 7
-EMPTY = {"project": "", "review": None, "fingerprint": "", "at": 0, "tried": 0, "problem": "",
+EMPTY = {"project": "", "review": None, "at": 0, "tried": 0, "problem": "",
          "cost": {},        # Claude calls, seconds and tokens of the review
          "rows": {},        # evidence id -> print of the fact at the review
          "seen": {},        # record -> its `updated` when the facts were collected
          "known": {},       # evidence id -> what the window says about it
          "digests": {},     # fix, or "verdict:<record>" -> {evidence id: its state}
+         "based": {},       # fix that is applied at once -> its ticket or epic at the review
          "carried": {},     # "<from>><to>" -> {"stamps", "facts"}
-         "moved": {}, "typed": {}, "dismissed": {}, "applying": {}, "failed": {}}
+         "moved": {}, "typed": {}, "dismissed": {},
+         "applying": {},    # fix -> {"file", "at"}; no file: the change is under way in this process
+         "done": {},        # fix that was applied at once -> {"text", "undo", "at"}
+         "failed": {}}     # fix -> why; {"unsure": why}: it may have been applied all the same
 
 
 def path(project):
@@ -51,11 +55,15 @@ def change(project, fn) -> dict:
     return entry
 
 
-def due(entry, fingerprint, now, asked) -> bool:
-    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago."""
-    if entry["review"] and entry["fingerprint"] == fingerprint:
-        return False
-    return bool(asked) or now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
+def due(entry, facts, now, asked) -> bool:
+    """Whether to ask Claude: something changed, and the owner asked or the last call is 30 minutes ago. The owner
+    needs no change while something cannot be read, or if the last review missed something."""
+    unread = facts.get("unread") or []
+    if entry["review"] and not facts_of.changes(entry["rows"], facts_of.row_prints(facts, entry["rows"])):
+        missed = (entry["review"].get("cut") or {}).get("unread") or []
+        if not (asked and (unread or missed)):
+            return False
+    return bool(asked) or not set(unread) & set(facts_of.STOPS) and now - max(entry["at"], entry["tried"]) >= AGAIN_SECONDS
 
 
 def _carry_text(source, target, run=None) -> list:
@@ -109,13 +117,15 @@ def run(project, facts, now, ask=None, carry_text=None) -> dict:
         cited |= {m["next"]["target"] for m in review["matters"]}       # the window names and links these too
         cited |= {kind + f["args"]["key"] for f in review["fixes"] if "key" in f["args"] for kind in ("ticket:", "epic:")}
         ids = {m["id"]: m for m in review["matters"]}
-        e.update(review=review, fingerprint=facts_of.fingerprint(facts), rows=facts_of.row_prints(facts), at=now, tried=now, problem="", carried=carried, cost=cost,
-                 known={i: known[i] for i in cited if i in known}, digests=digests,
+        e.update(review=review, rows=facts_of.row_prints(facts, e["rows"]), at=now, tried=now, problem="", carried=carried, cost=cost,
+                 known={i: known[i] for i in cited if i in known}, digests=digests, based={f["id"]: _based(f, facts) for f in review["fixes"] if f["kind"] in ("set_ticket_status", "close_epic")},
                  seen={r["rec"]: r["updated"] for r in facts["sessions"] + facts["notes"]})
         e["typed"] = {m: t for m, t in e["typed"].items() if m in ids}
         e["moved"] = {r: m for r, m in e["moved"].items() if m in ids and _open(r)}
+        e["done"] = {i: d for i, d in e["done"].items() if now - d["at"] < DONE_SECONDS}
         fixes = {f["id"] for f in review["fixes"]}
-        e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes}
+        # What a ticket was refused for rests on the last review; what a session said still holds.
+        e["failed"] = {i: why for i, why in e["failed"].items() if i in fixes and i not in e["based"]}
 
     return change(project, apply)
 
@@ -128,6 +138,17 @@ def _open(rec) -> bool:
 def _failure(error) -> str:
     return ("timeout" if isinstance(error, subprocess.TimeoutExpired) else
             "bad-reply" if isinstance(error, ValueError) else "claude-failed")
+
+
+def _based(fix, facts) -> dict:
+    """What `fixes` compares with the ticket list before it applies the fix."""
+    key = fix["args"]["key"]
+    if fix["kind"] == "set_ticket_status":
+        row = next(t for t in facts["tickets"] if t["key"] == key)
+        return {"stage": row["status"], "begun": row["claimed"], "text_sha": row.get("text_sha") or ""}
+    epic = next(e for e in facts["epics"] if e["key"] == key)
+    return {"tickets": [t["key"] for t in facts["tickets"] if t["epic"] == key], "goal_state": epic.get("goal_state") or "",
+            "open": " ".join(line for line in epic["next"] if line.startswith("Done when"))}
 
 
 def _digest(ident, known, facts, turns):
@@ -305,11 +326,15 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
         move = "you" if now_due else move
         out.append(dict(m, next=step, move=move, person=person if move == "person" else "", due=mark, typed=bool(typed), typed_next=bool(typed and typed["next"]),
                         members=[_row(r, entry, mine, views, home) for r in m["members"]]))
-    fixes, away = [], []
+    direct = facts["apply"].get("direct") if facts else None
+    fixes, away, direct = [], [], direct if isinstance(direct, list) else []
     for fix in review["fixes"]:
+        # Applied after the facts of this review were collected: it still rests on the old ones.
+        if fix["id"] in entry["done"] and entry["done"][fix["id"]]["at"] >= entry["at"]:
+            continue
         if checker and not checker.possible(fix["kind"], fix["args"]):
             continue
-        row = dict(fix, text=_fix_text(fix, known), state="", note="")
+        row = dict(fix, text=_fix_text(fix, known), state="", note="", direct=fix["kind"] in direct)
         applying = entry["applying"].get(fix["id"])
         if _dismissed(entry, fix["id"]):
             away.append({"id": fix["id"], "text": row["text"], "reason": fix["reason"]})
@@ -317,14 +342,17 @@ def present(entry, facts, records, states, today=None, now=0) -> dict:
         if applying and now - applying["at"] < APPLY_SECONDS:
             row["state"] = "applying"
         elif fix["id"] in entry["failed"]:
-            row.update(state="failed", note=entry["failed"][fix["id"]])
+            why = entry["failed"][fix["id"]]
+            row.update(state="failed", note=why["unsure"] if isinstance(why, dict) else why, unsure=isinstance(why, dict))
         row["matter"] = row["matter"] if any(m["id"] == row["matter"] for m in out) else ""
         fixes.append(row)
     away += [{"id": "verdict:" + r, "text": 'Close "%s"' % views[r]["title"], "reason": v["reason"]}
              for r, v in review["verdicts"].items()
              if r in mine and v["verdict"] in ("close", "merge") and _dismissed(entry, "verdict:" + r)]
     return {"reviewed": True, "overview": review["overview"], "matters": out, "groups": _groups(out), "fixes": fixes,
-            "dismissed": away, "evidence": known, "parked": review["parked"]}
+            "dismissed": away, "evidence": known,
+            "applied": [{"id": i, "text": d["text"], "undo": bool(d["undo"])} for i, d in entry["done"].items()
+                        if now - d["at"] < DONE_SECONDS]}
 
 
 def outdated(entry, rec, runtime) -> bool:
@@ -380,7 +408,7 @@ def _plain(mine, views, today) -> dict:
         if rows:
             groups.append({"title": title, "move": move, "matters": ["rec:" + v["id"] for v in rows]})
     return {"reviewed": False, "overview": "", "matters": matters, "groups": groups, "fixes": [], "dismissed": [],
-            "evidence": {}, "parked": {}}
+            "applied": [], "evidence": {}}
 
 
 def _fix_text(fix, known) -> str:

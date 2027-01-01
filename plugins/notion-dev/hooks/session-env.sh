@@ -58,7 +58,7 @@ printf 'export NOTION_DEV_SESSION_ID=%s\n' "$(shquote "$sid")" >> "$CLAUDE_ENV_F
 
 # Optional bridge for provider capture. Windows paths contain JSON escapes;
 # never parse them with sed/eval. Missing Python leaves original Stop ownership
-# intact; capture-ticket fails explicitly rather than inventing a host path.
+# intact; an approval fails explicitly rather than inventing a host path.
 capture_script="$(dirname "${BASH_SOURCE[0]}")/../scripts/host_capture.py"
 for capture_py in python3 python py; do
   command -v "$capture_py" >/dev/null 2>&1 || continue

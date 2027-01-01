@@ -20,7 +20,7 @@
 #     iteration and review round, so its mtime tracks the heartbeat. Older than
 #     STALE_MINUTES and the run is abandoned, not live: allow.
 #
-#     STALE_MINUTES matches `commands/ticket.md`'s own 2-hour staleness rule,
+#     STALE_MINUTES matches the 2-hour staleness rule of a ticket's run,
 #     and must not be shortened below it. A heartbeat says *this run reached
 #     that boundary*, never *this run is alive right now*: it is written
 #     BETWEEN units of work and never inside one, because a flow blocked in a
@@ -50,7 +50,7 @@
 #     across a run, in two disjoint windows.
 #
 #     Carrying the count across the handover was considered and rejected. It
-#     would have `ticket.md` renaming a file whose name is this hook's private
+#     would have the intake renaming a file whose name is this hook's private
 #     business — including the sanitised session id — which is a worse
 #     coupling than the bound is worth. And the reset is arguably the correct
 #     behaviour: three refusals in Phase 1 are about a run that kept trying to
@@ -63,10 +63,10 @@
 # previous block sent the run back, which is when this guard most wants to block
 # again. The count is the bound, not that flag.
 #
-# TWO MARKER SHAPES, one rule. `<KEY>-<id>.json` is written in Phase 2.1, once
-# `fetchTicket` has resolved the ticket id — so on its own it leaves the whole
-# of Phase 1 unguarded: the preconditions gate, the fetch, knowledge retrieval,
-# the resume/claim protocol and the clarification gate. Issue #57. The id is
+# TWO MARKER SHAPES, one rule. `<KEY>-<id>.json` is written when the
+# ticket is claimed — so on its own it leaves the whole
+# intake unguarded: the preconditions, reading the ticket, the questions
+# and the claim itself. Issue #57. The id is
 # not known there, so that window cannot use that name;
 # `preflight-<session>-<invocation>.json` covers it instead — keyed by the
 # harness session id, which is known from the first line, plus a
@@ -75,13 +75,12 @@
 # them — both are `runs/*.json` carrying the five required keys, and both are
 # matched, counted and bounded the same way. The only shape-specific line in
 # this file is the spent-marker sweep below, and the only shape-specific rule
-# anywhere is in `commands/ticket.md`: the
+# anywhere is in the claim: the
 # preflight marker is retired the moment the `<KEY>-<id>` one exists.
 #
-# NOT covered: `/notion-dev:finalize`. It writes no run marker, so a
-# marker-keyed guard has nothing to match and a finalize run is unguarded end
-# to end. That is a boundary of this design, not an oversight to be patched
-# here — giving `finalize` a marker is its own lifecycle question.
+# NOT covered: `/notion-dev:work` before its preflight. Finding out where a
+# ticket goes on writes no marker, so there is nothing to match. Every action
+# that works on a ticket starts with a preflight marker and is covered.
 #
 # Both platforms: POSIX shell plus `git` and `find`, no `date -d`, no `stat -c`,
 # no `jq` — this runs on every stop in every session, so it takes no dependency
@@ -156,7 +155,7 @@ runs="$root/.claude/notion-dev/runs"
 # token, so a session that runs several tickets writes a different one each
 # time and nothing else would ever remove the stopped ones; and unlike a
 # `<KEY>-<id>.json` marker, a `stopped` preflight marker has no readers at all
-# — `## 1.2`'s resume protocol and `/notion-dev:next-task` both look up the
+# — `## 1.2`'s resume protocol and `/notion-dev:work` both look up the
 # `<KEY>-<id>` name and neither knows this shape exists.
 #
 # DELETE ON AN EXPLICIT `stopped`, NEVER ON A MISSING `running`. The two read
@@ -322,7 +321,7 @@ done
 
 if [ -z "$live_run" ]; then
   [ -n "$exhausted_run" ] || allow
-  printf '{"systemMessage":"notion-dev stop guard: %s is still at %s, but this session has already been sent back %s times — allowing the stop. The run is unfinished; resume it with /notion-dev:ticket or /notion-dev:finalize."}\n' \
+  printf '{"systemMessage":"notion-dev stop guard: %s is still at %s, but this session has already been sent back %s times — allowing the stop. The run is unfinished; resume it with /notion-dev:work."}\n' \
     "$exhausted_run" "$exhausted_phase" "$MAX_BLOCKS"
   exit 0
 fi

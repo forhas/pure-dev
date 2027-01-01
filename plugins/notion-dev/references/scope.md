@@ -1,7 +1,7 @@
 # Scope — keep an epic converging
 
 Load at intake (fold scan), the outcome plan (ticket §2), before PR rendering (ticket §3) and at
-selection (next-task). Mechanisms, not advice: each rule below is enforced by a named helper, and
+selection. Mechanisms, not advice: each rule below is enforced by a named helper, and
 `python3` stands for the configured `knowledge.python`. Settings live under `convergence` in the
 primary config (schema defaults in brackets). **Project content lives in the project**: its
 failure-mode classes, domain units, generated paths and routing labels are config values or a
@@ -56,18 +56,18 @@ its `reopen_trigger`. Measure criterion 3 with `workflow.py changed-lines --work
 "$WORKTREE" --base origin/<base> --config <primary-config>`: it excludes `generatedPaths`
 (lockfiles, codegen, exported specs), so generated churn never makes work "too large".
 
-A judgment may carry `labels` (for example a severity, `security`, or `meta`). The follow-up's
-destination is **computed**, never chosen: `workflow.py followup-body --config <primary-config>`
-refuses any other. Routing order: the first `destinations` rule whose `match` fits a label;
-then `meta` (case-insensitive: tooling, CI, knowledge-bundle or plugin work found during a product ticket) →
-`metaDestination` [backlog], never the product epic; then `blocks_goal: yes` → the epic; else
-`nonGoalDestination` [backlog]. A project that must not lose a class of finding (one that gates
-its launch or release) maps that label to a gating epic with `destinations`; the plugin never
-interprets domain labels. A meta destination must differ from `source_epic`, including when
-a label rule chooses it; a conflicting route fails rather than silently falling back.
-The builder also refuses a requirement that cites no verified
-fact. Packets carry `dependencies` (rendered `## Blocked by`), `surface` (the files or contract
-items it touches) and optional `lands_with`, so the next selection can order and bundle them.
+A judgment may carry `labels` (for example a severity, `security`, or `meta`). Where the follow-up goes
+is **computed**, never chosen (`scope.route_followup`, at `record-plan`), in this order: the first
+`destinations` rule whose `match` fits a label; then `meta` (case-insensitive: tooling, CI, knowledge-bundle or
+plugin work found during a product ticket) → `metaDestination` [backlog]; then `blocks_goal: yes` → the
+epic; else `nonGoalDestination` [backlog]. It is **accepted** and joins the epic only when a label rule names
+that epic or it blocks the goal. Every other one is created under "To decide", with the epic only
+proposed in its text. A project that must not lose a class of finding (one that gates its launch or
+release) maps that label to a gating epic with `destinations`; the plugin never interprets domain
+labels. Meta-work never joins the epic it was found in, whatever a rule says.
+Packets (`skills/epic-update/references/follow-ups.md`) carry `waits_for`, `surface` (the files it touches) and
+`lands_with`, so the next selection can order and bundle them; a requirement that cites no verified
+fact is refused.
 
 ## PR body
 
@@ -82,14 +82,20 @@ one claim: replace it with an artifact reference or remove it.
 
 ## Selection
 
-epic-doc `schedule` runs `knowledge.py epic-goal` and returns its `recommendation`, which binds
-next-task before it selects anything (resuming owned unfinished work still comes first):
+A run on an epic asks this before it takes a new ticket (its own unfinished work still comes first):
 
-- `close` — the brief's `Done when:` ticket items hold (an open `external:` line never gates)
+`knowledge.py epic-goal --epic <KEY>-<n> --brief <the brief at origin/<epicBranch>, saved to a file>
+--window <convergence.rateWindow> --threshold <convergence.rateThreshold> --budget <convergence.briefBudget>
+--retrieve-budget <knowledge.retrieveBudget> --retrieve-share <convergence.briefRetrieveShare>`
+
+Omit a flag whose key is unset, and `--brief` when there is no brief. The goal, the tickets and the
+resolution log come from GitHub; the threads, the release ledger and the budget from the brief. Exit 2
+is a failed read, never an answer. Its `recommendation` binds:
+
+- `close` — the epic's `Done when:` ticket items hold (an open `external:` line never gates)
   and no `Re-scope pending` thread exists (a
-  pending spec change is re-checked first, since it may change the goal). Select nothing: the select plan returns no
-  candidate once `goal_met: true` is passed. Interactive mode offers closing the epic plus the
-  one re-home batch (epic-update step 4); non-interactive reports `goal met` with the `rehome`
+  pending spec change is re-checked first, since it may change the goal). Select nothing. Interactive mode offers closing the epic
+  (`tickets close-epic <key> --open-tickets keep|drop`) or moving the `rehome` tickets out of it; non-interactive reports `goal met` with the `rehome`
   list and stops.
 - `rescope` — either FOLLOWUP_RATE (goal-blocking follow-ups filed per resolution over the last
   `rateWindow` [3]) is above `rateThreshold` [1.0], or the brief carries a `- **Re-scope
@@ -114,8 +120,7 @@ next-task before it selects anything (resuming owned unfinished work still comes
 
 ## Bookkeeping
 
-`knowledge.py next` prints `COMMIT: deferred` for a start or drift that only changes in-progress
-claim bookkeeping; epic-doc `refresh` then writes nothing. `record` folds every brief change of a
+Starting or stopping a ticket changes no brief. `record` folds every brief change of a
 resolution into one commit and prunes over budget, so a normal merged ticket costs at most two
 base commits: the brief record and the knowledge capture. The brief is the root of every
 `retrieve`, so its budget is both `briefBudget` [150] lines and `briefRetrieveShare` [0.5] of
@@ -123,5 +128,5 @@ base commits: the brief record and the knowledge capture. The brief is the root 
 <knowledge.retrieveBudget> --retrieve-share <briefRetrieveShare>` reports either overrun as
 `brief.over_budget`.
 `runtime.py summary` reports `scope` (dispositions, filed by `blocks_goal`, premise verdicts,
-start-to-record seconds); `epic-goal --log … --repo …` reports the follow-up rate, maximum
+start-to-record seconds); `epic-goal --brief … --repo …` reports the follow-up rate, maximum
 generation, children open after the goal was met and brief commits per resolution.

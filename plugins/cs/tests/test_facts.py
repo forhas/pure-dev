@@ -90,6 +90,8 @@ class CollectTest(FactsCase):
         for name, body, kind in (("code", "sys.stderr.write('private words'); sys.exit(1)", "exit-code"),
                                  ("json", "print('private words')", "invalid-json"),
                                  ("shape", "print('{\"version\": 1, \"tickets\": [3]}')", "invalid-facts"),
+                                 ("unread", "d = json.load(open(%r, encoding='utf-8')); d['unread'] = 'prs'; print(json.dumps(d))" % str(BASIC),
+                                  "invalid-facts"),
                                  ("hang", "import time; time.sleep(30)", "timeout")):
             with self.subTest(name), mock.patch.object(facts, "TIMEOUT", 1 if name == "hang" else 60):
                 root = self.repo(name)
@@ -98,6 +100,7 @@ class CollectTest(FactsCase):
                 with mock.patch.object(issues, "record") as record:
                     found = self.collect(root)
                 self.assertEqual((len(found["warnings"]), len(found["sessions"]), found["tickets"]), (1, 1, []))
+                self.assertEqual(set(found["unread"]), set(facts.SECTIONS))
                 self.assertEqual(record.call_args.args[0], "facts:" + kind)
                 self.assertNotIn("private", json.dumps(record.call_args.args))
 
@@ -124,7 +127,84 @@ class ReadingTest(FactsCase):
     def changed(self, fn):
         other = copy.deepcopy(self.found)
         fn(other)
-        return facts.fingerprint(other) != facts.fingerprint(self.found)
+        return facts.changes(facts.row_prints(self.found), facts.row_prints(other)) > 0
+
+    def test_a_tickets_text_counts_only_by_its_sha(self):
+        def shas(f, sha):
+            for t in f["tickets"]:
+                t.update(text_sha=sha + t["key"])
+        self.assertFalse(self.changed(lambda f: [t.pop("text", None) for t in f["tickets"]]))       # offline
+        self.assertFalse(self.changed(lambda f: [t.update(text="Cut shorter") for t in f["tickets"]]))
+        self.assertFalse(self.changed(lambda f: shas(f, "a")))      # no text_sha before: no news
+        bare = copy.deepcopy(self.found)
+        shas(self.found, "a")
+        self.assertFalse(self.changed(lambda f: f.update(tickets=bare["tickets"])))
+        self.assertTrue(self.changed(lambda f: shas(f, "b")))
+        more = lambda f: f["tickets"].append(dict(f["tickets"][0], id="ticket:SHOP-99", key="SHOP-99"))
+        other = copy.deepcopy(self.found)
+        more(other)
+        self.assertEqual(facts.changes(facts.row_prints(self.found), facts.row_prints(other)), 1)
+
+    def test_a_review_without_the_shas_keeps_those_of_the_one_before(self):
+        rows = lambda sha, status="can-start", old=None: facts.row_prints(
+            dict(self.found, tickets=[dict(self.found["tickets"][1], status=status, **sha)]), old)
+        kept = rows({}, "in-progress", rows({"text_sha": "a"}))
+        self.assertEqual((facts.changes(kept, rows({"text_sha": "a"}, "in-progress")), facts.changes(kept, rows({"text_sha": "b"}, "in-progress"))), (0, 1))
+
+    def test_a_section_that_could_not_be_read_keeps_its_old_prints(self):
+        old = facts.row_prints(self.found)
+        away = dict(self.found, unread=["prs", "runs", "releases"], prs=[],
+                    runs=[dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]])
+        self.assertEqual(facts.row_prints(away, old), old)
+        away["epics"] = away["epics"][1:]           # what was read, is compared
+        self.assertEqual(facts.changes(old, facts.row_prints(away, old)), 1)
+
+    def test_in_a_section_read_in_part_the_rows_that_are_there_are_compared(self):
+        """One mail source of two is broken for days; a mail in the other one is news."""
+        lost, *rest = self.found["items"]
+        old, away = facts.row_prints(self.found), dict(self.found, unread=["items"], items=rest)
+        self.assertEqual(facts.row_prints(away, old), old)
+        away["items"] = [dict(rest[0], text="An answer."), dict(rest[1], id="src:1:new"), *rest[1:]]
+        now = facts.row_prints(away, old)
+        self.assertEqual(facts.changes(old, now), 2)
+        self.assertEqual(facts.changes(now, facts.row_prints(dict(away, unread=[], items=[lost, *away["items"]]), now)), 0)
+
+    def test_an_epic_that_came_without_its_brief_keeps_the_one_it_had(self):
+        first, *rest = self.found["epics"]
+        first.update(brief_date="2026-12-20", threads=["Ask Dana"])
+        old = facts.row_prints(self.found)
+        bare = dict(first, brief_date="", threads=[], next=["News."])
+        away = dict(self.found, unread=["epics"], epics=[bare, *rest])
+        self.assertEqual(facts.filled(away, self.found)["epics"][0], dict(first, next=["News."]))
+        kept = facts.row_prints(away, old)
+        self.assertEqual(facts.changes(old, kept), 0)
+        self.assertEqual(facts.changes(kept, facts.row_prints(dict(self.found, epics=[dict(first, next=["News."]), *rest]))), 1)
+        self.assertEqual(facts.changes(old, facts.row_prints(dict(away, unread=[]), old)), 1)       # the brief is gone
+
+    def test_what_could_not_be_read_is_shown_as_it_was(self):
+        first, *rest = self.found["items"]
+        runs = [dict(r, pr_merged=False, clearable=False) for r in self.found["runs"]]
+        away = dict(self.found, unread=["items", "runs", "prs", "done"], runs=runs, prs=[], items=[dict(first, text="New.")])
+        shown = facts.filled(away, self.found)
+        self.assertEqual((shown["runs"], shown["prs"], shown["unread"]), (self.found["runs"], self.found["prs"], away["unread"]))
+        self.assertEqual({i["id"]: i["text"] for i in shown["items"]}, {**{i["id"]: i["text"] for i in rest}, first["id"]: "New."})
+        nothing = {**self.found, "unread": [*facts.SECTIONS], "prompts": {}, "apply": {}, **{n: [] for n in facts.SECTIONS}}
+        shown = facts.filled(nothing, self.found)
+        self.assertEqual([shown[k] for k in ("tickets", "prompts", "apply")], [self.found[k] for k in ("tickets", "prompts", "apply")])
+        self.assertIs(facts.filled(nothing, None), nothing)
+        self.assertIs(facts.filled(self.found, nothing), self.found)
+
+    def test_claude_and_the_owner_hear_what_was_not_read(self):
+        text, cut = facts.for_prompt(dict(self.found, unread=["prs", "runs"]))
+        self.assertIn("pull requests, runs", cut["notes"][0])
+        self.assertIn(cut["notes"][0], json.loads(text)["warnings"])
+        self.assertEqual((cut["unread"], facts.for_prompt(self.found)[1]["notes"]), (["prs", "runs"], []))
+
+    def test_the_prompt_has_the_text_but_not_its_sha(self):
+        self.found["tickets"][1]["text_sha"] = "f00d"
+        text = facts.for_prompt(self.found)[0]
+        self.assertIn("every retry apart", text)
+        self.assertNotIn("f00d", text)
 
     def test_fingerprint_ignores_volatile(self):
         def volatile(f):

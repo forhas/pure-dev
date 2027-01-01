@@ -362,7 +362,7 @@ def blocking_marker(root, session):
 
     Only a non-interactive run refuses the card: nobody is there to say yes, and it routes its own
     facts. An interactive run has the owner present, and a stale marker (a run whose PR merged
-    without finalize, say) is not a run at all."""
+    without being recorded, say) is not a run at all."""
     now = time.time()
     for path in sorted((Path(root) / ".claude/notion-dev/runs").glob("*.json")):
         try:
