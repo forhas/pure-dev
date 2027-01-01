@@ -1617,6 +1617,60 @@ class ReadTest(Base):
         self.assertEqual((got["prs"], got["last_activity"]),
                          (["https://github.com/dana/shop/pull/%d" % ours], "2027-01-02T10:00:00Z"))
 
+    def code_apart(self, origin="git@github.com:dana/code.git"):
+        """The tickets stay in dana/shop; this is the World of the repository with the code."""
+        code = fake_github.World(self.folder / "code.json", repo="dana/code")
+        self.world.others = {"dana/code": str(code.path)}
+        subprocess.run(["git", "-C", str(self.root), "remote", "add", "origin", origin], check=True)
+        return code
+
+    def test_work_in_another_repository_than_the_tickets(self):
+        code = self.code_apart()
+        self.add(1)
+        self.add(2)
+        self.store().claim("SHOP-1", "r1")
+        named, found = ("https://github.com/dana/code/pull/%d" % n for n in (77, 1))
+        self.store().comment("SHOP-1", "pr", "r1", "Pull request: " + named)
+        self.store().comment("SHOP-2", "pr", "r1", "https://github.com/dana/other/pull/5")
+        code.add_pull("[SHOP-1] Cart", "ticket/SHOP-1-cart", updated="2027-01-01T10:00:00Z")
+        code.add_branch("ticket/SHOP-1-cart", "2027-01-02T10:00:00Z")
+        self.world.add_branch("ticket/SHOP-1-cart", "2027-01-09T10:00:00Z")
+        before = len(self.world.calls), len(code.calls)
+        got = self.row("SHOP-1")
+        self.assertEqual((got["prs"], got["last_activity"]), ([named, found], "2027-01-02T10:00:00Z"))
+        self.assertEqual((len(self.world.calls) - before[0], len(code.calls) - before[1]), (4, 1))
+        self.assertEqual(self.row("SHOP-2")["prs"], [])
+        merged = code.add_pull("Old", "ticket/SHOP-1-old", merged="a" * 40)
+        self.assertEqual((merged, self.store().merged_heads("ticket/SHOP-1-old", "main"), code.writes), (2, ["a" * 40], []))
+
+    def test_no_access_to_the_code_leaves_the_list(self):
+        code = self.code_apart()
+        self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        link = "https://github.com/dana/code/pull/77"
+        self.store().comment("SHOP-1", "pr", "r1", link)
+        code.refuse(403, "Resource not accessible")
+        self.assertEqual(self.row("SHOP-1")["prs"], [link])
+        code.refuse(404, "Not Found")
+        with self.assertRaisesRegex(Refused, "dana/code"):
+            self.store().merged_heads("ticket/SHOP-1-cart", "main")
+        self.world.others = {}      # GitHub: "Could not resolve to a Repository"
+        self.assertEqual((self.row("SHOP-1")["prs"], self.stage("SHOP-1")), ([link], "in-progress"))
+
+    def test_one_repository_is_asked_as_before(self):
+        """An origin in other letters, one that is not on GitHub, and the old name of a repository that was renamed."""
+        self.add(1)
+        self.store().claim("SHOP-1", "r1")
+        link = "https://github.com/dana/shop/pull/77"
+        self.store().comment("SHOP-1", "pr", "r1", link)
+        subprocess.run(["git", "-C", str(self.root), "remote", "add", "origin", "x"], check=True)
+        for origin in ("https://github.com/Dana/Shop.git", "../shop.git", "https://github.com/dana/old-shop.git"):
+            with self.subTest(origin):
+                subprocess.run(["git", "-C", str(self.root), "remote", "set-url", "origin", origin], check=True)
+                before = len(self.world.calls)
+                self.assertEqual(self.row("SHOP-1")["prs"], [link])
+                self.assertEqual(len(self.world.calls) - before, 4)
+
     def test_activity_of_a_claim_without_the_label(self):
         self.world.page_size = 2
         number = self.add(1)

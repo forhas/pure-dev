@@ -267,6 +267,24 @@ class RouteTests(Repo, Pulls):
         self.pr(7, state=MERGED)
         self.assertEqual((self.go()["action"], self.go("7")["action"]), ("refuse", "refuse"))
 
+    def test_the_code_is_in_another_repository_than_the_tickets(self):
+        """A checkout without the run's marker finds the pull request by the comment, or by its branch."""
+        code = fake_github.World(Path(self.temp.name) / "code.json", repo="dana/code")
+        self.world.others = {"dana/code": str(code.path)}
+        run("remote", "set-url", "origin", "https://github.com/dana/code.git", cwd=self.root)
+        for key in ("SHOP-1", "SHOP-2"):
+            self.add(key)
+            self.elsewhere(key)
+        Store(self.root).comment("SHOP-1", "pr", "r9", "Pull request: https://github.com/dana/code/pull/41")
+        self.pr(41)
+        self.pr(code.add_pull("[SHOP-2] Cart", "ticket/SHOP-2-cart"), "SHOP-2")
+        for key in ("SHOP-1", "SHOP-2"):
+            found, alone = self.both(key)
+            self.assertEqual((found["action"], found["then"], found["pr"], alone), ("take-over", "review", self.prs[key == "SHOP-2"]["number"], "skip"))
+        self.pr(41, state=MERGED, mergedAt=iso(-1))
+        found = self.go()
+        self.assertEqual((found["action"], found["then"], found["pr"]), ("take-over", "record", 41))
+
     def names(self, number, pr):
         """The run's comment on the ticket that names its pull request."""
         self.world.add_comment(number, ticket_model.marker("pr", "x%d" % pr) + "\nPull request: https://github.com/dana/shop/pull/%d" % pr)

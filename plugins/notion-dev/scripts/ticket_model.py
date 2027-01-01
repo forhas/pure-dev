@@ -3,7 +3,8 @@
 
 `parse` returns Ticket v1 dicts (FIELDS) plus `id` (the database id GitHub's link calls take),
 `body` and `order` (an epic's ticket keys); `board` drops those three. Its callers give:
-  settings  the config's `tickets` object plus the project key: {"repo", "owner", "delivers", "key"}
+  settings  the config's `tickets` object plus the project key: {"repo", "owner", "delivers", "key"},
+            and "code", the repository of the pull requests, when it is another one
   me        {"machine", "checkout"}; a claim with both the same is `mine`
   claims    key -> the claim: {"machine", "checkout", "run", "at"}
   activity  key -> time of the newest commit, session or pull request activity the caller knows of
@@ -477,7 +478,8 @@ def _read(node, claims, settings, me):
     comments = [(marked(c["body"])[0], c) for c in node["comments"]["nodes"]]
     key, title = _split(node["title"], settings["key"])
     held, hold = claims.get(key) if key else None, sections(node["body"]).get("On hold", "")
-    pull = r"https://github\.com/%s/pull/[0-9]+" % re.escape(settings["repo"])
+    # Also those of `repo`: it can be the new name of the repository that `code` still names by its old one.
+    pull = r"https://github\.com/(?:%s)/pull/[0-9]+" % "|".join(re.escape(settings[name]) for name in ("repo", "code"))
     times = [c["updatedAt"] for kind, c in comments if kind in WORK_KINDS] + ([held["at"]] if held else [])
     ticket = {
         "key": key, "number": node["number"], "title": title,
@@ -525,7 +527,8 @@ def _unreadable(node, settings):
 
 def parse(nodes, claims, settings, me, now):
     """The tickets of the issues QUERY returned. One that cannot be read is a row with a `problem`."""
-    settings = {name: settings[name] for name in ("repo", "owner", "delivers", "key")}  # a gap is no broken issue
+    settings = dict({name: settings[name] for name in ("repo", "owner", "delivers", "key")},  # a gap is no broken issue
+                    code=settings.get("code") or settings["repo"])
     tickets, links = [], []
     for node in nodes:
         try:

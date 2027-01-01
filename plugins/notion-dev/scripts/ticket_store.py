@@ -133,6 +133,7 @@ def _unreadable(body):
 class Store:
     def __init__(self, project, github=None, now=lambda: datetime.now(timezone.utc), tickets=None):
         """`tickets`: the config's `tickets` object, while a move from Notion has not written it yet."""
+        from setup_project import origin
         from workflow import primary
         try:
             self.root = primary(project)
@@ -144,6 +145,8 @@ class Store:
             raise Refused(NOT_SET_UP)
         self.settings = {"repo": tickets["repo"], "owner": tickets["owner"], "key": key,
                          "delivers": bool(tickets.get("delivers"))}
+        code = origin(self.root)        # where branches and pull requests are; the tickets can be in another repository
+        self.code = self.settings["code"] = tickets["repo"] if code.lower() in ("", tickets["repo"].lower()) else code
         self.claims = {}
         # Git Bash and WSL share the machine's name but not the checkout's path.
         self.me = {"machine": platform.node() or "this machine", "checkout": os.path.normcase(str(self.root))}
@@ -242,8 +245,8 @@ class Store:
         return {"title": ticket["title"], "body": model.requirements(ticket["body"]), "seen": _seen(ticket),
                 "sections": model.sections(ticket["body"]), "comments": comments}
 
-    def _ask(self, query, **variables):
-        owner, name = self.settings["repo"].split("/")
+    def _ask(self, query, repo="", **variables):
+        owner, name = (repo or self.settings["repo"]).split("/")
         return self.github.graphql(query, dict(variables, owner=owner, name=name))
 
     def _read(self):
@@ -334,7 +337,12 @@ class Store:
         working = {t["key"]: t for t in self.tickets if t["under_way"]}
         times, cursor = {}, None
         while working:
-            data = self._ask(ACTIVITY, cursor=cursor)["repository"]
+            try:
+                data = self._ask(ACTIVITY, self.code, cursor=cursor)["repository"]
+            except Rejected:
+                if self.code == self.settings["repo"]:
+                    raise
+                break       # no access to the code: the tickets are there all the same
             found = [(ref["prefix"] + ref["name"], (ref["target"] or {}).get("committedDate"), None)
                      for ref in data["refs"]["nodes"]]
             if cursor is None:      # the same with every page
@@ -397,7 +405,7 @@ class Store:
     # ---- the frame of a change ----
 
     @contextmanager
-    def _plainly(self):
+    def _plainly(self, repo=""):
         """`wrote`: a write was tried. `made`: one was, or may have been, taken by GitHub."""
         self.wrote, self.made, self.hint = False, False, AGAIN
         try:
@@ -405,7 +413,7 @@ class Store:
         except Rejected as error:
             if error.status in (401, 403, 404):
                 why = "GitHub refused this (%s): check that `gh auth status` names an account that may write to %s" % (
-                    error.message, self.settings["repo"])
+                    error.message, repo or self.settings["repo"])
             else:
                 why = "GitHub refused this: " + error.message
             raise Refused(_joined(why, self.hint if self.made else ""))
@@ -1444,9 +1452,9 @@ class Store:
 
     def merged_heads(self, branch, base):
         """The last commit of each pull request from `branch` that was merged into `base`."""
-        with self._plainly():
-            found = self.github.rest("GET", "pulls?state=closed&head=" + quote(
-                self.settings["repo"].split("/")[0] + ":" + branch, safe=""))
+        with self._plainly(self.code):
+            found = self.github.rest("GET", "/repos/" + self.code + "/pulls?state=closed&head=" + quote(
+                self.code.split("/")[0] + ":" + branch, safe=""))
         return [pull["head"]["sha"] for pull in found if pull["merged_at"] and pull["base"]["ref"] == base]
 
     def claim(self, key, run, take_over=False):

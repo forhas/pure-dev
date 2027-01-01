@@ -38,7 +38,8 @@ attempted, refused ones
 included, with the full path), `fail_next` = n (the next n calls fail before anything happens), `lose_reply` = k (the
 k-th write from now is made and its reply lost), `refuse(...)`, `signed_out`, `viewer`,
 `visibility`, `page_size`, `import_available` (True, or the status it is refused with), `import_fails`
-(titles), `import_pending` (calls an import stays pending).
+(titles), `import_pending` (calls an import stays pending), `others` ({repository: the file of its own World}: what is
+asked of that repository is answered, and counted, there too).
 
 Each call holds the world's lock from reading it to saving it, as GitHub takes changes one at a time.
 A bug in this file is answered as HTTP 418 "fake gh crashed: ...", which nothing else sends.
@@ -66,7 +67,7 @@ BODY_LIMIT = 65536
 CHILD_LIMIT = 100
 IMPORT_ACCEPT = "application/vnd.github.golden-comet-preview+json"
 PLAIN = ("viewer", "visibility", "page_size", "signed_out", "fail_next", "lose_reply", "import_available",
-         "import_fails", "import_pending", "clock", "calls", "writes", "collaborators")
+         "import_fails", "import_pending", "clock", "calls", "writes", "collaborators", "others")
 
 
 class Refuse(Exception):
@@ -88,7 +89,7 @@ def new_state(repo):
             "next_milestone": 1,
             "refs": {"refs/heads/main": root},
             "commits": {root: {"message": "root", "tree": sha_of("tree"), "parents": []}},
-            "imports": {}, "import_available": True, "import_fails": [], "import_pending": 1}
+            "imports": {}, "import_available": True, "import_fails": [], "import_pending": 1, "others": {}}
 
 
 class World:
@@ -810,6 +811,12 @@ def handle(world, argv, text):
     method, endpoint, headers = parse_argv(argv)
     body = json.loads(text) if text.strip() else {}
     path, _, query = endpoint.partition("?")
+    named = body.get("variables") or {}
+    asked = "%s/%s" % (named.get("owner"), named.get("name")) if path == "graphql" else "/".join(path.split("/")[1:3])
+    if asked in world["others"]:
+        with World(world["others"][asked]).edit() as other:
+            other["calls"].append(argv)
+            return handle(other, argv, text)
     query = dict(parse_qsl(query))
     write = method != "GET" and (path != "graphql" or body.get("query", "").lstrip().startswith("mutation"))
     if write:
