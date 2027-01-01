@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -945,6 +947,37 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual((self.snapshot(), self.held()), (before, (("laptop", "r9"), True)))
         self.assertTrue(Path(self.pending).exists())
         self.assertFalse((self.repo / ".claude/notion-dev/runs/TEST-1.json").exists())
+
+    def test_the_second_of_two_sessions_here_takes_another_ticket(self):
+        """Both looked while the ticket was free; only one of them may begin a run of it."""
+        second = workflow.preflight(self.repo, "other-host", True)["marker"]
+        mine, theirs = self.claim(), self.root / "second/state.json"
+        fresh = dict(runtime.read_json(self.state), run="invocation-2")
+        runtime.atomic_json(theirs, fresh)
+        before, marker = self.snapshot(), runtime.read_json(mine["marker"])
+        got = claim_run(self, self.repo, second, "TEST-1", "A feature", theirs)
+        self.assertEqual((got["passed"], got["claimed_elsewhere"]), (False, True))
+        self.assertIn("another session on this machine", got["reason"])
+        self.assertEqual((self.snapshot(), runtime.read_json(mine["marker"]), self.held()), (before, marker, (self.here(), True)))
+        # The same session again, and a run that has stopped: these are resumed.
+        again = workflow.preflight(self.repo, "host", True)["marker"]
+        with self.assertRaisesRegex(ValueError, "explicit resume"): claim_run(self, self.repo, again, "TEST-1", "A feature", theirs)
+        workflow.marker_update(mine["marker"], "host", "implementation", "stopped", "handoff")
+        with self.assertRaisesRegex(ValueError, "explicit resume"): claim_run(self, self.repo, second, "TEST-1", "A feature", theirs)
+
+    def test_the_second_session_waits_while_the_first_one_claims(self):
+        """A claim takes longer than the few seconds other writers of the marker wait. Here time runs 50 times faster."""
+        path, real = self.repo / ".claude/notion-dev/runs/TEST-1.json", workflow.state_lock
+        held, first = threading.Event(), {"run": "TEST-1", "state": "running", "claude_session": "other-host", "flow": "lean"}
+        def claiming():
+            with real(path.with_suffix(".claim.lock"), 5):
+                held.set(); time.sleep(0.4)
+                runtime.atomic_json(path, first)
+        thread = threading.Thread(target=claiming); thread.start(); held.wait()
+        try:
+            with patch.object(workflow, "state_lock", lambda path, timeout: real(path, timeout / 50)):
+                self.assertTrue(self.claim()["claimed_elsewhere"])
+        finally: thread.join()
 
     def test_exit_codes_of_a_refusal_and_of_no_github(self):
         self.laptop()

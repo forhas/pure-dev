@@ -324,9 +324,14 @@ def claim(project, preflight_marker, ticket, title, runtime_path, resume=False, 
             "preflight marker must belong to this primary checkout")
     pending = read_json(preflight_marker)
     require(pending.get("state") == "running", "preflight has already stopped")
-    with state_lock(marker.with_suffix(".claim.lock"), 5):
+    # Another session's claim speaks to GitHub and makes a worktree while it holds the lock.
+    with state_lock(marker.with_suffix(".claim.lock"), 60):
         old = former_run(marker, runtime_path)
         if old:
+            owner = old.get("claude_session")
+            if not resume and old.get("state") == "running" and (not owner or owner != pending.get("claude_session")):
+                return {"passed": False, "claimed_elsewhere": True,
+                        "reason": "another session on this machine works on " + ticket + " in " + str(old.get("worktree"))}
             require(resume, "existing run; use explicit resume, never replace its runtime")
             require(old.get("flow") == "lean", "the " + str(old.get("flow") or "pre-0.36") + " build flow was " + RETIRED)
             require(old.get("state") != "running" or old.get("session") == pending["session"],
