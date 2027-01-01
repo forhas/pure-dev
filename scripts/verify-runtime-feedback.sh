@@ -416,16 +416,22 @@ if [ -f "$IL" ]; then
   assert_absent "no signature has two rows" "$work/twice" 1 "$(total_lines "$work/twice")" '.'
   grep -vE "^($classes):[A-Za-z0-9_][A-Za-z0-9_-]*\$" "$work/rows" >"$work/odd"
   assert_absent "every registered signature has a class from the list" "$work/odd" 1 "$(total_lines "$work/odd")" '.'
+  # The classes of the old ticket store: a name of theirs that an instruction still cites has no row.
+  sed -n 's/^[*][*]Names from before 5[.]0[.]0[*][*]\([^)]*\)).*/\1/p' "$SIG" | grep -oE '`[a-z-]+:' | tr -d '`:' >"$work/retired"
+  if [ -s "$work/retired" ]; then ok "the retired classes were read"; else bad "the retired classes were read"; fi
+  cited="$classes|$(tr '\n' '|' <"$work/retired")"; cited=${cited%|}
   # Cited: in backticks in an instruction, in quotes in a script. The skill itself shows examples.
   {
-    grep -rhoE "\`($classes):[a-z][A-Za-z0-9-]*\`" plugins/notion-dev/commands plugins/notion-dev/references \
+    grep -rhoE "\`($cited):[a-z][A-Za-z0-9-]*\`" plugins/notion-dev/commands plugins/notion-dev/references \
       plugins/notion-dev/agents plugins/notion-dev/skills --include='*.md' --exclude-dir=issue-log
-    grep -hoE "\"($classes):[a-z][A-Za-z0-9-]*\"" plugins/notion-dev/scripts/*.py
+    grep -hoE "\"($cited):[a-z][A-Za-z0-9-]*\"" plugins/notion-dev/scripts/*.py
   } | tr -d '`"' | sort -u >"$work/cited"
   if [ -s "$work/cited" ]; then ok "cited signatures were found"; else bad "cited signatures were found"; fi
   grep -vxFf "$work/rows" "$work/cited" >"$work/unknown"
   assert_absent "every cited signature has a row" "$work/unknown" 1 "$(total_lines "$work/unknown")" '.'
-  for file in odd unknown; do sed 's/^/        /' "$work/$file"; done
+  grep -vxFf "$work/cited" "$work/rows" >"$work/idle"
+  assert_absent "every row is cited by an instruction or a script" "$work/idle" 1 "$(total_lines "$work/idle")" '.'
+  for file in odd unknown idle; do sed 's/^/        /' "$work/$file"; done
 fi
 
 # ---------------------------------------------------------------------------

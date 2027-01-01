@@ -45,10 +45,10 @@ class ViewTest(HomeCase):
         self.assertIn(text.strip(), topics.view(rec(kind="note", first_prompt=text), {})["context"])
 
     def test_project_and_worktree(self):
-        v = topics.view(rec(cwd="/w/BTC-Gateway-worktrees/BTC-Gateway-STO-174", repo_root="/w/BTC-Gateway"), {})
-        self.assertEqual((v["project"], v["worktree"]), ("BTC-Gateway", "STO-174"))
-        v = topics.view(rec(cwd="/w/BTC-Gateway/src", repo_root="/w/BTC-Gateway"), {})
-        self.assertEqual((v["project"], v["worktree"]), ("BTC-Gateway", ""))
+        v = topics.view(rec(cwd="/w/Shop-worktrees/Shop-SHOP-174", repo_root="/w/Shop"), {})
+        self.assertEqual((v["project"], v["worktree"]), ("Shop", "SHOP-174"))
+        v = topics.view(rec(cwd="/w/Shop/src", repo_root="/w/Shop"), {})
+        self.assertEqual((v["project"], v["worktree"]), ("Shop", ""))
         self.assertEqual(topics.view(rec(cwd="/w/x"), {})["project"], "x")
 
     def test_runtime_states(self):

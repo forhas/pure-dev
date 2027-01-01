@@ -37,6 +37,7 @@ NI=$ND/commands/new-info.md
 RM=.claude/skills/review-and-merge/SKILL.md
 SIG=$ND/skills/issue-log/references/signatures.md
 NDREADME=$ND/README.md
+GUARD=$ND/references/stop-guard.md
 
 # ---------------------------------------------------------------------------
 echo "== the rule, at every non-interactive entry point =="
@@ -85,52 +86,53 @@ assert_lacks "signature registry has no \`unexpected:run-ended-mid-phase\` row" 
 # ---------------------------------------------------------------------------
 echo "== the rule names the mechanism that enforces it =="
 # ---------------------------------------------------------------------------
-# Prose shipped alone in 0.28.1 and did not hold, so the README must point at the
+# Prose shipped alone in 0.28.1 and did not hold, so its page must name the
 # hook. (2.0.0 removed the legacy ticket's marker prose this section also pinned;
 # the hook itself is exercised by verify-stop-guard.sh.)
-assert_has "notion-dev README documents the \`Stop\` hook" \
-  "$NDREADME" 'enforced by a `Stop` hook this plugin ships'
+assert_has "stop-guard.md documents the \`Stop\` hook" \
+  "$GUARD" 'enforced by a `Stop` hook this plugin ships'
 # Per MARKER, not per run, since 0.30.0: the counter is keyed by the marker
 # filename, so Phase 1's preflight marker and Phase 2.1's run marker count
 # separately and a run can spend the cap twice, in two disjoint windows. The
 # README has to say which, or the bound it states is not the bound that holds.
-assert_has "notion-dev README states the block bound" \
-  "$NDREADME" 'at most **3 blocks per marker per'
-assert_has "notion-dev README states the staleness bound" \
-  "$NDREADME" '**2 hours** stale'
-assert_has "notion-dev README: the guard blocks only the session that owns the run" \
-  "$NDREADME" 'owns the run** — a second parallel ticket'
+assert_has "stop-guard.md states the block bound" \
+  "$GUARD" 'at most **3 blocks per marker per'
+assert_has "stop-guard.md states the staleness bound" \
+  "$GUARD" '**2 hours** stale'
+assert_has "stop-guard.md: the guard blocks only the session that owns the run" \
+  "$GUARD" 'owns the run** — a second parallel ticket'
 # Both hooks or neither: the Stop half without the SessionStart half is a guard
 # that skips every marker. Match one line — the README hard-wraps.
-assert_has "notion-dev README: ownership comes from the \`SessionStart\` hook" \
-  "$NDREADME" 'Ownership comes from a second hook: a `SessionStart` hook'
-assert_has "notion-dev README: without that half every marker records an empty owner" \
-  "$NDREADME" 'half every marker records an empty owner and the guard skips all of them'
+assert_has "stop-guard.md: ownership comes from the \`SessionStart\` hook" \
+  "$GUARD" 'Ownership comes from a second hook: a `SessionStart` hook'
+assert_has "stop-guard.md: without that half every marker records an empty owner" \
+  "$GUARD" 'half every marker records an empty owner and the guard skips all of them'
 
 # ---------------------------------------------------------------------------
-echo "== READMEs and release =="
+echo "== documents and release =="
 # ---------------------------------------------------------------------------
-assert_has "notion-dev README: \`--non-interactive\` means two things, not one" \
-  "$NDREADME" '`--non-interactive` means two things, not one'
+assert_has "notion-dev README links the page of the stop guard" "$NDREADME" '(references/stop-guard.md)'
+assert_has "stop-guard.md: \`--non-interactive\` means two things, not one" \
+  "$GUARD" '`--non-interactive` means two things, not one'
 # 2.0.0: no lean path records `unexpected:run-ended-mid-phase`, so neither the registry
 # nor the README may promise the detection.
-assert_lacks "notion-dev README no longer promises \`unexpected:run-ended-mid-phase\`" \
-  "$NDREADME" '`unexpected:run-ended-mid-phase`'
+assert_lacks "stop-guard.md no longer promises \`unexpected:run-ended-mid-phase\`" \
+  "$GUARD" '`unexpected:run-ended-mid-phase`'
 # The guard's coverage claim is the part a user acts on. Left at "from Phase 2
 # on", the README would describe a rule that covers every phase and a mechanism
 # that covers most of them, with nothing saying which phases are which.
-assert_has "notion-dev README: the whole of a ticket run carries a marker, intake included" \
-  "$NDREADME" 'The whole of a ticket run carries a marker, intake included'
-assert_has "notion-dev README names the preflight marker shape, \`runs/preflight-<session>-<invocation>.json\`" \
-  "$NDREADME" '`runs/preflight-<session>-<invocation>.json`'
-assert_has "notion-dev README says the per-invocation token stops a second run inheriting the counter" \
-  "$NDREADME" "inheriting the first one's spent counter"
-assert_has "notion-dev README: the claim retires it when it writes the other" \
-  "$NDREADME" 'the claim retires it'
-assert_has "notion-dev README: every stop before the handover writes \`state: stopped\` into it first" \
-  "$NDREADME" 'writes `state: stopped` into the'
-assert_has "notion-dev README: the two shapes count separately, so a run can spend the cap twice" \
-  "$NDREADME" 'because the two marker shapes below count separately'
+assert_has "stop-guard.md: the whole of a ticket run carries a marker, intake included" \
+  "$GUARD" 'The whole of a ticket run carries a marker, intake included'
+assert_has "stop-guard.md names the preflight marker shape, \`runs/preflight-<session>-<invocation>.json\`" \
+  "$GUARD" '`runs/preflight-<session>-<invocation>.json`'
+assert_has "stop-guard.md says the per-invocation token stops a second run inheriting the counter" \
+  "$GUARD" "it starts to count its refusals from zero"
+assert_has "stop-guard.md: the claim retires it when it writes the other" \
+  "$GUARD" 'the claim retires it'
+assert_has "stop-guard.md: every stop before the handover writes \`state: stopped\` into it first" \
+  "$GUARD" 'writes `state: stopped` into the first marker'
+assert_has "stop-guard.md: the two markers count separately, so a run can spend the cap twice" \
+  "$GUARD" 'so that is up to six in one run'
 
 assert_version_above "notion-dev version bumped above the pre-change 0.28.0" \
   "$ND/.claude-plugin/plugin.json" 0.28.0

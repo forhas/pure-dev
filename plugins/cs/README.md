@@ -20,7 +20,8 @@ sessions and notes only.
 
 - Claude Code (`claude` on `PATH`), signed in. Developed with 2.1.353.
 - Python 3.10 or later (`python` on Windows, `python3` on Ubuntu). `py -3` works too.
-- For the Board: notion-dev 5.0.0 or later, and a project set up with `/notion-dev:setup`.
+- For the Board: notion-dev 5.0.0 or later, and a project set up with `/notion-dev:setup`. In a project that stays on notion-dev 4 the
+  window works without the Board, and a quiet line on the Overview says so. A change of a ticket's status is no longer proposed there.
 - Git 2.31 or later. Optional, but without it there are no projects and no cards, and a session
   whose worktree was deleted cannot be resumed from its repository.
 - On Windows, Git for Windows: Claude Code runs the plugin's hooks through Git Bash.
@@ -93,7 +94,7 @@ both. Point at a button to read more about it. Light or dark follows your system
 | `N` | Add a note |
 | `T` | New ticket |
 | `Ctrl` `Enter` | Save a text |
-| `Esc` | Close what is open, or cancel |
+| `Esc` | Close what is open, cancel, or go back to the Board |
 | `?` | Show these keys |
 
 ### The Board
@@ -102,7 +103,7 @@ From the top, and only what is not empty:
 
 | Part | What it shows and what you do there |
 |---|---|
-| **Where we stand** | Each epic: its goal, how much is done, what runs and what is in the way. **Close epic** when everything under "Done when" is done |
+| **Where we stand** | Each epic: its goal, how much is done, what runs and what is in the way. Select an epic to see it whole, and to close it |
 | **Other work** | Work without a ticket, with its state and next step. It is followed until it is finished; no ticket is needed |
 | **Start next** | Tickets that can start, best first, each with the reason. **Start** |
 | **In progress** | The session and the pull request. **Open session**, or **Finish it** |
@@ -117,21 +118,26 @@ then the epic's own order.
 - A change is made at once and read back from GitHub, one after the other. **Undo** is on the ticket's row.
 - The list is read again when you open the window or come back to it, at most once a minute. That costs no tokens.
 - A line at the top speaks up when more than three epics are active, when nothing happened on a ticket in progress for 3 days, or when an epic
-  can be closed.
+  can be closed, with the button for it.
 
 **Without a connection** the Board shows the last list and how old it is. The buttons that change a ticket are off and say why.
 
 ### The page of a ticket
 
-Select a ticket or an epic. You see its stage and next step with the button for it, its text, type, epic, what it waits for, its sessions and
-pull requests, and its history.
+Select a ticket or an epic. You see its stage and next step with the button for it, its text, its details, its sessions and pull requests, and its
+history. `Esc` goes back to the Board.
 
-- **Edit** the text there. If somebody changed it in the meantime, nothing is overwritten: you see both, and your words stay in the form.
-- An epic also shows its goal, its "Done when" list and its tickets in order; move them up or down. Closing it lists the tickets that are
-  still open and asks what happens to them.
-- **Work on it with Claude** opens a session that improves the text with you. **Open on GitHub** opens the issue.
+- **Edit** changes title and text of an open ticket. If somebody changed it in the meantime, nothing is overwritten: you see both, and your
+  words stay in the form.
+- **Details** has one line for each of these, and you change each by itself: type, epic, what it waits for, on hold with the reason, its
+  order (**Pin** puts it first in Start next) and its stage.
+- **Add detail**, on a ticket with open questions, opens a session that goes through them with you. **Work on it with Claude** does the
+  same for any other open text.
+- An epic shows its goal, its "Done when" list and its tickets in order; move them up or down. **Mark as met** is for a condition outside the
+  tickets. **Close epic** lists the tickets that are still open and asks what happens to them.
+- **Open on GitHub** opens the issue.
 
-**New ticket** (`T`) takes a title and, if you like, a text. It goes to To decide, without Claude, and nothing starts until you accept it.
+**New ticket** (`T`) takes a title and, if you like, a text and a type. It goes to To decide, without Claude, and nothing starts until you accept it.
 **Write it with Claude** opens a session instead that asks what is missing and shows you a draft.
 
 ### A matter
@@ -292,8 +298,10 @@ known if you say so: `/cs:report <what went wrong>`. Nothing is sent anywhere. T
   transcripts do.
 - Each record keeps at most 16,000 characters of text since the last summary.
 - Summaries send that text to Claude, under the account you are signed in with.
-- **A review sends the project's facts to Claude, under the same account**: session summaries, notes,
-  tickets with **the first 1,000 characters of the text of each open, accepted one**, epic plans, pull requests, and the texts of the last 30 days from the project's mail or Slack
+- **A review sends the project's facts to Claude, under the same account**: session summaries, notes and
+  the titles of topics you closed in the last 14 days; tickets with the reason why one is on hold and **the first 1,000 characters of the text of each
+  open, accepted one** (less of each when there are more than 50); the goals and open threads of epics, unfinished runs, pull requests, and the
+  subjects of commits merged since your last look; and the texts of the last 30 days from the project's mail or Slack
   source, **unsent drafts included**. A source without a `review` command sends the lines its `read`
   command prints. For a session whose details should move to another one, it also sends that session's
   transcript, at most the newest 60,000 characters. To keep a source out, remove it from the project's `.claude/notion-dev.config.json`.
@@ -342,47 +350,12 @@ keeps your records and `cleanupPeriodDays`. Delete `~/.claude/cs` to remove the 
 | `/done` got a reply from Claude | The hook did not run: it needs Python 3.10+ as `python3`, `python` or `py -3`. Use `cs done <n>`. |
 | `/hooks` lists the cs hooks twice | A standalone install's hooks are still in `~/.claude/settings.json`. Run `/cs:setup`. |
 | `card unavailable: …`, or "Tickets, mail and runs could not be read" | The reason names it. In that repo, run `/notion-dev:setup` again, or start a session there once (it rewrites the card's pointer). |
-| "This project's notion-dev is too old" | The window needs notion-dev 5.0.0 or later. Update it, then start a session in that repo once. |
+| No Board, and the Overview says that the tickets show once notion-dev 5 is set up | The project is on notion-dev 4. Nothing is wrong. For the Board, update notion-dev and run `/notion-dev:setup` there. |
+| "This project's notion-dev is too old" | It is older than 4.2, and the window cannot read its tickets, mail and runs. Update it, then start a session in that repo once. |
 | "… does not say what was sent and what is still a draft" | The project's source has no `review` command. See [Sources](../notion-dev/README.md#sources). |
 | A review put a session under the wrong matter | **Move to another matter** in the session's details. Reviews keep it there. |
 | `warning: damaged record skipped` | Delete that file, then run `cs import`. |
-| `cs ui` in WSL: `Exec format error: '…chrome.exe'` | WSL cannot start Windows programs. See [Windows programs do not start from WSL](#windows-programs-do-not-start-from-wsl). |
-
-### Windows programs do not start from WSL
-
-`cs ui` in WSL fails with:
-
-```
-OSError: [Errno 8] Exec format error: '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe'
-```
-
-Since 1.0.1 it prints the window's address instead, with a line that names this section. **Open**
-and **Talk it through** fail the same way ("No terminal opened").
-
-WSL's interop, which starts Windows programs, is not registered. `systemd=true` in `/etc/wsl.conf`
-is a known trigger. Check it in WSL:
-
-```
-cmd.exe /c ver
-```
-
-It must print the Windows version. If it fails with the same error, register interop:
-
-```
-sudo sh -c 'echo :WSLInterop:M::MZ::/init:PF > /proc/sys/fs/binfmt_misc/register'
-```
-
-That lasts until WSL restarts. To keep it after a restart:
-
-```
-echo ':WSLInterop:M::MZ::/init:PF' | sudo tee /etc/binfmt.d/WSLInterop.conf
-```
-
-If that does not help, run `wsl --shutdown` in Windows PowerShell, then open WSL again. **This stops
-every WSL session**, and everything running in them.
-
-Then run `cs ui` inside WSL again, from any terminal. The project can stay on the WSL file system.
-`cs` never runs these commands itself.
+| `cs ui` in WSL: `Exec format error: '…chrome.exe'` | WSL cannot start Windows programs. See [Windows programs do not start from WSL](docs/wsl-interop.md). |
 
 ## Limits
 

@@ -177,9 +177,9 @@ In the turn:
 Confirm MERGED and actual merge SHA/base. Delete only the remote PR branch where authorized;
 local worktree/branch cleanup belongs to the shared record routine. Do not delete unmerged work.
 Persist the structured review, evidence paths and human report under the invocation and
-`$REPO_ROOT/.claude/notion-dev/review-report-<key>.md`; ensure THIS write succeeded, not merely
-that an older file exists. Return PR/merge facts and triage lists to the caller. No post-merge
-re-review loop.
+`$REPO_ROOT/.claude/notion-dev/review-report-<key>.md`; ensure THIS write succeeded, not
+that an older file exists, else log `unexpected:review-report-not-persisted`. Return PR/merge facts
+and triage lists to the caller. No post-merge re-review loop.
 
 ## Safety
 

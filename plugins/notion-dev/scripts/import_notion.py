@@ -1014,8 +1014,8 @@ def _preview(root, given, repo, owner, delivers, token, notion):
     if viewer.lower() != owner.lower():
         draft.stops.append("`gh` is signed in as %s, but the owner is %s: only the owner can move the tickets." % (viewer, owner))
     _, still = runs(root)
-    draft.problems += ["%s has an unfinished run here. Its branch stays: `/notion-dev:work %s` goes on after the move, or says "
-                       "what is in the way." % (name, name) for name in still]
+    draft.problems += ["%s has an unfinished run here, which cannot go on after the move. Finish it with notion-dev 4 first, or "
+                       "clear it afterwards under Fixes in cs: its branch stays." % name for name in still]
     branch = card.dictionary(settings.get("git")).get("prTargetBranch") or card.dictionary(settings.get("git")).get("baseBranch") or "main"
     card.git(["fetch", "-q", "origin", branch], root)
     ok, behind, _ = card.git(["rev-list", "--count", "HEAD..origin/" + branch], root)

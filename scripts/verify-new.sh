@@ -89,8 +89,8 @@ then ok "follow-ups: the script takes the packet as documented"; else bad "follo
 
 echo "== nothing speaks of the Notion adapter (its files: verify-retirement.sh) =="
 left=$(grep -rnE 'ticket-system|create-task|ticket-interviewer|input-source|fetchTicket|findEpics|appendToSection|postComment|refreshEpicTasks|listEpicChildren|startEpic|updateStatus' \
-  "$ND/commands" "$ND/skills" "$ND/references" "$ND/agents" --include='*.md' || true)
-if [ -z "$left" ]; then ok "no instruction names an operation of the adapter"; else bad "no instruction names an operation of the adapter: $left"; fi
+  "$ND" --include='*.md' --include='*.py' --include='*.sh' --include='*.json' | grep -vE "^$ND/(CHANGELOG|README)[.]md:" || true)
+if [ -z "$left" ]; then ok "no instruction, script or hook names an operation of the adapter"; else bad "no instruction, script or hook names an operation of the adapter: $left"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "All checks passed."; else echo "$fails CHECK(S) FAILED"; fi

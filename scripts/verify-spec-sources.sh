@@ -74,8 +74,10 @@ assert_present "the schema makes resolve an array, not a string" "$SCHEMA" 1 "$(
 assert_absent "specSources is not a required key" "$SCHEMA" 1 "$(total_lines "$SCHEMA")" '"required": \[[^]]*specSources'
 assert_present "the CHANGELOG states there is no behavior change without the key" "$LOG" 1 "$(total_lines "$LOG")" \
   'No behavior change unless `specSources` is set'
-assert_present "the README has the opt-in guide" "$README" 1 "$(total_lines "$README")" '^## Review against an external spec: `specSources`'
-assert_present "the guide says it is off by default" "$README" 1 "$(total_lines "$README")" 'Off by default; nothing changes unless the key is set'
+GUIDE=$ND/references/spec-sources.md
+assert_has "the README links the guide" "$README" '(references/spec-sources.md)'
+assert_present "the guide has its title, with \`specSources\`" "$GUIDE" 1 "$(total_lines "$GUIDE")" '^# Review against an external spec: `specSources`'
+assert_present "the guide says it is off by default" "$GUIDE" 1 "$(total_lines "$GUIDE")" 'Off by default; nothing changes unless the key is set'
 
 if [ "$fails" -eq 0 ]; then echo "ALL CHECKS PASSED"; else echo "$fails CHECK(S) FAILED"; fi
 exit $(( fails > 0 ? 1 : 0 ))

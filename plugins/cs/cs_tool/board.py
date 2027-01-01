@@ -16,6 +16,8 @@ LIST_SECONDS, TEXT_SECONDS = 90, 60
 CHANGE_SECONDS = 300    # a delivery of many tickets is one change
 CHANGES = ("create", "edit", "accept", "move", "close_epic", "hold", "resume", "block", "unblock", "order", "note", "deliver")
 KEY = re.compile(r"(?<![A-Z0-9])[A-Z][A-Z0-9]{1,9}-[0-9]+")
+OLDER = ("This project's tickets show here once notion-dev 5 is set up in it (/notion-dev:setup). "
+         "The rest works as before.")
 EMPTY = {"version": 2, "repo": "", "synced": "", "owner": "", "delivers": False, "tickets": [], "epics": [],
          "start_next": [], "nudges": []}
 # What cs and its page read of each row; everything else may come and go.
@@ -49,6 +51,7 @@ class Boards:
     def _entry(self, project):
         return self.entries.setdefault(project, {
             "known": False,         # the project has a `tickets` command
+            "older": False,         # its provider prints facts, but has no such command: notion-dev 4
             "board": None, "offline": "", "warning": "", "at": None, "looking": False, "again": False,
             "ended": 0,             # changes that ended
             "read": (0, 0),         # when the reading of `board` began, and `ended` then
@@ -77,7 +80,9 @@ class Boards:
                 with self.lock:
                     entry["again"], entry["at"], ended = False, self.clock(), entry["ended"]
                 reply, problem = _ask(project, "list", {}, LIST_SECONDS)
+                older = not (reply or problem) and card.has_provider(project) and bool(card.command(project, "facts")[0])
                 with self.lock:
+                    entry["older"] = older
                     if entry["ended"] == ended:
                         self._take(entry, reply, problem)
                         if reply and reply["ok"]:
@@ -176,6 +181,11 @@ class Boards:
     def warning(self, project) -> str:
         with self.lock:
             return self.entries[project]["warning"] if project in self.entries else ""
+
+    def hint(self, project) -> str:
+        """Why there is no Board, where nothing is wrong: a project may stay on notion-dev 4."""
+        with self.lock:
+            return OLDER if project in self.entries and self.entries[project]["older"] else ""
 
     def view(self, project, records, matters=(), unfinished=()):
         """The Board as the window shows it, or None: this project has none, or its first list is still being read.

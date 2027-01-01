@@ -13,7 +13,7 @@ from pathlib import Path
 from cs_tool import issues
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-# The README's troubleshooting section for a WSL that cannot start Windows programs.
+# The title of docs/wsl-interop.md, which the README's troubleshooting links to.
 WSL_INTEROP_HELP = "Windows programs do not start from WSL"
 
 

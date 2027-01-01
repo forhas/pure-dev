@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from cs_tool import card, facts, fixes, judge, opener, server, store
+from cs_tool import board, card, facts, fixes, judge, opener, server, store
 from tests.test_board import Provider, answer, ticket
 from tests.test_facts import BASIC, FactsCase
 from tests.test_judge import fix, matter, reply, verdict
@@ -89,6 +89,22 @@ class ReviewingTest(PagesCase):
         self.post("look")
         time.sleep(0.3)
         self.assertEqual((self.asked, self.collected()), (["review"], 1))
+
+    def test_a_project_on_notion_dev_4_gets_a_quiet_hint(self):
+        """Its provider has facts and no `tickets` command, as 4.2.1 writes it."""
+        page = self.wait_after_look(lambda p: p["hint"])
+        self.assertEqual((page["hint"], page["board"], page["warnings"]), (board.OLDER, None, []))
+        self.assertEqual(self.post("start", kind="start", target="SHOP-20")[0], 200)
+        pointer = Path(self.root) / card.PROVIDER
+        pointer.write_text(json.dumps(dict(json.loads(pointer.read_text(encoding="utf-8")), tickets=["x"])), encoding="utf-8")
+        with mock.patch.object(card, "request", Provider()):        # set up with 5
+            self.now += board.LOOK_SECONDS
+            page = self.wait_after_look(lambda p: p["board"])
+        self.assertEqual(page["hint"], "")
+
+    def wait_after_look(self, ready):
+        self.post("look")
+        return self.wait(ready)
 
     def test_same_facts_ask_nothing(self):
         self.look()

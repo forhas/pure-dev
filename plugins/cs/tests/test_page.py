@@ -332,6 +332,12 @@ out.steps = all(pane(), e => e.tag === "button" && e.attrs["data-k"]?.startsWith
         self.assertEqual(out["steps"], ["Send the follow-up mail to Dana", "Send the plan to Dana", "Finish recording the ticket", "Approve 5 fixes"])
         self.assertEqual((out["sent"]["kind"], out["sent"]["target"]), ("talk", ""))
 
+    def test_a_hint_is_a_quiet_line_of_the_overview(self):
+        out = self.run_page("""const p = DATA.pages[P]; out.without = text(); p.hint = "Tickets show here later."; draw(true);
+out.at = all(pane(), e => e.textContent === "Tickets show here later.").map(e => e.attrs.class); out.warnings = $("warnings").textContent;""")
+        self.assertNotIn("later", out["without"])
+        self.assertEqual((out["at"], out["warnings"]), (["mut sm"], ""))
+
     def test_all_projects_and_no_project(self):
         lost = dict(copy.deepcopy(self.data["topics"][0]), id="lost", title="Lost", project_path="", closed=False, group="other", person="Dana")
         out = self.run_page("""

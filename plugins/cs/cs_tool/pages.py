@@ -102,7 +102,7 @@ class Pages:
             changes=_changes(stored, found), warnings=(found["warnings"] if found else []) + list(filter(None, [self.boards.warning(project), stored["problem"]])),
             board=self.boards.view(project, records, page["matters"], unfinished), tickets_synced=found["tickets_synced"] if found else "",
             done=(found["done"] if found else []) + closed, since=entry["since"],
-            talk=bool(found and found["prompts"].get("talk")))
+            talk=bool(found and found["prompts"].get("talk")), hint=self.boards.hint(project))
         stops = [name for name in (found or {}).get("unread") or [] if name in facts.STOPS]
         if stops:
             page["warnings"].append("No review starts by itself while this cannot be read: %s. Refresh still starts one." % facts.names(stops))

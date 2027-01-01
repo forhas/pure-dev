@@ -50,7 +50,7 @@ Tickets were in Notion then. See [Moving from Notion](#moving-from-notion), or
 **What a run does.** It claims the ticket, works in a worktree beside your checkout, runs your checks, opens a
 pull request, waits for the review, merges, closes the ticket and records. With `--all` every ticket gets its
 own background sessions and each outcome is checked before the next one starts; watch one with
-`claude attach <id>`. `--parallel` also runs tickets together that share no files. You can close the terminal: the
+`claude attach <id>`. `--all --parallel` also runs tickets together that share no files. You can close the terminal: the
 same command goes on later.
 
 **What it asks.** `work <key>`, typed by you, asks once before it starts a ticket that is blocked, on hold or not
@@ -81,14 +81,14 @@ decides it. `/notion-dev:new-info` does the same when you type it, and shows eac
 | Command | Use it when |
 |---|---|
 | `/notion-dev:new <what you want>` | You have an idea, a pasted mail or a file (`--file <path>`). It looks for a duplicate, drafts a ticket, or an epic with tickets, and makes it after one yes. `new <key> …` changes a ticket. |
-| `/notion-dev:work <key>` | You want a ticket done, or the next ticket of an epic. Without a key it takes the ticket of the current branch; a pull request's number works too. `\| text` at the end is guidance for the run. With an epic, `--all` does the whole epic, one ticket after the other; `--parallel` runs unrelated tickets together. |
-| `/notion-dev:new-info "<fact>"` | Something changed. `--epic <key>` limits it to an epic, `--pr` lands it through a pull request, `--spec-drift` is for a [spec](#review-against-an-external-spec-specsources) that moved. |
+| `/notion-dev:work <key>` | You want a ticket done, or the next ticket of an epic. Without a key it takes the ticket of the current branch; a pull request's number works too. `\| text` at the end is guidance for the run. With an epic, `--all` does the whole epic, one ticket after the other; `--all --parallel` runs unrelated tickets together. |
+| `/notion-dev:new-info "<fact>"` | Something changed. `--epic <key>` limits it to an epic, `--pr` lands it through a pull request, `--spec-drift` is for a [spec](references/spec-sources.md) that moved. |
 | `/notion-dev:setup` | A new project, or other settings. `--from-notion` moves the tickets. |
 | `/notion-dev:status [<since>]` | You want to talk the project through: what is in flight, to decide, blocked, due, done, and the three next steps. **Talk it through** in `cs` runs it. |
 | `/notion-dev:knowledge capture\|migrate\|curate` | The knowledge bundle needs a repair. Reading and writing it is automatic. |
 | `/notion-dev:align <file>` | Never typed by hand: the `cs` window opens it for fixes of stopped runs and of knowledge. |
 
-`work` also takes `--non-interactive` ([runs to the end without asking](#--non-interactive-and-the-stop-guard)),
+`work` also takes `--non-interactive` ([runs to the end without asking](#--non-interactive)),
 `--phase build|review|record|all` and `--lane product|internal`.
 
 ---
@@ -101,7 +101,7 @@ A ticket is a GitHub issue whose title starts with its number: `[SHOP-20] Warn w
 changes and has nothing to do with the issue's own number. Labels hold the type (`feature`, `bug`, `improvement`,
 `research`, `internal`); an epic is an issue with the label `epic`, and its tickets are sub-issues.
 
-**The stage** is worked out from the issue. Nobody sets it in two places.
+**The stage** is worked out from the issue: whether it is open, its labels, and what it waits for.
 
 | Stage | Means |
 |---|---|
@@ -117,7 +117,8 @@ changes and has nothing to do with the issue's own number. Labels hold the type 
 | Dropped | It will not be done |
 
 **You accept tickets, nobody else.** A ticket you make yourself is accepted. One that somebody else wrote, or that
-a run filed as not needed for the goal, waits under To decide. Accepting stores a fingerprint of title and text. When
+a run filed as not needed for the goal, waits under To decide. So does one from **New ticket** in the `cs` window: writing it down is
+not yet a decision. Accepting stores a fingerprint of title and text. When
 the text changes later in another way than through these commands, the ticket is back under To decide and no session
 starts it by itself. This protects against surprises, not against a teammate with write access who forges it.
 
@@ -140,7 +141,8 @@ Done when:
 ```
 
 - `resolved`: the ticket was merged or done. `verdict recorded`: the same, for a research ticket.
-- `external:` is a condition outside the tickets. You change `open` to `met`. It never holds an epic open.
+- `external:` is a condition outside the tickets. Click **Mark as met** on the epic's page in `cs`, or change `open` to `met` in the
+  text. It never holds an epic open.
 - A run closes the epic when all its ticket lines are met and no other ticket in it is open. A dropped ticket does not meet its line: change the
   line, or close the epic yourself.
 - Without a list only you can close it: `tickets close-epic SHOP-4`. Tickets that are still open need a word
@@ -189,7 +191,7 @@ tickets deliver <key>… --release <version> [--note …]
 
 - A change is made, read back and printed; that takes 4 to 9 seconds. Asking for what is already so is a success, so
   repeating is safe.
-- `--json` on any command prints everything, also when it fails.
+- `--json` prints everything, also when the command fails. Only `rpc` (always JSON) and `install-launcher` do not take it.
 - Exit 0: done. 1: refused, with the reason. 2: GitHub is not available. 3: the command itself failed.
 - Text goes in on stdin (`-`) or from a file, never inside the command line.
 
@@ -232,24 +234,32 @@ Write no passwords, keys or customer data into a ticket.
 ### What goes to Claude
 
 - A session that works on a ticket reads the ticket, the epic's brief and the knowledge that belongs to it.
-- A **review in the `cs` window** sends the project's facts to Claude under your account: titles and stages of the
-  tickets, **the first 1,000 characters of each open, accepted ticket**, the epics with their open threads, unfinished runs, pull requests, and
-  the last 30 days of each [source](#sources). The [`cs` README](../cs/README.md#data-and-privacy) says what else.
+- A **review in the `cs` window** sends the project's facts to Claude under your account:
+  - titles and stages of the tickets, why one is on hold, and **the first 1,000 characters of each open, accepted ticket** (less of
+    each when there are more than 50);
+  - the epics with their goals and open threads, unfinished runs, and pull requests;
+  - the subjects of the commits merged since your last look;
+  - the last 30 days of each [source](#sources);
+  - what `cs` itself knows: your sessions, your notes, and the titles of topics you closed in the last 14 days. The
+    [`cs` README](../cs/README.md#data-and-privacy) says more.
 - The review on GitHub is done by Codex or Copilot, whichever you chose. They read the pull request.
 
 ## Moving from Notion
 
-```
-/notion-dev:setup --from-notion
-```
+About ten minutes for a project, most of it waiting.
 
-About ten minutes, most of it waiting. You need a Notion key that can only read; you type it into your own terminal, never
-into the chat. Then you see a preview of every ticket and everything that could be lost, and nothing is written before
-your one yes. Numbers, texts, comments, epics, order, "blocked by" and the original dates come along, and each issue links to
-its old page. A comparison checks all of it at the end. Notion is only read, and stays as an archive.
+1. **Finish open runs, still on 4.x.** One that is only stopped cannot go on after the update. You clear it under **Fixes** in `cs`;
+   its branch stays.
+2. Update both plugins ([how](#install)).
+3. Run `/reload-plugins`. `/cs:setup` is not needed again on a machine that had it.
+4. In the project, run `/notion-dev:setup --from-notion`.
 
-Nobody should start or change tickets while it runs. Finish or stop open runs first: a run that read its ticket from
-Notion cannot go on with 5.0.0, only with 4.x.
+You need a Notion key that can only read; you type it into your own terminal, never into the chat. Then you see a preview of every ticket and
+everything that could be lost, and nothing is written before your one yes. Numbers, texts, comments, epics, order, "blocked by" and
+the original dates come along, and each issue links to its old page. A comparison checks all of it at the end. Notion is only read, and
+stays as an archive.
+
+Nobody should start or change tickets while it runs.
 
 ### Staying on Notion
 
@@ -263,8 +273,18 @@ the last 4.x release, and a machine has one version for all its projects. On the
 /plugin install cs@pure-dev
 ```
 
-That also gives you the `cs` window of that time, and the old command names. To come back, remove the marketplace and add it
-without the tag.
+That also gives you the `cs` window of that time, and the old command names. To come back to the newest version:
+
+```
+/plugin marketplace remove pure-dev
+/plugin marketplace add forhas/pure-dev
+/plugin install notion-dev@pure-dev
+/plugin install cs@pure-dev
+```
+
+Run `/reload-plugins` after either of the two.
+
+With cs 3 and a project still on notion-dev 4, the window works, without the Board: a quiet line on the Overview says so.
 
 ## Project card
 
@@ -348,75 +368,13 @@ lists the clash under INCONSISTENCIES. `authoritativeFor` says in a phrase what 
 **Email.** Any command that meets the contract. Write a small script that lists messages since
 `{since}`, one per line, and prints nothing when there are none.
 
-**Slack.** `scripts/slack_source.py` reads channels and DMs with a Slack **user** token (not a bot
-token), standard library only. Each message is one line:
-`<time> · <#channel or @person> · <author> · <first 120 characters>`, newest first, thread replies
-included.
+**Slack.** `/notion-dev:setup` sets it up: channels and DMs, read with your own Slack token. What the token needs, and what is
+read: [Slack as a source](references/slack-source.md).
 
-1. Create a Slack app in the workspace and add these **User Token Scopes**: `channels:history`,
-   `groups:history`, `im:history`, `mpim:history`, `channels:read`, `groups:read`, `im:read`,
-   `users:read`. Install it to the workspace and copy the user token (`xoxp-…`).
-2. Store the token **from a terminal, never in a Claude Code chat**, so it never lands in a
-   transcript. You do not have to build the command: `/notion-dev:setup` prints it with both paths
-   filled in, and so does the card's warning while no token is set. Its shape:
+## `--non-interactive`
 
-   ```bash
-   <python> <plugin>/scripts/slack_source.py set-token --team T0123
-   ```
-
-   It asks for the token without showing it, checks it with Slack, and saves it to
-   `~/.claude/notion-dev/slack-T0123.token` (owner-only where the system allows), never in the repo
-   or the config. Git Bash on Windows would show what you type, so there `set-token` refuses and
-   prints this form instead. Run it, paste the token (nothing shows), press Enter:
-
-   ```bash
-   read -rs T && printf '%s\n' "$T" | <python> <plugin>/scripts/slack_source.py set-token --team T0123; unset T
-   ```
-
-3. Turn names into ids for the config. `/notion-dev:setup` does this for you:
-
-   ```bash
-   <python> <plugin>/scripts/slack_source.py resolve --team T0123 "#general" "@dana"
-   ```
-
-`/notion-dev:status` adds `--full` to the same command, so your config does not change. It then
-prints whole message texts (not attachments or files), one block per thread with a link to it, names instead of mention ids, and new
-replies in threads that started up to 30 days before the period (add `--lookback-days <n>` to the
-`read` command to change that). A message is cut at 4,000 characters and the whole output at 25,000,
-oldest activity first; lines starting `-- ` say what was left out or not covered. The card does not
-look for replies in older threads, so its count misses them.
-
-A missing or rejected token makes the read fail with one line naming the fix; the card shows it as
-a warning until the token is set. A `--dm` person you have never messaged passes `resolve` but
-fails the read, since there is no DM to read yet.
-
-## `--non-interactive` and the stop guard
-
-`--non-interactive` means two things, not one: the run never **asks** you anything, and it never
-**hands back**. It goes on to its final report, or to a stop that the command names.
-
-**The second half is enforced by a `Stop` hook this plugin ships** (`hooks/stop-guard.sh`), because
-instructions alone did not hold. While the project has a live marker of such a run **that belongs to the
-stopping session**, the hook refuses the stop and says where to go on.
-Ownership comes from a second hook: a `SessionStart` hook
-(`hooks/session-env.sh`) publishes the session id, the run writes it into its marker, and the guard compares the two. Without that
-half every marker records an empty owner and the guard skips all of them.
-
-It cannot trap a session:
-
-- It refuses at most **3 blocks per marker per session**, so up to six in one run,
-  because the two marker shapes below count separately.
-- It ignores a marker more than **2 hours** stale. A run writes its marker between steps, never inside one, so the
-  limit has to be longer than the longest step.
-- It blocks **only the session that
-  owns the run** — a second parallel ticket, or a session where you type, is never refused.
-- When anything is unexpected, it lets the session stop.
-
-**The whole of a ticket run carries a marker, intake included.** Once the ticket is claimed it is
-`runs/<KEY>-<id>.json`. Before that it is
-`runs/preflight-<session>-<invocation>.json`; its second part keeps a second run in the same session from
-inheriting the first one's spent counter, and the claim retires it. A stop before the claim
-writes `state: stopped` into the marker first, which is what lets it stop.
+The run never asks you anything, and it does not stop halfway: a hook sends it back to work until its final report, or until a stop
+that the command names. It cannot trap a session, and it leaves every other session alone: [the stop guard](references/stop-guard.md).
 
 ## Configuration
 
@@ -434,7 +392,7 @@ writes `state: stopped` into the marker first, which is what lets it stop.
 | `worktree.prefix` | The name of a worktree's folder, default `{name}-{key}-{id}`, inside `<repo>-worktrees` beside the repository |
 | `knowledge.*` | `dir`, `retrieveBudget` (tokens a run may read, default 8000), `warnBytes`, `extraTypes`, and `python`: the interpreter every command uses |
 | `sources[]`, `priorityOrder[]` | What the card and `/notion-dev:status` follow; see [Sources](#sources) |
-| `specSources` | A spec that the code must follow; see [below](#review-against-an-external-spec-specsources) |
+| `specSources` | A spec that the code must follow; see [spec sources](references/spec-sources.md) |
 | `lanes.highRiskPaths` | Paths that give even an `internal` ticket the full process ([lanes](references/lanes.md)) |
 | `phases.splitReview` | `false`: with `--all`, the session that builds also reviews and merges |
 | `models.<role>` | Model and effort of each session role of `--all`; defaults are in `scripts/roles.py` |
@@ -450,51 +408,10 @@ writes `state: stopped` into the marker first, which is what lets it stop.
 If it does not answer within 15 minutes, or fails, an independent session reviews instead ([recovery](references/reviewer-recovery.md)).
 Approvals that GitHub requires are never skipped.
 
-## Review against an external spec: `specSources`
+### Review against an external spec
 
-For a project whose rules live in a spec the code must implement exactly (a protocol, an RFC, an
-API contract), keep the spec out of the ticket: the ticket **cites** it by ID and the reviewer
-checks the diff against the cited text. **Off by default; nothing changes unless the key is set.**
-
-```json
-"specSources": [{
-  "name": "tree",
-  "path": "spec/last-tree",
-  "citation": "\\[([A-Z][A-Z0-9_]+)\\]",
-  "resolve": ["{python}", "tools/tree_graph.py", "show", "{id}", "--root", "{path}"]
-}]
-```
-
-- `path`: where the pinned spec lives, relative to the repository (a submodule or a folder). Its
-  `git rev-parse HEAD` is recorded with the sections. A submodule is initialised in the ticket
-  worktree by `claim`.
-- `citation`: a regex over the ticket text; group 1 is the ID.
-- `resolve`: an argv array run from the worktree root, never a shell string. It prints the text of
-  one ID. `{id}` and `{path}` are substituted inside an element; an element that is exactly
-  `{python}` is your `knowledge.python`. A section over 64 KB, cited sections over 512 KB in
-  all, or a call over 30 s stops `review-inputs`; nothing is truncated.
-- The key is read from the worktree's **committed** config, so commit it like the rest of the file.
-
-Write requirements that cite and state the obligation (`Implement [S_WITHDRAW]: refuse above the
-daily limit`), with acceptance criteria as named tests. At review time `workflow.py review-inputs`
-prints `specs` (the IDs found per source, and the revision); an empty `ids` means the citation
-matched nothing. A cited ID that does not resolve stops it. The reviewer then reports, in its
-code review, requirements the diff misses, code that contradicts a section, and behaviour no
-cited section covers. Bumping the spec pin changes the head, so earlier review inputs go stale and
-the next review re-resolves.
-
-**A bad citation stops early.** When a ticket is claimed, every ID it cites is resolved
-before anything is built; one that does not resolve stops the run and leaves no worktree. If the
-spec submodule could not be initialised in that worktree, the claim warns that no citation was
-checked and continues; the review still checks them.
-
-**After you update the spec.** Run `/notion-dev:new-info --spec-drift`. It compares each
-section cited by an open epic's unresolved tickets between the last checked version and the one on your
-target branch, and marks every affected epic `Re-scope pending`, with the usual per-epic
-approval. The first run only records the current version; pass `--since <rev>` (a commit of your
-repository) to compare from there. Both versions are read from git, so `resolve` must read the
-spec from `{path}`. Tickets outside an epic are not checked. The checked commit is kept in
-`.claude/notion-dev.spec-checked.json`, committed by the command.
+For a project whose code must follow a spec exactly (a protocol, an API contract): the ticket cites the spec by ID, and the reviewer checks
+the diff against the cited text. Off unless you set `specSources`: [how to set it up](references/spec-sources.md).
 
 ## Two sessions at once
 

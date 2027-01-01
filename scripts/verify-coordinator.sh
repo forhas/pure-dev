@@ -128,7 +128,10 @@ echo "== policy paths that admit an epic run =="
 assert_has "review-accounting admits a \`/notion-dev:work --all\` relay of the typed phrase" "$ND/references/review-accounting.md" 'other sanctioned path is a relay by `/notion-dev:work --all`'
 assert_has "new-info: a \`/notion-dev:work --all\` background launch on the owner's explicit yes" "$ND/commands/new-info.md" "\`/notion-dev:work --all\` background launch on the owner's explicit yes"
 assert_has "fact-routing: a handed-off fact can reach new-info through a \`/notion-dev:work --all\` launch" "$ND/references/fact-routing.md" 'or through a launch by `/notion-dev:work --all`'
-assert_has "README documents \`/notion-dev:work\` with \`--all\`" "$ND/README.md" '| `/notion-dev:work <epic> --all`'
+RD=$ND/README.md
+W0=$(find_line "$RD" 1 "$(total_lines "$RD")" '^## Which command when$')
+W1=$(find_line "$RD" $((${W0:-0} + 1)) "$(total_lines "$RD")" '^## ')
+assert_present "README, Which command when: the \`/notion-dev:work <key>\` row documents \`--all\`" "$RD" "${W0:-1}" "${W1:-1}" '^[|] `/notion-dev:work <key>` [|].*`--all` does the whole epic'
 assert_lacks "README offers no \`--depth\`" "$ND/README.md" '--depth'
 
 echo

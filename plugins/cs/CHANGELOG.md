@@ -4,8 +4,8 @@ Newest first.
 
 ## 3.0.0
 
-**What breaks:** the window needs notion-dev 5.0.0, whose tickets are GitHub issues. An older one shows "This project's notion-dev is too old".
-The **Plan** is gone; the Board takes its place.
+**What breaks:** the **Plan** is gone; the Board takes its place, and it needs notion-dev 5.0.0, whose tickets are GitHub issues. In a project
+that stays on notion-dev 4 the window works without it. A quiet line on the Overview says so. A ticket's status is no longer proposed as a fix there.
 
 - **The Board.** Every ticket by what it needs: start next, in progress, to decide, merged but not delivered, blocked, needs detail, done. Above it
   each epic with its progress. Accept, drop, start, close an epic or mark a release as delivered right there, with Undo.

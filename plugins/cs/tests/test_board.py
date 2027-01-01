@@ -85,7 +85,7 @@ class ListTest(BoardCase):
     def test_a_project_without_the_command_has_no_board_and_no_error(self):
         self.provider_.on["list"] = lambda _: (None, None)
         self.assertIsNone(self.look())
-        self.assertEqual(self.boards.warning(self.root), "")
+        self.assertEqual((self.boards.warning(self.root), self.boards.hint(self.root)), ("", ""))     # it prints no facts either
 
     def test_the_list_is_asked_for_once_a_minute(self):
         self.assertIsNone(self.view())

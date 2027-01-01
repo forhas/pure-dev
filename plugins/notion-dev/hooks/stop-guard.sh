@@ -63,10 +63,10 @@
 # previous block sent the run back, which is when this guard most wants to block
 # again. The count is the bound, not that flag.
 #
-# TWO MARKER SHAPES, one rule. `<KEY>-<id>.json` is written in Phase 2.1, once
-# `fetchTicket` has resolved the ticket id — so on its own it leaves the whole
-# of Phase 1 unguarded: the preconditions gate, the fetch, knowledge retrieval,
-# the resume/claim protocol and the clarification gate. Issue #57. The id is
+# TWO MARKER SHAPES, one rule. `<KEY>-<id>.json` is written when the
+# ticket is claimed — so on its own it leaves the whole
+# intake unguarded: the preconditions, reading the ticket, the questions
+# and the claim itself. Issue #57. The id is
 # not known there, so that window cannot use that name;
 # `preflight-<session>-<invocation>.json` covers it instead — keyed by the
 # harness session id, which is known from the first line, plus a

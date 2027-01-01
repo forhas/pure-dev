@@ -564,7 +564,8 @@ function homePage() {
     !mine.length && p.reviewed && h("p", {class: "state"}, "Nothing needs you now."),
     fixes.length > 0 && block("Housekeeping", "house", "", 0, go("fixes", "Approve " + count(fixes.length, "fix", "fixes"), "Sessions, tickets and notes that are out of step")),
     p.done.length > 0 && h("section", {}, fold("done", "Done since your last look (" + p.done.length + ")", "block big", false, h("ul", {}, p.done.map(x => h("li", {}, x))))),
-    p.talk && h("div", {class: "talk"}, button("Talk it through", "talk", () => begin("talk", "", "talk")), h("span", {class: "mut sm"}, "Opens a session that goes through the project with you."), commands.has("talk") && commandBox("talk", commands.get("talk")))];
+    p.talk && h("div", {class: "talk"}, button("Talk it through", "talk", () => begin("talk", "", "talk")), h("span", {class: "mut sm"}, "Opens a session that goes through the project with you."), commands.has("talk") && commandBox("talk", commands.get("talk"))),
+    p.hint && h("p", {class: "mut sm", style: "margin-top:24px"}, p.hint)];
 }
 
 function closedPage() {

@@ -151,6 +151,10 @@ class AppWindowTest(HomeCase):
             self.assertTrue(opener.app_window("http://127.0.0.1:1/x"))
         self.assertEqual(popen.call_count, 2)
 
-    def test_hint_names_a_readme_section_that_exists(self):
-        readme = (Path(opener.__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(readme.splitlines().count("### " + opener.WSL_INTEROP_HELP), 1)
+    def test_the_hint_leads_to_the_help(self):
+        """The README names it once, as a link to the page with that title."""
+        home = Path(opener.__file__).resolve().parent.parent
+        readme = (home / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(readme.count("[%s](docs/wsl-interop.md)" % opener.WSL_INTEROP_HELP), 1)
+        page = (home / "docs" / "wsl-interop.md").read_text(encoding="utf-8")
+        self.assertEqual(page.splitlines()[0], "# " + opener.WSL_INTEROP_HELP)

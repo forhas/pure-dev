@@ -593,6 +593,15 @@ class PreviewTests(Base):
         self.assertNotIn("whole text", self.preview())
         self.assertIn("The rest.", self.draft()["items"]["SHOP-6"]["body"])
 
+    def test_a_run_from_before_the_move_cannot_go_on(self):
+        file = self.root / ".claude/notion-dev/runs/SHOP-7.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"ticket": "SHOP-7", "session": "s", "phase": "build", "state": "stopped",
+                                    "updated": "2026-12-20T10:00:00Z"}), encoding="utf-8")
+        said = self.preview()
+        self.assertIn("SHOP-7 has an unfinished run here, which cannot go on after the move.", said)
+        self.assertNotIn("/notion-dev:work", said)
+
     def test_a_public_repository(self):
         self.world.visibility = "public"
         self.assertRegex(self.preview(), "PUBLIC: everybody on the internet")
