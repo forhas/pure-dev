@@ -155,7 +155,7 @@ every ticket of the batch is judged, run `compatible` again; a merge may have un
 | `working` | busy, including a deliberate yield on a worker | wait again |
 | `done` | settled with its saved result, run marker not `running` | read it and ask `next-phase` (steps 3.3–3.4) |
 | `handback` | settled, but no result or the marker still `running`: it stopped mid-run | resume the same session: "continue this run from its runtime to its final result" (§6) |
-| `blocked` | a permission prompt or dialog; reported once per block, then waited through like `working` | interactive: tell the user `claude attach <id>`, keep waiting; non-interactive: end the run (§7) |
+| `blocked` | a permission prompt or dialog, and no result; reported once per block, then waited through like `working` for one more call | interactive: tell the user the `attach` line, wait again; non-interactive, or `again: true`: end the run (§7) as `stopped` with that line |
 | `failed` / `stopped` | the process ended | resume the same session, as for `handback` |
 
 ## 5. The standard — evidence per ticket

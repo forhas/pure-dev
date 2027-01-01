@@ -395,6 +395,8 @@ def start(project, epic, session, non_interactive):
             if adopted:
                 state.setdefault("adopted", []).append({"from": adopted, "by": session, "at": stamp()})
             settle_cleared(state)
+            for launch in state["launches"]:       # nobody told this coordinator of a block: `wait` says it again
+                launch.pop("blocked_reported", None)
             state.update(status="running", cause=None, non_interactive=non_interactive, session=session)
         else:
             invocation = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + os.urandom(4).hex()
@@ -649,13 +651,17 @@ def run_marker(root, session):
 def agent_state(found, launched):
     """One word for the entry: busy | idle | blocked | failed | stopped | exited | missing | starting.
 
-    `status` is the settle signal; `state` alone never is (fact 12).
+    `status` is the settle signal; `state` alone never is (fact 12). Measured: a permission prompt or dialog is
+    `waiting` and `blocked`, with `waitingFor`; a session that has ended its turn with a question to the user is
+    `idle` and `blocked`.
     """
     if found is None:
         return "missing"
-    if found.get("state") in {"blocked", "failed", "stopped"}:
+    if found.get("state") in {"failed", "stopped"}:
         return found["state"]
-    if found.get("status") == "waiting":     # a permission prompt or dialog (measured: waitingFor says which)
+    if found.get("status") == "waiting":
+        return "blocked"
+    if found.get("state") == "blocked" and found.get("status") != "idle":
         return "blocked"
     if found.get("status") in {"busy", "idle"}:
         return found["status"]
@@ -693,7 +699,9 @@ def wait(state_path, sessions, seconds=540, interval=15):
     answer is one short line, `{"outcome": "working", "session": id}` (`"sessions"` for several),
     and the coordinator calls again. Given several sessions (`--parallel`) it returns the first
     to settle, named by `session`; a session reported `blocked` is not reported again until its
-    block changes, its state changes or it is resumed, so it never starves the others. One bounded slice per call, so the coordinator stays in the
+    block changes, its state changes or it is resumed, so it never starves the others. When nothing but
+    reported blocks is left at the end of a slice, the first is told once more with `again`: waiting on would
+    have no end. A session with its result is `done` whatever the list says of it. One bounded slice per call, so the coordinator stays in the
     foreground and never ends its turn while a ticket works (anti-goal). A settled session counts
     as `done` only with a result file written since its latest launch or resume, and a run
     marker that is not still `running` (§A4, Review Focus 4). The startup grace also counts from
@@ -707,12 +715,20 @@ def wait(state_path, sessions, seconds=540, interval=15):
     since = {session: launch.get("since") or launch["launched"] for session, launch in launches.items()}
     deadline = time.monotonic() + seconds
     session, unblocked, signature = None, set(), {}
+
+    def ended(name):
+        """(whether its result is of this launch, whether its run is over too)."""
+        saved, marker = result_path(state["root"], name), run_marker(state["root"], name)
+        fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[name]) - 1
+        return fresh, fresh and (marker is None or marker.get("state") != "running")
     while True:
         heartbeat(state, caller)
-        listed = agents()
+        listed, stuck = agents(), []
         for name in sessions:
             found = next((e for e in listed if e.get("sessionId") == name), None)
             word = agent_state(found, since[name])
+            if word == "blocked" and ended(name)[1]:
+                word = "idle"
             if word != "blocked" and launches[name].get("blocked_reported"):
                 unblocked.add(name)
             if word in {"busy", "starting"}:
@@ -720,6 +736,7 @@ def wait(state_path, sessions, seconds=540, interval=15):
             if word == "blocked":
                 signature[name] = blocked_signature(found)
                 if reported_block(launches[name], since[name]) == signature[name] and name not in unblocked:
+                    stuck.append(name)
                     continue                    # already reported, unchanged: never ahead of the others again
             session = name
             break
@@ -727,6 +744,9 @@ def wait(state_path, sessions, seconds=540, interval=15):
         if session or left <= 0:
             break
         time.sleep(min(interval, left))
+    again = session is None and len(stuck) == len(sessions)
+    if again:
+        session, word = stuck[0], "blocked"
     if session and word == "blocked" or unblocked:
         def note(current):
             for name in unblocked:
@@ -740,8 +760,7 @@ def wait(state_path, sessions, seconds=540, interval=15):
     launch = launches[session]
     saved = result_path(state["root"], session)
     marker = run_marker(state["root"], session)
-    fresh = saved.is_file() and saved.stat().st_mtime >= epoch(since[session]) - 1
-    finished = fresh and (marker is None or marker.get("state") != "running")
+    fresh, finished = ended(session)
     if word == "blocked":
         outcome = "blocked"
     elif finished:
@@ -764,7 +783,8 @@ def wait(state_path, sessions, seconds=540, interval=15):
         update(state_path, change, caller)
     return {"session": session, "settled": True, "agent_state": word, "outcome": outcome,
             "result": str(saved) if fresh else None, "run_marker": marker,
-            "recording": recording(marker)}
+            "recording": recording(marker),
+            **({"again": again, "attach": "claude attach " + launch["id"]} if outcome == "blocked" else {})}
 
 
 def blocked_signature(found):

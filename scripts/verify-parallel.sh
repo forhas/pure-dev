@@ -142,7 +142,9 @@ assert_present "drive-epic --parallel: a begun ticket in \`needs_owner\` stops t
 assert_present "drive-epic: a question that names \`/notion-dev:work <key>\` is never relayed back" "$RE" 1 "$LE" '^[*][*]A question that names `/notion-dev:work <key>`[*][*] is never relayed'
 assert_present "drive-epic: a follow-up that waits for a decision starts after the yes and \`tickets accept <key> --seen <id>\`" "$RE" 1 "$LE" 'On their yes run `tickets accept <key> --seen <id>`.*launch only when that succeeded'
 assert_present "drive-epic --parallel: the \`goal.recommendation\` of \`close\` or \`rescope\` begins nothing new" "$RE" 1 "$LE" 'on a `goal[.]recommendation` of `close` or `rescope` only$'
-assert_present "drive-epic: the end report lists each skipped ticket with its \`why\`" "$RE" 1 "$LE" 'each skipped ticket with its `why`'
+assert_present "drive-epic: the last message leaves out the \`CLOSEOUT:\` block" "$RE" 1 "$LE" '^waits for the owner[.] No `CLOSEOUT:` block'
+assert_present "drive-epic: the last message is capped, at most 80 words" "$RE" 1 "$LE" '^[*][*]The last message: at most 80 words[*][*]'
+assert_present "drive-epic: a block that stays (\`again: true\`) ends the run with the \`attach\` line" "$RE" 1 "$LE" '^[|] `blocked` [|].*tell the user the `attach` line.*`again: true`: end the run'
 assert_present "drive-epic: a ticket whose \`## Surface\` list is missing runs alone" "$RE" 1 "$LE" '^`## Surface` lists are disjoint.*; a ticket$'
 assert_present "drive-epic: a ticket of a batch (§3a) that has nothing to do ends alone" "$RE" 1 "$LE" '^   [|] `end` [|].*[(]§3a[)] only that ticket ends'
 assert_present "drive-epic waits for the merge commit's CI with \`await-ci\` in the script" "$RE" 1 "$LE" \

@@ -181,8 +181,10 @@ class SessionLayerTests(CoordinatorBase):
     def test_a_waiting_status_is_blocked(self):
         found = {"state": "working", "status": "waiting", "waitingFor": "permission prompt"}
         self.assertEqual(coordinator.agent_state(found, coordinator.stamp()), "blocked")
-        found = {"state": "blocked", "status": "waiting"}
-        self.assertEqual(coordinator.agent_state(found, coordinator.stamp()), "blocked")
+        self.assertEqual(coordinator.agent_state(PROMPT, coordinator.stamp()), "blocked")
+
+    def test_a_session_that_ended_with_a_question_is_idle(self):
+        self.assertEqual(coordinator.agent_state(ENDED_ASKING, coordinator.stamp()), "idle")
 
     def test_agents_tolerates_entries_without_an_id(self):
         self.world({"sessions": [{"kind": "interactive", "sessionId": "58b815db-host", "status": "busy"}]})
@@ -484,6 +486,52 @@ class OutcomeTests(ProjectBase):
         self.assertLess(time.monotonic() - began, 10)
         self.assertEqual(result["outcome"], "blocked")
 
+    def entry(self, launch, **change):
+        world = self.world()
+        next(s for s in world["sessions"] if s.get("id") == launch["id"]).update(change)
+        self.world(world)
+
+    def test_a_session_with_its_result_is_done_whatever_the_list_says(self):
+        for listed in (ENDED_ASKING, PROMPT):
+            with self.subTest(listed=listed):
+                state, launched = self.started(settle_after=1000)
+                self.entry(launched, **listed)
+                settled = coordinator.wait(state, launched["session"], seconds=0, interval=0)
+                self.assertEqual(settled["outcome"], "handback" if listed is ENDED_ASKING else "blocked")
+                self.result(launched["session"])
+                self.ticket_marker(launched["session"], "running")        # a result of a run that is not over is none
+                self.assertNotEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "done")
+                self.ticket_marker(launched["session"], "complete")
+                settled = coordinator.wait(state, launched["session"], seconds=0, interval=0)
+                self.assertEqual((settled["outcome"], bool(settled["result"])), ("done", True))
+                self.doCleanups(); self.setUp()
+
+    def test_the_next_coordinator_looks_at_a_blocked_session_again(self):
+        def ended(listed, finished=False, gone=False):
+            state, launched = self.started(settle_after=1000)
+            self.entry(launched, **PROMPT)
+            self.assertEqual(coordinator.wait(state, launched["session"], seconds=0, interval=0)["outcome"], "blocked")
+            coordinator.finish(state, "stopped", "blocked")
+            self.entry(launched, **listed)
+            if finished:
+                self.result(launched["session"]); self.ticket_marker(launched["session"], "complete")
+            if gone:
+                world = self.world(); world["sessions"] = [s for s in world["sessions"] if s.get("id") != launched["id"]]; self.world(world)
+            os.environ["NOTION_DEV_SESSION_ID"] = "b"
+            try:
+                again = coordinator.start(self.project, "STO-1", "b", True)
+                self.assertEqual((again["resumed"], again["open"]), (True, [launched["session"]]))
+                return coordinator.wait(again["state"], launched["session"], seconds=0, interval=0)
+            finally:
+                os.environ["NOTION_DEV_SESSION_ID"] = "a"
+                self.doCleanups(); self.setUp()
+        still = ended(PROMPT)
+        self.assertEqual((still["outcome"], still["again"]), ("blocked", False))
+        self.assertEqual(ended(PROMPT, finished=True)["outcome"], "done")
+        self.assertEqual(ended(ENDED_ASKING, finished=True)["outcome"], "done")
+        self.assertEqual(ended(ENDED_ASKING)["outcome"], "handback")
+        self.assertEqual(ended(PROMPT, gone=True)["outcome"], "stopped")
+
     def test_a_reported_block_never_starves_the_others(self):
         state, first = self.started(settle_after=1000)
         second = coordinator.record_launch(state, "next-task", "/notion-dev:work STO-1", None, None)
@@ -496,7 +544,8 @@ class OutcomeTests(ProjectBase):
         entry(first, state="blocked", waitingFor="permission prompt")
         self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0)["outcome"], "blocked")
         self.assertEqual(coordinator.wait(state, sessions, seconds=0, interval=0)["outcome"], "working")
-        self.assertEqual(coordinator.wait(state, first["session"], seconds=0, interval=0)["outcome"], "working")
+        again = coordinator.wait(state, first["session"], seconds=0, interval=0)       # alone, the wait has an end
+        self.assertEqual((again["outcome"], again["again"], again["attach"]), ("blocked", True, "claude attach " + first["id"]))
         entry(second, status="idle")
         settled = coordinator.wait(state, sessions, seconds=0, interval=0)
         self.assertEqual((settled["session"], settled["outcome"]), (second["session"], "handback"))
