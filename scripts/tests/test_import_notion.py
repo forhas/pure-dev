@@ -896,6 +896,9 @@ class RunTests(Base):
         self.around_write(4, lambda: setattr(self, "drop", "reply"))
         self.run_move()
         self.assertEqual(len(self.everything()), 5)
+        said = re.findall(r"did not say whether SHOP-\d+ was made.*", self.errors.getvalue())
+        self.assertEqual(len(said), 1, said)        # once for the whole wait
+        self.assertRegex(said[0], "10 minutes.*stop.*`run` goes on")
 
     def test_the_packet_is_counted_in_bytes(self):
         self.preview()

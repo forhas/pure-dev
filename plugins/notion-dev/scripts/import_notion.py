@@ -1315,6 +1315,8 @@ class Move:
     def arrived(self, item, page):
         """Whether a request whose answer was lost made its issue after all."""
         for turn in range(LOST_LOOKS):      # the last look comes right before it is sent again
+            if turn == 1:
+                say("GitHub did not say whether %s was made. Looking for it, for 10 minutes at most. It is safe to stop: `run` goes on from here." % item["key"])
             if turn:
                 time.sleep(LOST_PAUSE)
             self.look()
