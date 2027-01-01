@@ -569,7 +569,7 @@ def resume_pr(project, preflight_marker, ticket, runtime_path, worktree, branch,
     identity = supported(read_json(runtime_path))
     require(identity["ticket"] == ticket, "runtime ticket/schema mismatch")
     require(pending.get("claude_session"), "recovery needs the actual host session in preflight --session")
-    with state_lock(marker.with_suffix(".claim.lock"), 5):
+    with state_lock(marker.with_suffix(".claim.lock"), 60):
         old = former_run(marker, runtime_path)
         if old:
             require(old.get("flow") == "lean" and Path(old["runtime_state"]).resolve() == runtime_path,
