@@ -1224,6 +1224,17 @@ class FinishTests(Base):
         self.assertNotIn("goal and the plan", "\n".join(move.finish(self.root)))        # again: nothing left to do
         self.assertEqual(Store(self.root).load()["tickets"][0]["key"][:4], "SHOP")
 
+    def test_a_repository_with_an_issue_that_is_no_ticket(self):
+        for title in ("An idea of Dana", "[OTHER-7] Of another project"):
+            self.world.add_issue(title, "No ticket.")
+        before = [self.world.issue(number) for number in (1, 2)]
+        self.assertIn("SHOP-10 Checkout", self.preview())
+        self.assertIn("are on GitHub", self.run_move())
+        self.assertEqual(self.verify()[1], True, self.verify()[0])
+        move.finish(self.root)
+        self.assertEqual([self.world.issue(number) for number in (1, 2)], before)
+        self.assertEqual(sum(not row["key"] for row in Store(self.root).load()["tickets"]), 2)
+
     def ready(self):
         self.moved()
         self.assertTrue(self.verify()[1])

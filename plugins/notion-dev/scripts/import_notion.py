@@ -1004,7 +1004,7 @@ def _preview(root, given, repo, owner, delivers, token, notion):
     fixed = {path.stem: path.read_text(encoding="utf-8-sig") for path in sorted(fixes.glob("*.md"))} if fixes.is_dir() else {}
     found = briefs(root)
     draft = Draft(source, done, groups, phases, given, found, fixed, branches, delivers, owner,
-                  {page: key for page, key in existing.items() if key}, [t["key"] for t in tickets if model._number(t["key"])])
+                  {page: key for page, key in existing.items() if key}, [t["key"] for t in tickets if t["key"]])
     draft.problems += ['"%s" has no %s in Notion, so it stays out. If it belongs here, choose "%s" there and preview again: %s' % (
         one["title"], one["name"], one["wanted"], one["url"]) for one in nameless]
     for ticket in tickets:
