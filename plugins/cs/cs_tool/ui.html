@@ -248,7 +248,7 @@ async function api(body, quiet) {
     const r = await fetch("/api", {method: "POST", headers: {"Content-Type": "application/json", "X-Cs-Key": KEY}, body: JSON.stringify(body)});
     const out = await r.json();
     if (!out.ok) quiet || toast(out.message);
-    else if (!["refresh", "visible", "look", "ticket_text"].includes(body.action)) getSelection().removeAllRanges();  // or the result stays invisible
+    else if (!["refresh", "visible", "look", "ticket_text"].includes(body.action) && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) getSelection().removeAllRanges();  // or the result stays invisible
     return out;
   } catch {
     if (!quiet) toast("The cs server is not running. Run \"cs ui\" again.");
@@ -629,9 +629,12 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   for (const n of names) underway.delete(n);
   learn(at, args, out);
   if (out.ok) {
-    const name = out.undo && out.undo.args.key, now = (out.tickets || []).find(t => nameOf(t) === name) || (out.tickets || [])[0];
-    if (say === UNDOING) undos.delete(names[0]); else if (now && out.undo) undos.set(at + "\n" + nameOf(now), {...out.undo, stage: now.stage, text: out.message});
-    toast(out.message, out.undo && (() => sendTicket(out.undo.op, out.undo.args, UNDOING, at)));
+    const rows = out.tickets || [], left = say !== UNDOING && out.undo && (rows.find(t => nameOf(t) === out.undo.args.key) || rows[0]), name = left && at + "\n" + nameOf(left);
+    for (const n of [...names, ...rows.map(t => at + "\n" + nameOf(t))]) endUndo(n);
+    const back = left && {at, left, text: out.message, go: () => undos.get(name) === back ? sendTicket(out.undo.op, out.undo.args, UNDOING, at) : toast("The ticket has changed since, so this can no longer be undone.")};
+    if (back) undos.set(name, back);
+    toast(out.message, back && back.go);
+    checkUndos();
   } else {
     refused.set(reason, {group, text: out.message || "The window lost its server, so it is not known whether this was done. Doing it again is safe."});
     if (!form?.el) toast(out.message || "The cs server is not running. Run \"cs ui\" again.");      // an open form says it itself
@@ -639,8 +642,21 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   redraw();
   return out;
 }
-/* The change that can be taken back on the row of the ticket, as long as the ticket is where that change put it. */
-const undoOf = t => { const back = undos.get(mark(nameOf(t))); return back && back.stage === t.stage && back; };
+/* A change can be taken back, on the row of the ticket and in the message, only while the ticket is exactly as it left it. */
+const asLeft = (t, left) => ["stage", "text_sha", "accepted", "epic", "under_way", "updated"].every(k => t[k] === left[k]);
+const undoOf = t => { const back = undos.get(mark(nameOf(t))); return back && asLeft(t, back.left) && back; };
+function endUndo(name) {
+  const back = undos.get(name);
+  undos.delete(name);
+  if (back && undo === back.go) { undo = null; $("toast").lastElementChild.hidden = true; }
+}
+/* Ends for good what a list shows otherwise. A list from before the change says nothing: its `updated` is older. */
+function checkUndos() {
+  for (const [name, {at, left}] of undos) {
+    const t = (data.pages[at]?.board?.tickets || []).find(x => x.number === left.number);
+    if (t && t.updated >= left.updated && !asLeft(t, left)) endUndo(name);
+  }
+}
 
 /* Why nothing can be changed now, or "". */
 const off = () => !connected ? "The window has lost its server. Run \"cs ui\" again." : (page().board || {}).offline ? "The tickets cannot be reached, so nothing can be changed now." : "";
@@ -683,7 +699,7 @@ const unread = t => off() || (shownSha(t) ? "" : "Its text is not here yet, so y
 const accept = (t, epic) => sendTicket("accept", {key: nameOf(t), seen: shownSha(t), ...(epic ? {epic} : {})}, DOING.accept);
 function actsOf(t) {
   const key = nameOf(t), back = undoOf(t);
-  return [stepsOf(t, key), back && change("Undo", "un" + key, () => sendTicket(back.op, back.args, UNDOING), "link", off(), "Take back: " + back.text)];
+  return [stepsOf(t, key), back && change("Undo", "un" + key, back.go, "link", off(), "Take back: " + back.text)];
 }
 function stepsOf(t, key) {
   const session = sessionOf(t), page = cur === "ticket:" + key ? "b p" : "b";
@@ -1382,13 +1398,25 @@ function fillPane(parts) {
   tools.before(...parts.slice(0, at)); tools.after(...parts.slice(at + 1));
 }
 
+let composing = false, composed = 0, held = null;
+/* A redraw would break off a text that an input method composes: it waits for the end, which Firefox tells before the last input. */
+document.addEventListener("compositionstart", () => { clearTimeout(composed); composing = true; });
+for (const type of ["compositionend", "focusout"]) document.addEventListener(type, () => {
+  clearTimeout(composed);
+  if (composing) composed = setTimeout(() => { composing = false; const wanted = held; held = null; if (wanted) draw(...wanted); });
+});
+/* The Board's questions, which news of the tickets concerns. The other forms hold it back. */
+const boardForm = () => !!form && ["into", "deliver", "close"].includes(form.kind);
+
 function draw(force, focusKey) {
   if (!data) return;
+  if (composing) { held = [force || held?.[0], focusKey || held?.[1]]; return; }
+  if (form && document.activeElement?.type === "date") { pending = true; return; }      // it does not tell what is half typed
   // Do not replace a form, an open list or selected text while the owner works with it.
   const active = document.activeElement;
   if (!force && (form || String(getSelection()) || active?.tagName === "SELECT" && !["proj", "pickepic"].includes(active.id))) { pending = true; form?.beside?.(); return; }
   pending = false; hideTip();
-  const key = focusKey || active?.dataset?.k, typing = key && key === active?.dataset?.k && active, place = spots().indexOf(active);
+  const key = focusKey || active?.dataset?.k, typing = key && key === active?.dataset?.k && active, place = spots().indexOf(active), pane = $("pane"), at = pane.scrollTop, y = scrollY, top = form && typing && typing.getBoundingClientRect?.().top;
   if (place >= 0 && focusKey && focusKey !== active.dataset.k) draw.from = active.dataset.k;
   projectOptions();
   const all = project === ALL, p = all ? null : page();
@@ -1411,6 +1439,8 @@ function draw(force, focusKey) {
   if (!all) drawList();
   const content = all ? allPage() : matter ? matterPage(matter) : cur.startsWith("ticket:") ? ticketPage(cur.slice(7)) : {home: homePage, board: boardPage, new: newTicketForm, fixes: fixesPage, closed: closedPage}[cur]();
   fillPane(content.flat(9).filter(Boolean));
+  const stay = () => { pane.scrollTop = at; if (scrollY !== y) scrollTo(0, y); };
+  stay();
   // What a question was about can be gone. Left behind, the question would hold back every refresh.
   if (!drawn.has(form)) form = null;
   if (!drawn.has(ask)) ask = null;
@@ -1419,13 +1449,18 @@ function draw(force, focusKey) {
   const now = document.activeElement;
   if (typing && now && now !== typing && now.dataset?.k === key && typeof typing.selectionStart === "number") now.setSelectionRange(typing.selectionStart, typing.selectionEnd);
   if (place >= 0 && document.activeElement?.dataset?.k !== key) { const left = spots(); (left.find(e => e.dataset.k === draw.from) || left[Math.min(place, left.length - 1)])?.focus({preventScroll: true}); }  // what had the focus is gone: back to where it came from, or near
+  if (focusKey) return;
+  stay();
+  const moved = () => top && document.activeElement === now ? now.getBoundingClientRect().top - top : 0;      // rows above the field came or went
+  if (moved()) pane.scrollTop += moved();
+  if (moved()) scrollBy(0, moved());
 }
 
-/* Draws also beside an open form, which keeps its text, the focus and the cursor. Only an open list or selected text waits. */
+/* Draws also beside a question of the Board, which keeps its text, the focus and the cursor. Only an open list or selected text waits. */
 function redraw() {
   let list = false;
   try { list = !!document.activeElement?.matches?.("select:open"); } catch { /* a browser that cannot tell */ }
-  if (list) setTimeout(redraw, 300); else draw(!!form);
+  if (list) setTimeout(redraw, 300); else draw(boardForm());
 }
 
 function pick(id) {
@@ -1441,9 +1476,10 @@ function firstProject() {
   return data.projects.length === 1 ? data.projects[0].id : ALL;
 }
 function receive(fresh) {
-  // An open form holds back what is not about the tickets: their news changes what the form can do.
-  const news = () => form && JSON.stringify([off(), page().board?.tickets, page().board?.changing]), was = data && news();
+  // News of the tickets changes what an open question of the Board can do.
+  const news = () => boardForm() && JSON.stringify([off(), page().board?.tickets, page().board?.changing]), was = data && news();
   data = fresh; connected = true;
+  checkUndos();
   if (project === null) pick(firstProject()); else if (was === news()) draw(); else redraw();
 }
 

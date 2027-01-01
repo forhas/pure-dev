@@ -16,6 +16,7 @@ class El {
   append(...c) { this.children.push(...c); if (this.tag === "textarea") this.value = this.textContent; }
   replaceChildren(...c) { const was = this.children, on = document.activeElement, holds = list => list.some(x => typeof x !== "string" && all(x, e => e === on).length); this.children = c; this._text = ""; if (on instanceof El && holds(was) && !holds(c)) document.activeElement = null; }
   setAttribute(k, v) { this.attrs[k] = v; if (k === "data-k") this.dataset.k = v; if (["value", "checked", "disabled", "hidden"].includes(k)) this[k] = v === "" ? true : v; if (k === "selected") this.selected = true; }
+  get type() { return this.attrs.type; }
   removeAttribute(k) { delete this.attrs[k]; } click() { return this.on.click({}); }
   addEventListener(k, f) { this.on[k] = f; }
   focus() { document.activeElement = this; } blur() { document.activeElement = null; }
@@ -35,7 +36,7 @@ globalThis.document = {getElementById: i => ids[i] || (ids[i] = new El("div")), 
     : q === "#pane [data-k]" ? all($("pane"), e => e.dataset.k) : q === "[data-k]" ? [...all($("items"), e => e.dataset.k), ...all($("pane"), e => e.dataset.k)] : [], activeElement: null, hidden: false};
 globalThis.location = {search: "?k=x"};
 globalThis.localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }};
-globalThis.innerWidth = 1280; globalThis.matchMedia = () => ({matches: calm}); let calm = false; globalThis.scrollTo = () => {};
+globalThis.innerWidth = 1280; globalThis.scrollY = 0; globalThis.matchMedia = () => ({matches: calm}); let calm = false; globalThis.scrollTo = () => {};
 let selection = "";
 globalThis.getSelection = () => ({toString: () => selection, removeAllRanges: () => { selection = ""; }});
 globalThis.addEventListener = (k, f) => { listeners[k] = f; };
@@ -477,7 +478,7 @@ answers.start = {ok: true, message: ""}; await press("Finish it"); await press("
         out = self.on_board("""hold();
 const b = all(row("SHOP-57"), e => e.textContent === "Accept" && e.tag === "button")[0]; b.on.click(); b.on.click(); await tick();
 out.sent = tickets(); out.row = row("SHOP-57").textContent; out.b = buttons(row("SHOP-57")).slice(1); out.other = buttons(row("SHOP-58")).slice(1);
-await answer({ok: true, message: "SHOP-57 can start.", undo: {op: "move", args: {key: "SHOP-57", to: "to-decide"}}}); out.said = said();
+await answer({ok: true, message: "SHOP-57 can start.", tickets: [{...board().tickets.find(t => t.key === "SHOP-57"), stage: "can-start", updated: "2999"}], undo: {op: "move", args: {key: "SHOP-57", to: "to-decide"}}}); out.said = said();
 $("toast").lastElementChild.on.click(); await tick(); out.undo = tickets()[1]; out.undoing = row("SHOP-57").textContent;""")
         self.assertEqual(out["sent"], [["accept", {"key": "SHOP-57", "seen": "sha-57"}]])
         self.assertIn("Accepting…", out["row"])
@@ -671,6 +672,42 @@ out.moved = lane("start-next").textContent; out.kept = [form.id, document.active
         self.assertNotIn("Accepting", out["after"])
         self.assertIn("SHOP-57", out["moved"])
         self.assertEqual(out["kept"], ["#31", True])
+
+    def test_nothing_is_drawn_while_a_text_is_composed(self):
+        out = self.on_board("""const timers = new Map(); let ids = 0; clearTimeout = n => timers.delete(n); setTimeout = f => { timers.set(++ids, f); return ids; }; const go = () => { for (const [n, f] of timers) { timers.delete(n); f(); } }, fire = type => listeners["doc-" + type]({target: field("release")});
+hold(); await tap("Accept", row("SHOP-57")); await press("Mark delivered\u2026"); const f = field("release"); f.focus(); fire("compositionstart"); f.value = "3";
+await answer({ok: false, message: "No."}); draw(true); out.during = [field("release") === f, row("SHOP-57").textContent.includes("Accepting")];
+fire("compositionend"); f.on.input(); go(); out.after = [field("release") !== f, field("release").value, document.activeElement === field("release"), row("SHOP-57").textContent];
+fire("compositionstart"); fire("compositionend"); fire("compositionstart"); const g = field("release"); go(); draw(true); out.again = field("release") === g;""")
+        self.assertEqual((out["during"], out["after"][:3], out["again"]), ([True, True], [True, "3", True], True))
+        self.assertIn("Not done. No.", out["after"][3])
+
+    def test_ticket_news_does_not_touch_the_form_of_a_note(self):
+        out = self.on_board("""const fresh = f => { const d = JSON.parse(JSON.stringify(data)); f(d.pages[P].board); receive(d); };
+hold(); await tap("Accept", row("SHOP-57")); await nav("Export timeouts"); await press("Add note"); field("ntext").focus(); const f = field("ntext"), due = field("ndue");
+fresh(b => { b.tickets[0].title = "New"; }); await answer({ok: false, message: "No."}); out.text = field("ntext") === f; due.focus(); draw(true); out.due = field("ndue") === due; form = null; draw(true); out.end = !field("ndue");""")
+        self.assertEqual(out, {"text": True, "due": True, "end": True})
+
+    def test_a_redraw_keeps_the_place_on_the_page(self):
+        out = self.on_board("""let y = 0; Object.defineProperty(globalThis, "scrollY", {get: () => y}); scrollTo = (_, to) => { y = to; };
+await press("Mark delivered\u2026"); field("release").focus(); const real = pane().replaceChildren; pane().replaceChildren = function (...c) { real.apply(this, c); this.scrollTop = 0; y = 0; };
+pane().scrollTop = 840; y = 310; draw(true); out.at = [pane().scrollTop, y];""")
+        self.assertEqual(out["at"], [840, 310])
+
+    def test_undo_ends_when_the_ticket_is_no_longer_as_the_change_left_it(self):
+        out = self.on_board("""const fresh = f => { const d = JSON.parse(JSON.stringify(data)); f(d.pages[P].board.tickets.find(t => t.key === "SHOP-57")); receive(d); }, can = () => [buttons(row("SHOP-57")).includes("Undo"), !$("toast").lastElementChild.hidden];
+const left = {stage: "can-start", group: "start-next", accepted: "yes", updated: "2030-01-01T00:00:05Z"}, undo = {op: "move", args: {key: "SHOP-57", to: "to-decide"}}; out.ended = {}; let n = 0;
+const start = async () => { fresh(t => Object.assign(t, {stage: "to-decide", group: "to-decide", accepted: "no", epic: "", under_way: false, updated: "2030-01-01T00:00:01Z"})); undos.clear(); gates.length = 0;
+  await tap("Accept", row("SHOP-57")); await answer({ok: true, message: "SHOP-57 can start.", tickets: [{...ticketOf("SHOP-57"), ...left}], undo}); };
+hold(); await start(); out.before = can(); fresh(t => { t.sessions = []; }); out.older = can()[1]; fresh(t => Object.assign(t, left)); out.same = can();
+for (const [name, change] of Object.entries({stage: {stage: "on-hold"}, text: {text_sha: "x"}, accepted: {accepted: "changed"}, epic: {epic: "SHOP-12"}, claimed: {under_way: true}, again: {updated: "2030-01-01T00:00:09Z"}})) {
+  await start(); fresh(t => Object.assign(t, left)); const was = can(); fresh(t => Object.assign(t, change)); const gone = can(); fresh(t => Object.assign(t, left, {text_sha: "sha-57", epic: "", under_way: false})); out.ended[name] = [was, gone, can()]; }
+await start(); fresh(t => Object.assign(t, left)); const old = undos.get(mark("SHOP-57")); sendTicket("deliver", {keys: ["SHOP-57"], release: "1"}, "x"); await tick(); await answer({ok: true, message: "", tickets: [{...ticketOf("SHOP-57")}], undo: null}); out.newer = can();
+const sentBefore = tickets().length; old.go(); await tick(); out.sent = tickets().length - sentBefore; out.said = said();""")
+        self.assertEqual((out["before"], out["older"], out["same"]), ([False, True], True, [True, True]))
+        self.assertEqual(out["ended"], {k: [[True, True], [False, False], [False, False]] for k in ("stage", "text", "accepted", "epic", "claimed", "again")})
+        self.assertEqual((out["newer"], out["sent"]), ([False, False], 0))
+        self.assertIn("changed since", out["said"])
 
     def test_another_project_keeps_what_was_chosen_for_the_delivery(self):
         out = self.on_board("""const box = field("tickSHOP-44"); box.checked = false; box.on.change(); await press("Mark delivered\u2026"); type("release", "3.4.9");
