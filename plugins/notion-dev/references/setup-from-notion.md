@@ -116,10 +116,11 @@ the comparison; use it only when the owner has seen the differences and accepts 
 
 Then:
 
-1. Ask: "Commit this?" On yes, with `<knowledge>` = the `knowledge.dir` that `detect` names:
+1. Ask: "Commit this?" On yes, with `<knowledge>` = the `knowledge.dir` that `detect` names (leave it
+   out both times when there is no such folder):
 
    ```bash
-   git -C <main> commit -m "chore: the tickets are on GitHub" -- .claude/notion-dev.config.json <knowledge>/epic
+   git -C <main> add .claude/notion-dev.config.json <knowledge> && git -C <main> commit -m "chore: the tickets are on GitHub" -- .claude/notion-dev.config.json <knowledge>
    ```
 
    Other computers get the new settings with that commit, once it is pushed.

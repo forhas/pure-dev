@@ -131,17 +131,14 @@ report it unread rather than clean. The call judges nothing; the rules below dec
    An owned PR is a tail **unless leaving it open for human review was the session's stated
    deliverable**, in which case it is `resolved` and the report says so. One nobody asked to be
    left open is unfinished work.
-5. *(completion, then workspace)* **Issues this session filed**, plus every item in a review
-   report's `FILED` list. **Query the set this run recorded, not the repository's open issues** —
-   `gh issue list` filters only by explicit flags and nothing in a bare invocation identifies what
-   this run created, so listing everything would make every pre-existing issue in the repository
-   this session's tail:
+5. *(completion, then workspace)* **Tickets this session filed**, plus every item in a review
+   report's `FILED` list. **Query the set this run recorded, not all open tickets** —
+   nothing in `tickets list` says what this run created, so listing everything would make every
+   ticket that was there before this session's tail:
 
    ```bash
-   # $FILED_IDS: issue numbers this run created; empty is normal and means nothing was filed.
-   for n in $FILED_IDS; do
-     gh issue view "$n" --json number,state,url --jq '"\(.number) \(.state) \(.url)"'
-   done
+   # $FILED: the keys of the tickets this run created; empty is normal and means nothing was filed.
+   for key in $FILED; do tickets show "$key"; done
    ```
 
    **A review report's `BLOCKED` list is not part of this source.** Those items are already in

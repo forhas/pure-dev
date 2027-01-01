@@ -198,8 +198,8 @@ def fold_declarations(target, pages):
     return found
 
 
-PREMISES_HEADING_RE = re.compile(r"^(?:#{1,4}\s+|<h[1-4]\b[^>]*>\s*)Premises to verify\b", re.I)
-HEADING_LINE_RE = re.compile(r"^(?:#{1,6}\s|<h[1-6]\b[^>]*>)")   # a markdown heading or a Notion block-tag heading
+PREMISES_HEADING_RE = re.compile(r"^#{1,4}\s+Premises to verify\b", re.I)
+HEADING_LINE_RE = re.compile(r"^#{1,6}\s")
 
 
 def premise_items(ticket_text):

@@ -29,11 +29,9 @@ def write_lf(path, text):
         stream.write(text)
 
 class PremiseHeadingTests(unittest.TestCase):
-    def test_premises_end_at_the_next_heading_in_either_form(self):
-        for opener in ("## Premises to verify", '<h2 color="orange">Premises to verify</h2>'):
-            for closer in ("## Context", '<h2 color="gray">Context</h2>'):
-                text = "\n".join(["# T", opener, "- the retry path exists", closer, "- Constraints: not a premise"])
-                self.assertEqual(scope.premise_items(text), ["the retry path exists"], (opener, closer))
+    def test_premises_end_at_the_next_heading(self):
+        text = "\n".join(["# T", "## Premises to verify", "- the retry path exists", "## Context", "- Constraints: not a premise"])
+        self.assertEqual(scope.premise_items(text), ["the retry path exists"])
         self.assertEqual(scope.premise_items("## Context\n- a bullet\n"), [])
 
     def test_a_premise_with_invisible_characters_is_the_one_a_person_reads(self):

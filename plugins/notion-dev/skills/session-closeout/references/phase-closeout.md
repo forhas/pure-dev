@@ -61,9 +61,9 @@ this run created or pushed to; `--state` only with a runtime. Judge `stashes` an
 4. *(workspace)* `open_prs` — only PRs whose head is an `--owned` branch, never a bare open-PR
    list. An owned open PR is a tail unless leaving it open for human review was the stated
    deliverable: then it is `resolved`, and the report says so.
-5. *(completion, then workspace)* **Filed items** — the issues this run created and every
-   review-report `FILED` item; query the set this run recorded, never the repository's open
-   issues (`gh issue view "$n" --json number,state,url` per recorded number; none is normal).
+5. *(completion, then workspace)* **Filed items** — the tickets this run created and every
+   review-report `FILED` item; query the set this run recorded, never all open
+   tickets (`tickets show <key>` for each; none is normal).
    Completion: every `FILED` item is carried forward, with its criterion number, into the list
    the filing step consumes. Workspace: each has `tracked:` with its URL once filing ran
    (`epic-update` files follow-ups in the record phase), or the durable record its flow uses

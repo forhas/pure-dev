@@ -110,4 +110,7 @@ In a few lines: where the tickets are and who can read them, who accepts them, t
 and what is still missing, with its command. End with the next step: "Write the first ticket with
 `/notion-dev:new <what you want>`."
 
+One line more: to have the `tickets` command in normal terminals too, the owner can ask for
+`tickets install-launcher --dir ~/.local/bin`. Never install it unasked.
+
 Record anything unexpected in this run per `notion-dev:issue-log`; a failure there never fails the run.

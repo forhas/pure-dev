@@ -165,7 +165,7 @@ launch acknowledgement alone is not completion, and does not certify unobserved 
 6. **post-merge-hooks:** run configured skills in order, with one journal child operation each.
    Before EACH hook require primary branch == base, merge SHA ancestor of HEAD, and HEAD ==
    origin/base after fetch. Missing prerequisites skip/record the failure, never run on an
-   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. Init always
+   assumed checkout. Supply ticket metadata/body, merge facts and knowledge_delta. Setup always
    configures the knowledge hook: invoke notion-dev:knowledge capture once with that delta;
    validate it against the merge and affected concepts, without synthesizing it again. An
    arbitrary hook with unknown external outcome must not be rerun automatically.
