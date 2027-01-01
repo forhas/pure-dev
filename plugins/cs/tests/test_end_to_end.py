@@ -159,6 +159,38 @@ out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args.key]);
         self.assertEqual(issues["1"]["sub_issues"], [self.retry, twins[1]])
 
     @unittest.skipUnless(NODE, "needs node")
+    def test_undo_leaves_what_another_computer_did_since(self):
+        boards, claim = board.Boards(lambda: None, time.time), "refs/notion-dev/claims/%s"
+        with self.github.edit() as world:       # a branch and a pull request of the ticket whose work has begun
+            world["issues"][str(self.retry)]["labels"].append("in progress")
+        self.github.add_pull("Retry", head="ticket/SHOP-45-retry")
+        late = self.github.add_issue("[SHOP-46] Count the exports", "Words.", parent=1)
+        shown = self.look(boards)
+        (self.tmp / "demo").mkdir()
+        demo_project, data = demo.payload(self.tmp / "demo")
+        name = lambda path: json.dumps(path)[1:-1]
+        data = json.loads(json.dumps(data).replace(name(demo_project), name(self.project)))
+        data["pages"][self.project]["board"] = shown
+        before = next(t for t in shown["tickets"] if t["key"] == "SHOP-45")["accepted"]
+        # Somebody takes SHOP-46 on the other computer after the window read the tickets.
+        take = """import json, sys
+p = sys.argv[1]; w = json.load(open(p, encoding="utf-8")); sha = "c" * 40
+w["commits"][sha] = {"message": json.dumps({"machine": "laptop", "checkout": "/x", "run": "r", "at": "2027-01-01T00:00:00Z"}), "tree": "", "parents": [], "committed": "2027-01-01T00:00:00Z"}
+w["refs"][sys.argv[2]] = sha; json.dump(w, open(p, "w", encoding="utf-8"))"""
+        check = """const run = (code, args, input) => { const p = require("child_process").spawnSync(%s, ["-c", code, ...args], {cwd: %s, input, encoding: "utf-8", env: {...process.env, PYTHONIOENCODING: "utf-8"}}); if (p.status) throw new Error(p.stderr); return p.stdout; };
+answers.ticket = b => { const r = JSON.parse(run(%s, [], JSON.stringify(b))); for (const t of r.tickets) Object.assign(ticketOf(nameOf(t)), t); return r; };
+const change = async (op, args) => { await sendTicket(op, args, "x"); const said = $("toast").firstElementChild.textContent, offer = !$("toast").lastElementChild.hidden; return [said, offer]; }, back = async () => { await $("toast").lastElementChild.on.click(); for (let i = 0; i < 20 || underway.size; i++) await new Promise(r => setImmediate(r)); return [$("toast").firstElementChild.textContent, !$("toast").lastElementChild.hidden]; };
+pick(P); const seen = k => ticketOf(k).text_sha; out.good = [await change("accept", {key: "SHOP-45", seen: seen("SHOP-45")}), await back(), await change("hold", {key: "SHOP-45", reason: "Dana is away"}), await back()];
+out.late = [await change("accept", {key: "SHOP-46", seen: seen("SHOP-46")})]; run(%s, [%s, %s]); out.late.push(await back());""" % (
+            json.dumps(sys.executable), json.dumps(str(ROOT)), json.dumps(CHANGE), json.dumps(take), json.dumps(str(self.tmp / "github.json")), json.dumps(claim % "SHOP-46"))
+        out = PageCase.run_page(self, check, data)
+        self.assertEqual([offer for _, offer in out["good"]], [True, False, True, False], out)
+        self.assertEqual(out["late"][1], ["SHOP-46 has changed since, so this can no longer be undone.", False])
+        rows = {t["key"]: t for t in self.look(board.Boards(lambda: None, time.time))["tickets"]}
+        self.assertEqual((rows["SHOP-45"]["accepted"], rows["SHOP-45"]["hold"]), (before, ""), out)
+        self.assertEqual((rows["SHOP-46"]["accepted"], rows["SHOP-46"]["claim"]["machine"]), ("yes", "laptop"))
+
+    @unittest.skipUnless(NODE, "needs node")
     def test_undo_of_a_closing_takes_back_all_of_it(self):
         add = lambda title, **more: self.github.add_issue(title, "Words.", parent=1, **more)
         late, last, kept = add("[SHOP-46] Count the exports"), add("[SHOP-47] Say how long it takes"), add("[SHOP-48] Keep the file")

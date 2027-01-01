@@ -898,6 +898,14 @@ for (const k of %s) { await start(); list(n + 1, {...left, group: "start-next"})
         self.assertEqual(out["times"], {k: [True, True] for k in times})
         self.assertEqual(out["ended"], {k: [1, 0, True, 0] for k in others})       # and it does not come back
 
+    def test_an_undo_asks_for_the_ticket_as_it_was_left(self):
+        out = self.on_board(self.ACCEPTED + """const gone = {ok: false, message: "SHOP-57 has changed since, so this can no longer be undone.", ended: n + 2}, asks = () => { const b = sent.filter(x => x.action === "ticket").pop(); return [b.op, b.left?.key, b.left?.accepted, b.left?.claim?.machine]; };
+$("toast").lastElementChild.on.click(); await tick(); out.toast = asks(); await answer(gone); out.said = $("toast").firstElementChild.textContent; list(n + 2, {...left, claim: {machine: "laptop", mine: false, at: ""}, under_way: true, group: "in-progress"}); out.can = can(); out.row = row("SHOP-57").textContent;
+await start(); list(n + 1, {...left, group: "start-next"}); await tap("Undo", row("SHOP-57")); out.link = asks(); await answer({ok: true, message: "", tickets: [first], ended: n + 2}); out.done = can();""")
+        asked = ["move", "SHOP-57", "yes", "box"]
+        self.assertEqual((out["toast"], out["link"]), (asked, asked))
+        self.assertEqual((out["said"], out["can"], out["done"]), ("SHOP-57 has changed since, so this can no longer be undone.", [False, False], [False, False]))
+
     def test_a_list_from_before_the_change_does_not_end_its_undo(self):
         out = self.on_board(self.ACCEPTED + """await start(); out.late = []; list(n, first); out.late.push(can()); list(n, {...first, title: "Older"}); out.late.push(can()); list(n + 1, {...left, group: "start-next"}); out.now = can();
 list(n + 2, first); out.back = [undos.size, can()[1]];""")
@@ -1305,7 +1313,7 @@ const follow = () => list((e, t, bo) => { bo.ended = ended; for (const b of sent
         out = self.close(self.REOPEN + """await shut(); follow(); sent.length = 0; await take(); out.sent = sent.filter(b => b.action === "ticket").map(b => [b.op, b.args, b.left?.key || ""]); out.said = said(); out.offer = !$("toast").lastElementChild.hidden;""")
         order = next(e for e in self.page["board"]["epics"] if e["key"] == "SHOP-40")["order"]
         self.assertEqual([(op, args["key"], left) for op, args, left in out["sent"][:4]],
-                         [("move", "SHOP-40", ""), ("move", "SHOP-46", "SHOP-46"), ("edit", "SHOP-47", "SHOP-47"), ("edit", "SHOP-45", "SHOP-45")])
+                         [("move", "SHOP-40", "SHOP-40"), ("move", "SHOP-46", "SHOP-46"), ("edit", "SHOP-47", "SHOP-47"), ("edit", "SHOP-45", "SHOP-45")])
         line = [k for k in order if k not in ("SHOP-47", "SHOP-45")] + ["SHOP-47", "SHOP-45"]       # the provider adds at the end
         for op, args, _ in out["sent"][4:]:
             self.assertEqual(op, "order")

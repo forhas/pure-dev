@@ -674,7 +674,7 @@ async function sendTicket(op, args, say, at = project, focus = cur === "ticket:"
   if (out.ok) {
     const rows = out.tickets || [], left = say !== UNDOING && out.undo && (rows.find(t => nameOf(t) === out.undo.args.key) || rows[0]), name = left && at + "\n" + nameOf(left);
     for (const n of [...names, ...rows.map(t => at + "\n" + nameOf(t))]) endUndo(n);
-    const back = left && {at, left, undo: out.undo, text: out.message, go: () => undos.get(name) === back ? back.whole ? back.whole() : sendTicket(out.undo.op, out.undo.args, UNDOING, at) : toast("The ticket has changed since, so this can no longer be undone.")};
+    const back = left && {at, left, undo: out.undo, text: out.message, go: () => undos.get(name) === back ? back.whole ? back.whole() : sendTicket(out.undo.op, out.undo.args, UNDOING, at, undefined, false, left) : toast("The ticket has changed since, so this can no longer be undone.")};
     if (back) undos.set(name, Object.assign(back, {ended: out.ended, updated: left.updated}));
     toast(out.message, back && back.go);
     checkUndos();
@@ -1408,7 +1408,7 @@ async function closeEpic(f, rows) {
 async function undoClose(f, back) {
   const at = f.at, epic = at + "\n" + f.id, b = () => data.pages[at]?.board, inside = new Set(), no = [], lost = [];
   const did = f.did.filter(d => { const t = b()?.tickets.find(x => x.number === d.number); return !t || stillSo(f, d, t) || isBefore(b(), t, d); });
-  const opened = await sendTicket(back.undo.op, back.undo.args, UNDOING, at);
+  const opened = await sendTicket(back.undo.op, back.undo.args, UNDOING, at, undefined, false, back.left);
   if (!opened?.ok) return;
   steps++; underway.set(epic, UNDOING); redraw();
   try {

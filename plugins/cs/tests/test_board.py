@@ -451,7 +451,13 @@ class ViewTest(BoardCase):
         row = next(t for t in tickets["tickets"] if t["key"] == "SHOP-20")
         row["updated"] = "2099-01-01T00:00:00Z"
         self.assertEqual(check(tickets), "")
-        row["title"] = "New"
+        mine = dict(left, under_way=True, claim={"machine": "box", "at": "x", "mine": True})
+        row.update(under_way=True, claim={"machine": "box", "at": "y", "mine": True})
+        self.assertEqual(board.as_left(mine)(tickets), "")
+        row["claim"] = {"machine": "laptop", "at": "x", "mine": False}       # the work went on elsewhere
+        self.assertEqual(board.as_left(mine)(tickets), "SHOP-20 has changed since, so this can no longer be undone.")
+        row.update(left, title="New")
+        row.pop("under_way", None)
         self.assertEqual(check(tickets), "SHOP-20 has changed since, so this can no longer be undone.")
         self.assertIn("could not be read", check(None))
         self.assertIsNone(board.as_left(None))
