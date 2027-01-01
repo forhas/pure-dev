@@ -926,7 +926,8 @@ class Store:
             found = self._subject("#%d" % number, keyless=True) if number else None
             if found and (not found["open"] or model.acceptances(self.nodes[number], self.settings["owner"])):
                 # Finished before. What was changed or withdrawn since is the owner's.
-                return Done([number], None if number in self.first[0] else self._request("move", found, to="dropped"))
+                return Done([number], None if number in self.first[0] else self._request("move", found, to="dropped"),
+                            extra=sent.get("named", ""))
             above, blockers, gone = None, [], []
             if epic:
                 try:
@@ -963,10 +964,10 @@ class Store:
                     sent["lost"] = name
                     raise
                 number, database_id = made["number"], made["id"]
-                sent["number"] = number
                 self.stale.add(number)
             made_as = lambda key: self._once(once, "%s was created but may not be finished: look at it with `tickets "
                                                    "show %s`, and do not create it again" % (key, key))
+            sent["number"] = number
             made_as(name)
             if above:
                 self._join(number, database_id, self.by_number[above["number"]])
@@ -983,8 +984,17 @@ class Store:
                 return Done([number], undo, extra=_joined(named, self._only_owner()))
             if ticket["text_sha"] != model.fingerprint("[%s] %s" % (ticket["key"], title), text):
                 return Done([number], undo, extra=_joined(named, "Its text was changed meanwhile, so read it and accept it."))
+            sent["named"] = named       # for a pass after this one, which finds the ticket finished
             self._approve(ticket, ticket["text_sha"])
-            return Done([number], undo, extra=named)
+            return Done([number], undo, extra=named, check=accepted)
+
+        def accepted():
+            """GitHub may not show the comment yet: one more look, before the reply says that it waits for the owner."""
+            number = sent["number"]
+            if not sent.get("looked") and not model.acceptances(self.nodes[number], self.settings["owner"]):
+                sent["looked"] = True
+                time.sleep(1)
+                self.stale.add(number)
         return self._run(attempt)
 
     def _shown(self, number):

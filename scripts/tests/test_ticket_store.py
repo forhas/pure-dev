@@ -536,6 +536,41 @@ class CreateTest(Base):
         self.assertEqual(self.store().move("SHOP-1", "ready").tickets[0]["stage"], "can-start")
         self.assertEqual(len(self.bodies(1, "accept")), 1)
 
+    def test_what_create_has_to_say_survives_a_lost_read_back(self):
+        """The acceptance is written, the read after it fails, and the next pass finds a finished ticket."""
+        unread = "## Goal\n\nPay.\n\nDone when:\n- all is well\n"
+        for more, words in (({"waits_for": ["SHOP-77"], "leave_gone": True}, "wait for SHOP-77, which was not there any more"),
+                            ({"type": "epic", "body": unread}, "cannot be read: ")):
+            given = dict({"title": "Pay", "type": "bug", "body": BODY, "once": "op:1"}, **more)
+            for lost in (False, True):
+                with self.subTest(words, lost=lost):
+                    self.fresh()
+                    if lost:
+                        self.around(lambda writes, method, path: writes and path.endswith("/comments"),
+                                    lambda: self.around(lambda writes, method, path: path == "graphql",
+                                                        lambda: self.world.refuse(502, "bad gateway", times=3)), after=True)
+                    with mock.patch.object(github.time, "sleep"):
+                        got = self.store().create(**given)
+                    self.assertEqual(self.hooks, [])
+                    self.assertIn(words, got.message)
+                    self.assertEqual(got.tickets[0]["accepted"], "yes")
+
+    def test_create_looks_again_for_the_acceptance_it_just_wrote(self):
+        hidden = []
+
+        def hide():
+            with self.world.edit() as world:
+                hidden.extend(world["issues"]["1"]["comments"])
+                world["issues"]["1"]["comments"] = []
+            self.around(lambda writes, method, path: path == "graphql", show, after=True)
+
+        def show():
+            with self.world.edit() as world:
+                world["issues"]["1"]["comments"] = hidden
+        self.around(lambda writes, method, path: writes and path.endswith("/comments"), hide, after=True)
+        got = self.store().create("Pay", "bug", BODY)
+        self.assertEqual((len(hidden), got.tickets[0]["accepted"], got.message), (1, "yes", "SHOP-1 can start."))
+
     def test_a_repeat_leaves_a_finished_ticket_alone(self):
         self.add(40, labels=["epic"])
         make = lambda: self.store().create("Pay", "bug", BODY, epic="SHOP-40", once="op:1")
