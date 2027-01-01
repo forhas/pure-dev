@@ -16,6 +16,7 @@ class El {
   append(...c) { this.children.push(...c); if (this.tag === "textarea") this.value = this.textContent; }
   replaceChildren(...c) { const was = this.children, on = document.activeElement, holds = list => list.some(x => typeof x !== "string" && all(x, e => e === on).length); this.children = c; this._text = ""; if (on instanceof El && holds(was) && !holds(c)) document.activeElement = null; }
   setAttribute(k, v) { this.attrs[k] = v; if (k === "data-k") this.dataset.k = v; if (["value", "checked", "disabled", "hidden"].includes(k)) this[k] = v === "" ? true : v; if (k === "selected") this.selected = true; }
+  contains(e) { return all(this, x => x === e).length > 0; }
   get type() { return this.attrs.type; }
   removeAttribute(k) { delete this.attrs[k]; } click() { return this.on.click({}); }
   addEventListener(k, f) { this.on[k] = f; }
@@ -687,6 +688,21 @@ fire("compositionstart"); fire("compositionend"); fire("compositionstart"); cons
 hold(); await tap("Accept", row("SHOP-57")); await nav("Export timeouts"); await press("Add note"); field("ntext").focus(); const f = field("ntext"), due = field("ndue");
 fresh(b => { b.tickets[0].title = "New"; }); await answer({ok: false, message: "No."}); out.text = field("ntext") === f; due.focus(); draw(true); out.due = field("ndue") === due; form = null; draw(true); out.end = !field("ndue");""")
         self.assertEqual(out, {"text": True, "due": True, "end": True})
+
+    def test_the_date_of_the_add_form_holds_nothing_back(self):
+        out = self.on_board("""hold(); await tap("Accept", row("SHOP-57")); await press("Mark delivered\u2026"); $("adddue").attrs.type = "date"; $("adddue").focus();
+await answer({ok: false, message: "No."}); out.row = row("SHOP-57").textContent; out.focus = document.activeElement === $("adddue");""")
+        self.assertIn("Not done. No.", out["row"])
+        self.assertTrue(out["focus"])
+
+    def test_a_draw_held_back_by_a_date_is_done_when_the_date_is_left(self):
+        out = self.on_board("""let timers = []; setTimeout = f => timers.push(f); const go = () => { const now = timers; timers = []; now.forEach(f => f()); }, fire = type => listeners["doc-" + type]({target: field("ndue")});
+await nav("Export timeouts"); await press("Add note"); const due = field("ndue"), again = () => field("ndue") !== due; due.focus(); connected = false; draw(true); out.held = [again(), $("warnings").textContent];
+fire("focusout"); go(); out.window = again();      // the browser lost the focus, the date did not
+fire("pointerdown"); field("save").focus(); fire("focusout"); go(); out.pressed = again(); fire("pointerup"); go(); out.left = [again(), document.activeElement === field("save"), $("warnings").textContent];""")
+        self.assertEqual((out["held"], out["window"], out["pressed"]), ([False, ""], False, False))
+        self.assertEqual(out["left"][:2], [True, True])
+        self.assertIn("Not connected.", out["left"][2])
 
     def test_a_redraw_keeps_the_place_on_the_page(self):
         out = self.on_board("""let y = 0; Object.defineProperty(globalThis, "scrollY", {get: () => y}); scrollTo = (_, to) => { y = to; };
