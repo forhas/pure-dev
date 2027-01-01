@@ -225,10 +225,10 @@ exact phrase it will accept) and `questions` addressed `to: owner`, which `next-
 as `approvals` and `questions`, with a `cause`. A `--non-interactive` coordinator never relays:
 it ends the run (§7) with that `cause` and the session to attach to.
 
-**A question that names `/notion-dev:work <key>`** is never relayed: the ticket was begun and waits for a
-decision that needs its text in view, and the session would stop there again. In both modes judge the session
-`declined`, retire it (step 6) and end the run (§7) as `stopped` with that question. The owner runs the command: it
-shows what changed, asks and goes on with the ticket. Then `/notion-dev:work <epic> --all` continues the epic.
+**A question that names `/notion-dev:work <key>`** is never relayed: the ticket was begun, something is in its
+way that the owner has to see, and the session would stop there again. In both modes judge the session
+`declined`, retire it (step 6) and end the run (§7) as `stopped` with that question. The owner runs the command, which
+says what is in the way and asks what it can. Then `/notion-dev:work <epic> --all` continues the epic.
 
 Otherwise relay one item
 per resume, the first approval, else the first question; a session that needs another stops

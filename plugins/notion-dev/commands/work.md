@@ -50,5 +50,4 @@ Tell the owner `why` in one line, then read the one file and follow it:
 
 **`skip` and `refuse`**: stop with `why`; do not work around it. With `--non-interactive`, first write
 the result (`${CLAUDE_PLUGIN_ROOT}/references/result.md`) with its `outcome`, `phase: none` and `why` in `notes`.
-With `stopped`, `why` is also a question `to: owner`, ending "run `/notion-dev:work <key>`: it shows what
-changed and asks".
+With `stopped`, `why` is also a question `to: owner`, ending "run `/notion-dev:work <key>`".
