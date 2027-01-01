@@ -1575,9 +1575,13 @@ let composing = false, composed = 0, pressed = false, held = null;
 /* A redraw would break off a text that an input method composes: it waits for the end, which Firefox tells before the last input. */
 document.addEventListener("compositionstart", () => { clearTimeout(composed); composing = true; });
 for (const type of ["compositionend", "focusout"]) document.addEventListener(type, () => { clearTimeout(composed); composed = setTimeout(() => { composing = false; drawHeld(); }); });
-/* Not while a button is pressed: replaced before it is let go, it would not get the click. */
-document.addEventListener("pointerdown", () => { pressed = true; }, true);
-for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { pressed = false; if (held) setTimeout(drawHeld); }, true);
+/* Nor while the mouse is pressed: a button that is replaced before it is let go does not get the click, which comes right
+   after the release (a finger's a moment later). An open list gets no release. Where none is told, the next sign of it counts. */
+const release = () => { pressed = false; if (held) setTimeout(drawHeld, 50); };
+document.addEventListener("pointerdown", e => { pressed = !e.button && !e.target.closest?.("select"); }, true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, release, true);
+document.addEventListener("pointermove", e => { if (pressed && !e.buttons) release(); }, true);
+addEventListener("blur", release);
 function drawHeld() { if (held && !composing && !pressed) { const wanted = held; held = null; draw(...wanted); } }
 /* A date field does not tell what is half typed, so a redraw would lose it. */
 const dating = () => form && document.activeElement?.type === "date" && $("pane").contains(document.activeElement);
@@ -1586,7 +1590,7 @@ const boardForm = () => !!form && ["into", "deliver", "close"].includes(form.kin
 
 function draw(force, focusKey) {
   if (!data) return;
-  if (composing || force && dating()) { held = [force || held?.[0], focusKey || held?.[1]]; return; }
+  if (composing || pressed || force && dating()) { held = [force || held?.[0], focusKey || held?.[1]]; return; }
   // Do not replace a form, an open list or selected text while the owner works with it.
   const active = document.activeElement;
   if (!force && (form || String(getSelection()) || active?.tagName === "SELECT" && !["proj", "pickepic"].includes(active.id))) { pending = true; form?.beside?.(); return; }

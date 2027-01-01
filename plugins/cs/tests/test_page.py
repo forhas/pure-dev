@@ -343,6 +343,14 @@ project = ALL; out.all = looks(); project = NONE; out.none = looks(); project = 
         self.assertEqual((out["selected"], out["quiet"]), ("text", True))
         self.assertEqual([out[k] for k in ("hidden", "all", "none", "without")], [[]] * 4)
 
+    def test_nothing_is_drawn_between_press_and_release(self):
+        out = self.run_page("""let timers = []; setTimeout = f => timers.push(f); const go = () => { const now = timers; timers = []; now.forEach(f => f()); };
+const fire = (type, more) => listeners["doc-" + type]({target: pane(), button: 0, ...more}), at = () => pane().children[0], news = () => { const was = at(); receive(JSON.parse(JSON.stringify(data))); return was === at(); };
+fire("pointerdown"); out.held = news(); const was = at(); fire("pointerup"); out.click = was === at(); go(); out.drawn = was !== at();
+out.ends = {}; for (const [name, end] of [["cancel", () => fire("pointercancel")], ["blur", () => listeners.blur({})], ["move", () => fire("pointermove", {buttons: 0})]]) { fire("pointerdown"); const held = news(), old = at(); fire("pointermove", {buttons: 1}); go(); const still = old === at(); end(); go(); out.ends[name] = [held, still, old !== at()]; }
+fire("pointerdown", {button: 2}); out.right = news(); fire("pointerdown", {target: {closest: q => q === "select" ? {} : null}}); out.select = news();""")
+        self.assertEqual(out, {"held": True, "click": True, "drawn": True, "ends": {k: [True, True, True] for k in ("cancel", "blur", "move")}, "right": False, "select": False})
+
     def test_a_hint_is_a_quiet_line_of_the_overview(self):
         out = self.run_page("""const p = DATA.pages[P]; out.without = text(); p.hint = "Tickets show here later."; draw(true);
 out.at = all(pane(), e => e.textContent === "Tickets show here later.").map(e => e.attrs.class); out.warnings = $("warnings").textContent;""")
