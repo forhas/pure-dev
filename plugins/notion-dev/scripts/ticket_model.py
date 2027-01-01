@@ -68,7 +68,7 @@ DONE_TICKET_RE = re.compile(r"^- \[([A-Z][A-Z0-9]{1,9}-\d+)\] (resolved|verdict 
 DONE_EXTERNAL_RE = re.compile(r"^- external: (.+) — (met|open)$")
 LISTED_RE = re.compile(r"\s*" + BULLET + r"(?:\s|$)")
 KEY = r"[A-Z][A-Z0-9]{1,9}-[0-9]+"
-STATE = r"[\s*_]+(?:resolved|verdict recorded)\b"
+STATE = r"[\s*_:\u2013\u2014-]+(?:resolved|verdict recorded)\b"
 # What may not follow the list, and what may not hide in an item's indented continuation.
 NAMED_RE = re.compile(r"\[" + KEY + r"\]|\b" + KEY + STATE)
 BURIED_RE = re.compile(r"^\s*(?:[-*+]\s|[0-9]{1,9}[.)]\s+\[" + KEY + r"\])|\[" + KEY + r"\]" + STATE)

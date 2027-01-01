@@ -388,7 +388,8 @@ class Text(unittest.TestCase):
         for more in ("* [SHOP-2] resolved", "1. [SHOP-2] resolved", "\n[SHOP-2] resolved", "  - [SHOP-2] resolved",
                      "+ SHOP-2 is done", "  * SHOP-2 is done", "\nLater:\n- [SHOP-2] resolved",
                      "\nLater:\n- external: Dana confirms — open", "  and [SHOP-2] resolved", "-[SHOP-2] resolved",
-                     "  2. [SHOP-2] needed", "  [SHOP-2] verdict recorded", "SHOP-2 resolved", "\u2022 SHOP-2 resolved",
+                     "  2. [SHOP-2] needed", "  [SHOP-2] verdict recorded", "SHOP-2 resolved", "SHOP-2: resolved", "SHOP-2 \u2014 resolved",
+                     "SHOP-2 - verdict recorded", "  [SHOP-2]: resolved", "\u2022 SHOP-2 resolved",
                      "\nThen SHOP-2 verdict recorded"):
             self.assertEqual(state(more), "invalid", more)
         for more in ("", "\nThat is all.\n", "\nThat is all.\nReally - all of it.\n",
